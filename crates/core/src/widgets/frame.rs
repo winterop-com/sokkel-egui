@@ -27,6 +27,10 @@ pub struct RailEntry {
     /// row folds them under it behind a chevron at its end, open at first while one of them is the
     /// place shown; collapsed, the entry stands for them, marked while one of them is shown.
     pub entries: Vec<RailEntry>,
+    /// The entry is a press, not a place, as the web's entry `onSelect` in place of `href`: its
+    /// row is a button that changes no route, drawn pressed while this holds true. A press lands in
+    /// [`Rail::presses`].
+    pub pressed: Option<bool>,
 }
 
 impl RailEntry {
@@ -40,7 +44,17 @@ impl RailEntry {
             takes: Vec::new(),
             dot: None,
             entries: Vec::new(),
+            pressed: None,
         }
+    }
+
+    /// Makes the entry a press, not a place, as the web's entry `onSelect`: the same face and
+    /// tooltip as a place's, drawn pressed (as the active place is) while `pressed`, and choosing it
+    /// changes no route but lands its id in [`Rail::presses`]. For a ribbon that switches the column
+    /// beside the rail.
+    pub fn press(mut self, pressed: bool) -> Self {
+        self.pressed = Some(pressed);
+        self
     }
 
     /// The entries under this one, as the web's `entries`; each is chosen by its own id.
@@ -105,6 +119,7 @@ pub struct Rail<'a> {
     words: RailWords,
     body: Option<RailBody<'a>>,
     drops: Option<&'a mut Option<RailDrop>>,
+    presses: Option<&'a mut Option<String>>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -169,7 +184,15 @@ impl<'a> Rail<'a> {
             words: RailWords::default(),
             body: None,
             drops: None,
+            presses: None,
         }
+    }
+
+    /// Where a press entry's id ([`RailEntry::press`]) lands when it is chosen, as the web's entry
+    /// `onSelect` runs; a rail without it drops its presses.
+    pub fn presses(mut self, pressed: &'a mut Option<String>) -> Self {
+        self.presses = Some(pressed);
+        self
     }
 
     /// The rail takes drops, after sokkel-ui's `RailDrops`: while a [`DragData`](crate::DragData)
@@ -508,7 +531,7 @@ impl Widget for Rail<'_> {
                     Nested::Parent { open, holds } => (holds && open && !narrow, holds && (!open || narrow)),
                     _ => (false, false),
                 };
-                let active = *self.active == entry.id || folded_over;
+                let active = entry.pressed.unwrap_or(*self.active == entry.id || folded_over);
                 // the chevron at a parent's end folds and unfolds its entries, drawn over the row
                 let mut chevron_drawn = None;
                 if let Nested::Parent { open, .. } = nested
@@ -523,7 +546,12 @@ impl Widget for Rail<'_> {
                     }
                 }
                 hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &entry.label));
-                if hit.clicked() {
+                if hit.clicked() && entry.pressed.is_some() {
+                    // a press changes no route: its id goes to the app, which keeps the pressed state
+                    if let Some(pressed) = self.presses.as_deref_mut() {
+                        *pressed = Some(entry.id.clone());
+                    }
+                } else if hit.clicked() {
                     *self.active = entry.id.clone();
                     // a place chosen in the drawer closes it, as a change of route does
                     set_drawer(ui.ctx(), |d| d.open = false);

@@ -2,11 +2,12 @@
 //! from the rail's groups, and the look's parts (scheme, density, text size, theme) with the one in
 //! use hinted.
 
-use crate::{Appearance, CommandGroup, Icon, MenuItem, RailGroup, Scheme, ThemeInfo};
+use crate::{Appearance, CommandGroup, Icon, MenuItem, RailEntry, RailGroup, Scheme, ThemeInfo};
 
 /// The places in `groups` as one palette group titled `title` ("Go to" in sokkel-ui), each command
 /// `place-{id}` with the entry's label and icon, a parent's own entries after it hinted with its
-/// label; `None` when the groups hold no entries.
+/// label; `None` when the groups hold no entries. A press entry ([`RailEntry::press`]) is listed as
+/// a place is, and its command is run as the rail's press: see [`press_of`].
 pub fn place_commands(groups: &[RailGroup], title: impl Into<String>) -> Option<CommandGroup> {
     let items: Vec<MenuItem> = groups
         .iter()
@@ -30,6 +31,18 @@ pub fn place_commands(groups: &[RailGroup], title: impl Into<String>) -> Option<
 /// The place a `place-{id}` command goes to.
 pub fn place_of(command: &str) -> Option<&str> {
     command.strip_prefix("place-")
+}
+
+/// The press entry a `place-{id}` command stands for, among `groups` and the entries folded under
+/// a parent: the palette runs it as the rail's [`presses`](crate::Rail::presses) does, and goes to
+/// no place. `None` for a command of a place, or of no entry.
+pub fn press_of<'g>(groups: &'g [RailGroup], command: &str) -> Option<&'g RailEntry> {
+    let id = place_of(command)?;
+    groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .flat_map(|entry| std::iter::once(entry).chain(&entry.entries))
+        .find(|entry| entry.id == id && entry.pressed.is_some())
 }
 
 /// The words the look's commands say, English by default.

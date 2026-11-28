@@ -544,6 +544,7 @@ pub struct CommandPalette<'a> {
     words: PaletteWords,
     running: Option<(usize, usize)>,
     searching: bool,
+    width: f32,
 }
 
 /// When the palette's running command, and its search, began, on the context's clock.
@@ -568,7 +569,16 @@ impl<'a> CommandPalette<'a> {
             words: PaletteWords::default(),
             running: None,
             searching: false,
+            width: 384.0,
         }
+    }
+
+    /// The box's width, as the web's `width` (and the shell's `paletteWidth`): 384 by default
+    /// (`sm`), 512 `md` or 672 `lg`, for a chooser whose rows say more than a command's name. A
+    /// window too narrow for it keeps 16 either side.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
     }
 
     /// The command that is running, by its group and index, as F23 holds it: the palette stays
@@ -689,9 +699,9 @@ impl<'a> CommandPalette<'a> {
         {
             outcome.run = Some(*choice);
         }
-        // a dialog a third of the way down the window, as wide as `max-w-sm`
+        // a dialog a third of the way down the window, as wide as its `width` (`max-w-sm` by default)
         let window = ctx.content_rect();
-        let width = 384.0_f32.min(window.width() - 32.0);
+        let width = self.width.min(window.width() - 32.0);
         let inset = t.length("palette-inset");
         let row_x = t.length("palette-row-inset-x");
         let area = egui::Area::new(self.id.with("area"))

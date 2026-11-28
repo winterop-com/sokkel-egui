@@ -126,7 +126,9 @@ pub use code_editor::{
     ActiveLine, CodeCompletion, CodeEditor, CodeEditorResponse, CodeEditorWords, CodeLanguage, CodeMark, CodeProblem,
     CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone,
 };
-pub use commands::{AppearanceCommandWords, appearance_commands, place_commands, place_of, run_appearance_command};
+pub use commands::{
+    AppearanceCommandWords, appearance_commands, place_commands, place_of, press_of, run_appearance_command,
+};
 pub use comment_thread::{
     CommentComposer, CommentComposerResponse, CommentComposerWords, CommentThread, CommentThreadResponse,
     CommentThreadWords, QUICK_REACTIONS, ThreadComment,
