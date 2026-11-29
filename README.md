@@ -5,7 +5,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/winterop-com/sokkel-egui/badge)](https://scorecard.dev/viewer/?uri=github.com/winterop-com/sokkel-egui)
 [![Docs](https://github.com/winterop-com/sokkel-egui/actions/workflows/pages.yml/badge.svg)](https://winterop-com.github.io/sokkel-egui/)
 [![Rust 2024](https://img.shields.io/badge/rust-2024-orange)](Cargo.toml)
-[![egui 0.36](https://img.shields.io/badge/egui-0.36-blue)](https://github.com/emilk/egui)
+[![egui 0.37](https://img.shields.io/badge/egui-0.37-blue)](https://github.com/emilk/egui)
 [![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](LICENSE)
 
 [sokkel-ui](https://github.com/winterop-com/sokkel-ui)'s design system drawn with
@@ -13,6 +13,10 @@
 and its example apps ported one to one. The tokens come from
 [sokkel-design](https://winterop-com.github.io/sokkel-design/), the contract both renderers read,
 so a theme, a scheme or a density reaches the web and the desktop alike.
+
+It meets contract **0.37.5** (sokkel-ui 0.37.5): its tokens are that contract's, and the parts it
+draws follow their specs there. Each spec says whether egui draws its part yet
+(`renderers.sokkel-egui`: missing, partial or built).
 
 ![The analytics example's overview, drawn with egui](examples/analytics/tests/snapshots/analytics_overview.png)
 
