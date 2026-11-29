@@ -165,3 +165,43 @@ pub fn skeleton(_: &mut State, ui: &mut Ui) {
         ui.add_space(8.0);
     }
 }
+
+pub fn meter(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(448.0);
+    section(ui, "Tones");
+    ui.add(sokkel_egui::Meter::new(42.0).label("Rows kept"));
+    for value in [46.0, 82.0, 96.0] {
+        ui.add_space(24.0);
+        ui.add(
+            sokkel_egui::Meter::new(value)
+                .low(70.0)
+                .high(90.0)
+                .label("Disk on worker"),
+        );
+    }
+    section(ui, "High is good");
+    for (index, value) in [88.0_f32, 34.0, 12.0].into_iter().enumerate() {
+        if index > 0 {
+            ui.add_space(24.0);
+        }
+        ui.add(
+            sokkel_egui::Meter::new(value)
+                .low(20.0)
+                .high(50.0)
+                .optimum(sokkel_egui::MeterOptimum::High)
+                .label("Battery")
+                .value_text(format!("{value}%")),
+        );
+    }
+    section(ui, "Quota");
+    Card::new().show(ui, |ui| {
+        ui.add(
+            sokkel_egui::Meter::new(812_000.0)
+                .range(0.0, 1_000_000.0)
+                .low(750_000.0)
+                .high(950_000.0)
+                .label("Requests this month")
+                .value_text("812,000 of 1,000,000"),
+        );
+    });
+}

@@ -77,6 +77,8 @@ pub struct State {
     pub chip_filter: Option<String>,
     pub chip_on: Vec<String>,
     pub chip_channel: String,
+    /// The rating story's choices: the export's, the sync's, the digest's and the index's.
+    pub ratings: [u32; 4],
 }
 
 impl Default for State {
@@ -137,6 +139,7 @@ impl Default for State {
             chip_filter: Some("harbor".into()),
             chip_on: ["harbor", "larkspur"].map(String::from).to_vec(),
             chip_channel: "nightly".into(),
+            ratings: [3, 4, 2, 7],
         }
     }
 }
@@ -736,6 +739,16 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Display/Progress",
         doc: "How far something has come, after sokkel-ui's Progress: its label and its share on one line over the track, quiet for a line of facts, small in a table's cell, never 0% once begun nor 100% before the end.",
         show: runner::progress,
+    },
+    Story {
+        path: "Primitives/Display/Meter",
+        doc: "How much of something there is on a known scale, after sokkel-ui's Meter: a bar with no bounds, the worker's disk good, in the warning tone and critical against bounds of 70 and 90, a battery whose full end is the good one, and the api's quota in a card, counted in requests.",
+        show: display::meter,
+    },
+    Story {
+        path: "Primitives/Inputs/Rating",
+        doc: "A rating in stars, after sokkel-ui's Rating: a choice at both sizes, one turned off and one of ten stars, pressed or moved with the arrows, and ratings shown, averages filled to their fraction.",
+        show: inputs::rating,
     },
     Story {
         path: "Patterns/Check list",

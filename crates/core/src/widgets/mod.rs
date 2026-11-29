@@ -45,6 +45,7 @@ mod media_controls;
 mod media_slider;
 mod menu;
 mod meta_line;
+mod meter;
 mod mini_month;
 mod not_found;
 mod number_field;
@@ -57,6 +58,7 @@ mod person;
 mod problem;
 mod progress;
 mod prompt;
+mod rating;
 mod run_timeline;
 pub(crate) mod schema_form;
 mod search;
@@ -187,6 +189,7 @@ pub use media_controls::{
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteOutcome, PaletteWords, palette_shortcut};
 pub use meta_line::{MetaLine, MetaLineResponse};
+pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
 pub use mini_month::{MiniMonth, MiniMonthResponse, MiniMonthWords};
 pub use not_found::{NotFound, NotFoundWords};
 pub use number_field::{NumberField, NumberFieldWords, read_number, write_number};
@@ -205,6 +208,7 @@ pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAva
 pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
+pub use rating::{Rating, RatingWords};
 pub use run_timeline::{
     RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift, timeline_ticks,
 };

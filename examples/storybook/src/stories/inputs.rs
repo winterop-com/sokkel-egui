@@ -65,3 +65,36 @@ pub fn segmented(state: &mut State, ui: &mut Ui) {
         ui.add(Segmented::new(&mut state.period, options).variant(variant));
     }
 }
+
+pub fn rating(state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    section(ui, "Choice");
+    let [export, sync, digest, index] = &mut state.ratings;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        sokkel_egui::Rating::new("How was the export").show(ui, export);
+        let said = format!("{export} of 5");
+        ui.label(TextRole::Body.rich(&t, said).color(t.color("muted-foreground")));
+    });
+    ui.add_space(16.0);
+    sokkel_egui::Rating::new("How was the sync").small().show(ui, sync);
+    ui.add_space(16.0);
+    sokkel_egui::Rating::new("How was the digest")
+        .disabled(true)
+        .show(ui, digest);
+    ui.add_space(16.0);
+    sokkel_egui::Rating::new("How was the index").max(10).show(ui, index);
+    section(ui, "Shown");
+    for average in [4.6_f32, 3.5, 2.2, 0.0] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            sokkel_egui::Rating::new("Average").small().shown(ui, average);
+            ui.label(
+                TextRole::Help
+                    .rich(&t, format!("{average:.1}"))
+                    .color(t.color("muted-foreground")),
+            );
+        });
+        ui.add_space(8.0);
+    }
+}
