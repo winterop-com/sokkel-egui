@@ -89,6 +89,7 @@ mod text_field;
 mod time;
 mod time_range;
 mod toast;
+mod tour;
 mod tree;
 mod tree_select;
 mod uptime;
@@ -256,6 +257,7 @@ pub use tags_field::{TagsField, TagsFieldWords};
 pub use text_field::{Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
+pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
 pub use tree::{
     CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeResponse, TreeRow, TreeWords, drop_part,
     move_tree_node, tree_ancestors, tree_matches, tree_node, visible_rows,

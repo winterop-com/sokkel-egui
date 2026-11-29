@@ -63,3 +63,62 @@ pub fn page_state(_: &mut State, ui: &mut Ui) {
     section(ui, "Empty");
     PageState::empty("No runs yet. The first run of nightly-export starts at 02:00.").show(ui);
 }
+
+pub fn tour(state: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{ButtonSize, Card, TextRole, Tour, TourSide, TourStep, tokens, tour_target};
+    let steps = [
+        TourStep::new(
+            "Welcome to Tidevann",
+            "A short look at where your jobs run and how to start one.",
+        ),
+        TourStep::new(
+            "Start a job",
+            "New starts a job now: nightly-export, sync-inventory or one of your own.",
+        )
+        .target("tour-new"),
+        TourStep::new(
+            "Watch it run",
+            "Each run shows here with its steps as it goes: fetch, transform, validate, upload, notify.",
+        )
+        .target("tour-runs")
+        .side(TourSide::Top),
+        TourStep::new("Ask for help", "Help opens the docs at the page you are on.")
+            .target("tour-help")
+            .side(TourSide::Left),
+    ];
+    let t = tokens(ui.ctx());
+    PageHeader::new("Jobs")
+        .description("What runs in harbor, and when.")
+        .show(ui, |ui| {
+            let new = ui.add(Button::new("New").size(ButtonSize::Sm));
+            tour_target(ui.ctx(), "tour-new", new.rect);
+            let help = ui.add(Button::new("Help").variant(ButtonVariant::Outline).size(ButtonSize::Sm));
+            tour_target(ui.ctx(), "tour-help", help.rect);
+        });
+    ui.add_space(16.0);
+    let runs = Card::new().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(
+            TextRole::Body
+                .rich(&t, "nightly-export ran at 02:00 and succeeded in 4 minutes.")
+                .color(t.color("muted-foreground")),
+        );
+    });
+    tour_target(ui.ctx(), "tour-runs", runs.response.rect);
+    let (open, step) = &mut state.tour;
+    if !*open {
+        ui.add_space(16.0);
+        if ui
+            .add(
+                Button::new("Take the tour")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm),
+            )
+            .clicked()
+        {
+            *step = 0;
+            *open = true;
+        }
+    }
+    Tour::new("story-tour", &steps).show(ui.ctx(), open, step);
+}

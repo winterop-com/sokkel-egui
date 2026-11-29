@@ -85,6 +85,8 @@ pub struct State {
     pub colors: [Option<String>; 4],
     /// The notification inbox story's notices.
     pub notices: Vec<sokkel_egui::Notice>,
+    /// The tour story: whether the tour shows, and its step.
+    pub tour: (bool, usize),
 }
 
 impl Default for State {
@@ -147,6 +149,7 @@ impl Default for State {
             chip_channel: "nightly".into(),
             ratings: [3, 4, 2, 7],
             notices: parts::story_notices(),
+            tour: (true, 1),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -795,6 +798,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Notification inbox",
         doc: "What the app has told the viewer, behind a bell that counts the unread, after sokkel-ui's NotificationInbox: open, the unread on a wash with a dot and each notice's tone at its start, a notice pressed read and Mark all as read; and an empty inbox, which says so.",
         show: parts::notification_inbox,
+    },
+    Story {
+        path: "Patterns/Tour",
+        doc: "A guided tour of a page, after sokkel-ui's Tour: one step at a time, each a card beside the part of the page it is about, that part cut out of the dimmed page and outlined; a step with no target stands in the middle, and Skip tour, Escape and Done end it.",
+        show: page::tour,
     },
     Story {
         path: "Patterns/Check list",
