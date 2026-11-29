@@ -135,3 +135,44 @@ pub fn tags_field(state: &mut State, ui: &mut Ui) {
         sokkel_egui::TagsField::new("Steps").disabled(true).show(ui, steps);
     });
 }
+
+pub fn color_field(state: &mut State, ui: &mut Ui) {
+    // eight label colors around the hue circle, as a tag editor offers them
+    let swatches: Vec<sokkel_egui::ColorSwatch> = [
+        ("Red", 4.0),
+        ("Orange", 28.0),
+        ("Yellow", 48.0),
+        ("Green", 140.0),
+        ("Teal", 176.0),
+        ("Blue", 212.0),
+        ("Violet", 262.0),
+        ("Pink", 326.0),
+    ]
+    .into_iter()
+    .map(|(name, h)| {
+        sokkel_egui::ColorSwatch::new(sokkel_egui::from_hsv(sokkel_egui::Hsv { h, s: 0.7, v: 0.85 }), name)
+    })
+    .collect();
+    let [label, accent, zone, open] = &mut state.colors;
+    // as wide as the web's `max-w-sm`
+    ui.allocate_ui(eframe::egui::vec2(384.0, ui.available_height()), |ui| {
+        sokkel_egui::ColorField::new("story-label", "Label color", label)
+            .swatches(&swatches)
+            .show(ui);
+        ui.add_space(16.0);
+        sokkel_egui::ColorField::new("story-accent", "Accent", accent)
+            .help("Leave it empty to follow the theme.")
+            .swatches(&swatches)
+            .show(ui);
+        ui.add_space(16.0);
+        sokkel_egui::ColorField::new("story-zone", "Zone color", zone)
+            .required(true)
+            .swatches(&swatches)
+            .show(ui);
+        section(ui, "Open");
+        sokkel_egui::ColorField::new("story-open", "Label color", open)
+            .swatches(&swatches)
+            .default_open(true)
+            .show(ui);
+    });
+}

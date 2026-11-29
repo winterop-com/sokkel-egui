@@ -12,6 +12,7 @@ mod chip_bar;
 mod choice;
 mod clip_timeline;
 mod code_editor;
+mod color_field;
 mod commands;
 mod comment_thread;
 mod consequences;
@@ -129,6 +130,7 @@ pub use code_editor::{
     ActiveLine, CodeCompletion, CodeEditor, CodeEditorResponse, CodeEditorWords, CodeLanguage, CodeMark, CodeProblem,
     CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone,
 };
+pub use color_field::{ColorField, ColorFieldWords, ColorSwatch, Hsv, from_hsv, read_color, to_hsv};
 pub use commands::{
     AppearanceCommandWords, appearance_commands, place_commands, place_of, press_of, run_appearance_command,
 };

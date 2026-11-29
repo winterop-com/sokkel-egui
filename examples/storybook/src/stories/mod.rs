@@ -81,6 +81,8 @@ pub struct State {
     pub ratings: [u32; 4],
     /// The tags field story's tags: the labels, the people to notify, the projects and the steps.
     pub tags: [Vec<String>; 4],
+    /// The color field story's colors: the label's, the accent, the zone's and the open one's.
+    pub colors: [Option<String>; 4],
 }
 
 impl Default for State {
@@ -142,6 +144,24 @@ impl Default for State {
             chip_on: ["harbor", "larkspur"].map(String::from).to_vec(),
             chip_channel: "nightly".into(),
             ratings: [3, 4, 2, 7],
+            colors: [
+                Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
+                    h: 212.0,
+                    s: 0.7,
+                    v: 0.85,
+                })),
+                None,
+                Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
+                    h: 4.0,
+                    s: 0.7,
+                    v: 0.85,
+                })),
+                Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
+                    h: 140.0,
+                    s: 0.7,
+                    v: 0.85,
+                })),
+            ],
             tags: [
                 vec!["harbor".into(), "nightly".into()],
                 Vec::new(),
@@ -762,6 +782,11 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Tags field",
         doc: "Several short values typed into one field, each a chip, after sokkel-ui's TagsField: tags with suggestions, an empty one that lowers its names, one that takes three at most, and one turned off.",
         show: inputs::tags_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Color field",
+        doc: "A color typed or picked, after sokkel-ui's ColorField: kept as #rrggbb, with a value, an empty optional one and a required one, and one with its picker of saturation and brightness, hue and swatches open.",
+        show: inputs::color_field,
     },
     Story {
         path: "Patterns/Check list",
