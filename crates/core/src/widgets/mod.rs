@@ -178,7 +178,7 @@ pub use json_tree::{JsonTree, JsonTreeWords};
 pub use layout::{AsideWidth, Columns, Gap, Split, SplitPane, Stack};
 pub use list_row::{ListRow, ListRows, RowAside, RowMark};
 pub use log_view::{LogLevel, LogLine, LogView, LogViewWords};
-pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, heading_id};
+pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, heading_id};
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
     TransportButton, TransportGlyph, TransportSize, VolumeControl, VolumeResponse, VolumeWords, format_rate,

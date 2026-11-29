@@ -4,7 +4,7 @@
 
 use egui::{Frame, Margin, ScrollArea};
 use egui_kittest::{Harness, kittest::Queryable};
-use sokkel_egui::{Appearance, Markdown, Scheme, TextRole, install};
+use sokkel_egui::{Appearance, Markdown, MeasureAlign, Scheme, TextRole, install};
 
 /// The `welcome` note's body, as the notes example seeds it.
 const WELCOME: &str = r#"# Start here
@@ -192,4 +192,53 @@ fn a_heading_is_revealed() {
     harness.run_steps(4);
     let top = harness.state().expect("the heading is listed");
     assert!((0.0..200.0).contains(&top), "the heading is in view, at {top}");
+}
+
+/// A note in a pane wider than its reading column, measured, and where the prose's lines end.
+fn measured(align: MeasureAlign) -> Harness<'static, Vec<(String, egui::Rect)>> {
+    let text = format!("{WELCOME}\n```sh\ntidevann runs retry nightly-export --from validate\n```\n");
+    let mut harness = Harness::builder().with_size([1000.0, 520.0]).build_ui_state(
+        move |ui, headings: &mut Vec<(String, egui::Rect)>| {
+            install(ui.ctx(), &Appearance::default());
+            Frame::NONE.inner_margin(Margin::same(12)).show(ui, |ui| {
+                let shown = Markdown::new(&text)
+                    .scale("document".parse().unwrap())
+                    .anchors(true)
+                    .links(&|_| true)
+                    .tags(true)
+                    .measure(true)
+                    .measure_align(align)
+                    .show(ui);
+                *headings = shown.headings;
+            });
+        },
+        Vec::new(),
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn a_measured_note_keeps_its_prose_to_the_reading_column() {
+    let mut harness = measured(MeasureAlign::Start);
+    let heading = harness.state()[0].1;
+    assert!(
+        heading.left() < 40.0,
+        "the column stands at the pane's start, its heading at {}",
+        heading.left()
+    );
+    // the code keeps the pane's width, past the column
+    harness.snapshot("markdown_measure_start");
+}
+
+#[test]
+fn a_centered_measure_stands_the_column_in_the_middle() {
+    let mut harness = measured(MeasureAlign::Center);
+    let heading = harness.state()[0].1;
+    assert!(
+        heading.left() > 100.0,
+        "the column is centered, its heading at {}",
+        heading.left()
+    );
+    harness.snapshot("markdown_measure_center");
 }

@@ -45,6 +45,29 @@ impl std::str::FromStr for MarkdownScale {
     }
 }
 
+/// Where a measured text's column stands in the pane, as the web's `measureAlign`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MeasureAlign {
+    /// The prose at the pane's start, beside full-width code.
+    #[default]
+    Start,
+    /// The prose and code in a reading column in the middle of the pane.
+    Center,
+}
+
+impl std::str::FromStr for MeasureAlign {
+    type Err = String;
+
+    /// The alignment by the web's name for it: `start` or `center`.
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "start" => Ok(Self::Start),
+            "center" => Ok(Self::Center),
+            _ => Err(format!("no measure alignment `{name}`")),
+        }
+    }
+}
+
 /// The words markdown says: each callout's title, and its code blocks' copy button.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkdownWords {
@@ -104,6 +127,8 @@ pub struct Markdown<'a> {
     reveal: Option<&'a str>,
     open_urls: bool,
     words: MarkdownWords,
+    measure: bool,
+    measure_align: MeasureAlign,
 }
 
 impl<'a> Markdown<'a> {
@@ -120,7 +145,23 @@ impl<'a> Markdown<'a> {
             reveal: None,
             open_urls: true,
             words: MarkdownWords::default(),
+            measure: false,
+            measure_align: MeasureAlign::Start,
         }
+    }
+
+    /// Holds paragraphs, lists, quotes and headings to the `reading-measure` token (68 of the
+    /// body's `0` across) while code keeps the full width, as the web's `measure`.
+    pub fn measure(mut self, measure: bool) -> Self {
+        self.measure = measure;
+        self
+    }
+
+    /// With [`Markdown::measure`], where the column stands, as the web's `measureAlign`: at the
+    /// pane's start (the default), or in its middle with the code in the column too.
+    pub fn measure_align(mut self, align: MeasureAlign) -> Self {
+        self.measure_align = align;
+        self
     }
 
     /// Heading sizes and the room between blocks: within a message (the default), or a document's.
@@ -209,6 +250,7 @@ impl<'a> Markdown<'a> {
             tag: None,
             url: None,
             headings: Vec::new(),
+            measure: self.measure.then(|| reading_measure(ui, &t)).flatten(),
         };
         let spacing = ui.spacing().item_spacing.y;
         let response = ui
@@ -224,7 +266,12 @@ impl<'a> Markdown<'a> {
                     };
                     draw.sentence(ui, &text, &style);
                 } else {
+                    let pane = ui.available_width();
                     draw.blocks(ui, &blocks(self.text), t.color("foreground"), None);
+                    // measured, the view is the pane's width whatever its column's, as the web's is
+                    if self.measure {
+                        ui.set_min_width(pane);
+                    }
                 }
                 ui.spacing_mut().item_spacing.y = spacing;
             })
@@ -241,6 +288,27 @@ impl<'a> Markdown<'a> {
             url: draw.url,
             headings: draw.headings,
         }
+    }
+}
+
+/// The `reading-measure` token in points: its `ch` are the width of a `0` at the body's size, as
+/// the web measures it on the body, so headings in a larger face stand on the same column.
+fn reading_measure(ui: &Ui, t: &Tokens) -> Option<f32> {
+    let word = t.word("reading-measure")?;
+    let (count, unit) = word.split_at(word.find(|c: char| !(c.is_ascii_digit() || c == '.'))?);
+    let count: f32 = count.parse().ok()?;
+    match unit {
+        "ch" => {
+            let zero = egui::WidgetText::from(TextRole::Body.rich(t, "0")).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                TextRole::Body.font(t),
+            );
+            Some(count * zero.size().x)
+        }
+        "px" => Some(count),
+        _ => None,
     }
 }
 
@@ -405,6 +473,8 @@ struct Draw<'a> {
     tag: Option<String>,
     url: Option<String>,
     headings: Vec<(String, Rect)>,
+    /// The reading column's width, for the outermost blocks alone, with `measure`.
+    measure: Option<f32>,
 }
 
 impl Draw<'_> {
@@ -423,15 +493,36 @@ impl Draw<'_> {
     /// gives paragraphs room of their own, as a callout's are 4 apart.
     fn blocks(&mut self, ui: &mut Ui, read: &[Block], ink: Color32, paragraph: Option<Room>) {
         let paragraph = paragraph.unwrap_or(PARAGRAPH);
+        // the column holds the outermost blocks; those inside a quote or a list fill theirs
+        let measure = self.measure.take();
+        let center = self.md.measure_align == MeasureAlign::Center;
         let mut below: Option<f32> = None;
         for block in read {
             let (above, after) = self.room(block, paragraph);
             if let Some(below) = below {
                 ui.add_space(below.max(above));
             }
-            self.block(ui, block, ink);
+            // code keeps the pane's width, unless the column stands in the middle
+            match measure.filter(|_| center || !matches!(block, Block::Code(..))) {
+                Some(measure) => {
+                    let mut rect = ui.available_rect_before_wrap();
+                    let width = measure.min(rect.width());
+                    if center {
+                        rect.min.x += ((rect.width() - width) / 2.0).floor();
+                    }
+                    rect.set_width(width);
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(rect)
+                            .layout(egui::Layout::top_down(Align::Min)),
+                        |ui| self.block(ui, block, ink),
+                    );
+                }
+                None => self.block(ui, block, ink),
+            }
             below = Some(after);
         }
+        self.measure = measure;
     }
 
     fn block(&mut self, ui: &mut Ui, block: &Block, ink: Color32) {
