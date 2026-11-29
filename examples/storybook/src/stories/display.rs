@@ -167,7 +167,11 @@ pub fn skeleton(_: &mut State, ui: &mut Ui) {
 }
 
 pub fn meter(_: &mut State, ui: &mut Ui) {
-    ui.set_max_width(448.0);
+    // as wide as the web's `max-w-md`
+    ui.allocate_ui(vec2(448.0, ui.available_height()), meters);
+}
+
+fn meters(ui: &mut Ui) {
     section(ui, "Tones");
     ui.add(sokkel_egui::Meter::new(42.0).label("Rows kept"));
     for value in [46.0, 82.0, 96.0] {

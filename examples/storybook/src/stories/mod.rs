@@ -79,6 +79,8 @@ pub struct State {
     pub chip_channel: String,
     /// The rating story's choices: the export's, the sync's, the digest's and the index's.
     pub ratings: [u32; 4],
+    /// The tags field story's tags: the labels, the people to notify, the projects and the steps.
+    pub tags: [Vec<String>; 4],
 }
 
 impl Default for State {
@@ -140,6 +142,12 @@ impl Default for State {
             chip_on: ["harbor", "larkspur"].map(String::from).to_vec(),
             chip_channel: "nightly".into(),
             ratings: [3, 4, 2, 7],
+            tags: [
+                vec!["harbor".into(), "nightly".into()],
+                Vec::new(),
+                vec!["harbor".into(), "juniper".into(), "larkspur".into()],
+                vec!["fetch".into(), "transform".into(), "validate".into()],
+            ],
         }
     }
 }
@@ -749,6 +757,11 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Rating",
         doc: "A rating in stars, after sokkel-ui's Rating: a choice at both sizes, one turned off and one of ten stars, pressed or moved with the arrows, and ratings shown, averages filled to their fraction.",
         show: inputs::rating,
+    },
+    Story {
+        path: "Primitives/Inputs/Tags field",
+        doc: "Several short values typed into one field, each a chip, after sokkel-ui's TagsField: tags with suggestions, an empty one that lowers its names, one that takes three at most, and one turned off.",
+        show: inputs::tags_field,
     },
     Story {
         path: "Patterns/Check list",

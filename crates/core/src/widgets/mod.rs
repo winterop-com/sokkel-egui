@@ -82,6 +82,7 @@ mod stat_panel;
 mod switch;
 mod table;
 mod table_edit;
+mod tags_field;
 mod text_field;
 mod time;
 mod time_range;
@@ -247,6 +248,7 @@ pub use table::{
     StackPlace, TableOutput, TableState, TableVariant, TableWords, Validate, sum_aggregate,
 };
 pub use table_edit::{EditWords, Editor};
+pub use tags_field::{TagsField, TagsFieldWords};
 pub use text_field::{Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};

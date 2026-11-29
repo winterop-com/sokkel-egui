@@ -98,3 +98,40 @@ pub fn rating(state: &mut State, ui: &mut Ui) {
         ui.add_space(8.0);
     }
 }
+
+pub fn tags_field(state: &mut State, ui: &mut Ui) {
+    const LABELS: &[&str] = &[
+        "harbor",
+        "juniper",
+        "larkspur",
+        "nightly",
+        "export",
+        "inventory",
+        "orders",
+        "digest",
+        "index",
+        "urgent",
+    ];
+    let [labels, notify, projects, steps] = &mut state.tags;
+    // as wide as the web's `max-w-md`
+    ui.allocate_ui(eframe::egui::vec2(448.0, ui.available_height()), |ui| {
+        sokkel_egui::TagsField::new("Labels")
+            .suggestions(LABELS)
+            .show(ui, labels);
+        ui.add_space(16.0);
+        let lower = |text: &str| text.trim().to_lowercase();
+        sokkel_egui::TagsField::new("Notify")
+            .help("Press Enter or type a comma after each name.")
+            .placeholder("ada, grace")
+            .suggestions(&["ada", "grace", "linus", "margaret"])
+            .normalize(&lower)
+            .show(ui, notify);
+        ui.add_space(16.0);
+        sokkel_egui::TagsField::new("Projects")
+            .max(3)
+            .hint("Up to 3")
+            .show(ui, projects);
+        ui.add_space(16.0);
+        sokkel_egui::TagsField::new("Steps").disabled(true).show(ui, steps);
+    });
+}
