@@ -49,6 +49,7 @@ mod meta_line;
 mod meter;
 mod mini_month;
 mod not_found;
+mod notification_inbox;
 mod number_field;
 mod overlay;
 mod page;
@@ -195,6 +196,7 @@ pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
 pub use mini_month::{MiniMonth, MiniMonthResponse, MiniMonthWords};
 pub use not_found::{NotFound, NotFoundWords};
+pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
 pub use number_field::{NumberField, NumberFieldWords, read_number, write_number};
 pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, UnsavedChangesWords, tooltip,

@@ -911,3 +911,46 @@ pub fn windowed_pane(_: &mut State, ui: &mut Ui) {
     }
     ui.data_mut(|d| d.insert_temp(held, open));
 }
+
+/// The notices the inbox story starts with, newest first.
+pub fn story_notices() -> Vec<sokkel_egui::Notice> {
+    use sokkel_egui::{Notice, NoticeTone};
+    vec![
+        Notice::new("n-1", "nightly-export failed", "4 min ago")
+            .body("The upload step timed out after 3 tries.")
+            .tone(NoticeTone::Critical)
+            .unread(true),
+        Notice::new("n-2", "grace mentioned you", "18 min ago")
+            .body("In harbor: \"can you look at the sync before 10?\"")
+            .unread(true),
+        Notice::new("n-3", "sync-inventory completed with errors", "1 h ago")
+            .body("12 rows were skipped in validate.")
+            .tone(NoticeTone::Warning)
+            .unread(true),
+        Notice::new("n-4", "rebuild-index succeeded", "Yesterday at 23:10").tone(NoticeTone::Good),
+        Notice::new("n-5", "linus added you to larkspur", "Monday"),
+    ]
+}
+
+pub fn notification_inbox(state: &mut State, ui: &mut Ui) {
+    // an empty inbox at the start, the full one at the end, each open under its bell
+    ui.horizontal(|ui| {
+        ui.add_space(320.0);
+        sokkel_egui::NotificationInbox::new("story-inbox-empty", &[])
+            .default_open(true)
+            .show(ui);
+        ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Min), |ui| {
+            let shown = sokkel_egui::NotificationInbox::new("story-inbox", &state.notices)
+                .openable(true)
+                .mark_all_read(true)
+                .default_open(true)
+                .show(ui);
+            for notice in &mut state.notices {
+                if shown.mark_all_read || shown.opened.as_deref() == Some(notice.id.as_str()) {
+                    notice.unread = false;
+                }
+            }
+        });
+    });
+    ui.add_space(560.0);
+}

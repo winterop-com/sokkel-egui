@@ -83,6 +83,8 @@ pub struct State {
     pub tags: [Vec<String>; 4],
     /// The color field story's colors: the label's, the accent, the zone's and the open one's.
     pub colors: [Option<String>; 4],
+    /// The notification inbox story's notices.
+    pub notices: Vec<sokkel_egui::Notice>,
 }
 
 impl Default for State {
@@ -144,6 +146,7 @@ impl Default for State {
             chip_on: ["harbor", "larkspur"].map(String::from).to_vec(),
             chip_channel: "nightly".into(),
             ratings: [3, 4, 2, 7],
+            notices: parts::story_notices(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -787,6 +790,11 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Color field",
         doc: "A color typed or picked, after sokkel-ui's ColorField: kept as #rrggbb, with a value, an empty optional one and a required one, and one with its picker of saturation and brightness, hue and swatches open.",
         show: inputs::color_field,
+    },
+    Story {
+        path: "Patterns/Notification inbox",
+        doc: "What the app has told the viewer, behind a bell that counts the unread, after sokkel-ui's NotificationInbox: open, the unread on a wash with a dot and each notice's tone at its start, a notice pressed read and Mark all as read; and an empty inbox, which says so.",
+        show: parts::notification_inbox,
     },
     Story {
         path: "Patterns/Check list",
