@@ -50,7 +50,7 @@ say, so every part names itself: by its label, its placeholder, or, for an empty
 
 | Path | What it holds |
 |---|---|
-| `crates/core` (`sokkel-egui`) | Tokens, themes and text roles, and the primitives: buttons, chips, fields and inputs, selects, switches, menus, the command palette, dialogs and toasts, tables (sorting, columns, stacking on narrow screens, editing in place, paging, a toolbar and a foot), the filter bar and saved views, the app frame (rail, top bar, status line, page header), dashboards that are arranged by drag, stat tiles, timelines, calendars and more. |
+| `crates/core` (`sokkel-egui`) | Tokens, themes and text roles, and the primitives: buttons, chips, fields and inputs, selects, switches, menus, the command palette, dialogs and toasts, tables (sorting, columns, stacking on narrow screens, editing in place, paging, a toolbar and a foot), the filter bar and saved views, the app frame (rail, top bar, status line, page header), dashboards that are arranged by drag, stat tiles, timelines, calendars, markdown with its tables, the video parts (the detection overlay, video follow, camera wall, detection timeline and gallery, picture zones and camera control), the emoji picker and the reaction bar, and more. |
 | `crates/charts` (`sokkel-egui-charts`) | Every chart drawn with egui's painter, one engine as in sokkel-ui: lines (stacked, dashed, with bands and thresholds), bars, gauges, bar gauges, heatmaps, funnels, donuts, waterfalls and sparklines, and their dashboard panels. |
 | `crates/maps` (`sokkel-egui-maps`) | Maps on walkers with OpenFreeMap's vector street map styled from the tokens: markers sized and colored by a scale, routes, legends, popups and the web's controls. |
 | `crates/graph` (`sokkel-egui-graph`) | Graphs of node boxes and edges, laid out in ranks with routed edges. |
@@ -63,9 +63,15 @@ Every screen the tests record is kept as a snapshot and published in the site's 
 
 ## Next
 
-1. Finish the analytics port: Reports, Goals, Settings and the palette.
-2. Port the rest of sokkel-ui's examples: records, runs, notes and studio, then the media apps.
-3. The parts sokkel-design specifies that egui lacks: run-timeline, clip-timeline, emoji-picker,
-   reaction-bar, composer and message-composer, from their specs.
-4. Keep `renderers.sokkel-egui` true: each part's state is reported to sokkel-design as it is built.
-5. Box shadows as resolved values; they still come through as words.
+1. Port sokkel-ui's camera watch example (`examples/cameras`, as 0.37.7 shipped it), which wears
+   the video parts together: the wall, each camera with its turn and zoom, follow, zones and
+   review, the sightings, the alerts and the zones over a simulated world. It goes in stages, each
+   checked against the web's screens.
+2. Keep `renderers.sokkel-egui` true: each part's state is reported to sokkel-design as it is built,
+   with what egui draws differently. The emoji picker and the reaction bar are the first such: egui
+   lays text out a character at a time and shapes no emoji sequences, so the picker offers no skin
+   tones or country flags, and its headings do not stay put as the grid scrolls.
+3. Sticky headings in the emoji picker's grid, and the popover form of the picker
+   (`EmojiPickerPopover`) for composers that open it from a toolbar.
+4. Follow sokkel-ui past 0.37.7 as its contract moves: the video player's `live` (a camera's view
+   with no seek, skips, speed or pause) lands with the next contract.
