@@ -401,6 +401,7 @@ pub struct IconButton {
     xs: bool,
     md: bool,
     outline: bool,
+    secondary: bool,
     destructive: bool,
     on_picture: bool,
     pressed: Option<bool>,
@@ -416,6 +417,7 @@ impl IconButton {
             xs: false,
             md: false,
             outline: false,
+            secondary: false,
             destructive: false,
             on_picture: false,
             pressed: None,
@@ -466,6 +468,13 @@ impl IconButton {
     /// The outline variant: the outlined button's ground and border, the icon in the foreground ink.
     pub fn outline(mut self) -> Self {
         self.outline = true;
+        self
+    }
+
+    /// The secondary variant: the `secondary` ground (a touch toward the foreground under the
+    /// pointer) and its ink, or sokkel-design's resolved `button.secondary` paint.
+    pub fn secondary(mut self) -> Self {
+        self.secondary = true;
         self
     }
 
@@ -532,7 +541,24 @@ impl egui::Widget for IconButton {
                 egui::StrokeKind::Inside,
             );
         }
-        if hot && self.on_picture {
+        // the secondary ground and ink, as `Button`'s secondary variant paints them
+        let secondary = self.secondary.then(|| {
+            let ground = t.color("secondary");
+            let ground = if hot {
+                ground.lerp_to_gamma(t.color("foreground"), 0.05)
+            } else {
+                ground
+            };
+            let ink = t.color("secondary-foreground");
+            let state = if hot { "hover" } else { "rest" };
+            match t.paint(&format!("button.secondary.{state}.container")) {
+                Some(paint) => (paint.ground.unwrap_or(ground), paint.ink.unwrap_or(ink)),
+                None => (ground, ink),
+            }
+        });
+        if let Some((ground, _)) = secondary {
+            ui.painter().rect_filled(rect, radius, super::dim(ground, self.enabled));
+        } else if hot && self.on_picture {
             ui.painter()
                 .rect_filled(rect, radius, t.color_at("terminal-foreground", 0.15));
         } else if hot && self.destructive {
@@ -541,6 +567,7 @@ impl egui::Widget for IconButton {
             ui.painter().rect_filled(rect, radius, t.color("hover"));
         }
         let ink = match (hot, self.destructive) {
+            _ if secondary.is_some() => secondary.map_or(Color32::TRANSPARENT, |(_, ink)| ink),
             (true, _) if self.on_picture => t.color("terminal-foreground"),
             _ if self.on_picture => t.color("terminal-muted"),
             (true, true) => t.color("critical-ink"),

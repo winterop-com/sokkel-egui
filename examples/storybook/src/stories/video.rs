@@ -4,9 +4,9 @@
 
 use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Camera, CameraState, CameraWall, Detection, DetectionGallery, DetectionLook,
-    DetectionOverlay, DetectionSample, DetectionTimeline, PictureZone, PictureZones, Sighting, TextRole, TimelineSpan,
-    TrackAffiliation, VideoFollow, VideoPlayer, ZoneKind, ZoneTone, tokens,
+    Button, ButtonSize, ButtonVariant, Camera, CameraControl, CameraPreset, CameraState, CameraWall, Detection,
+    DetectionGallery, DetectionLook, DetectionOverlay, DetectionSample, DetectionTimeline, PictureZone, PictureZones,
+    Sighting, TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, ZoneKind, ZoneTone, tokens,
 };
 
 use super::{State, section};
@@ -473,4 +473,79 @@ pub fn picture_zones(state: &mut State, ui: &mut Ui) {
     if shown.cancelled {
         state.zone_draw = None;
     }
+}
+
+fn presets() -> Vec<CameraPreset> {
+    vec![
+        CameraPreset::new("gate", "Gate"),
+        CameraPreset::new("quay", "Quay"),
+        CameraPreset::new("road", "Road"),
+        CameraPreset::new("yard", "Yard"),
+    ]
+}
+
+pub fn camera_control(state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let presets = presets();
+    section(
+        ui,
+        "The pad, the zoom and four presets, the camera standing at the gate",
+    );
+    let _ = CameraControl::new("control-plain")
+        .zoom(true)
+        .home(true)
+        .presets(&presets, Some("gate"))
+        .show(ui);
+    section(ui, "Offline: every control off");
+    let _ = CameraControl::new("control-off")
+        .zoom(true)
+        .home(true)
+        .presets(&presets, None)
+        .enabled(false)
+        .show(ui);
+    section(ui, "Beside the camera it drives, saying what the camera is told");
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 24.0;
+        let width = (ui.available_width() - 280.0).clamp(240.0, 360.0);
+        ui.allocate_ui(vec2(width, width * 9.0 / 16.0), |ui| {
+            ui.set_width(width);
+            let _ = VideoPlayer::new("control-player")
+                .picture(street(4.0))
+                .title("Harbor gate")
+                .position(4.0, 12.0)
+                .playing(true)
+                .show(ui);
+        });
+        ui.vertical(|ui| {
+            let asked = CameraControl::new("control-beside")
+                .zoom(true)
+                .home(true)
+                .presets(&presets, Some(state.camera_preset.as_str()))
+                .show(ui);
+            if let Some(moving) = asked.moving {
+                state.camera_said = match moving {
+                    Some(way) => format!("Turning {}, {}", way.pan, way.tilt),
+                    None => "Standing".into(),
+                };
+            }
+            if let Some(zoom) = asked.zoom {
+                state.camera_said = match zoom {
+                    0 => "Standing".into(),
+                    1 => "Zooming in".into(),
+                    _ => "Zooming out".into(),
+                };
+            }
+            if asked.home {
+                state.camera_preset = "gate".into();
+            }
+            if let Some(preset) = asked.preset {
+                state.camera_preset = preset;
+            }
+            ui.label(
+                TextRole::Help
+                    .rich(&t, state.camera_said.clone())
+                    .color(t.color("muted-foreground")),
+            );
+        });
+    });
 }

@@ -6,6 +6,7 @@ mod arrange;
 mod board;
 mod button;
 mod calendar;
+mod camera_control;
 mod camera_wall;
 mod chat;
 mod chip;
@@ -115,6 +116,7 @@ pub use arrange::{
 pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResponse};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
 pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
+pub use camera_control::{CameraControl, CameraControlResponse, CameraControlWords, CameraMove, CameraPreset};
 pub use camera_wall::{Camera, CameraState, CameraWall, CameraWallMin, CameraWallResponse, CameraWallWords};
 pub use chat::{
     AnswerColumn, AnswerColumnResponse, AnswerColumnWords, AnswerState, AssistantReply, AssistantReplyResponse,

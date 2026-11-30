@@ -102,6 +102,9 @@ pub struct State {
     pub zones: Vec<sokkel_egui::PictureZone>,
     pub zone: Option<String>,
     pub zone_draw: Option<sokkel_egui::ZoneKind>,
+    /// Where the camera control's camera stands, and what it was last told.
+    pub camera_preset: String,
+    pub camera_said: String,
 }
 
 impl Default for State {
@@ -173,6 +176,8 @@ impl Default for State {
             zones: video::street_zones(),
             zone: Some("quay".into()),
             zone_draw: None,
+            camera_preset: "gate".into(),
+            camera_said: "Standing".into(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -856,6 +861,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Picture zones",
         doc: "The parts of a camera's picture a finder watches, after sokkel-ui's PictureZones: regions as tinted shapes and tripwires as lines, each in its tone with its name, which a viewer picks, reshapes by their corners, or draws anew point by point.",
         show: video::picture_zones,
+    },
+    Story {
+        path: "Patterns/Camera control",
+        doc: "The controls of a camera that turns and zooms, after sokkel-ui's CameraControl: a pad of eight directions held while pressed around home, a zoom in and out, and the places the camera keeps; the pad takes the arrow keys while it has the focus.",
+        show: video::camera_control,
     },
     Story {
         path: "Patterns/Check list",
