@@ -98,6 +98,10 @@ pub struct State {
     pub timeline_time: f64,
     /// The sighting the gallery's story has picked.
     pub sighting: Option<String>,
+    /// The zones the picture zones story edits, the one picked, and the kind being drawn.
+    pub zones: Vec<sokkel_egui::PictureZone>,
+    pub zone: Option<String>,
+    pub zone_draw: Option<sokkel_egui::ZoneKind>,
 }
 
 impl Default for State {
@@ -166,6 +170,9 @@ impl Default for State {
             camera: Some("harbor-gate".into()),
             timeline_time: 4.0,
             sighting: Some("p-23@4".into()),
+            zones: video::street_zones(),
+            zone: Some("quay".into()),
+            zone_draw: None,
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -844,6 +851,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Detection gallery",
         doc: "Each time something was seen, after sokkel-ui's DetectionGallery: a tile cropped from its frame around what was found, with how sure the finder was, what it is, where and when; an alert ringed in critical, and a press that picks a sighting.",
         show: video::detection_gallery,
+    },
+    Story {
+        path: "Patterns/Picture zones",
+        doc: "The parts of a camera's picture a finder watches, after sokkel-ui's PictureZones: regions as tinted shapes and tripwires as lines, each in its tone with its name, which a viewer picks, reshapes by their corners, or draws anew point by point.",
+        show: video::picture_zones,
     },
     Story {
         path: "Patterns/Check list",

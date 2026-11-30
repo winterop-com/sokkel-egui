@@ -4,8 +4,9 @@
 
 use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Camera, CameraState, CameraWall, Detection, DetectionGallery, DetectionLook, DetectionOverlay, DetectionSample,
-    DetectionTimeline, Sighting, TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, tokens,
+    Button, ButtonSize, ButtonVariant, Camera, CameraState, CameraWall, Detection, DetectionGallery, DetectionLook,
+    DetectionOverlay, DetectionSample, DetectionTimeline, PictureZone, PictureZones, Sighting, TextRole, TimelineSpan,
+    TrackAffiliation, VideoFollow, VideoPlayer, ZoneKind, ZoneTone, tokens,
 };
 
 use super::{State, section};
@@ -383,5 +384,93 @@ pub fn detection_gallery(state: &mut State, ui: &mut Ui) {
         })
     {
         state.sighting = Some(id);
+    }
+}
+
+/// A road, a gate line and a quay over the street.
+pub fn street_zones() -> Vec<PictureZone> {
+    vec![
+        PictureZone::new(
+            "road",
+            "Road",
+            ZoneKind::Region,
+            vec![[0.0, 0.63], [1.0, 0.63], [1.0, 0.85], [0.0, 0.85]],
+        )
+        .tone(ZoneTone::Warning),
+        PictureZone::new("gate", "Gate line", ZoneKind::Line, vec![[0.5, 0.3], [0.5, 0.75]]).tone(ZoneTone::Critical),
+        PictureZone::new(
+            "quay",
+            "Quay",
+            ZoneKind::Region,
+            vec![[0.68, 0.38], [0.9, 0.4], [0.92, 0.6], [0.7, 0.62]],
+        ),
+    ]
+}
+
+pub fn picture_zones(state: &mut State, ui: &mut Ui) {
+    let width = ui.available_width().min(480.0);
+    section(
+        ui,
+        "A road, a gate line and a quay over the street, with the finder's boxes, four seconds in",
+    );
+    let zones = street_zones();
+    let detections = street_detections();
+    ui.allocate_ui(vec2(width, width * 9.0 / 16.0), |ui| {
+        ui.set_width(width);
+        let layer = PictureZones::new("zones-shown", &zones);
+        let overlay = DetectionOverlay::new("zones-overlay", &detections).time(4.0);
+        let street = street(4.0);
+        let _ = VideoPlayer::new("zones-player")
+            .picture(move |painter, rect| {
+                street(painter, rect);
+                layer.paint(painter, rect);
+                overlay.paint(painter, rect);
+            })
+            .title("Street")
+            .position(4.0, 12.0)
+            .playing(true)
+            .show(ui);
+    });
+
+    section(
+        ui,
+        "The quay picked, its corners handles; New region and New line draw one anew",
+    );
+    ui.horizontal(|ui| {
+        for (kind, said) in [(ZoneKind::Region, "New region"), (ZoneKind::Line, "New line")] {
+            let pressed = ui
+                .add(Button::new(said).variant(ButtonVariant::Outline).size(ButtonSize::Sm))
+                .clicked();
+            if pressed {
+                state.zone_draw = Some(kind);
+            }
+        }
+    });
+    let (picture, _) = ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), Sense::hover());
+    street(4.0)(ui.painter(), picture);
+    let shown = PictureZones::new("zones-editing", &state.zones)
+        .selected(state.zone.as_deref())
+        .selectable(true)
+        .editable(true)
+        .draw(state.zone_draw)
+        .show(ui, picture);
+    if let Some(select) = shown.select {
+        state.zone = select;
+    }
+    if let Some(changed) = shown.changed {
+        state.zones = changed;
+    }
+    if let Some(points) = shown.drawn {
+        let place = state.zones.len() + 1;
+        let id = format!("zone-{place}");
+        let kind = state.zone_draw.unwrap_or_default();
+        state
+            .zones
+            .push(PictureZone::new(id.clone(), format!("Zone {place}"), kind, points));
+        state.zone = Some(id);
+        state.zone_draw = None;
+    }
+    if shown.cancelled {
+        state.zone_draw = None;
     }
 }

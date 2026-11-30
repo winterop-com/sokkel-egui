@@ -61,6 +61,7 @@ mod pane_header;
 mod panel_menu;
 mod panes;
 mod person;
+mod picture_zones;
 mod problem;
 mod progress;
 mod prompt;
@@ -220,6 +221,9 @@ pub use panes::{
     panel_section, panel_section_actions,
 };
 pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAvatar, initials, kind_of};
+pub use picture_zones::{
+    PicturePoint, PictureZone, PictureZones, PictureZonesResponse, PictureZonesWords, ZoneKind, ZoneTone,
+};
 pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
