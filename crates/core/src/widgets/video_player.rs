@@ -24,6 +24,8 @@ pub struct VideoPlayerWords {
     pub volume: String,
     pub seek: String,
     pub speed: String,
+    /// Said where the position would be, on a live feed.
+    pub live: String,
     /// The quality menu's name.
     pub quality: String,
     pub captions: String,
@@ -46,6 +48,7 @@ impl Default for VideoPlayerWords {
             volume: "Volume".into(),
             seek: "Seek".into(),
             speed: "Playback speed".into(),
+            live: "Live".into(),
             quality: "Quality".into(),
             captions: "Captions".into(),
             captions_off: "Off".into(),
@@ -127,6 +130,7 @@ pub fn view_rect(room: Rect, picture: Rect, region: PictureRegion) -> Rect {
 
 type Paint<'a> = Box<dyn Fn(&Painter, Rect) + 'a>;
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+type Layer<'a> = Box<dyn FnOnce(&mut Ui, Rect) + 'a>;
 
 /// How long a skip of the back and forward buttons is, in seconds.
 pub const VIDEO_SKIP: f64 = 10.0;
@@ -144,6 +148,7 @@ pub const VIDEO_SKIP: f64 = 10.0;
 pub struct VideoPlayer<'a> {
     id_salt: egui::Id,
     picture: Option<Paint<'a>>,
+    layer: Option<Layer<'a>>,
     title: Option<String>,
     time: f64,
     duration: f64,
@@ -163,6 +168,7 @@ pub struct VideoPlayer<'a> {
     cover: Option<Part<'a>>,
     overlay: Option<Part<'a>>,
     view: Option<PictureRegion>,
+    live: bool,
     picture_in_picture: Option<bool>,
     fullscreen: bool,
     height: Option<f32>,
@@ -174,6 +180,7 @@ impl<'a> VideoPlayer<'a> {
         Self {
             id_salt: egui::Id::unique(id_salt),
             picture: None,
+            layer: None,
             title: None,
             time: 0.0,
             duration: 0.0,
@@ -193,6 +200,7 @@ impl<'a> VideoPlayer<'a> {
             cover: None,
             overlay: None,
             view: None,
+            live: false,
             picture_in_picture: None,
             fullscreen: false,
             height: None,
@@ -203,6 +211,16 @@ impl<'a> VideoPlayer<'a> {
     /// Paints the picture into the frame: the poster before it starts, the frame at the time after.
     pub fn picture(mut self, paint: impl Fn(&Painter, Rect) + 'a) -> Self {
         self.picture = Some(Box::new(paint));
+        self
+    }
+
+    /// What the app lays on the picture that takes presses, as the web's `picture` holds
+    /// `DetectionOverlay` and `PictureZones`: called with a `Ui` over the player and the rect the
+    /// picture is drawn in (under any view), over the picture's own press and under the controls.
+    /// Only what it makes pressable takes the pointer, so a press elsewhere on the picture still
+    /// plays or pauses.
+    pub fn layer(mut self, layer: impl FnOnce(&mut Ui, Rect) + 'a) -> Self {
+        self.layer = Some(Box::new(layer));
         self
     }
 
@@ -285,6 +303,14 @@ impl<'a> VideoPlayer<'a> {
         self
     }
 
+    /// A live feed, such as a camera's, which has no length to seek along, as the web's `live`:
+    /// the controls say Live where the position would be and leave out the skips, play and the
+    /// speed; once it has started they stay up, and a press on the picture no longer pauses it.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
     /// Offers picture in picture, on or off.
     pub fn picture_in_picture(mut self, on: bool) -> Self {
         self.picture_in_picture = Some(on);
@@ -339,22 +365,31 @@ impl<'a> VideoPlayer<'a> {
             let fit = (rect.width() / 16.0).min(rect.height() / 9.0);
             Rect::from_center_size(rect.center(), vec2(fit * 16.0, fit * 9.0))
         };
+        let drawn = self.viewed(ui, id, rect, frame);
         if let Some(paint) = &self.picture {
             let inner = painter.with_clip_rect(frame.intersect(rect));
-            let drawn = self.viewed(ui, id, rect, frame);
             paint(&inner, drawn);
+        }
+        if let Some(layer) = self.layer.take() {
+            let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
+            child.set_clip_rect(frame.intersect(rect).intersect(ui.clip_rect()));
+            layer(&mut child, drawn);
         }
 
         let covered = cover.is_some();
         let pointed = ui.rect_contains_pointer(rect);
         let menu_open = ui.data(|d| d.get_temp::<bool>(id.with("menu"))).unwrap_or(false);
-        let shown = !covered && (!self.playing || pointed || menu_open);
+        // a live feed keeps its controls up once it runs, as a camera's view keeps its name and
+        // Live in sight
+        let watched = self.live && self.started;
+        let shown = !covered && (watched || !self.playing || pointed || menu_open);
 
-        // a press on the picture plays or pauses, two fill the screen
+        // a press on the picture plays or pauses, two fill the screen; a live feed, once it runs,
+        // is watched, not paused
         if !covered {
             if response.double_clicked() {
                 out.fullscreen = Some(!self.fullscreen);
-            } else if response.clicked() {
+            } else if response.clicked() && !watched {
                 out.playing = Some(!self.playing);
             }
         }
@@ -497,8 +532,10 @@ impl<'a> VideoPlayer<'a> {
             pos2(row.left() + 4.0, row.top() - 24.0),
             pos2(row.right() - 4.0, row.top() - 4.0),
         );
-        // the fade: terminal at 90% at the foot, 55% halfway, nothing 40 over the position
-        let fade = Rect::from_min_max(pos2(rect.left(), line.top() - 40.0), rect.max);
+        // the fade: terminal at 90% at the foot, 55% halfway, nothing 40 over the position (over
+        // the row on a live feed, which has none)
+        let above = if self.live { row.top() } else { line.top() };
+        let fade = Rect::from_min_max(pos2(rect.left(), above - 40.0), rect.max);
         let painter = ui.painter_at(rect);
         let mut mesh = Mesh::default();
         let stops = [
@@ -524,19 +561,21 @@ impl<'a> VideoPlayer<'a> {
         painter.add(Shape::mesh(mesh));
 
         // the position
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(line)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        let position = Position::new(id.with("position"), self.time, self.duration, &self.words.seek)
-            .tone(MediaTone::Overlay)
-            .height(line.height())
-            .show(&mut child);
-        if let Some(at) = position.seek {
-            out.seek = Some(at);
+        if !self.live {
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(line)
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            let position = Position::new(id.with("position"), self.time, self.duration, &self.words.seek)
+                .tone(MediaTone::Overlay)
+                .height(line.height())
+                .show(&mut child);
+            if let Some(at) = position.seek {
+                out.seek = Some(at);
+            }
+            out.scrub = position.scrub;
         }
-        out.scrub = position.scrub;
 
         let play_words = PlayWords {
             play: self.words.play.clone(),
@@ -553,30 +592,48 @@ impl<'a> VideoPlayer<'a> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         child.spacing_mut().item_spacing.x = gap;
-        if child
-            .add(TransportButton::new(Icon::RotateCcw, &self.words.back).tone(MediaTone::Overlay))
-            .clicked()
-        {
-            out.seek = Some((self.time - VIDEO_SKIP).max(0.0));
-        }
-        if child
-            .add(PlayButton::new(self.playing).tone(MediaTone::Overlay).words(play_words))
-            .clicked()
-        {
-            out.playing = Some(!self.playing);
-        }
-        if child
-            .add(TransportButton::new(Icon::RotateCw, &self.words.forward).tone(MediaTone::Overlay))
-            .clicked()
-        {
-            out.seek = Some((self.time + VIDEO_SKIP).min(self.duration));
+        if !self.live {
+            if child
+                .add(TransportButton::new(Icon::RotateCcw, &self.words.back).tone(MediaTone::Overlay))
+                .clicked()
+            {
+                out.seek = Some((self.time - VIDEO_SKIP).max(0.0));
+            }
+            if child
+                .add(PlayButton::new(self.playing).tone(MediaTone::Overlay).words(play_words))
+                .clicked()
+            {
+                out.playing = Some(!self.playing);
+            }
+            if child
+                .add(TransportButton::new(Icon::RotateCw, &self.words.forward).tone(MediaTone::Overlay))
+                .clicked()
+            {
+                out.seek = Some((self.time + VIDEO_SKIP).min(self.duration));
+            }
         }
 
-        // the start: the title, 6 in, cut short before the middle
+        // the start: Live on a live feed, 6 in either side, and the title, 6 in, cut short before
+        // the middle
+        let mut start = row.left();
+        if self.live {
+            let mark = egui::WidgetText::from(TextRole::Badge.rich(&t, &self.words.live)).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                TextRole::Badge.font(&t),
+            );
+            let width = 8.0 + 6.0 + mark.size().x;
+            let at = Rect::from_min_size(pos2(start + 6.0, row.center().y - 10.0), vec2(width, 20.0));
+            let mut child = ui.new_child(UiBuilder::new().max_rect(at));
+            child.visuals_mut().override_text_color = Some(t.color("terminal-foreground"));
+            child.add(super::LiveMark::new(&self.words.live));
+            start = at.right() + 6.0;
+        }
         if let Some(title) = &self.title
             && wide
         {
-            let room = (middle.left() - 8.0 - row.left() - 12.0).max(0.0);
+            let room = (middle.left() - 8.0 - start - 12.0).max(0.0);
             let galley = egui::WidgetText::from(TextRole::Action.rich(&t, title)).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Truncate),
@@ -584,7 +641,7 @@ impl<'a> VideoPlayer<'a> {
                 TextRole::Action.font(&t),
             );
             painter.galley(
-                pos2(row.left() + 6.0, row.center().y - galley.size().y / 2.0),
+                pos2(start + 6.0, row.center().y - galley.size().y / 2.0),
                 galley,
                 t.color("terminal-foreground"),
             );
@@ -680,6 +737,7 @@ impl<'a> VideoPlayer<'a> {
             menu_open |= egui::Popup::is_id_open(ui.ctx(), hit.id.with("menu"));
         }
         if wide
+            && !self.live
             && self.rates.len() > 1
             && let Some(rate) = RateMenu::new(self.rate, &self.words.speed)
                 .rates(self.rates)

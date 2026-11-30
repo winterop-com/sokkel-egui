@@ -3,7 +3,7 @@
 //! and the region and the view's rect stay inside the picture.
 
 use egui::accesskit::Role;
-use egui::{Rect, pos2, vec2};
+use egui::{Event, PointerButton, Rect, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use sokkel_egui::{
     Appearance, Detection, DetectionOverlay, DetectionSample, PictureRegion, TrackAffiliation, VideoFollow,
@@ -144,4 +144,70 @@ fn the_region_stays_inside_and_never_closer_than_a_fifth() {
         },
     );
     assert_eq!(whole, room);
+}
+
+#[derive(Default)]
+struct Picking {
+    selected: Option<String>,
+    playing: bool,
+}
+
+/// The app's layer on the picture: a press on a box picks it, and one elsewhere on the picture
+/// still plays or pauses.
+#[test]
+fn a_box_on_the_players_layer_takes_its_press() {
+    let appearance = Appearance::default();
+    let detections = vec![walker()];
+    let mut harness = Harness::builder().with_size([528.0, 318.0]).build_ui_state(
+        move |ui, state: &mut Picking| {
+            install(ui.ctx(), &appearance);
+            egui::Frame::NONE.inner_margin(24).show(ui, |ui| {
+                ui.set_width(480.0);
+                let selected = state.selected.clone();
+                let mut picked = None;
+                let shown = VideoPlayer::new("player")
+                    .title("Street")
+                    .position(4.0, 12.0)
+                    .playing(state.playing)
+                    .started(true)
+                    .layer(|ui, picture| {
+                        picked = DetectionOverlay::new("overlay", &detections)
+                            .time(4.0)
+                            .selectable(true)
+                            .selected(selected.as_deref())
+                            .show(ui, picture)
+                            .select;
+                    })
+                    .show(ui);
+                if let Some(picked) = picked {
+                    state.selected = picked;
+                }
+                if let Some(playing) = shown.playing {
+                    state.playing = playing;
+                }
+            });
+        },
+        Picking::default(),
+    );
+    harness.run_steps(2);
+    harness.get_by_label("person p-23").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected.as_deref(), Some("p-23"));
+    assert!(!harness.state().playing, "the box's press is not the picture's");
+    let street = harness.get_by_role_and_label(Role::Button, "Street").rect();
+    let beside = pos2(street.left() + 40.0, street.top() + 40.0);
+    harness.event(Event::PointerMoved(beside));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: beside,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        harness.step();
+    }
+    harness.run_steps(2);
+    assert!(harness.state().playing, "a press beside the boxes plays");
+    assert_eq!(harness.state().selected.as_deref(), Some("p-23"));
 }

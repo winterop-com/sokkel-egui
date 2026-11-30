@@ -717,6 +717,11 @@ pub const STORIES: &[Story] = &[
         show: watching::video_player,
     },
     Story {
+        path: "Media/Live video",
+        doc: "A live feed in the player, such as a camera's: no length to seek along, so the controls say Live beside its name in the position's place and leave out the skips, play and the speed; once it runs they stay up, and a press on its picture does not pause it.",
+        show: watching::live_video,
+    },
+    Story {
         path: "Media/Up next",
         doc: "What plays next, over the dimmed picture as a video ends: its artwork, its title and channel, the countdown to playing it by itself, Play now and Cancel.",
         show: watching::up_next,

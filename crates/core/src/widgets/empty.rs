@@ -59,21 +59,22 @@ impl Empty {
         let rich = TextRole::Label.rich(&t, &self.title).extra_letter_spacing(-size / 40.0);
         let title =
             WidgetText::from(rich).into_galley(ui, Some(TextWrapMode::Wrap), MOST.min(width), TextRole::Label.font(&t));
-        centered(ui, title, center, t.color("foreground"));
+        centered(ui, title, center, t.color("foreground"), &self.title);
         if let Some(description) = &self.description {
             ui.add_space(8.0 + 3.0);
             let rich = TextRole::Body.rich(&t, description).line_height(Some(24.0));
             let galley = balanced(ui, rich, MOST.min(width), TextRole::Body.font(&t));
-            centered(ui, galley, center, t.color("muted-foreground"));
+            centered(ui, galley, center, t.color("muted-foreground"), description);
         }
         ui.add_space(15.0);
         ui.vertical_centered(|ui| actions(ui)).inner
     }
 }
 
-/// A galley laid on a line of its own, centered on `center`.
-fn centered(ui: &mut Ui, galley: Arc<Galley>, center: f32, ink: egui::Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
+/// A galley laid on a line of its own, centered on `center`, read aloud as its words.
+fn centered(ui: &mut Ui, galley: Arc<Galley>, center: f32, ink: egui::Color32, said: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
     ui.painter()
         .galley(pos2(center - galley.size().x / 2.0, rect.top()), galley, ink);
 }

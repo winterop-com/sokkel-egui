@@ -5,8 +5,8 @@
 use eframe::egui::{self, Id, Sense, Ui, vec2};
 use sokkel_egui::captions::CAPTION_STYLE;
 use sokkel_egui::{
-    CommentComposer, CommentThread, Icon, MenuItem, MetaLine, Rail, RailEntry, RailGroup, Reaction, ShowMore, TextRole,
-    ThreadComment, VideoPlayer, VideoQuality, tokens,
+    CommentComposer, CommentThread, Icon, MediaTone, MenuItem, MetaLine, Rail, RailEntry, RailGroup, Reaction,
+    ShowMore, TextRole, ThreadComment, TransportButton, TransportSize, VideoPlayer, VideoQuality, tokens,
 };
 use sokkel_egui_media::{
     Artwork, ChannelRow, MediaAction, MediaActions, MediaRating, UpNext, VideoStats, VideoStatsOverlay, VideoStatsTone,
@@ -74,6 +74,32 @@ pub fn video_player(_: &mut State, ui: &mut Ui) {
             .qualities(&offered, "720")
             .tracks(&tracks, Some(0))
             .cue(Some("The rain comes in off the sea at dusk.".into()), CAPTION_STYLE)
+            .show(ui);
+    });
+}
+
+pub fn live_video(_: &mut State, ui: &mut Ui) {
+    let width = 640.0_f32.min(ui.available_width());
+    section(
+        ui,
+        "Running: Live beside its name in the position's place, no skips, play or speed, the controls kept up, the app's Stop recording among them",
+    );
+    ui.allocate_ui(vec2(width, width * 9.0 / 16.0), |ui| {
+        ui.set_width(width);
+        let _ = VideoPlayer::new("story-player-live")
+            .picture(picture("harbor"))
+            .title("Harbor gate")
+            .live(true)
+            .playing(true)
+            .started(true)
+            .volume(1.0, true)
+            .actions(|ui| {
+                ui.add(
+                    TransportButton::new(Icon::Square, "Stop recording")
+                        .tone(MediaTone::Overlay)
+                        .size(TransportSize::Md),
+                );
+            })
             .show(ui);
     });
 }

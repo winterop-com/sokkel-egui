@@ -389,6 +389,7 @@ impl Widget for LiveMark {
         );
         let width = 8.0 + 6.0 + galley.size().x;
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(width), height), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &self.label));
         let left = rect.center().x - width / 2.0;
         ui.painter()
             .circle_filled(pos2(left + 4.0, rect.center().y), 4.0, t.color("destructive"));
