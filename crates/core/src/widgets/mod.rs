@@ -30,6 +30,7 @@ mod document_tabs;
 mod dot;
 mod download_button;
 mod edit_preview;
+mod emoji_picker;
 mod empty;
 mod fields;
 mod file_preview;
@@ -167,6 +168,7 @@ pub use download_button::{
     download_share, format_percent,
 };
 pub use edit_preview::{EditPreview, EditPreviewView};
+pub use emoji_picker::{EmojiPicker, EmojiPickerResponse, EmojiPickerWords};
 pub use empty::Empty;
 pub(crate) use fields::search_field;
 pub use fields::{

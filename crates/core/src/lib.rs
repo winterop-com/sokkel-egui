@@ -15,6 +15,7 @@ pub mod captions;
 mod day;
 pub mod detections;
 mod download;
+pub mod emoji;
 pub mod icons;
 pub mod numbers;
 pub mod periods;

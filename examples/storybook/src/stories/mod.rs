@@ -23,6 +23,7 @@ mod page;
 mod parts;
 mod players;
 mod primitives;
+mod reactions;
 mod runner;
 pub mod settings;
 mod spec;
@@ -105,6 +106,8 @@ pub struct State {
     /// Where the camera control's camera stands, and what it was last told.
     pub camera_preset: String,
     pub camera_said: String,
+    /// The emoji the picker's story picked last, with its name.
+    pub emoji_picked: Option<String>,
 }
 
 impl Default for State {
@@ -178,6 +181,7 @@ impl Default for State {
             zone_draw: None,
             camera_preset: "gate".into(),
             camera_said: "Standing".into(),
+            emoji_picked: None,
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -831,6 +835,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Tour",
         doc: "A guided tour of a page, after sokkel-ui's Tour: one step at a time, each a card beside the part of the page it is about, that part cut out of the dimmed page and outlined; a step with no target stands in the middle, and Skip tour, Escape and Done end it.",
         show: page::tour,
+    },
+    Story {
+        path: "Patterns/Emoji picker",
+        doc: "The full list of emoji to pick one from, after sokkel-ui's EmojiPicker: a search over names and keywords, the grid grouped by kind with Recent first, and a tab per group along the foot. egui shapes no emoji sequences, so it offers no skin tones or country flags.",
+        show: reactions::emoji_picker,
     },
     Story {
         path: "Patterns/Detection overlay",

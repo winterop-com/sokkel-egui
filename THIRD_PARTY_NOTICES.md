@@ -8,6 +8,12 @@
 - Noto Emoji (monochrome), Copyright 2013 Google LLC, under the SIL Open Font License 1.1, and the
   emoji icon font (MIT), through egui's `monochrome_emoji_fonts` (`epaint_default_fonts`): the
   emoji a reaction is drawn with, behind the text faces.
+- The emoji list the emoji picker carries (`crates/core/data/emoji-en.json`, as sokkel-ui carries
+  it) is the English names, keywords, groups and skin tones of `emojibase-data` (version 18.0.0),
+  trimmed by sokkel-ui's `scripts/emoji-data.ts`: Copyright (c) 2017-2019 Miles Johnson, under the
+  MIT license. The data is derived from the Unicode emoji data files and the Unicode CLDR
+  annotations, Copyright (c) 1991-2026 Unicode, Inc., under the Unicode License v3
+  (https://www.unicode.org/license.txt).
 - Lucide icons, through the `lucide-icons` crate and the icon font it ships (MIT and ISC,
   Copyright Lucide Contributors and Cole Bemis), the same set sokkel-ui draws with lucide-react.
 - The basemap previews in `crates/maps/assets/previews/`, as sokkel-ui-maps ships them: the light
