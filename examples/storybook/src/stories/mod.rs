@@ -90,6 +90,8 @@ pub struct State {
     pub tour: (bool, usize),
     /// The detection the overlay's story has selected.
     pub detection: Option<String>,
+    /// The video follow story's players that still follow their walker.
+    pub following: Vec<&'static str>,
 }
 
 impl Default for State {
@@ -154,6 +156,7 @@ impl Default for State {
             notices: parts::story_notices(),
             tour: (true, 1),
             detection: Some("p-23".into()),
+            following: vec!["following", "lost"],
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -812,6 +815,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Detection overlay",
         doc: "What a finder sees in a video, drawn over the picture, after sokkel-ui's DetectionOverlay: each detection's box at the moment shown, with what it is and how sure the finder was, in its affiliation's track color; as a box, its corners or a dot; a selected one heavier on a wash with the rest stepped back, each trailing its path, and a press picking another.",
         show: video::detection_overlay,
+    },
+    Story {
+        path: "Patterns/Video follow",
+        doc: "Keeps a video's view on one detection, after sokkel-ui's VideoFollow: the player comes in on the part of the picture around it and moves with it, and a banner in its corner says what is followed, or that the finder has lost it, the view held where it was last seen, with a button that lets it go.",
+        show: video::video_follow,
     },
     Story {
         path: "Patterns/Check list",

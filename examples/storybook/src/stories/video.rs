@@ -4,7 +4,8 @@
 
 use eframe::egui::{Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole, TrackAffiliation, VideoPlayer, tokens,
+    Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole, TrackAffiliation, VideoFollow, VideoPlayer,
+    tokens,
 };
 
 use super::{State, section};
@@ -77,11 +78,7 @@ pub fn street(time: f64) -> impl Fn(&Painter, Rect) {
         for walker in [walker_a(time), walker_b(time)] {
             painter.rect_filled(place(walker), 6.0 * scale, t.color("terminal-muted"));
         }
-        painter.rect_filled(
-            place(vehicle(time)),
-            8.0 * scale,
-            t.color("terminal-foreground").gamma_multiply(0.7),
-        );
+        painter.rect_filled(place(vehicle(time)), 8.0 * scale, t.color("terminal-foreground"));
     }
 }
 
@@ -135,5 +132,51 @@ pub fn detection_overlay(state: &mut State, ui: &mut Ui) {
         .show(ui, picture);
     if let Some(select) = shown.select {
         state.detection = select;
+    }
+}
+
+pub fn video_follow(state: &mut State, ui: &mut Ui) {
+    let detections = street_detections();
+    let width = ui.available_width().min(480.0);
+    for (time, caption, key) in [
+        (
+            4.0,
+            "Following the second walker, four seconds in: the view comes in around it",
+            "following",
+        ),
+        (
+            5.25,
+            "Lost behind the vehicle, followed from here on: the whole street until it is found",
+            "lost",
+        ),
+    ] {
+        section(ui, caption);
+        let follow = VideoFollow::new(("follow", key), &detections[1]).time(time);
+        let following = state.following.contains(&key);
+        let view = if following { follow.view(ui.ctx()) } else { None };
+        let overlay = DetectionOverlay::new(("follow-overlay", key), &detections)
+            .time(time)
+            .selected(Some("p-23"));
+        let street = street(time);
+        let mut released = false;
+        ui.allocate_ui(vec2(width, width * 9.0 / 16.0), |ui| {
+            ui.set_width(width);
+            let mut player = VideoPlayer::new(("follow-player", key))
+                .picture(move |painter, rect| {
+                    street(painter, rect);
+                    overlay.paint(painter, rect);
+                })
+                .title("Street")
+                .position(time, 12.0)
+                .playing(true)
+                .view(view);
+            if following {
+                player = player.overlay(|ui| released = follow.show(ui));
+            }
+            let _ = player.show(ui);
+        });
+        if released {
+            state.following.retain(|held| *held != key);
+        }
     }
 }

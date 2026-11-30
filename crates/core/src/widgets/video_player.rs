@@ -89,6 +89,42 @@ pub struct VideoPlayerResponse {
     pub fullscreen: Option<bool>,
 }
 
+/// A part of a picture in shares of its size from its top left corner: `x` and `w` of its width,
+/// `y` and `h` of its height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PictureRegion {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Where a picture drawn at `picture` in `room` is drawn to fill the room with `region` of it, as
+/// sokkel-ui's `viewTransform` moves it: scaled up (never down) about its top left corner and moved
+/// so the region's middle is the room's middle, held so the picture leaves bare no edge of the room
+/// it covered, and centered on an axis it does not fill.
+pub fn view_rect(room: Rect, picture: Rect, region: PictureRegion) -> Rect {
+    if picture.width() <= 0.0 || picture.height() <= 0.0 || region.w <= 0.0 || region.h <= 0.0 {
+        return picture;
+    }
+    let scale = (room.width() / (region.w * picture.width()))
+        .min(room.height() / (region.h * picture.height()))
+        .max(1.0);
+    // each axis in the room's own coordinates, as the transform reads them
+    let axis = |size: f32, start: f32, length: f32, at: f32, extent: f32| {
+        let wanted = size / 2.0 - scale * (start + (at + extent / 2.0) * length);
+        if scale * length <= size {
+            (size - scale * length) / 2.0 - scale * start
+        } else {
+            wanted.max(size - scale * (start + length)).min(-scale * start)
+        }
+    };
+    let start = picture.min - room.min;
+    let x = axis(room.width(), start.x, picture.width(), region.x, region.w);
+    let y = axis(room.height(), start.y, picture.height(), region.y, region.h);
+    Rect::from_min_size(room.min + vec2(x, y) + start * scale, picture.size() * scale)
+}
+
 type Paint<'a> = Box<dyn Fn(&Painter, Rect) + 'a>;
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
@@ -126,6 +162,7 @@ pub struct VideoPlayer<'a> {
     actions: Option<Part<'a>>,
     cover: Option<Part<'a>>,
     overlay: Option<Part<'a>>,
+    view: Option<PictureRegion>,
     picture_in_picture: Option<bool>,
     fullscreen: bool,
     height: Option<f32>,
@@ -155,6 +192,7 @@ impl<'a> VideoPlayer<'a> {
             actions: None,
             cover: None,
             overlay: None,
+            view: None,
             picture_in_picture: None,
             fullscreen: false,
             height: None,
@@ -253,6 +291,14 @@ impl<'a> VideoPlayer<'a> {
         self
     }
 
+    /// Comes in on a part of the picture, as `VideoFollow` keeps it on a detection: the picture,
+    /// and all `picture` paints on it, scaled about its corner so the region fills the player
+    /// (`view_rect`), each step eased over `motion-base`. `None` shows the whole picture again.
+    pub fn view(mut self, region: Option<PictureRegion>) -> Self {
+        self.view = region;
+        self
+    }
+
     /// Filling the screen: no corners, as tall as it is given.
     pub fn fullscreen(mut self, fullscreen: bool) -> Self {
         self.fullscreen = fullscreen;
@@ -295,7 +341,8 @@ impl<'a> VideoPlayer<'a> {
         };
         if let Some(paint) = &self.picture {
             let inner = painter.with_clip_rect(frame.intersect(rect));
-            paint(&inner, frame);
+            let drawn = self.viewed(ui, id, rect, frame);
+            paint(&inner, drawn);
         }
 
         let covered = cover.is_some();
@@ -414,6 +461,25 @@ impl<'a> VideoPlayer<'a> {
         cut_corners(&ui.painter_at(rect), rect, radius, t.color("background"));
         out.response = Some(response);
         out
+    }
+
+    /// Where the picture is drawn under the view, eased toward it: its scale and its corner, each
+    /// moving over `motion-base` (at once with motion off).
+    fn viewed(&self, ui: &Ui, id: egui::Id, rect: Rect, frame: Rect) -> Rect {
+        let to = self.view.map_or(frame, |region| view_rect(rect, frame, region));
+        let t = tokens(ui.ctx());
+        let seconds = if ui.style().animation_time > 0.0 {
+            t.duration("motion-base").unwrap_or(200.0) / 1000.0
+        } else {
+            0.0
+        };
+        let ctx = ui.ctx();
+        // the corner as an offset from the frame's and the scale, so a player that moves on the
+        // page carries its view with it
+        let scale = ctx.animate_value_with_time(id.with("view-scale"), to.width() / frame.width(), seconds);
+        let x = ctx.animate_value_with_time(id.with("view-x"), to.left() - frame.left(), seconds);
+        let y = ctx.animate_value_with_time(id.with("view-y"), to.top() - frame.top(), seconds);
+        Rect::from_min_size(frame.min + vec2(x, y), frame.size() * scale)
     }
 
     /// The controls along the foot: the fade, the position, and the row of buttons.
@@ -686,7 +752,7 @@ fn ghost_icon(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
 
 /// Covers a frame's square corners outside its rounded ones with the page's ground, so a picture
 /// painted to the square reads rounded.
-fn cut_corners(painter: &Painter, rect: Rect, radius: CornerRadius, ground: Color32) {
+pub(crate) fn cut_corners(painter: &Painter, rect: Rect, radius: CornerRadius, ground: Color32) {
     let r = f32::from(radius.nw);
     if r <= 0.0 {
         return;
