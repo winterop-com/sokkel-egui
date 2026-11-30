@@ -94,6 +94,8 @@ pub struct State {
     pub following: Vec<&'static str>,
     /// The camera the wall's story has taken large.
     pub camera: Option<String>,
+    /// Where the detection timeline's player is, in seconds.
+    pub timeline_time: f64,
 }
 
 impl Default for State {
@@ -160,6 +162,7 @@ impl Default for State {
             detection: Some("p-23".into()),
             following: vec!["following", "lost"],
             camera: Some("harbor-gate".into()),
+            timeline_time: 4.0,
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -828,6 +831,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Camera wall",
         doc: "Cameras side by side, as a watch room shows them, after sokkel-ui's CameraWall: each feed in a tile of the video's shape with its name, its state, how many things the finder sees in it and a critical ring on one that calls for a look; the focused camera first and two tiles across, so one feed is watched closely with the rest in view.",
         show: video::camera_wall,
+    },
+    Story {
+        path: "Patterns/Detection timeline",
+        doc: "Where things were seen over a video, after sokkel-ui's DetectionTimeline: the spans that call for a look on a lane of their own, a lane per kind of thing, a playhead at the moment shown and the time along the foot; presses seek the player.",
+        show: video::detection_timeline,
     },
     Story {
         path: "Patterns/Check list",

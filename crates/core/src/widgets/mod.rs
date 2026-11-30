@@ -21,6 +21,7 @@ mod contents;
 mod dashboard;
 mod datetime;
 mod detection_overlay;
+mod detection_timeline;
 mod diff_view;
 mod display;
 mod document_tabs;
@@ -151,6 +152,7 @@ pub use dashboard::{
 };
 pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
 pub use detection_overlay::{DetectionLook, DetectionOverlay, DetectionOverlayResponse, DetectionOverlayWords};
+pub use detection_timeline::{DetectionTimeline, DetectionTimelineWords, TimelineSpan};
 pub use diff_view::{DiffKind, DiffLine, DiffRow, DiffView, DiffViewWords, diff_counts, diff_lines, fold_diff};
 pub use display::{Alert, Badge, BadgeVariant, Banner, BannerTone, Card, Separator, Skeleton, TextLink, Unfoldable};
 pub use document_tabs::{DocumentTab, DocumentTabs, DocumentTabsResponse, DocumentTabsWords};

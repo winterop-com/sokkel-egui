@@ -4,8 +4,8 @@
 
 use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Camera, CameraState, CameraWall, Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole,
-    TrackAffiliation, VideoFollow, VideoPlayer, tokens,
+    Camera, CameraState, CameraWall, Detection, DetectionLook, DetectionOverlay, DetectionSample, DetectionTimeline,
+    TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, tokens,
 };
 
 use super::{State, section};
@@ -266,4 +266,60 @@ pub fn camera_wall(state: &mut State, ui: &mut Ui) {
     if let Some(focus) = shown.focus {
         state.camera = focus;
     }
+}
+
+/// The street's walkers and vehicle as spans, the unknown walker's raised as an alert.
+fn street_spans() -> Vec<TimelineSpan> {
+    let timing = sokkel_egui::detections::DetectionTiming::default();
+    sokkel_egui::detections::detection_spans(&street_detections(), timing)
+        .into_iter()
+        .map(|span| {
+            let alert = span.affiliation == Some(TrackAffiliation::Unknown);
+            TimelineSpan { alert, ..span.into() }
+        })
+        .collect()
+}
+
+pub fn detection_timeline(state: &mut State, ui: &mut Ui) {
+    let spans = street_spans();
+    section(
+        ui,
+        "The street's twelve seconds: the walker lost behind the vehicle shows as two stretches",
+    );
+    let _ = DetectionTimeline::new("timeline-alone", &spans, 12.0)
+        .time(Some(4.0))
+        .show(ui);
+
+    section(
+        ui,
+        "Under the player it drives: press a span to go to its start, or a lane anywhere",
+    );
+    let width = ui.available_width().min(480.0);
+    let time = state.timeline_time;
+    let detections = street_detections();
+    ui.allocate_ui(vec2(width, 0.0), |ui| {
+        ui.set_width(width);
+        ui.vertical(|ui| {
+            let overlay = DetectionOverlay::new("timeline-overlay", &detections).time(time);
+            let street = street(time);
+            let played = VideoPlayer::new("timeline-player")
+                .picture(move |painter, rect| {
+                    street(painter, rect);
+                    overlay.paint(painter, rect);
+                })
+                .title("Street")
+                .position(time, 12.0)
+                .show(ui);
+            if let Some(seconds) = played.seek {
+                state.timeline_time = seconds;
+            }
+            if let Some(seconds) = DetectionTimeline::new("timeline-player", &spans, 12.0)
+                .time(Some(time))
+                .seekable(true)
+                .show(ui)
+            {
+                state.timeline_time = seconds;
+            }
+        });
+    });
 }
