@@ -108,6 +108,9 @@ pub struct State {
     pub camera_said: String,
     /// The emoji the picker's story picked last, with its name.
     pub emoji_picked: Option<String>,
+    /// The reactions the bar's story has given, and what it gave last.
+    pub reactions_given: Vec<String>,
+    pub reaction_said: String,
 }
 
 impl Default for State {
@@ -182,6 +185,8 @@ impl Default for State {
             camera_preset: "gate".into(),
             camera_said: "Standing".into(),
             emoji_picked: None,
+            reactions_given: vec!["\u{2764}\u{FE0F}".into(), "\u{1F389}".into()],
+            reaction_said: "Nothing given yet".into(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -840,6 +845,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Emoji picker",
         doc: "The full list of emoji to pick one from, after sokkel-ui's EmojiPicker: a search over names and keywords, the grid grouped by kind with Recent first, and a tab per group along the foot. egui shapes no emoji sequences, so it offers no skin tones or country flags.",
         show: reactions::emoji_picker,
+    },
+    Story {
+        path: "Patterns/Reaction bar",
+        doc: "The short list of reactions, after sokkel-ui's ReactionBar: round buttons with the emoji large, those given drawn pressed, and a more button at the end that opens the full emoji picker, its choice going the same way; small and unframed in a toolbar.",
+        show: reactions::reaction_bar,
     },
     Story {
         path: "Patterns/Detection overlay",

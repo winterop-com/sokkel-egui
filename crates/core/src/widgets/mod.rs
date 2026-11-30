@@ -68,6 +68,7 @@ mod problem;
 mod progress;
 mod prompt;
 mod rating;
+mod reaction_bar;
 mod run_timeline;
 pub(crate) mod schema_form;
 mod search;
@@ -232,6 +233,7 @@ pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
 pub use rating::{Rating, RatingWords};
+pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
 pub use run_timeline::{
     RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift, timeline_ticks,
 };
