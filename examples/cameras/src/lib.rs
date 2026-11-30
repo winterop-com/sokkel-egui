@@ -4,8 +4,15 @@
 //! (`data`), how times are written (`format`) and what is kept between visits (`settings`).
 //!
 //! `tests/web.rs` holds each against the web's own modules, run under bun.
+//!
+//! The UI over it is being ported in stages: the frame (`app`) and the wall (`wall`) so far, each
+//! camera's picture painted from its scene (`sim::picture`).
 
+pub mod app;
 pub mod data;
 pub mod format;
 pub mod settings;
 pub mod sim;
+pub mod wall;
+
+pub use app::CamerasApp;

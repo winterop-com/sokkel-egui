@@ -106,7 +106,8 @@ impl RailGroup {
 }
 
 /// The rail of an app's places, filling the height it is given: the app's mark and name, then
-/// its groups. Collapsed, it shows the icons alone, each naming its place on hover.
+/// its groups. Collapsed, it shows the icons alone, each naming its place on hover. Each entry is
+/// a target a tour's step can name, as `rail:<id>`.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Rail<'a> {
     name: String,
@@ -525,6 +526,8 @@ impl Widget for Rail<'_> {
                     bounds.center().y
                 };
                 let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
+                // a tour's step can be about any entry, by `rail:<id>`
+                super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
                 // a parent is marked while one of its entries is shown and it is folded (or the
                 // rail collapsed), and set apart, unwashed, while it is open over it
                 let (holding, folded_over) = match nested {
@@ -1839,6 +1842,9 @@ impl<'a> Shell<'a> {
         let foot_strip = Rect::from_min_max(pos2(rail.right(), rect.bottom() - foot), rect.max);
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
+        // the rail's foot cell on the rail's ground, whatever an app puts in it, or none
+        ui.painter()
+            .rect_filled(rail_foot, CornerRadius::ZERO, t.color("sidebar"));
         for (which, area) in [
             (ShellPart::Rail, rail),
             (ShellPart::RailFoot, rail_foot),

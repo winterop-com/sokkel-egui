@@ -19,13 +19,29 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   alerts dropped past 300, a new critical alert told, and reconnecting, recording and taking a
   camera offline. `tests/watch.rs` holds it.
 - Times are written in UTC, the zone the web's tests run in.
+- Stage 2, the pictures (`sim::picture`): each scene painted at any second onto the painter, as the
+  web's `drawPicture` draws it on a canvas, through the shared clips' `Canvas`: the sky, the water
+  with its shore, swell and quay or the ground with its buildings (lit after dark), road and path,
+  the vessels, vehicles and people farthest first, and the grain. `tests/pictures.rs` paints every
+  scene by day and by night, zoomed to a preset and at the panorama's far end.
+- Stage 3, the frame and the wall (`app`, `wall`): the rail, the trail, the bell with the inbox of
+  the 30 latest alerts (a press marks one read, as does Mark all as read), the status line, a new
+  critical alert told in the corner, the tour on a first visit, and the wall: every camera as a
+  live player redrawn a few times a second, the count of what each sees, the one alerting ringed,
+  the gate taken large with the finder's boxes, and narrowed to a place. `tests/screens.rs` draws
+  them. Two fixes went into the core on the way: the rail names each entry as a tour target
+  (`rail:<id>`), and the shell lays the rail's ground under the rail's foot cell whatever an app
+  puts there.
+- What leads to a page not yet ported is left out until that page is, as the examples' rule has it
+  (what cannot work is left out, never stubbed): the rail's other places and its cameras,
+  Settings with the account menu that opens it, the palette, the wall's Open, the tour's step on
+  one camera, an alert's Review, and an alert opened from the inbox going to its moment. An
+  address the port does not know yet leads nowhere.
 
 ## Next
 
-1. The pictures: each scene painted at any second onto the painter, as the web's `drawPicture`
-   draws it on a canvas, and the live feeds a few times a second.
-2. The frame and the wall: the rail, the top bar with the bell and its inbox, the status line, the
-   tour, and the wall of cameras with their counts.
-3. A camera's page: the player with the finder's boxes and the zones over it, the camera control,
-   following a detection, recording, and the panel beside the wall.
-4. The review, the sightings and the alerts; then the zones page and Settings.
+1. A camera's page: the player with the finder's boxes and the zones over it, the camera control,
+   following a detection, recording, and the panel beside it; with it the rail's cameras, the
+   wall's Open and the tour's step on one camera.
+2. The review (and with it Review on an alert), the sightings and the alerts; then the zones page,
+   Settings with the account menu, and the palette.
