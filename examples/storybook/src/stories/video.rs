@@ -4,8 +4,8 @@
 
 use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Camera, CameraState, CameraWall, Detection, DetectionLook, DetectionOverlay, DetectionSample, DetectionTimeline,
-    TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, tokens,
+    Camera, CameraState, CameraWall, Detection, DetectionGallery, DetectionLook, DetectionOverlay, DetectionSample,
+    DetectionTimeline, Sighting, TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, tokens,
 };
 
 use super::{State, section};
@@ -322,4 +322,66 @@ pub fn detection_timeline(state: &mut State, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// Every detection on the street at four moments, from two cameras, each cropped from that
+/// moment's frame; the unknown walker's ringed as alerts.
+fn street_sightings() -> Vec<(Sighting, f64)> {
+    let places = ["Harbor gate", "Juniper yard"];
+    let detections = street_detections();
+    let mut seen = Vec::new();
+    for (index, time) in [2.0, 4.0, 6.0, 9.0].into_iter().enumerate() {
+        for detection in &detections {
+            let Some(sample) = detection.samples.iter().find(|sample| sample.t == time) else {
+                continue;
+            };
+            let mut sighting = Sighting::new(format!("{}@{time}", detection.id), format!("14:02:0{time}"))
+                .place(places[index % 2])
+                .affiliation(detection.affiliation)
+                .found(sokkel_egui::detections::DetectionBox {
+                    x: sample.x,
+                    y: sample.y,
+                    w: sample.w,
+                    h: sample.h,
+                    confidence: sample.confidence,
+                })
+                .alert(detection.affiliation == Some(TrackAffiliation::Unknown));
+            if let Some(label) = &detection.label {
+                sighting = sighting.label(label.clone());
+            }
+            if let Some(confidence) = sample.confidence {
+                sighting = sighting.confidence(confidence);
+            }
+            seen.push((sighting, time));
+        }
+    }
+    seen
+}
+
+pub fn detection_gallery(state: &mut State, ui: &mut Ui) {
+    let seen = street_sightings();
+    let sightings: Vec<Sighting> = seen.iter().map(|(sighting, _)| sighting.clone()).collect();
+    let moment = |id: &str| {
+        seen.iter()
+            .find(|(sighting, _)| sighting.id == id)
+            .map_or(0.0, |(_, time)| *time)
+    };
+    section(ui, "The street's sightings, the unknown walker's ringed as alerts");
+    let _ = DetectionGallery::new("gallery-plain", &sightings).show(ui, |drawn, sighting| {
+        street(moment(&sighting.id))(drawn.painter, drawn.frame)
+    });
+    section(
+        ui,
+        "Each tile a button, one picked: a press picks another, as a player beside it would seek to it",
+    );
+    // one row of them, the first seven
+    if let Some(id) = DetectionGallery::new("gallery-picked", &sightings[..7.min(sightings.len())])
+        .selectable(true)
+        .selected(state.sighting.as_deref())
+        .show(ui, |drawn, sighting| {
+            street(moment(&sighting.id))(drawn.painter, drawn.frame)
+        })
+    {
+        state.sighting = Some(id);
+    }
 }

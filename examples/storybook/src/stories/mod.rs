@@ -96,6 +96,8 @@ pub struct State {
     pub camera: Option<String>,
     /// Where the detection timeline's player is, in seconds.
     pub timeline_time: f64,
+    /// The sighting the gallery's story has picked.
+    pub sighting: Option<String>,
 }
 
 impl Default for State {
@@ -163,6 +165,7 @@ impl Default for State {
             following: vec!["following", "lost"],
             camera: Some("harbor-gate".into()),
             timeline_time: 4.0,
+            sighting: Some("p-23@4".into()),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -836,6 +839,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Detection timeline",
         doc: "Where things were seen over a video, after sokkel-ui's DetectionTimeline: the spans that call for a look on a lane of their own, a lane per kind of thing, a playhead at the moment shown and the time along the foot; presses seek the player.",
         show: video::detection_timeline,
+    },
+    Story {
+        path: "Patterns/Detection gallery",
+        doc: "Each time something was seen, after sokkel-ui's DetectionGallery: a tile cropped from its frame around what was found, with how sure the finder was, what it is, where and when; an alert ringed in critical, and a press that picks a sighting.",
+        show: video::detection_gallery,
     },
     Story {
         path: "Patterns/Check list",

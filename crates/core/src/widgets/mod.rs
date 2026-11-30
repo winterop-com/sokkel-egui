@@ -20,6 +20,7 @@ mod consequences;
 mod contents;
 mod dashboard;
 mod datetime;
+mod detection_gallery;
 mod detection_overlay;
 mod detection_timeline;
 mod diff_view;
@@ -151,6 +152,7 @@ pub use dashboard::{
     DashboardGrid, DashboardPanel, GridCells, PanelSpan, body_room, cell_height, report_natural_height, took_room,
 };
 pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
+pub use detection_gallery::{DetectionGallery, DetectionGalleryMin, DetectionGalleryWords, Sighting, SightingFrame};
 pub use detection_overlay::{DetectionLook, DetectionOverlay, DetectionOverlayResponse, DetectionOverlayWords};
 pub use detection_timeline::{DetectionTimeline, DetectionTimelineWords, TimelineSpan};
 pub use diff_view::{DiffKind, DiffLine, DiffRow, DiffView, DiffViewWords, diff_counts, diff_lines, fold_diff};

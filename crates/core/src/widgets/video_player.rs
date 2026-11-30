@@ -758,7 +758,7 @@ pub(crate) fn cut_corners(painter: &Painter, rect: Rect, radius: CornerRadius, g
         return;
     }
     // a thick ring outside the rounded outline, clipped to the frame, hides the square corners
-    painter.rect_stroke(
+    painter.with_clip_rect(rect.intersect(painter.clip_rect())).rect_stroke(
         rect.expand(r),
         CornerRadius::same((r * 2.0) as u8),
         Stroke::new(r * 2.0, ground),
