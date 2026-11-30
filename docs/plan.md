@@ -66,8 +66,8 @@ Every screen the tests record is kept as a snapshot and published in the site's 
 1. Port sokkel-ui's camera watch example (`examples/cameras`, as 0.37.7 shipped it), which wears
    the video parts together: the wall, each camera with its turn and zoom, follow, zones and
    review, the sightings, the alerts and the zones over a simulated world. It goes in stages, each
-   checked against the web's screens; `docs/parity/cameras.md` says where it stands (the data layer
-   is in).
+   checked against the web's screens; `docs/parity/cameras.md` says where it stands (the data layer,
+   the pictures, the frame, the wall and each camera's page are in).
 2. Keep `renderers.sokkel-egui` true: each part's state is reported to sokkel-design as it is built,
    with what egui draws differently. The emoji picker and the reaction bar are the first such: egui
    lays text out a character at a time and shapes no emoji sequences, so the picker offers no skin

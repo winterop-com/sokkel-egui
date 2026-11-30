@@ -32,16 +32,29 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   them. Two fixes went into the core on the way: the rail names each entry as a tour target
   (`rail:<id>`), and the shell lays the rail's ground under the rail's foot cell whatever an app
   puts there.
+- Stage 4, a camera's page (`camera`): its picture live and large with its zones and the finder's
+  boxes over it, a box pressed and followed (the view coming in on it, the banner letting it go),
+  Record, Stop recording, Take offline and Reconnect as its state allows; and the panel beside it:
+  the camera turned while a direction or a zoom is held (a step every 40 ms of the clock, kept once
+  let go), Home and the presets, what is known of it, and its zones drawn, picked, their corners
+  moved, renamed, toned, narrowed to what they watch for and removed. With it came the rail's
+  cameras with their states, the wall's Open and the tour's step on one camera.
+  `tests/camera.rs` holds them. Four fixes went into the core: the player takes a layer the app
+  lays on its picture that takes presses (`VideoPlayer::layer`, the web's pressable `picture`),
+  and a live feed (`VideoPlayer::live`: Live in the position's place, no skips, play or speed, the
+  controls kept up, a press not pausing it, with a story of its own as sokkel-ui's `Live`);
+  `Empty` and `LiveMark` say their words to a screen reader. The wall's feeds are live too, so
+  their Live and the player's title stand under the tile's own name, as the web's do. Held beside
+  the web's wall and quay as shot at stage 4, the two differ by what is left out (Review, the
+  search, the rail's other places, the account menu), the web's picture-in-picture button, and the
+  gaps between the header, the segmented control and the wall, a few pixels tighter on the web.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
-  (what cannot work is left out, never stubbed): the rail's other places and its cameras,
-  Settings with the account menu that opens it, the palette, the wall's Open, the tour's step on
-  one camera, an alert's Review, and an alert opened from the inbox going to its moment. An
-  address the port does not know yet leads nowhere.
+  (what cannot work is left out, never stubbed): the rail's other places, Settings with the
+  account menu that opens it, the palette, a camera's Review, an alert's Review, and an alert
+  opened from the inbox going to its moment. An address the port does not know yet leads nowhere.
 
 ## Next
 
-1. A camera's page: the player with the finder's boxes and the zones over it, the camera control,
-   following a detection, recording, and the panel beside it; with it the rail's cameras, the
-   wall's Open and the tour's step on one camera.
-2. The review (and with it Review on an alert), the sightings and the alerts; then the zones page,
-   Settings with the account menu, and the palette.
+1. The review (and with it Review on a camera and on an alert, and an alert opened from the inbox
+   going to its moment), the sightings and the alerts.
+2. The zones page, Settings with the account menu, and the palette.

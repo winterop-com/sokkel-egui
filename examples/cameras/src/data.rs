@@ -326,6 +326,21 @@ pub struct Watch {
     pub raised: Option<AlertRow>,
     /// Where each camera looks now; the backend's row is written once a turn ends.
     views: HashMap<String, View>,
+    /// How many rows `create_zone` has made, as the backend's `made`.
+    made: u32,
+}
+
+/// A number as JavaScript's `toString(36)` writes it.
+fn base36(mut value: u64) -> String {
+    let mut digits = Vec::new();
+    loop {
+        digits.push(char::from_digit((value % 36) as u32, 36).unwrap_or('0'));
+        value /= 36;
+        if value == 0 {
+            break;
+        }
+    }
+    digits.iter().rev().collect()
 }
 
 impl Watch {
@@ -353,6 +368,7 @@ impl Watch {
             watched: None,
             raised: None,
             views: HashMap::new(),
+            made: 0,
         }
     }
 
@@ -510,5 +526,25 @@ impl Watch {
             row.state = CameraState::Offline;
             row.recording_since = None;
         });
+    }
+
+    /// Adds a zone at the front and answers with its id, made as the backend's `create` makes one:
+    /// the collection's name, the clock in base 36 and how many it has made.
+    pub fn create_zone(&mut self, mut zone: ZoneRow) -> String {
+        self.made += 1;
+        zone.id = format!("zones-{}-{}", base36(self.clock.now.max(0) as u64), self.made);
+        let id = zone.id.clone();
+        self.zones.prepend(&mut self.clock, zone, Job::Tell);
+        id
+    }
+
+    /// Changes a zone and tells the pages.
+    pub fn update_zone(&mut self, id: &str, change: impl FnOnce(&mut ZoneRow)) {
+        let _ = self.zones.update(&mut self.clock, id, change, Job::Tell);
+    }
+
+    /// Takes a zone away.
+    pub fn remove_zone(&mut self, id: &str) {
+        self.zones.remove(&mut self.clock, id, Job::Tell);
     }
 }

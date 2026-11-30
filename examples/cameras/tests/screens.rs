@@ -1,7 +1,7 @@
 //! The watch's screens at 1440 by 900 on the parity moment, a second after it opened as the
 //! backend's first answers come: the wall with the gate taken large, narrowed to harbor, and the
-//! tour's steps; then the bell's inbox open, a notice pressed marked read, and an address the port
-//! does not know yet leading nowhere.
+//! tour's steps; the bell's inbox open and a notice pressed marked read; an address the port does
+//! not know leading nowhere; and a camera's page with its panel, a box followed and its zones.
 
 use cameras::CamerasApp;
 use cameras::app::DEMO_START;
@@ -33,6 +33,9 @@ fn the_wall() {
     harness.get_by_label("Harbor").click();
     harness.run_steps(3);
     results.add(harness.try_snapshot("cameras_wall_harbor"));
+    harness.get_by_label("Open Harbor gate").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().path, ["cameras", "harbor-gate"]);
 }
 
 #[test]
@@ -66,8 +69,25 @@ fn the_inbox_marks_what_is_opened_read() {
 
 #[test]
 fn an_address_not_known_leads_nowhere() {
+    for path in ["harbor", "cameras", "cameras/harbor-pond", "cameras/harbor-quay/review"] {
+        let harness = render(path, 1_000);
+        assert!(harness.query_all_by_label("Not found").next().is_some(), "{path}");
+    }
     let harness = render("cameras/harbor-quay", 1_000);
-    assert!(harness.query_by_label("Not found").is_some());
+    assert!(harness.query_all_by_label("Not found").next().is_none());
+}
+
+#[test]
+fn a_camera_from_the_rail() {
+    let mut harness = render("wall", 1_000);
+    // the rail's entry, drawn before the wall's tile of the same name
+    harness
+        .get_all_by_label("Larkspur road")
+        .next()
+        .expect("the rail's entry")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().path, ["cameras", "larkspur-road"]);
 }
 
 #[test]
@@ -76,7 +96,7 @@ fn the_tour() {
     harness.state_mut().touring = true;
     harness.run_steps(3);
     harness.snapshot("cameras_tour");
-    for _ in 0..2 {
+    for _ in 0..3 {
         harness.get_by_label("Next").click();
         harness.run_steps(3);
     }

@@ -1,17 +1,17 @@
 //! The wall, as the web's `pages/Wall.tsx`: every camera side by side, each with its state and how
 //! many things the finder sees in it, those sending as live players; the one taken large with the
-//! finder's boxes drawn over its picture; narrowed to a place with the segmented control. Open,
-//! which goes to the camera taken large, comes with the camera's page.
+//! finder's boxes drawn over its picture; narrowed to a place with the segmented control; and Open,
+//! which goes to the camera taken large.
 
 use eframe::egui::{Rect, Ui, UiBuilder};
 use sokkel_egui::{
-    Camera, CameraState, CameraWall, CameraWallMin, Detection, DetectionOverlay, PageHeader, Segmented, VideoPlayer,
-    tour_target,
+    Button, ButtonSize, ButtonVariant, Camera, CameraState, CameraWall, CameraWallMin, Detection, DetectionOverlay,
+    Icon, PageHeader, Segmented, VideoPlayer, tour_target,
 };
 
 use crate::data::{Watch, sending};
 use crate::sim::picture::paint_picture;
-use crate::sim::world::{CAMERAS, CameraSpec, Place, View, count_at, detections_between};
+use crate::sim::world::{CAMERAS, CameraSpec, Place, View, camera_of, count_at, detections_between};
 
 /// How far either side of now the live boxes are sampled, in seconds; they are sampled again on
 /// each half of it, as the web's `useLive` does.
@@ -40,6 +40,8 @@ pub const SHOWN: [Option<Place>; 4] = [None, Some(Place::Harbor), Some(Place::Ju
 pub struct WallAsked {
     /// The camera taken large, or none.
     pub focus: Option<Option<String>>,
+    /// The camera to open, by its id.
+    pub open: Option<String>,
 }
 
 /// A camera's live picture as a player, its boxes over it when `boxes`.
@@ -66,6 +68,7 @@ pub fn live_player(ui: &mut Ui, watch: &Watch, spec: &'static CameraSpec, rect: 
                 }
             })
             .title(spec.name)
+            .live(true)
             .started(true)
             .playing(true)
             .volume(1.0, true)
@@ -108,9 +111,20 @@ pub fn wall(ui: &mut Ui, watch: &Watch, focused: Option<&str>, shown: &mut usize
         .iter()
         .filter(|camera| matches!(camera.state, CameraState::Live | CameraState::Recording))
         .count();
+    let open = focused.and_then(camera_of);
     let _ = PageHeader::new("Wall")
         .count(format!("{sending_count} of {} sending", cameras.len()))
-        .show(ui, |_| {});
+        .show(ui, |ui| {
+            if let Some(open) = open {
+                let button = Button::new(format!("Open {}", open.name))
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm)
+                    .icon(Icon::Maximize2);
+                if ui.add(button).clicked() {
+                    asked.open = Some(open.id.to_owned());
+                }
+            }
+        });
     let counts = SHOWN.iter().map(|place| {
         Some(
             CAMERAS

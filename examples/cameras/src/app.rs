@@ -3,9 +3,11 @@
 //! first visit, and a critical alert told in the corner. The clock is the app's: the watch's
 //! timers and the live pictures move with it.
 //!
-//! What leads to a page not yet ported is left out until that page is: the rail's other places
-//! and cameras, Settings and the account menu that opens it, the palette, the wall's Open, the
-//! tour's step on one camera, and the way from an alert to its moment. An address the port does
+//! A camera's page has its panel beside it (`camera`), and the rail lists each camera.
+//!
+//! What leads to a page not yet ported is left out until that page is: the rail's other places,
+//! Settings and the account menu that opens it, the palette, a camera's Review, and the way from an
+//! alert to its moment. An address the port does
 //! not know yet leads nowhere, as the web's does for one it does not know.
 
 use eframe::egui::{self, Ui};
@@ -15,11 +17,15 @@ use sokkel_egui::{
     StatusLine, StatusTone, Toast, Toaster, TopBar, Tour, TourSide, TourStep, install, tour_target,
 };
 
+use crate::camera::{Looking, apply, camera_page, camera_panel, state_words, turn};
 use crate::data::{AlertRow, AlertTone, Watch, sending};
 use crate::format::{format_ago, format_clock};
 use crate::settings::Settings;
-use crate::sim::world::{CAMERAS, camera_of};
+use crate::sim::world::{CAMERAS, CameraSpec, camera_of};
 use crate::wall::{SHOWN, wall};
+
+/// How often a held turn is drawn again, in milliseconds: a step of the view's.
+const STEP_MS: u64 = 40;
 
 /// 2026-11-30 14:03:22 UTC: the moment the app's screenshots are taken at.
 pub const DEMO_START: i64 = 1_796_047_402_000;
@@ -27,11 +33,11 @@ pub const DEMO_START: i64 = 1_796_047_402_000;
 /// The Tidevann mark the rail heads with.
 pub const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 
-/// The places the address leads to: the wall so far, the web's others (cameras, sightings, alerts,
-/// zones) joining as their pages are ported.
-pub const PLACES: [&str; 1] = ["wall"];
+/// The places the address leads to: the wall and the cameras so far, the web's others (sightings,
+/// alerts, zones) joining as their pages are ported.
+pub const PLACES: [&str; 2] = ["wall", "cameras"];
 
-/// What the tour shows on a first visit; its step on one camera comes with the camera's page.
+/// What the tour shows on a first visit.
 pub fn tour_steps() -> Vec<TourStep> {
     vec![
         TourStep::new(
@@ -50,6 +56,12 @@ pub fn tour_steps() -> Vec<TourStep> {
         )
         .target("bell")
         .side(TourSide::Bottom),
+        TourStep::new(
+            "One camera",
+            "Open a camera to turn it, follow a box, draw its zones and review its last half hour.",
+        )
+        .target("rail:camera-harbor-quay")
+        .side(TourSide::Right),
     ]
 }
 
@@ -75,6 +87,11 @@ pub struct CamerasApp {
     pub shown: usize,
     pub touring: bool,
     pub tour_step: usize,
+    /// What the camera page holds: the detection followed, the zone chosen or drawn, the panel's
+    /// tab and the turning.
+    pub looking: Looking,
+    /// Whether the camera's panel shows.
+    pub panel_open: bool,
     started: i64,
     started_at: Option<f64>,
     elapsed: i64,
@@ -115,6 +132,8 @@ impl CamerasApp {
             shown: 0,
             touring: false,
             tour_step: 0,
+            looking: Looking::default(),
+            panel_open: true,
             started: now,
             started_at: None,
             elapsed: 0,
@@ -138,29 +157,59 @@ impl CamerasApp {
         self.path = path.split('/').map(str::to_owned).collect();
     }
 
-    /// Whether the address leads nowhere.
-    fn missing(&self) -> bool {
-        let first = self.path.first().map_or("", String::as_str);
-        (!first.is_empty() && !PLACES.contains(&first)) || self.path.len() > 1
+    /// The camera the address names, `cameras/<id>`.
+    pub fn camera(&self) -> Option<&'static CameraSpec> {
+        match self.path.as_slice() {
+            [first, second] if first == "cameras" => camera_of(second),
+            _ => None,
+        }
     }
 
-    /// The rail's groups, as the web's watch group as far as it is ported, and the one active.
+    /// Whether the address leads nowhere: a place not known, `cameras` with no camera known, or
+    /// anything past a camera (its review is not ported yet).
+    fn missing(&self) -> bool {
+        let first = self.path.first().map_or("", String::as_str);
+        (!first.is_empty() && !PLACES.contains(&first))
+            || (first == "cameras" && self.camera().is_none())
+            || (first == "wall" && self.path.len() > 1)
+    }
+
+    /// The rail's groups, as the web's watch group as far as it is ported and its cameras, each
+    /// with its state, and the one active.
     pub fn rail_groups(&self) -> (Vec<RailGroup>, String) {
         let watch = RailGroup::new(
             None,
             [RailEntry::new("wall", "Wall", Icon::Grid2x2).description("Every camera at once")],
         );
+        let cameras = RailGroup::new(
+            Some("Cameras"),
+            CAMERAS.iter().map(|spec| {
+                let entry = RailEntry::new(format!("camera-{}", spec.id), spec.name, Icon::Video);
+                match self.watch.cameras.seen_get(spec.id) {
+                    Some(row) => entry.description(state_words(row.state)),
+                    None => entry,
+                }
+            }),
+        );
         let active = if self.missing() {
             String::new()
+        } else if let Some(spec) = self.camera() {
+            format!("camera-{}", spec.id)
         } else {
             "wall".to_owned()
         };
-        (vec![watch], active)
+        (vec![watch, cameras], active)
     }
 
-    /// The trail, as the web's: the watch, then the place.
+    /// The trail, as the web's: the watch, then the place or the camera.
     pub fn trail(&self) -> Vec<(String, Option<String>)> {
-        let place = if self.missing() { "Not found" } else { "Wall" };
+        let place = if self.missing() {
+            "Not found"
+        } else if let Some(spec) = self.camera() {
+            spec.name
+        } else {
+            "Wall"
+        };
         vec![
             ("Camera watch".to_owned(), Some("wall".to_owned())),
             (place.to_owned(), None),
@@ -226,6 +275,13 @@ impl CamerasApp {
         }
         let now = self.now();
         self.watch.advance(now);
+        let camera = if self.missing() { None } else { self.camera() };
+        if let Some(spec) = camera {
+            turn(&mut self.watch, &mut self.looking, spec.id, now);
+            if self.looking.turning.last.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(STEP_MS));
+            }
+        }
         self.notices_in_corner(&ctx);
 
         let missing = self.missing();
@@ -254,9 +310,20 @@ impl CamerasApp {
         let mut asked = crate::wall::WallAsked::default();
         let mut shown = self.shown;
         let focused = self.focused.clone();
+        let looking = &self.looking;
+        let mut page_asks = Vec::new();
+        let mut panel_asks = Vec::new();
+        let mut tab = looking.tab;
+        let mut panel_open = self.panel_open;
         let mut shell = Shell::new();
         if self.desktop {
             shell = shell.desktop(sokkel_egui::DesktopWindow::native());
+        }
+        if let Some(spec) = camera {
+            let (asks, tab) = (&mut panel_asks, &mut tab);
+            shell = shell.panel(&mut panel_open, move |ui| {
+                *asks = camera_panel(ui, watch, looking, tab, spec.id);
+            });
         }
         shell.show_window(ui, |part, ui| match part {
             ShellPart::Rail => {
@@ -277,6 +344,8 @@ impl CamerasApp {
                         Empty::new("Not found")
                             .description("Nothing is at this address.")
                             .show(ui, |_| {});
+                    } else if let Some(spec) = camera {
+                        page_asks = camera_page(ui, watch, looking, spec.id);
                     } else {
                         asked = wall(ui, watch, focused.as_deref(), &mut shown);
                     }
@@ -296,11 +365,23 @@ impl CamerasApp {
             }
         });
         self.shown = shown;
+        self.panel_open = panel_open;
+        self.looking.tab = tab;
+        if let Some(spec) = camera {
+            page_asks.extend(panel_asks);
+            apply(&mut self.watch, &mut self.looking, spec.id, page_asks);
+        }
         if let Some(focus) = asked.focus {
             self.focused = focus;
         }
+        if let Some(open) = asked.open {
+            self.go(&format!("cameras/{open}"));
+        }
         if active != was {
-            self.go(&active);
+            match active.strip_prefix("camera-") {
+                Some(id) => self.go(&format!("cameras/{id}")),
+                None => self.go(&active),
+            }
         }
         if let Some(index) = crumb
             && let Some((_, Some(href))) = crumbs.get(index)
