@@ -28,6 +28,7 @@ pub mod settings;
 mod spec;
 mod table;
 mod themes;
+mod video;
 mod watching;
 
 pub struct Story {
@@ -87,6 +88,8 @@ pub struct State {
     pub notices: Vec<sokkel_egui::Notice>,
     /// The tour story: whether the tour shows, and its step.
     pub tour: (bool, usize),
+    /// The detection the overlay's story has selected.
+    pub detection: Option<String>,
 }
 
 impl Default for State {
@@ -150,6 +153,7 @@ impl Default for State {
             ratings: [3, 4, 2, 7],
             notices: parts::story_notices(),
             tour: (true, 1),
+            detection: Some("p-23".into()),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -803,6 +807,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Tour",
         doc: "A guided tour of a page, after sokkel-ui's Tour: one step at a time, each a card beside the part of the page it is about, that part cut out of the dimmed page and outlined; a step with no target stands in the middle, and Skip tour, Escape and Done end it.",
         show: page::tour,
+    },
+    Story {
+        path: "Patterns/Detection overlay",
+        doc: "What a finder sees in a video, drawn over the picture, after sokkel-ui's DetectionOverlay: each detection's box at the moment shown, with what it is and how sure the finder was, in its affiliation's track color; as a box, its corners or a dot; a selected one heavier on a wash with the rest stepped back, each trailing its path, and a press picking another.",
+        show: video::detection_overlay,
     },
     Story {
         path: "Patterns/Check list",

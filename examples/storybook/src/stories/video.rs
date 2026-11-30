@@ -1,0 +1,139 @@
+//! The parts that read what a finder saw in a video: the detections over the picture. The clip is a
+//! drawn street, as sokkel-ui's stories draw it: two walkers crossing each other and a vehicle
+//! passing in front of them, its detections sampled four times a second as a detector would.
+
+use eframe::egui::{Painter, Rect, Sense, Ui, pos2, vec2};
+use sokkel_egui::{
+    Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole, TrackAffiliation, VideoPlayer, tokens,
+};
+
+use super::{State, section};
+
+const WIDTH: f32 = 640.0;
+const HEIGHT: f32 = 360.0;
+const STEP: f64 = 0.25;
+
+/// Where each thing on the street is at `t`, in the clip's 640 by 360.
+fn walker_a(t: f64) -> [f32; 4] {
+    [40.0 + 40.0 * t as f32, 150.0, 26.0, 88.0]
+}
+
+fn walker_b(t: f64) -> [f32; 4] {
+    [560.0 - 30.0 * t as f32, 171.0, 24.0, 81.0]
+}
+
+fn vehicle(t: f64) -> [f32; 4] {
+    [-110.0 + 90.0 * t as f32, 228.0, 110.0, 56.0]
+}
+
+/// Samples every quarter second from `from` to `to`, leaving out the times `skip` says.
+fn sampled(from: f64, to: f64, at: fn(f64) -> [f32; 4], skip: fn(f64) -> bool) -> Vec<DetectionSample> {
+    let mut samples = Vec::new();
+    let mut step = (from / STEP).round() as i32;
+    while f64::from(step) * STEP <= to {
+        let t = f64::from(step) * STEP;
+        step += 1;
+        if skip(t) {
+            continue;
+        }
+        let [x, y, w, h] = at(t);
+        let confidence = ((0.93 - 0.08 * (t * 1.7).sin().abs()) * 100.0).round() / 100.0;
+        samples
+            .push(DetectionSample::new(t, x / WIDTH, y / HEIGHT, w / WIDTH, h / HEIGHT).confidence(confidence as f32));
+    }
+    samples
+}
+
+/// What a finder saw on the street. The second walker is hidden behind the vehicle from 4.75 to 5.75
+/// seconds, so the finder loses it there and finds it again.
+pub fn street_detections() -> Vec<Detection> {
+    vec![
+        Detection::new("p-17", sampled(0.0, 11.75, walker_a, |_| false)).label("person"),
+        Detection::new("p-23", sampled(0.0, 11.75, walker_b, |t| t > 4.6 && t < 5.9))
+            .label("person")
+            .affiliation(TrackAffiliation::Unknown),
+        Detection::new("v-4", sampled(1.25, 7.0, vehicle, |_| false))
+            .label("vehicle")
+            .affiliation(TrackAffiliation::Neutral),
+    ]
+}
+
+/// The street at `t`, drawn into `rect`: the far wall, the pavement, the road, and the walkers and
+/// the vehicle where the clip has them.
+pub fn street(time: f64) -> impl Fn(&Painter, Rect) {
+    move |painter, rect| {
+        let t = tokens(painter.ctx());
+        let scale = rect.width() / WIDTH;
+        let place = |[x, y, w, h]: [f32; 4]| Rect::from_min_size(rect.min + vec2(x, y) * scale, vec2(w, h) * scale);
+        painter.rect_filled(rect, 0.0, t.color("terminal"));
+        let band = |top: f32, bottom: f32| {
+            Rect::from_min_max(
+                pos2(rect.left(), rect.top() + top * scale),
+                pos2(rect.right(), rect.top() + bottom * scale),
+            )
+        };
+        painter.rect_filled(band(210.0, 300.0), 0.0, t.color("terminal-faint").gamma_multiply(0.5));
+        painter.rect_filled(band(240.0, 244.0), 0.0, t.color("terminal-muted").gamma_multiply(0.4));
+        for walker in [walker_a(time), walker_b(time)] {
+            painter.rect_filled(place(walker), 6.0 * scale, t.color("terminal-muted"));
+        }
+        painter.rect_filled(
+            place(vehicle(time)),
+            8.0 * scale,
+            t.color("terminal-foreground").gamma_multiply(0.7),
+        );
+    }
+}
+
+pub fn detection_overlay(state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let detections = street_detections();
+    section(ui, "The three looks on the same frame, four seconds in");
+    let gap = 16.0;
+    let width = ((ui.available_width() - 2.0 * gap) / 3.0).min(320.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (look, caption) in [
+            (DetectionLook::Box, "box"),
+            (DetectionLook::Brackets, "brackets"),
+            (DetectionLook::Marker, "marker"),
+        ] {
+            ui.allocate_ui(vec2(width, width * 9.0 / 16.0 + 24.0), |ui| {
+                ui.set_width(width);
+                ui.vertical(|ui| {
+                    let overlay = DetectionOverlay::new(("looks", caption), &detections)
+                        .time(4.0)
+                        .look(look);
+                    let street = street(4.0);
+                    let _ = VideoPlayer::new(("street", caption))
+                        .picture(move |painter, rect| {
+                            street(painter, rect);
+                            overlay.paint(painter, rect);
+                        })
+                        .title(format!("Street, {caption}"))
+                        .position(4.0, 12.0)
+                        .playing(true)
+                        .show(ui);
+                    ui.label(TextRole::Help.rich(&t, caption).color(t.color("muted-foreground")));
+                });
+            });
+        }
+    });
+    section(
+        ui,
+        "Selected, with two seconds of trail and ids: a press picks another or lets it go",
+    );
+    let width = ui.available_width().min(480.0);
+    let (picture, _) = ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), Sense::hover());
+    street(4.5)(ui.painter(), picture);
+    let shown = DetectionOverlay::new("following", &detections)
+        .time(4.5)
+        .trail(2.0)
+        .ids(true)
+        .selectable(true)
+        .selected(state.detection.as_deref())
+        .show(ui, picture);
+    if let Some(select) = shown.select {
+        state.detection = select;
+    }
+}

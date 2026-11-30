@@ -13,6 +13,7 @@ use egui::{
 
 pub mod captions;
 mod day;
+pub mod detections;
 mod download;
 pub mod icons;
 pub mod numbers;
@@ -24,6 +25,7 @@ pub mod tokens;
 mod widgets;
 
 pub use day::Day;
+pub use detections::{Detection, DetectionSample, TrackAffiliation};
 pub use download::download;
 pub use icons::Icon;
 pub use reactions::{Reaction, toggle_reaction};
