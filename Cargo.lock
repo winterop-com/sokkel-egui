@@ -677,6 +677,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cameras"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui_kittest",
+ "serde",
+ "serde_json",
+ "sokkel-egui",
+ "tidevann-shared",
+]
+
+[[package]]
 name = "cc"
 version = "1.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

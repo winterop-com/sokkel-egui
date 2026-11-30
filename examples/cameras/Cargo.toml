@@ -1,0 +1,19 @@
+[package]
+name = "cameras"
+description = "Tidevann's camera watch: sokkel-ui's cameras example in egui, one to one, on a simulated backend: a wall of live feeds, what the finder sees boxed over each, zones that raise alerts, a camera turned and followed, and the last half hour reviewed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sokkel-egui.workspace = true
+tidevann-shared = { path = "../shared" }
+eframe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+# The web's numbers read back to the bit, as `tests/web.rs` compares them.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
