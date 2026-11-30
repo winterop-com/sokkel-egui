@@ -2,10 +2,10 @@
 //! drawn street, as sokkel-ui's stories draw it: two walkers crossing each other and a vehicle
 //! passing in front of them, its detections sampled four times a second as a detector would.
 
-use eframe::egui::{Painter, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole, TrackAffiliation, VideoFollow, VideoPlayer,
-    tokens,
+    Camera, CameraState, CameraWall, Detection, DetectionLook, DetectionOverlay, DetectionSample, TextRole,
+    TrackAffiliation, VideoFollow, VideoPlayer, tokens,
 };
 
 use super::{State, section};
@@ -178,5 +178,92 @@ pub fn video_follow(state: &mut State, ui: &mut Ui) {
         if released {
             state.following.retain(|held| *held != key);
         }
+    }
+}
+
+/// Six cameras in every state: recording with one calling for a look, live, connecting, offline.
+fn cameras() -> Vec<Camera> {
+    vec![
+        Camera::new("harbor-gate", "Harbor gate", CameraState::Recording)
+            .detections(3)
+            .alert(true),
+        Camera::new("harbor-quay", "Harbor quay", CameraState::Live),
+        Camera::new("juniper-yard", "Juniper yard", CameraState::Live).detections(1),
+        Camera::new("juniper-dock", "Juniper dock", CameraState::Connecting),
+        Camera::new("larkspur-road", "Larkspur road", CameraState::Offline),
+        Camera::new("larkspur-lot", "Larkspur lot", CameraState::Recording),
+    ]
+}
+
+/// Each camera's feed: the street at its own moment, or a drawn cover for the quay and the lot.
+/// A feed drawn into its tile.
+type Feed = Box<dyn Fn(&Painter, Rect)>;
+
+fn feed(camera: &Camera) -> Feed {
+    match camera.id.as_str() {
+        "harbor-gate" => Box::new(street(4.0)),
+        "juniper-yard" => Box::new(street(9.0)),
+        "harbor-quay" => Box::new(|painter: &Painter, rect: Rect| {
+            sokkel_egui_media::Artwork::new("harbor-quay")
+                .wide(true)
+                .paint(painter, rect)
+        }),
+        "larkspur-lot" => Box::new(|painter: &Painter, rect: Rect| {
+            sokkel_egui_media::Artwork::new("larkspur-lot")
+                .wide(true)
+                .paint(painter, rect)
+        }),
+        _ => Box::new(|_: &Painter, _: Rect| {}),
+    }
+}
+
+pub fn camera_wall(state: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Six cameras in every state: narrow the canvas and the wall takes columns away",
+    );
+    let plain = cameras();
+    let _ = CameraWall::new("wall-plain", &plain).show(ui, |ui, camera, rect| feed(camera)(ui.painter(), rect));
+
+    section(
+        ui,
+        "The gate taken large as a player with the finder's boxes: press another tile, or its button",
+    );
+    let detections = street_detections();
+    let focused = state.camera.clone();
+    let cameras: Vec<Camera> = cameras()
+        .into_iter()
+        .map(|camera| {
+            let own = focused.as_deref() == Some("harbor-gate") && camera.id == "harbor-gate";
+            camera.own_presses(own)
+        })
+        .collect();
+    let shown = CameraWall::new("wall-focused", &cameras)
+        .focused(focused.as_deref())
+        .focusable(true)
+        .show(ui, |ui, camera, rect| {
+            if camera.own_presses {
+                let overlay = DetectionOverlay::new("wall-overlay", &detections)
+                    .time(4.0)
+                    .look(DetectionLook::Brackets);
+                let street = street(4.0);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    let _ = VideoPlayer::new("wall-player")
+                        .picture(move |painter, rect| {
+                            street(painter, rect);
+                            overlay.paint(painter, rect);
+                        })
+                        .title(camera.name.clone())
+                        .position(4.0, 12.0)
+                        .playing(true)
+                        .height(rect.height())
+                        .show(ui);
+                });
+            } else {
+                feed(camera)(ui.painter(), rect);
+            }
+        });
+    if let Some(focus) = shown.focus {
+        state.camera = focus;
     }
 }

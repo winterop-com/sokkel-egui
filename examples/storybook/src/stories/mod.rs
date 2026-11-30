@@ -92,6 +92,8 @@ pub struct State {
     pub detection: Option<String>,
     /// The video follow story's players that still follow their walker.
     pub following: Vec<&'static str>,
+    /// The camera the wall's story has taken large.
+    pub camera: Option<String>,
 }
 
 impl Default for State {
@@ -157,6 +159,7 @@ impl Default for State {
             tour: (true, 1),
             detection: Some("p-23".into()),
             following: vec!["following", "lost"],
+            camera: Some("harbor-gate".into()),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -820,6 +823,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Video follow",
         doc: "Keeps a video's view on one detection, after sokkel-ui's VideoFollow: the player comes in on the part of the picture around it and moves with it, and a banner in its corner says what is followed, or that the finder has lost it, the view held where it was last seen, with a button that lets it go.",
         show: video::video_follow,
+    },
+    Story {
+        path: "Patterns/Camera wall",
+        doc: "Cameras side by side, as a watch room shows them, after sokkel-ui's CameraWall: each feed in a tile of the video's shape with its name, its state, how many things the finder sees in it and a critical ring on one that calls for a look; the focused camera first and two tiles across, so one feed is watched closely with the rest in view.",
+        show: video::camera_wall,
     },
     Story {
         path: "Patterns/Check list",
