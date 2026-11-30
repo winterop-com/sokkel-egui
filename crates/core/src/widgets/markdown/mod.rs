@@ -20,7 +20,7 @@ pub use parse::{Block, Callout, ListItem, blocks, heading_id};
 
 use crate::{Icon, IconButton, TextRole, Tokens, icons, mono_font, mono_size, tokens};
 use inline::Reading;
-use parse::UniqueIds;
+use parse::{ColumnAlign, UniqueIds};
 
 /// Where the text is read, which sets its headings' sizes and the room between blocks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -322,6 +322,14 @@ fn flat(read: &[Block]) -> String {
             Block::Quote(_, inner) => out.push(flat(inner)),
             Block::Code(_, code) => out.push(format!("`{}`", code.replace('`', ""))),
             Block::Rule => {}
+            Block::Table(_, head, rows) => {
+                out.extend(
+                    head.iter()
+                        .chain(rows.iter().flatten())
+                        .filter(|cell| !cell.is_empty())
+                        .cloned(),
+                );
+            }
         }
     }
     out.retain(|s| !s.is_empty());
@@ -484,7 +492,7 @@ impl Draw<'_> {
             Block::Paragraph(_) | Block::List(..) => paragraph,
             Block::Quote(None, _) => QUOTE,
             Block::Quote(Some(_), _) => CALLOUT,
-            Block::Code(..) => CODE,
+            Block::Code(..) | Block::Table(..) => CODE,
             Block::Rule => RULE,
         }
     }
@@ -502,8 +510,8 @@ impl Draw<'_> {
             if let Some(below) = below {
                 ui.add_space(below.max(above));
             }
-            // code keeps the pane's width, unless the column stands in the middle
-            match measure.filter(|_| center || !matches!(block, Block::Code(..))) {
+            // code and tables keep the pane's width, unless the column stands in the middle
+            match measure.filter(|_| center || !matches!(block, Block::Code(..) | Block::Table(..))) {
                 Some(measure) => {
                     let mut rect = ui.available_rect_before_wrap();
                     let width = measure.min(rect.width());
@@ -577,7 +585,138 @@ impl Draw<'_> {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, t.color("border"));
             }
+            Block::Table(aligns, head, rows) => self.table(ui, aligns, head, rows, ink),
         }
+    }
+
+    /// A table: cells edged 1 in `border`, 10 across and 4 down, the head row on `muted` in the
+    /// column head's text (left out when all its cells are empty), the columns as wide as their
+    /// words ask, narrowed toward their longest word where the pane is short, and the table
+    /// scrolling sideways inside itself past that.
+    fn table(&mut self, ui: &mut Ui, aligns: &[ColumnAlign], head: &[String], rows: &[Vec<String>], ink: Color32) {
+        let t = self.t.clone();
+        let pad = vec2(10.0, 4.0);
+        let with_head = head.iter().any(|cell| !cell.is_empty());
+        let mut all: Vec<(bool, &[String])> = Vec::new();
+        if with_head {
+            all.push((true, head));
+        }
+        all.extend(rows.iter().map(|row| (false, row.as_slice())));
+        let columns = aligns.len();
+        // each column's width on one line, and its longest word, as the cells' plain text reads
+        let measure = |ui: &Ui, text: &str, role: TextRole| -> (f32, f32) {
+            let font = role.font(&t);
+            let plain = flat(&parse::blocks(text));
+            let whole = ui.painter().layout_no_wrap(plain.clone(), font.clone(), ink).size().x;
+            let word = plain
+                .split_whitespace()
+                .map(|word| ui.painter().layout_no_wrap(word.to_owned(), font.clone(), ink).size().x)
+                .fold(0.0, f32::max);
+            (whole, word)
+        };
+        let mut natural = vec![0.0_f32; columns];
+        let mut least = vec![0.0_f32; columns];
+        for (is_head, row) in &all {
+            let role = if *is_head { TextRole::ColumnHead } else { TextRole::Body };
+            for (column, text) in row.iter().enumerate().take(columns) {
+                let (whole, word) = measure(ui, text, role);
+                natural[column] = natural[column].max(whole + pad.x * 2.0 + 2.0);
+                least[column] = least[column].max(word + pad.x * 2.0 + 2.0);
+            }
+        }
+        let room = ui.available_width();
+        let total: f32 = natural.iter().sum();
+        let widths: Vec<f32> = if total <= room {
+            natural.clone()
+        } else {
+            // the room past each column's least shared as its words ask
+            let floor: f32 = least.iter().sum();
+            let spare = (room - floor).max(0.0);
+            let asked: f32 = natural.iter().zip(&least).map(|(n, l)| n - l).sum::<f32>().max(1.0);
+            natural
+                .iter()
+                .zip(&least)
+                // the share past each least rounded down, so the columns never add up past the room
+                .map(|(n, l)| l + ((n - l) * spare / asked).floor())
+                .collect()
+        };
+        let width: f32 = widths.iter().sum();
+        egui::ScrollArea::horizontal()
+            .id_salt(("markdown-table", self.count))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_min_width(width);
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                let top = ui.cursor().top();
+                let left = ui.cursor().left();
+                let mut y = top;
+                let mut lines: Vec<f32> = vec![y];
+                for (is_head, row) in &all {
+                    // the head row's ground goes under its cells, once their height is known
+                    let ground = ui.painter().add(Shape::Noop);
+                    let mut height: f32 = 0.0;
+                    let mut x = left;
+                    for (column, column_width) in widths.iter().enumerate() {
+                        let text = row.get(column).map_or("", String::as_str);
+                        let cell = Rect::from_min_size(
+                            pos2(x + 1.0 + pad.x, y + 1.0 + pad.y),
+                            vec2(column_width - pad.x * 2.0 - 2.0, f32::INFINITY),
+                        );
+                        let align = match aligns.get(column).copied().unwrap_or_default() {
+                            ColumnAlign::Start => Align::Min,
+                            ColumnAlign::Center => Align::Center,
+                            ColumnAlign::End => Align::Max,
+                        };
+                        let shown = ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(cell)
+                                .layout(egui::Layout::top_down(align)),
+                            |ui| {
+                                if !text.is_empty() {
+                                    let style = Style {
+                                        role: if *is_head { TextRole::ColumnHead } else { TextRole::Body },
+                                        wght: if *is_head { t.weight(crate::Weight::Medium) } else { 0.0 },
+                                        ink: if *is_head { t.color("foreground") } else { ink },
+                                        line_height: None,
+                                    };
+                                    self.sentence(ui, text, &style);
+                                }
+                            },
+                        );
+                        height = height.max(shown.response.rect.height());
+                        x += column_width;
+                    }
+                    let row_height = (height + pad.y * 2.0 + 1.0).max(1.0);
+                    if *is_head {
+                        ui.painter().set(
+                            ground,
+                            Shape::rect_filled(
+                                Rect::from_min_size(pos2(left, y), vec2(width, row_height)),
+                                0.0,
+                                t.color("muted"),
+                            ),
+                        );
+                    }
+                    y += row_height;
+                    lines.push(y);
+                }
+                // the edges: every row's and every column's, 1 wide in border
+                let edge = Stroke::new(1.0, t.color("border"));
+                let bottom = y + 1.0;
+                for line in &lines {
+                    ui.painter().hline(left..=left + width, *line + 0.5, edge);
+                }
+                let mut x = left;
+                for column_width in std::iter::once(&0.0).chain(widths.iter()) {
+                    x += column_width;
+                    let at = if x >= left + width { x - 0.5 } else { x + 0.5 };
+                    ui.painter().vline(at, top..=bottom, edge);
+                }
+                ui.allocate_rect(
+                    Rect::from_min_max(pos2(left, top), pos2(left + width, bottom)),
+                    Sense::hover(),
+                );
+            });
     }
 
     fn list(&mut self, ui: &mut Ui, start: Option<u32>, items: &[ListItem], ink: Color32) {

@@ -1,6 +1,6 @@
 //! The blocks of a markdown text, as GitHub-flavored markdown reads them: headings (`#` and
 //! underlined), paragraphs, bullet, numbered and task lists whose items hold blocks of their own,
-//! quotes and the callouts written as quotes, fenced code and rules. Tables, math and raw HTML are
+//! quotes and the callouts written as quotes, fenced code, rules and tables. Math and raw HTML are
 //! read as paragraphs.
 
 /// One block of a markdown text.
@@ -16,6 +16,17 @@ pub enum Block {
     Code(String, String),
     /// A horizontal rule.
     Rule,
+    /// A table: each column's alignment, the head row's cells and the body's rows.
+    Table(Vec<ColumnAlign>, Vec<String>, Vec<Vec<String>>),
+}
+
+/// How a table's column stands its cells, as its delimiter row's colons say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColumnAlign {
+    #[default]
+    Start,
+    Center,
+    End,
 }
 
 /// One item of a list: its blocks, the first paragraph set beside the marker, and whether it is a
@@ -193,6 +204,68 @@ fn list_marker(line: &str) -> Option<Marker> {
 }
 
 /// Whether a line starts a block of its own, so it ends a paragraph rather than continuing it.
+/// A table row's cells: split on the pipes that are not escaped or inside code, the outer pipes
+/// dropped, each cell trimmed and its escaped pipes kept as pipes.
+fn cells(line: &str) -> Vec<String> {
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = if line.ends_with('|') && !line.ends_with("\\|") {
+        &line[..line.len() - 1]
+    } else {
+        line
+    };
+    let mut out = Vec::new();
+    let mut cell = String::new();
+    let mut code = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push('|');
+                chars.next();
+            }
+            '`' => {
+                code = !code;
+                cell.push(c);
+            }
+            '|' if !code => out.push(std::mem::take(&mut cell).trim().to_owned()),
+            _ => cell.push(c),
+        }
+    }
+    out.push(cell.trim().to_owned());
+    out
+}
+
+/// A table's delimiter row: each column's alignment, `---`, `:--`, `--:` or `:-:`.
+fn delimiter(line: &str) -> Option<Vec<ColumnAlign>> {
+    if !line.contains('-') || !(line.contains('|') || line.trim().starts_with(':') || line.trim().starts_with('-')) {
+        return None;
+    }
+    cells(line)
+        .iter()
+        .map(|cell| {
+            let start = cell.starts_with(':');
+            let end = cell.ends_with(':');
+            let dashes = cell.trim_matches(':');
+            (!dashes.is_empty() && dashes.chars().all(|c| c == '-')).then_some(match (start, end) {
+                (true, true) => ColumnAlign::Center,
+                (false, true) => ColumnAlign::End,
+                _ => ColumnAlign::Start,
+            })
+        })
+        .collect()
+}
+
+/// A table starting at `lines[at]`: its head row, then its delimiter row of as many cells.
+fn table_start(lines: &[String], at: usize) -> Option<Vec<ColumnAlign>> {
+    let head = lines.get(at)?;
+    if !head.contains('|') {
+        return None;
+    }
+    let aligns = delimiter(lines.get(at + 1)?)?;
+    (aligns.len() == cells(head).len()).then_some(aligns)
+}
+
 fn starts_block(line: &str) -> bool {
     fence_open(line).is_some() || atx(line).is_some() || rule(line) || quote_line(line) || list_marker(line).is_some()
 }
@@ -255,6 +328,25 @@ fn parse(lines: &[String]) -> Vec<Block> {
             flush(&mut paragraph, &mut out);
             out.push(Block::Heading(level, text));
             i += 1;
+            continue;
+        }
+        if paragraph.is_empty()
+            && let Some(aligns) = table_start(lines, i)
+        {
+            let head = cells(line);
+            let width = aligns.len();
+            let fit = |mut row: Vec<String>| {
+                row.resize(width, String::new());
+                row
+            };
+            let mut rows = Vec::new();
+            i += 2;
+            // the body: each line after, until a blank one or another block
+            while i < lines.len() && !blank(&lines[i]) && !starts_block(&lines[i]) {
+                rows.push(fit(cells(&lines[i])));
+                i += 1;
+            }
+            out.push(Block::Table(aligns, head, rows));
             continue;
         }
         if rule(line) {
@@ -443,6 +535,28 @@ mod tests {
                 Block::Rule,
                 Block::Heading(1, "Under".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn tables_read_their_columns_alignments_and_rows() {
+        let text = "| Job | Runs | State |\n|:--|--:|:-:|\n| nightly-export | 31 | `ok \\| late` |\n| sync-inventory | 4 |\nAfter";
+        assert_eq!(
+            blocks(text),
+            vec![Block::Table(
+                vec![ColumnAlign::Start, ColumnAlign::End, ColumnAlign::Center],
+                vec!["Job".into(), "Runs".into(), "State".into()],
+                vec![
+                    vec!["nightly-export".into(), "31".into(), "`ok | late`".into()],
+                    vec!["sync-inventory".into(), "4".into(), String::new()],
+                    vec!["After".into(), String::new(), String::new()],
+                ]
+            ),]
+        );
+        // a delimiter row of the wrong width is no table
+        assert_eq!(
+            blocks("a | b\n--|--|--"),
+            vec![Block::Paragraph("a | b --|--|--".into())]
         );
     }
 

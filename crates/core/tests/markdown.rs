@@ -242,3 +242,39 @@ fn a_centered_measure_stands_the_column_in_the_middle() {
     );
     harness.snapshot("markdown_measure_center");
 }
+
+/// A table of the jobs: its columns aligned as the delimiter row says, code and emphasis in cells.
+const TABLE: &str = r#"The jobs this week:
+
+| Job | Runs | Last state | Note |
+|:--|--:|:-:|:--|
+| `nightly-export` | 31 | succeeded | Uploads every order of the day to the harbor bucket. |
+| `sync-inventory` | 4 | **failed** | The validate step timed out after 3 tries. |
+| `rebuild-index` | 1 | running | |
+
+After the table.
+"#;
+
+fn table(width: f32) -> Harness<'static, ()> {
+    let mut harness = Harness::builder().with_size([width, 260.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Appearance::default());
+        Frame::NONE.inner_margin(Margin::same(12)).show(ui, |ui| {
+            let _ = Markdown::new(TABLE).show(ui);
+        });
+    });
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn a_table_edges_its_cells_and_heads_its_columns() {
+    let mut harness = table(800.0);
+    assert!(harness.query_by_label("Last state").is_some());
+    harness.snapshot("markdown_table");
+}
+
+#[test]
+fn a_narrow_table_wraps_its_prose() {
+    let mut harness = table(480.0);
+    harness.snapshot("markdown_table_narrow");
+}
