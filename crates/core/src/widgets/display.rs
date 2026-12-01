@@ -200,6 +200,7 @@ pub struct Card {
     description: Option<String>,
     bar: bool,
     footer: Option<String>,
+    small: bool,
 }
 
 impl Default for Card {
@@ -215,6 +216,7 @@ impl Card {
             description: None,
             bar: false,
             footer: None,
+            small: false,
         }
     }
 
@@ -231,6 +233,13 @@ impl Card {
     /// The title in a head bar: the section head's ground and rule, the compact head role.
     pub fn bar(mut self, bar: bool) -> Self {
         self.bar = bar;
+        self
+    }
+
+    /// The small card, as the web's `size="sm"`: 12 in from its edges and between its parts
+    /// instead of 16.
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
         self
     }
 
@@ -256,7 +265,7 @@ impl Card {
 
     fn parts<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         let t = tokens(ui.ctx());
-        let spacing = 16.0;
+        let spacing = if self.small { 12.0 } else { 16.0 };
         let radius = t.radius("surface");
         let ink = t.color_or("section-head-ink", t.color("card-foreground"));
         {

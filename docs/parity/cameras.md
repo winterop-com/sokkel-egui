@@ -60,12 +60,21 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   hidden. Held beside the web's review shot at the same size, the layout, spacing and every part
   agree to a few pixels; the web's sighting tiles are stills scaled up, the egui ones painted
   sharp.
+- Stage 5b, the sightings (`sightings`, `#/sightings`, in the rail): what every recording camera's
+  finder saw over its kept half hour, newest first, narrowed to one kind (the kind kept between
+  visits), at most 120 tiles, each cropped from its moment's picture and ringed when it raised an
+  alert; a tile pressed opens a small card with what is known of it, its tags (kept on the
+  backend's marks, lower-cased, at most six, from the web's suggestions) and Review at its start,
+  and Close or a second press shuts it. `tests/sightings.rs` holds them. One option went into the
+  core: `Card::small`, the web's `size="sm"`, 12 in instead of 16, shown in the Card story. Held
+  beside the web's sightings at the same size, header, filter and tiles agree to the pixel; the
+  web's words ("Persons", "1 seconds") are kept as the web writes them.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
   (what cannot work is left out, never stubbed): the rail's other places, Settings with the
-  account menu that opens it, the palette, and Review on a sighting or on the alerts page. An
-  address the port does not know yet leads nowhere.
+  account menu that opens it, the palette, and Review on the alerts page. An address the port
+  does not know yet leads nowhere.
 
 ## Next
 
-1. The sightings and the alerts, with their Review.
+1. The alerts, with their Review.
 2. The zones page, Settings with the account menu, and the palette.

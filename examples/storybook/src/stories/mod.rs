@@ -288,7 +288,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Display/Card",
-        doc: "A surface for one subject: titled with a description, or with its title in a head bar and a footer strip.",
+        doc: "A surface for one subject: titled with a description, with its title in a head bar and a footer strip, or small.",
         show: display::card,
     },
     Story {

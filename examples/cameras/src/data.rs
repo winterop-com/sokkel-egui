@@ -547,4 +547,20 @@ impl Watch {
     pub fn remove_zone(&mut self, id: &str) {
         self.zones.remove(&mut self.clock, id, Job::Tell);
     }
+
+    /// Puts a sighting's tags, as the web's `marks.upsert`: its mark changed, or made when it has
+    /// none.
+    pub fn tag(&mut self, id: &str, tags: Vec<String>) {
+        if self.marks.get(id).is_some() {
+            let _ = self
+                .marks
+                .update(&mut self.clock, id, |mark| mark.tags = tags, Job::Tell);
+        } else {
+            let mark = MarkRow {
+                id: id.to_owned(),
+                tags,
+            };
+            self.marks.prepend(&mut self.clock, mark, Job::Tell);
+        }
+    }
 }

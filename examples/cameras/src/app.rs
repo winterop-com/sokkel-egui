@@ -3,6 +3,8 @@
 //! first visit, and a critical alert told in the corner. The clock is the app's: the watch's
 //! timers and the live pictures move with it.
 //!
+//! The sightings (`sightings`) list what the recording cameras saw.
+//!
 //! A camera's page has its panel beside it (`camera`), and the rail lists each camera. A camera
 //! that records has its review (`review`), which an alert opened from the inbox or told in the
 //! corner goes to at its moment.
@@ -24,7 +26,8 @@ use crate::data::{AlertRow, AlertTone, Watch, sending};
 use crate::format::{format_ago, format_clock};
 use crate::review::{Reviewing, review};
 use crate::settings::Settings;
-use crate::sim::world::{CAMERAS, CameraSpec, camera_of};
+use crate::sightings::{Looked, sightings};
+use crate::sim::world::{CAMERAS, CameraSpec, Label, camera_of};
 use crate::wall::{SHOWN, wall};
 
 /// How often a held turn is drawn again, in milliseconds: a step of the view's.
@@ -36,9 +39,9 @@ pub const DEMO_START: i64 = 1_796_047_402_000;
 /// The Tidevann mark the rail heads with.
 pub const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 
-/// The places the address leads to: the wall and the cameras so far, the web's others (sightings,
-/// alerts, zones) joining as their pages are ported.
-pub const PLACES: [&str; 2] = ["wall", "cameras"];
+/// The places the address leads to: the wall, the sightings and the cameras so far, the web's
+/// others (alerts, zones) joining as their pages are ported.
+pub const PLACES: [&str; 3] = ["wall", "sightings", "cameras"];
 
 /// What the tour shows on a first visit.
 pub fn tour_steps() -> Vec<TourStep> {
@@ -77,6 +80,9 @@ pub struct Kept {
     pub checked: f64,
     pub focused: Option<String>,
     pub shown: usize,
+    /// The kind the sightings show, as the web keeps `sightings-label`.
+    #[serde(default)]
+    pub sightings_shown: usize,
 }
 
 pub struct CamerasApp {
@@ -97,6 +103,8 @@ pub struct CamerasApp {
     pub panel_open: bool,
     /// What the review holds: where it stands by camera, whether it plays and how fast.
     pub reviewing: Reviewing,
+    /// What the sightings hold: the kind shown and the sighting picked.
+    pub looked: Looked,
     /// The critical alerts told in the corner, by their toast: the camera and the moment its
     /// Review goes to.
     told: Vec<(u64, String, f64)>,
@@ -119,6 +127,7 @@ impl CamerasApp {
         app.watch.checked = kept.checked;
         app.focused = kept.focused.or(app.focused);
         app.shown = kept.shown.min(SHOWN.len() - 1);
+        app.looked.shown = kept.sightings_shown.min(Label::ALL.len());
         app.touring = !kept.toured;
         app.held = false;
         app.desktop = true;
@@ -143,6 +152,7 @@ impl CamerasApp {
             looking: Looking::default(),
             panel_open: true,
             reviewing: Reviewing::default(),
+            looked: Looked::default(),
             told: Vec::new(),
             started: now,
             started_at: None,
@@ -175,6 +185,12 @@ impl CamerasApp {
         }
     }
 
+    /// The place the address leads to, the wall when it names none.
+    pub fn place(&self) -> &'static str {
+        let first = self.path.first().map_or("", String::as_str);
+        PLACES.iter().find(|place| **place == first).copied().unwrap_or("wall")
+    }
+
     /// Whether the address is a camera's review, `cameras/<id>/review`.
     pub fn reviewing(&self) -> bool {
         self.camera().is_some() && self.path.len() == 3 && self.path[2] == "review"
@@ -193,7 +209,7 @@ impl CamerasApp {
         (!first.is_empty() && !PLACES.contains(&first))
             || (first == "cameras" && self.camera().is_none())
             || (first == "cameras" && self.path.len() > 2 && !self.reviewing())
-            || (first == "wall" && self.path.len() > 1)
+            || ((first == "wall" || first == "sightings") && self.path.len() > 1)
     }
 
     /// The rail's groups, as the web's watch group as far as it is ported and its cameras, each
@@ -201,7 +217,10 @@ impl CamerasApp {
     pub fn rail_groups(&self) -> (Vec<RailGroup>, String) {
         let watch = RailGroup::new(
             None,
-            [RailEntry::new("wall", "Wall", Icon::Grid2x2).description("Every camera at once")],
+            [
+                RailEntry::new("wall", "Wall", Icon::Grid2x2).description("Every camera at once"),
+                RailEntry::new("sightings", "Sightings", Icon::Images).description("What the finder saw"),
+            ],
         );
         let cameras = RailGroup::new(
             Some("Cameras"),
@@ -218,7 +237,7 @@ impl CamerasApp {
         } else if let Some(spec) = self.camera() {
             format!("camera-{}", spec.id)
         } else {
-            "wall".to_owned()
+            self.place().to_owned()
         };
         (vec![watch, cameras], active)
     }
@@ -235,6 +254,8 @@ impl CamerasApp {
             } else {
                 trail.push((spec.name.to_owned(), None));
             }
+        } else if self.place() == "sightings" {
+            trail.push(("Sightings".to_owned(), None));
         } else {
             trail.push(("Wall".to_owned(), None));
         }
@@ -327,6 +348,7 @@ impl CamerasApp {
         self.notices_in_corner(&ctx);
 
         let missing = self.missing();
+        let place = self.place();
         let (groups, mut active) = self.rail_groups();
         let was = active.clone();
         let crumbs = self.trail();
@@ -359,6 +381,8 @@ impl CamerasApp {
         let mut panel_open = self.panel_open;
         let mut review_asked = None;
         let reviewing_now = &mut self.reviewing;
+        let looked = &mut self.looked;
+        let mut sightings_asked = None;
         let mut shell = Shell::new();
         if self.desktop {
             shell = shell.desktop(sokkel_egui::DesktopWindow::native());
@@ -392,6 +416,8 @@ impl CamerasApp {
                         review_asked = Some(review(ui, watch, reviewing_now, spec.id));
                     } else if let Some(spec) = camera {
                         page_asks = camera_page(ui, watch, looking, spec.id);
+                    } else if place == "sightings" {
+                        sightings_asked = Some(sightings(ui, watch, looked));
                     } else {
                         asked = wall(ui, watch, focused.as_deref(), &mut shown);
                     }
@@ -424,6 +450,14 @@ impl CamerasApp {
             }
             page_asks.extend(panel_asks);
             apply(&mut self.watch, &mut self.looking, spec.id, page_asks);
+        }
+        if let Some(asked) = sightings_asked {
+            if let Some((id, tags)) = asked.tags {
+                self.watch.tag(&id, tags);
+            }
+            if let Some((camera, at)) = asked.review {
+                self.review_camera(&camera, at);
+            }
         }
         if let Some(focus) = asked.focus {
             self.focused = focus;
@@ -481,6 +515,7 @@ impl CamerasApp {
             checked: self.watch.checked,
             focused: self.focused.clone(),
             shown: self.shown,
+            sightings_shown: self.looked.shown,
         }
     }
 }

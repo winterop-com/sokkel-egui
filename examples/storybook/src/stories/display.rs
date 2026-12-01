@@ -123,6 +123,15 @@ pub fn card(_: &mut State, ui: &mut Ui) {
                     }
                 });
         });
+        ui.allocate_ui(vec2(260.0, 300.0), |ui| {
+            Card::new()
+                .title("send-digest")
+                .description("Small: 12 in from its edges.")
+                .small(true)
+                .show(ui, |ui| {
+                    ui.add(Chip::new("queued").tone(ChipTone::Info));
+                });
+        });
     });
 }
 
