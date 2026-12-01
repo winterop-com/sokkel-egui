@@ -1,9 +1,9 @@
 //! Text written in markdown, after sokkel-ui's `Markdown`: headings, paragraphs, bullet, numbered
-//! and task lists, quotes and callouts, fenced code with a copy button, rules, and in a sentence
-//! bold, italic, struck and code, links, and with `links` the `[[links]]` between notes and their
-//! `#tags`. Two scales: `message` (the default), whose headings stay within a reply, and
-//! `document`, from a page title down. Tables, math and diagrams are not read; their text shows as
-//! written.
+//! and task lists, quotes and callouts, fenced code with a copy button, rules, tables, and in a
+//! sentence bold, italic, struck and code, links, and with `links` the `[[links]]` between notes and
+//! their `#tags`. Two scales: `message` (the default), whose headings stay within a reply, and
+//! `document`, from a page title down. Math, diagrams, images, footnotes and frontmatter are not
+//! read; their text shows as written.
 
 mod inline;
 mod parse;
