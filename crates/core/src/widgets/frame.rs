@@ -501,8 +501,10 @@ impl Widget for Rail<'_> {
                 }
             }
             for (entry, nested) in drawn {
-                // a described entry: 6 over and under its 22 label line and its description's 20
-                // tall lines, wrapped beside the count as the web's `text-pretty` wraps them
+                // a described entry: 6 over and under its label's line and its description's lines,
+                // each as tall as its text role has it, wrapped beside the count as the web's
+                // `text-pretty` wraps them
+                let (label_line, help_line) = (TextRole::Body.line_height(&t), TextRole::Help.line_height(&t));
                 let described = !narrow && entry.description.is_some();
                 let count_room = entry.count.filter(|count| *count > 0).map_or(0.0, |count| {
                     let rich = TextRole::Badge
@@ -521,7 +523,7 @@ impl Widget for Rail<'_> {
                     .map(|d| pretty_lines(ui, TextRole::Help, d, rect.width() - 17.0 - 52.0 - count_room));
                 let lines = words.as_ref().map_or(1, Vec::len) as f32;
                 let height = if described {
-                    6.0 + 22.0 + 20.0 * lines + 6.0
+                    6.0 + label_line + help_line * lines + 6.0
                 } else {
                     row
                 };
@@ -531,7 +533,7 @@ impl Widget for Rail<'_> {
                     Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 9.0, y + height))
                 };
                 let line = if described {
-                    bounds.top() + 6.0 + 11.0
+                    bounds.top() + 6.0 + label_line / 2.0
                 } else {
                     bounds.center().y
                 };
@@ -708,7 +710,7 @@ impl Widget for Rail<'_> {
                         };
                         for (index, line) in lines.iter().enumerate() {
                             let words = galley(ui, TextRole::Help, line, bounds.width() - 52.0);
-                            let middle = bounds.top() + 6.0 + 22.0 + 20.0 * index as f32 + 10.0;
+                            let middle = bounds.top() + 6.0 + label_line + help_line * (index as f32 + 0.5);
                             painter.galley(pos2(bounds.left() + 40.0, middle - words.size().y / 2.0), words, quiet);
                         }
                     }
