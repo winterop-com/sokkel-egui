@@ -484,7 +484,17 @@ impl Widget for Rail<'_> {
                 }
                 let holds = entry.entries.iter().any(|child| child.id == *self.active);
                 let open_id = response.id.with(("open", &entry.id));
-                let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(holds);
+                // a parent that is or holds the active entry starts unfolded, and one the active
+                // entry moves to or into later unfolds; the others stay as the reader left them
+                let reached = holds || *self.active == entry.id;
+                let seen_id = response.id.with(("seen", &entry.id));
+                let seen: Option<String> = ui.data(|d| d.get_temp(seen_id));
+                let moved_in = reached && seen.as_deref() != Some(self.active.as_str());
+                ui.data_mut(|d| d.insert_temp(seen_id, self.active.clone()));
+                if moved_in {
+                    ui.data_mut(|d| d.insert_temp(open_id, true));
+                }
+                let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
                 drawn.push((entry, Nested::Parent { open, holds }));
                 if open && !narrow {
                     drawn.extend(entry.entries.iter().map(|child| (child, Nested::Child)));
