@@ -84,6 +84,7 @@ pub fn state_words(state: CameraState) -> &'static str {
         CameraState::Recording => "Recording",
         CameraState::Offline => "Offline",
         CameraState::Connecting => "Connecting",
+        CameraState::Asleep => "Asleep",
     }
 }
 
@@ -125,7 +126,8 @@ pub fn camera_page(ui: &mut Ui, watch: &Watch, looking: &Looking, id: &str) -> V
                     asks.push(Ask::Reconnect);
                 }
             }
-            CameraState::Connecting => {}
+            // no camera of this port sleeps yet: the battery cameras come with the example's next stage
+            CameraState::Connecting | CameraState::Asleep => {}
             CameraState::Live | CameraState::Recording => {
                 let recording = row.state == CameraState::Recording;
                 let (said, icon) = if recording {

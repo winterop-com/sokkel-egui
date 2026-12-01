@@ -5,7 +5,9 @@
 use egui::Rect;
 use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable};
-use sokkel_egui::{Appearance, Camera, CameraState, CameraWall, install, tokens};
+use sokkel_egui::{
+    Appearance, Camera, CameraFact, CameraState, CameraWall, CameraWallMin, Icon, VideoPlayer, install, tokens,
+};
 
 fn cameras() -> Vec<Camera> {
     vec![
@@ -114,4 +116,96 @@ fn a_feed_with_its_own_presses_carries_a_button() {
     harness.run_steps(3);
     assert_eq!(harness.state().focused, None);
     harness.snapshot("camera_wall_own_presses");
+}
+
+/// A wall of a sleeping camera that wakes, one with facts, and one whose feed is a player.
+struct Health {
+    asleep: bool,
+    woke: Option<String>,
+}
+
+fn health() -> Harness<'static, Health> {
+    let appearance = Appearance::default();
+    let mut harness = Harness::builder().with_size([960.0, 400.0]).build_ui_state(
+        move |ui, health: &mut Health| {
+            install(ui.ctx(), &appearance);
+            let cameras = vec![
+                Camera::new("harbor-gate", "Harbor gate", CameraState::Live)
+                    .own_presses(true)
+                    .facts([
+                        CameraFact::new("battery", "Battery", "84%").icon(Icon::BatteryMedium),
+                        CameraFact::new("lag", "Behind live", "1.2 s"),
+                    ]),
+                Camera::new(
+                    "juniper-yard",
+                    "Juniper yard",
+                    if health.asleep {
+                        CameraState::Asleep
+                    } else {
+                        CameraState::Connecting
+                    },
+                ),
+            ];
+            egui::Frame::NONE.inner_margin(24).show(ui, |ui| {
+                let shown = CameraWall::new("health", &cameras)
+                    .min(CameraWallMin::Lg)
+                    .focusable(true)
+                    .wakeable(true)
+                    .show(ui, |ui, camera, rect| {
+                        if camera.own_presses {
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                                let _ = VideoPlayer::new("gate")
+                                    .picture(|_, _| {})
+                                    .title("Gate")
+                                    .live(true)
+                                    .started(true)
+                                    .playing(true)
+                                    .height(rect.height())
+                                    .show(ui);
+                            });
+                        } else {
+                            feed(ui, camera, rect);
+                        }
+                    });
+                if let Some(id) = shown.wake {
+                    health.woke = Some(id.clone());
+                    health.asleep = false;
+                }
+            });
+        },
+        Health {
+            asleep: true,
+            woke: None,
+        },
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn an_asleep_camera_wakes_from_its_button() {
+    let mut harness = health();
+    // asleep with a way to wake it, the tile is no button of its own
+    assert!(harness.query_by_label("Show Juniper yard large").is_none());
+    harness.get_by_label("View Juniper yard live").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().woke.as_deref(), Some("juniper-yard"));
+    assert!(harness.query_by_label("View Juniper yard live").is_none());
+    assert!(harness.query_by_label("Show Juniper yard large").is_some());
+}
+
+#[test]
+fn facts_say_their_labels_and_a_player_in_a_tile_leaves_out_its_controls() {
+    let harness = health();
+    assert!(harness.query_by_label("Battery 84%").is_some());
+    assert!(harness.query_by_label("Behind live 1.2 s").is_some());
+    // the live player's bar, its Live mark and its fullscreen button, stays out of the tile
+    assert!(harness.query_by_label("Fullscreen").is_none());
+    assert!(harness.query_by_label("Live").is_none());
+}
+
+#[test]
+fn the_health_wall() {
+    let mut harness = health();
+    harness.snapshot("camera_wall_health");
 }

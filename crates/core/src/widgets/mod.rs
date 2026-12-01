@@ -119,7 +119,9 @@ pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResp
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
 pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
 pub use camera_control::{CameraControl, CameraControlResponse, CameraControlWords, CameraMove, CameraPreset};
-pub use camera_wall::{Camera, CameraState, CameraWall, CameraWallMin, CameraWallResponse, CameraWallWords};
+pub use camera_wall::{
+    Camera, CameraFact, CameraState, CameraWall, CameraWallMin, CameraWallResponse, CameraWallWords,
+};
 pub use chat::{
     AnswerColumn, AnswerColumnResponse, AnswerColumnWords, AnswerState, AssistantReply, AssistantReplyResponse,
     AssistantReplyWords, AssistantState, AttachmentKind, Bubble, BubbleVariant, Composer, ComposerAttachment,
@@ -285,7 +287,8 @@ pub use tree_select::{TreeSelect, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};
 pub use video_follow::{VideoFollow, VideoFollowWords, follow_region};
 pub use video_player::{
-    PictureRegion, VIDEO_SKIP, VideoPlayer, VideoPlayerResponse, VideoPlayerWords, VideoQuality, cut_corners, view_rect,
+    PictureRegion, VIDEO_SKIP, VideoPlayer, VideoPlayerResponse, VideoPlayerWords, VideoQuality, cut_corners,
+    video_controls, view_rect, with_video_controls,
 };
 pub use waveform::{AudioScrubber, AudioScrubberResponse, Waveform, static_levels};
 pub use week::{CalendarEvent, PlacedEvent, WeekGrid, WeekGridResponse, layout_day};

@@ -135,6 +135,7 @@ fn state(state: CameraState) -> &'static str {
         CameraState::Recording => "recording",
         CameraState::Offline => "offline",
         CameraState::Connecting => "connecting",
+        CameraState::Asleep => "asleep",
     }
 }
 

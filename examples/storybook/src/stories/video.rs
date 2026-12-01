@@ -4,9 +4,10 @@
 
 use eframe::egui::{self, Painter, Rect, Sense, Ui, pos2, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Camera, CameraControl, CameraPreset, CameraState, CameraWall, Detection,
-    DetectionGallery, DetectionLook, DetectionOverlay, DetectionSample, DetectionTimeline, PictureZone, PictureZones,
-    Sighting, TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer, ZoneKind, ZoneTone, tokens,
+    Button, ButtonSize, ButtonVariant, Camera, CameraControl, CameraFact, CameraPreset, CameraState, CameraWall,
+    CameraWallMin, Detection, DetectionGallery, DetectionLook, DetectionOverlay, DetectionSample, DetectionTimeline,
+    Icon, PictureZone, PictureZones, Sighting, TextRole, TimelineSpan, TrackAffiliation, VideoFollow, VideoPlayer,
+    ZoneKind, ZoneTone, tokens,
 };
 
 use super::{State, section};
@@ -266,6 +267,44 @@ pub fn camera_wall(state: &mut State, ui: &mut Ui) {
         });
     if let Some(focus) = shown.focus {
         state.camera = focus;
+    }
+}
+
+pub fn camera_wall_health(state: &mut State, ui: &mut Ui) {
+    let cameras = vec![
+        Camera::new("harbor-gate", "Harbor gate", CameraState::Recording).facts([
+            CameraFact::new("battery", "Battery", "84%").icon(Icon::BatteryMedium),
+            CameraFact::new("signal", "Signal", "\u{2212}58 dBm").icon(Icon::Wifi),
+            CameraFact::new("lag", "Behind live", "1.2 s"),
+        ]),
+        Camera::new(
+            "juniper-yard",
+            "Juniper yard",
+            if state.awake {
+                CameraState::Connecting
+            } else {
+                CameraState::Asleep
+            },
+        )
+        .facts([
+            CameraFact::new("battery", "Battery", "31%").icon(Icon::BatteryLow),
+            CameraFact::new("motion", "Last motion", "12 min ago"),
+        ]),
+        Camera::new("harbor-quay", "Harbor quay", CameraState::Live)
+            .facts([CameraFact::new("power", "On power", "Mains").icon(Icon::PlugZap)]),
+    ];
+    let shown = CameraWall::new("wall-health", &cameras)
+        .wakeable(true)
+        .min(CameraWallMin::Md)
+        .show(ui, |ui, camera, rect| match camera.id.as_str() {
+            "harbor-gate" => street(4.0)(ui.painter(), rect),
+            "juniper-yard" => street(9.0)(ui.painter(), rect),
+            _ => sokkel_egui_media::Artwork::new("harbor-quay")
+                .wide(true)
+                .paint(ui.painter(), rect),
+        });
+    if shown.wake.is_some() {
+        state.awake = true;
     }
 }
 

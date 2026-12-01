@@ -96,6 +96,7 @@ pub struct State {
     pub following: Vec<&'static str>,
     /// The camera the wall's story has taken large.
     pub camera: Option<String>,
+    pub awake: bool,
     /// Where the detection timeline's player is, in seconds.
     pub timeline_time: f64,
     /// The sighting the gallery's story has picked.
@@ -179,6 +180,7 @@ impl Default for State {
             detection: Some("p-23".into()),
             following: vec!["following", "lost"],
             camera: Some("harbor-gate".into()),
+            awake: false,
             timeline_time: 4.0,
             sighting: Some("p-23@4".into()),
             zones: video::street_zones(),
@@ -872,6 +874,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Camera wall",
         doc: "Cameras side by side, as a watch room shows them, after sokkel-ui's CameraWall: each feed in a tile of the video's shape with its name, its state, how many things the finder sees in it and a critical ring on one that calls for a look; the focused camera first and two tiles across, so one feed is watched closely with the rest in view.",
         show: video::camera_wall,
+    },
+    Story {
+        path: "Patterns/Camera wall health",
+        doc: "Each camera's health as chips at its tile's foot: its battery, its signal, how far its picture stands behind live, or when it last saw motion. The yard camera is asleep, resting its battery: its last picture is shown under a button that wakes it, and pressed it connects.",
+        show: video::camera_wall_health,
     },
     Story {
         path: "Patterns/Detection timeline",

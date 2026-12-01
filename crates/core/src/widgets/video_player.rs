@@ -382,7 +382,10 @@ impl<'a> VideoPlayer<'a> {
         // a live feed keeps its controls up once it runs, as a camera's view keeps its name and
         // Live in sight
         let watched = self.live && self.started;
-        let shown = !covered && (watched || !self.playing || pointed || menu_open);
+        // in a frame that names and states its feed itself, such as a camera wall's tile, the bar
+        // stays hidden and out of reach; the big play button still stands until it plays
+        let bare = !video_controls(ui.ctx());
+        let shown = !covered && !bare && (watched || !self.playing || pointed || menu_open);
 
         // a press on the picture plays or pauses, two fill the screen; a live feed, once it runs,
         // is watched, not paused
@@ -806,6 +809,35 @@ fn ghost_icon(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
     super::focus_ring(ui.painter(), &t, rect, t.radius("control"), &response);
     icons::paint(ui.painter(), rect.center(), icon, 16.0, t.color("terminal-foreground"));
     response.on_hover_text(label)
+}
+
+/// Where the players drawn now hear whether they draw their own controls.
+fn controls_id() -> egui::Id {
+    egui::Id::unique("sokkel-video-controls")
+}
+
+/// Whether the players drawn now draw their own controls, as the web's `VideoControlsContext`:
+/// true but inside [`with_video_controls`] set false.
+pub fn video_controls(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(controls_id())).unwrap_or(true)
+}
+
+/// Draws `content` with the players in it drawing their own controls or, `on` false, leaving them
+/// out: a frame that names and states its feed itself (a camera wall's tile) sets it false, so the
+/// player's bar does not cover the frame's own foot. The player still shows its play button until it
+/// plays. As the web's `VideoControlsContext`.
+pub fn with_video_controls<R>(ui: &mut Ui, on: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = controls_id();
+    let was = ui.ctx().data(|d| d.get_temp::<bool>(id));
+    ui.ctx().data_mut(|d| d.insert_temp(id, on));
+    let out = content(ui);
+    ui.ctx().data_mut(|d| match was {
+        Some(was) => {
+            d.insert_temp(id, was);
+        }
+        None => d.remove::<bool>(id),
+    });
+    out
 }
 
 /// Covers a frame's square corners outside its rounded ones with the page's ground, so a picture
