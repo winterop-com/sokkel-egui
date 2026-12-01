@@ -457,23 +457,23 @@ impl Widget for Rail<'_> {
                 y -= 4.0;
             }
             if let Some(title) = &group.title {
-                // a title stands 16 under the entries before (`pt-4`), its line 20 tall, then 6
-                // (`pb-1.5`) and the group's 4 to its entries
+                // a title stands 16 under the entries before (`pt-4`), its line as tall as
+                // `text-xs` has it, then 6 (`pb-1.5`) and the group's 4 to its entries
+                let title_line = t.text("xs").line_height;
                 y += 16.0;
                 if narrow {
-                    // the title's room kept, its rule centered in the title's 20 line
+                    // the title's room kept, its rule centered in the title's line
                     painter.hline(
                         rect.left() + 16.0..=rect.right() - 16.0,
-                        y + 10.0,
+                        y + title_line / 2.0,
                         Stroke::new(1.0, t.color("border-strong")),
                     );
-                    y += 30.0;
                 } else {
                     // the group label, laid where the rail puts it
                     let label = super::group_label_galley(ui, title, rect.width() - 32.0);
                     painter.galley(pos2(rect.left() + 16.0, y), label, t.color("faint"));
-                    y += 30.0;
                 }
+                y += title_line + 10.0;
             }
             // a parent's entries follow it while it is open; collapsed, the parent stands for them
             let mut drawn: Vec<(&RailEntry, Nested)> = Vec::new();
@@ -771,11 +771,11 @@ enum Nested {
 fn draw_rail_body(ui: &mut Ui, t: &crate::Tokens, rect: Rect, id: egui::Id, mut y: f32, body: RailBody<'_>) {
     let painter = ui.painter().clone();
     if let Some(title) = &body.title {
-        // 16 over the heading's 20 line, 6 under it, as `pt-4 pb-1.5`
+        // 16 over the heading's `text-xs` line, 6 under it, as `pt-4 pb-1.5`
         y += 16.0;
         let label = super::group_label_galley(ui, title, rect.width() - 32.0);
         painter.galley(pos2(rect.left() + 16.0, y), label, t.color("faint"));
-        y += 20.0 + 6.0;
+        y += t.text("xs").line_height + 6.0;
     }
     if let Some(search) = body.search {
         y += 4.0;
