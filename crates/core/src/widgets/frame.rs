@@ -1339,8 +1339,9 @@ impl Widget for StatusLine {
             StatusTone::Error => t.color("destructive"),
         };
         // the facts at the end, 12 in and 12 apart, in at most 70% of the line (`max-w-[70%]`): each
-        // keeps its whole width but the last, which alone gives way, its value cut short in its own
-        // box; the note takes what they leave
+        // keeps its whole width, one with no room left drops out of sight whole, from the end, and a
+        // fact alone in a strip too narrow for it has its value cut short in its own box; the note
+        // takes what they leave
         let value_galley = |text: &str, code: bool, room: f32| {
             if code {
                 let rich = egui::RichText::new(text).font(crate::mono_font(
@@ -1372,13 +1373,24 @@ impl Widget for StatusLine {
             .iter()
             .map(|(_, value, code)| value_galley(value, *code, f32::INFINITY).size().x)
             .collect();
-        let whole: f32 =
-            labels.iter().sum::<f32>() + values.iter().sum::<f32>() + 12.0 * facts.len().saturating_sub(1) as f32;
-        let over = (whole - rect.width() * 0.7).max(0.0);
+        // as many whole facts from the first as fit, at least the first
+        let budget = rect.width() * 0.7;
+        let mut used = 0.0;
+        let mut shown = 0;
+        for (i, (label, value)) in labels.iter().zip(&values).enumerate() {
+            let next = used + label + value + if i > 0 { 12.0 } else { 0.0 };
+            if next > budget {
+                break;
+            }
+            used = next;
+            shown = i + 1;
+        }
+        let alone = shown == 0 && !facts.is_empty();
+        let facts = &facts[..if alone { 1 } else { shown }];
         let mut right = rect.right() - 12.0;
         for (i, (label, value, code)) in facts.iter().enumerate().rev() {
-            let room = if i + 1 == facts.len() {
-                (values[i] - over).max(1.0)
+            let room = if alone {
+                (budget - labels[i]).max(1.0)
             } else {
                 f32::INFINITY
             };

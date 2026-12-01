@@ -495,7 +495,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Status line",
-        doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole but the last, which alone gives way.",
+        doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
     },
     Story {

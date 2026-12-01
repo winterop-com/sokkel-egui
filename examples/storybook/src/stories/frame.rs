@@ -148,8 +148,13 @@ pub fn status_line_story(_: &mut State, ui: &mut Ui) {
     };
     section(ui, "Room for every fact");
     line(ui, 960.0);
-    section(ui, "Narrow: the last fact alone gives way");
+    section(
+        ui,
+        "Narrow: a fact with no room left drops out of sight whole, from the end",
+    );
     line(ui, 560.0);
+    section(ui, "Too narrow for one: the first fact alone, its value cut short");
+    line(ui, 140.0);
 }
 
 pub fn shell(state: &mut State, ui: &mut Ui) {
