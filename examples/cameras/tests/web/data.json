@@ -35,7 +35,8 @@
   },
   {
    "id": "juniper-yard",
-   "state": "live",
+   "state": "asleep",
+   "asleepSince": 1796046802,
    "view": {
     "x": 0.5,
     "y": 0,
@@ -10562,6 +10563,1615 @@
   false,
   true
  ],
+ "facts": {
+  "harbor-quay": [
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−58 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−58 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−70 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−70 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−70 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.7 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−70 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.7 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ]
+  ],
+  "harbor-gate": [
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−53 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−53 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−66 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−66 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−51 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.8 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−51 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.8 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−69 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−69 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ]
+  ],
+  "juniper-dock": [
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−67 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−67 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−52 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−66 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−66 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−64 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−64 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ]
+  ],
+  "juniper-yard": [
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−50 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−70 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "52%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "52%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−61 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "45%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "45%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−60 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "90%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "90%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−63 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.8 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     }
+    ],
+    [
+     {
+      "id": "battery",
+      "label": "Battery",
+      "value": "55%"
+     },
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−63 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ]
+  ],
+  "larkspur-road": [
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.0 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−54 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.9 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−55 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−55 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−65 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.7 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−65 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.7 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−57 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−57 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ]
+  ],
+  "larkspur-pier": [
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−48 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−49 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.6 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−53 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.1 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−66 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−68 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "1.2 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−51 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.8 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−69 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.4 s"
+     }
+    ]
+   ],
+   [
+    [],
+    [
+     {
+      "id": "signal",
+      "label": "Signal",
+      "value": "−53 dBm"
+     },
+     {
+      "id": "behind",
+      "label": "Behind live",
+      "value": "0.5 s"
+     }
+    ]
+   ]
+  ]
+ },
  "format": {
   "clock": [
    "14:03:22",

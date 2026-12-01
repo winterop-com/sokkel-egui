@@ -1,7 +1,8 @@
 //! The wall, as the web's `pages/Wall.tsx`: every camera side by side, each with its state and how
 //! many things the finder sees in it, those sending as live players; the one taken large with the
-//! finder's boxes drawn over its picture; narrowed to a place with the segmented control; and Open,
-//! which goes to the camera taken large.
+//! finder's boxes drawn over its picture; each camera's facts at its tile's foot, and a battery
+//! camera asleep under its last picture with a button that wakes it; narrowed to a place with the
+//! segmented control; and Open, which goes to the camera taken large.
 
 use eframe::egui::{Rect, Ui, UiBuilder};
 use sokkel_egui::{
@@ -10,6 +11,7 @@ use sokkel_egui::{
 };
 
 use crate::data::{Watch, sending};
+use crate::facts::facts_of;
 use crate::sim::picture::paint_picture;
 use crate::sim::world::{CAMERAS, CameraSpec, Place, View, camera_of, count_at, detections_between};
 
@@ -42,6 +44,8 @@ pub struct WallAsked {
     pub focus: Option<Option<String>>,
     /// The camera to open, by its id.
     pub open: Option<String>,
+    /// A battery camera to wake, by its id.
+    pub wake: Option<String>,
 }
 
 /// A camera's live picture as a player, its boxes over it when `boxes`.
@@ -100,7 +104,8 @@ pub fn wall(ui: &mut Ui, watch: &Watch, focused: Option<&str>, shown: &mut usize
             let on = sending(row);
             let mut camera = Camera::new(spec.id, spec.name, row.map_or(CameraState::Connecting, |row| row.state))
                 .alert(alerting.contains(&spec.id))
-                .own_presses(on);
+                .own_presses(on)
+                .facts(facts_of(spec, row, now));
             if on {
                 camera = camera.detections(count_at(spec.id, watch.view_of(spec.id), now) as u64);
             }
@@ -139,6 +144,7 @@ pub fn wall(ui: &mut Ui, watch: &Watch, focused: Option<&str>, shown: &mut usize
     let response = CameraWall::new("wall", &cameras)
         .focused(focused)
         .focusable(true)
+        .wakeable(true)
         .min(CameraWallMin::Md)
         .show(ui, |ui, camera, rect| {
             let Some(spec) = CAMERAS.iter().find(|spec| spec.id == camera.id) else {
@@ -146,11 +152,21 @@ pub fn wall(ui: &mut Ui, watch: &Watch, focused: Option<&str>, shown: &mut usize
             };
             if camera.own_presses {
                 live_player(ui, watch, spec, rect, focused == Some(spec.id));
+            } else if camera.state == CameraState::Asleep {
+                // its last picture, from when it began to rest, as the web's poster
+                let at = watch
+                    .cameras
+                    .seen_get(spec.id)
+                    .and_then(|row| row.asleep_since)
+                    .unwrap_or(now)
+                    .floor();
+                paint_picture(ui.painter(), rect, spec, watch.view_of(spec.id), at);
             }
         });
     tour_target(ui.ctx(), "wall", Rect::from_min_max(top, ui.min_rect().max));
     if let Some(focus) = response.focus {
         asked.focus = Some(focus);
     }
+    asked.wake = response.wake;
     asked
 }

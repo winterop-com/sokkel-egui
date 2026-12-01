@@ -3,7 +3,8 @@
 sokkel-ui's cameras example (Tidevann's camera watch: a wall of live feeds, what the finder sees
 boxed over each, zones that raise alerts, a camera turned and followed, and the last half hour
 reviewed, on a simulated world), being ported one to one as `examples/cameras`, from the example
-as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
+as sokkel-ui 0.38.3 shipped it (`c93845a4`, the commit contract 0.38.3 pins being `dccea09e`, the
+same example). It began from 0.37.7 (`02189749`); what came between is the battery camera.
 
 ## Where it stands
 
@@ -80,6 +81,16 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   web's alerts at the same size, the header, filter, bar and rows agree, the columns within a
   few pixels; a stamp is now written as a browser writes `en-GB` ("30 Nov, 14:03"), not as bun
   does ("30 Nov at 14:03"), the web data check holding the browser's.
+- Stage 5d, the battery camera, after sokkel-ui 0.38.3: Juniper yard runs on a battery and rests
+  asleep from ten minutes before the watch opened, its last picture from then dimmed on the wall
+  under View Juniper yard live (the camera wall's `wakeable`); woken from there or from Wake on its
+  page it connects for two seconds, comes on live, and rests again two minutes later unless it was
+  set recording. Each tile carries its camera's facts (`facts`): a battery camera's charge, running
+  down through the day, and while a camera sends its signal and how far behind live it runs. A
+  camera that sends nothing raises no alerts, so the yard's are gone, as on the web. `tests/web.rs`
+  holds the seeded rows and every camera's facts at each time, as seeded and as if live, to the
+  web's `facts.tsx` under bun; `tests/screens.rs` wakes the yard and lets it rest. Held beside the
+  web's wall shot at the same size, the two agree but for the scene's hour.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
   (what cannot work is left out, never stubbed): the zones in the rail, Settings with the account
   menu that opens it, and the palette. An address the port does not know yet leads nowhere.

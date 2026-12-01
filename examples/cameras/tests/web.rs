@@ -1,5 +1,5 @@
 //! The data layer held against the web's own: `web/dump.ts` runs the web example's `sim/world.ts`,
-//! `sim/zones.ts`, `format.ts` and `data.ts` under bun on the inputs in `web/inputs.json`, the zone
+//! `sim/zones.ts`, `format.ts`, `data.ts` and `facts.tsx` under bun on the inputs in `web/inputs.json`, the zone
 //! UTC and the clock held, and writes what they give as JSON. Each test builds the same JSON here
 //! and asks for it to be equal, every number to the bit.
 //!
@@ -12,6 +12,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use cameras::data::{CameraRow, ZoneRow, seed_cameras, seed_zones};
+use cameras::facts::facts_of;
 use cameras::format::{format_ago, format_clock, format_offset, format_stamp};
 use cameras::sim::world::{
     CAMERAS, Found, HOME, Seen, View, clamp_view, count_at, daylight, detections_between, seen_at, to_panorama,
@@ -140,13 +141,18 @@ fn state(state: CameraState) -> &'static str {
 }
 
 fn camera_row(row: &CameraRow) -> Value {
-    json!({
+    let mut out = json!({
         "id": row.id,
         "state": state(row.state),
         "view": view(row.view),
         "preset": row.preset,
         "recordingSince": row.recording_since.map(num),
-    })
+    });
+    // the web leaves it out for a camera with no battery
+    if let Some(since) = row.asleep_since {
+        out["asleepSince"] = num(since);
+    }
+    out
 }
 
 fn zone_row(row: &ZoneRow) -> Value {
@@ -228,6 +234,36 @@ fn the_seeded_rows() {
         json!(seed_cameras(start).iter().map(camera_row).collect::<Vec<_>>()),
     );
     expect("zones", json!(seed_zones().iter().map(zone_row).collect::<Vec<_>>()));
+}
+
+#[test]
+fn the_facts() {
+    let start = start();
+    let rows = seed_cameras(start);
+    let said = |facts: Vec<sokkel_egui::CameraFact>| {
+        json!(
+            facts
+                .iter()
+                .map(|fact| json!({ "id": fact.id, "label": fact.label, "value": fact.value }))
+                .collect::<Vec<_>>()
+        )
+    };
+    let all: serde_json::Map<String, Value> = CAMERAS
+        .iter()
+        .map(|spec| {
+            let row = rows.iter().find(|row| row.id == spec.id);
+            let live = row.map(|row| CameraRow {
+                state: CameraState::Live,
+                ..row.clone()
+            });
+            let at: Vec<Value> = times()
+                .iter()
+                .map(|t| json!([said(facts_of(spec, row, *t)), said(facts_of(spec, live.as_ref(), *t))]))
+                .collect();
+            (spec.id.to_owned(), json!(at))
+        })
+        .collect();
+    expect("facts", Value::Object(all));
 }
 
 #[test]

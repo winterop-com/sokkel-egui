@@ -13,6 +13,7 @@ pub mod alerts;
 pub mod app;
 pub mod camera;
 pub mod data;
+pub mod facts;
 pub mod format;
 pub mod review;
 pub mod settings;

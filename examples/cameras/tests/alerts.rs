@@ -63,11 +63,11 @@ fn narrowed_by_what_is_typed() {
     let mut harness = render("alerts");
     let all = open(&harness);
     assert!(all > 0);
-    harness.state_mut().listed.search = "yard".to_owned();
+    harness.state_mut().listed.search = "gate".to_owned();
     harness.run_steps(3);
     // each row is named by its cells
     assert!(harness.query_all_by_label_contains(", Harbor mouth, ").next().is_none());
-    assert!(harness.query_all_by_label_contains(", Yard, ").next().is_some());
+    assert!(harness.query_all_by_label_contains(", Gate, ").next().is_some());
 }
 
 #[test]

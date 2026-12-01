@@ -504,6 +504,9 @@ impl CamerasApp {
         if let Some(focus) = asked.focus {
             self.focused = focus;
         }
+        if let Some(id) = asked.wake {
+            self.watch.wake(&id);
+        }
         if let Some(open) = asked.open {
             self.go(&format!("cameras/{open}"));
         }

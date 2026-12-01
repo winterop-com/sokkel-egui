@@ -50,6 +50,8 @@ pub struct CameraRow {
     pub preset: Option<String>,
     /// Since when it has recorded, in scene seconds; none while it does not.
     pub recording_since: Option<f64>,
+    /// Since when a battery camera has rested, in scene seconds: its last picture is from then.
+    pub asleep_since: Option<f64>,
 }
 
 /// A zone on a camera's picture, its corners in the camera's panorama so it stays put as the
@@ -153,7 +155,14 @@ pub enum Job {
     Tell(Name),
     /// A camera that was connecting records again.
     Reconnected(String),
+    /// A battery camera that was woken comes on live.
+    Woke(String),
+    /// A woken battery camera rests again, unless someone set it recording.
+    Rested(String),
 }
+
+/// How long a battery camera stays awake once woken, in seconds, before it rests again.
+pub const AWAKE: f64 = 120.0;
 
 /// How many alerts the watch keeps; the oldest go first.
 pub const KEEP_ALERTS: usize = 300;
@@ -181,19 +190,19 @@ pub fn seed_cameras(start: f64) -> Vec<CameraRow> {
         .iter()
         .map(|camera| {
             let off = camera.id == "larkspur-pier";
-            let live = camera.id == "juniper-yard";
             CameraRow {
                 id: camera.id.to_owned(),
                 state: if off {
                     CameraState::Offline
-                } else if live {
-                    CameraState::Live
+                } else if camera.battery {
+                    CameraState::Asleep
                 } else {
                     CameraState::Recording
                 },
                 view: HOME,
                 preset: None,
-                recording_since: (!off && !live).then_some(start - 3.0 * 3600.0),
+                recording_since: (!off && camera.id != "juniper-yard").then_some(start - 3.0 * 3600.0),
+                asleep_since: camera.battery.then_some(start - 600.0),
             }
         })
         .collect()
@@ -401,6 +410,19 @@ impl Watch {
                 Name::Alerts => self.alerts.heard(seq),
                 Name::Marks => self.marks.heard(seq),
             },
+            Job::Woke(id) => {
+                self.update_camera(&id, |row| row.state = CameraState::Live);
+                self.clock.after((AWAKE * 1000.0) as i64, Job::Rested(id));
+            }
+            Job::Rested(id) => {
+                let now = self.now();
+                self.update_camera(&id, |row| {
+                    if row.state == CameraState::Live {
+                        row.state = CameraState::Asleep;
+                        row.asleep_since = Some(now);
+                    }
+                });
+            }
             Job::Reconnected(id) => {
                 let now = self.now();
                 let _ = self.cameras.update(
@@ -509,6 +531,13 @@ impl Watch {
     pub fn reconnect(&mut self, id: &str) {
         self.update_camera(id, |row| row.state = CameraState::Connecting);
         self.clock.after(3000, Job::Reconnected(id.to_owned()));
+    }
+
+    /// Wakes a battery camera: it comes on live, and rests again after `AWAKE` unless someone set
+    /// it recording.
+    pub fn wake(&mut self, id: &str) {
+        self.update_camera(id, |row| row.state = CameraState::Connecting);
+        self.clock.after(2000, Job::Woke(id.to_owned()));
     }
 
     /// Starts or stops a camera's recording; a stopped camera stays live.

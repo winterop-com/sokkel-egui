@@ -119,6 +119,8 @@ pub struct CameraSpec {
     pub seed: u32,
     /// Whether the camera turns and zooms.
     pub turns: bool,
+    /// Whether it runs on a battery, resting asleep until someone wakes it.
+    pub battery: bool,
     pub presets: &'static [Preset],
 }
 
@@ -136,6 +138,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Water,
         seed: 11,
         turns: true,
+        battery: false,
         presets: &[
             Preset {
                 id: "mouth",
@@ -164,6 +167,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Land,
         seed: 23,
         turns: true,
+        battery: false,
         presets: &[
             Preset {
                 id: "gate",
@@ -192,6 +196,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Water,
         seed: 37,
         turns: false,
+        battery: false,
         presets: &[],
     },
     CameraSpec {
@@ -201,6 +206,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Land,
         seed: 41,
         turns: false,
+        battery: true,
         presets: &[],
     },
     CameraSpec {
@@ -210,6 +216,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Land,
         seed: 53,
         turns: true,
+        battery: false,
         presets: &[Preset {
             id: "bend",
             name: "The bend",
@@ -227,6 +234,7 @@ pub const CAMERAS: [CameraSpec; 6] = [
         kind: SceneKind::Water,
         seed: 67,
         turns: false,
+        battery: false,
         presets: &[],
     },
 ];

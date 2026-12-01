@@ -16,7 +16,11 @@ plugin({
     name: 'backend stand-in',
     setup(build) {
         build.module('tidevann-shared/backend', () => ({
-            exports: { collection: (name: string, seed: () => unknown[]) => ({ name, rows: seed() }) },
+            // the facts import the watch, which reads the backend through a hook it never calls here
+            exports: {
+                collection: (name: string, seed: () => unknown[]) => ({ name, rows: seed() }),
+                useCollection: () => [],
+            },
             loader: 'object',
         }))
     },
@@ -26,6 +30,7 @@ const world = await import(`${ROOT}sim/world.ts`)
 const zones = await import(`${ROOT}sim/zones.ts`)
 const format = await import(`${ROOT}format.ts`)
 const data = await import(`${ROOT}data.ts`)
+const facts = await import(`${ROOT}facts.tsx`)
 
 const start = inputs.now / 1000
 const times: number[] = inputs.steps.map((step: number) => start + step)
@@ -77,6 +82,20 @@ out.inside = [
     zones.inside([1.5, 0.5], [[0, 0], [1, 0], [1, 1], [0, 1]]),
     zones.inside([0.95, 0.9], data.zones.rows[2].points),
 ]
+
+// each camera's facts at each time, as seeded and as if it sent: id, label and value
+out.facts = Object.fromEntries(
+    world.CAMERAS.map((spec: { id: string }) => {
+        const row = data.cameras.rows.find((one: { id: string }) => one.id === spec.id)
+        const said = (row: unknown, t: number) =>
+            facts.factsOf(spec, row, t).map((fact: { id: string; label: string; value: string }) => ({
+                id: fact.id,
+                label: fact.label,
+                value: fact.value,
+            }))
+        return [spec.id, times.map((t) => [said(row, t), said({ ...row, state: 'live' }, t)])]
+    }),
+)
 
 out.format = {
     clock: times.map((t) => format.formatClock(t)),

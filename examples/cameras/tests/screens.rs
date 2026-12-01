@@ -132,3 +132,44 @@ fn the_tour() {
     }
     harness.snapshot("cameras_tour_last");
 }
+
+#[test]
+fn a_battery_camera_woken_rests_again() {
+    use sokkel_egui::CameraState;
+    let state = |harness: &Harness<'static, CamerasApp>| {
+        harness
+            .state()
+            .watch
+            .cameras
+            .seen_get("juniper-yard")
+            .map(|row| row.state)
+    };
+    // the yard rests its battery, its last picture under a button that wakes it
+    let mut harness = render("wall", 1_000);
+    assert_eq!(state(&harness), Some(CameraState::Asleep));
+    harness.get_by_label("View Juniper yard live").click();
+    harness.run_steps(2);
+    harness.state_mut().wait(200);
+    harness.run_steps(2);
+    assert_eq!(state(&harness), Some(CameraState::Connecting));
+    harness.state_mut().wait(2_000);
+    harness.run_steps(2);
+    harness.state_mut().wait(200);
+    harness.run_steps(2);
+    assert_eq!(state(&harness), Some(CameraState::Live));
+    // two minutes later, not recording, it rests again
+    harness.state_mut().wait(120_000);
+    harness.run_steps(2);
+    harness.state_mut().wait(200);
+    harness.run_steps(2);
+    assert_eq!(state(&harness), Some(CameraState::Asleep));
+
+    // its own page says so, and wakes it too
+    let mut harness = render("cameras/juniper-yard", 1_000);
+    assert!(harness.query_all_by_label("Asleep").next().is_some());
+    harness.get_by_label("Wake").click();
+    harness.run_steps(2);
+    harness.state_mut().wait(200);
+    harness.run_steps(2);
+    assert_eq!(state(&harness), Some(CameraState::Connecting));
+}

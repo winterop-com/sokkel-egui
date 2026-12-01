@@ -53,6 +53,8 @@ pub enum Ask {
     /// To the camera's review; the app goes there.
     Review,
     Reconnect,
+    /// A battery camera woken.
+    Wake,
     Record(bool),
     TakeOffline,
     /// Follow a detection, or let it go.
@@ -126,8 +128,15 @@ pub fn camera_page(ui: &mut Ui, watch: &Watch, looking: &Looking, id: &str) -> V
                     asks.push(Ask::Reconnect);
                 }
             }
-            // no camera of this port sleeps yet: the battery cameras come with the example's next stage
-            CameraState::Connecting | CameraState::Asleep => {}
+            CameraState::Asleep => {
+                if ui
+                    .add(Button::new("Wake").size(ButtonSize::Sm).icon(Icon::Moon))
+                    .clicked()
+                {
+                    asks.push(Ask::Wake);
+                }
+            }
+            CameraState::Connecting => {}
             CameraState::Live | CameraState::Recording => {
                 let recording = row.state == CameraState::Recording;
                 let (said, icon) = if recording {
@@ -166,14 +175,12 @@ pub fn camera_page(ui: &mut Ui, watch: &Watch, looking: &Looking, id: &str) -> V
     if on {
         live(ui, watch, looking, spec, &mut asks);
     } else {
-        let connecting = row.state == CameraState::Connecting;
-        Empty::new(if connecting { "Connecting" } else { "No picture" })
-            .description(if connecting {
-                "The camera is coming back on."
-            } else {
-                "The camera is offline. Reconnect it to see its picture."
-            })
-            .show(ui, |_| {});
+        let (title, description) = match row.state {
+            CameraState::Connecting => ("Connecting", "The camera is coming back on."),
+            CameraState::Asleep => ("Asleep", "The camera rests its battery. Wake it to see its picture."),
+            _ => ("No picture", "The camera is offline. Reconnect it to see its picture."),
+        };
+        Empty::new(title).description(description).show(ui, |_| {});
     }
     asks
 }
@@ -466,6 +473,7 @@ pub fn apply(watch: &mut Watch, looking: &mut Looking, id: &str, asks: Vec<Ask>)
         match ask {
             Ask::Review => {}
             Ask::Reconnect => watch.reconnect(id),
+            Ask::Wake => watch.wake(id),
             Ask::Record(on) => watch.set_recording(id, on),
             Ask::TakeOffline => watch.take_offline(id),
             Ask::Follow(detection) => looking.followed = detection.map(|one| (id.to_owned(), one)),
