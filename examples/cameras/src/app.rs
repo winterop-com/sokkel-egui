@@ -3,14 +3,15 @@
 //! first visit, and a critical alert told in the corner. The clock is the app's: the watch's
 //! timers and the live pictures move with it.
 //!
-//! The sightings (`sightings`) list what the recording cameras saw, and the alerts (`alerts`)
-//! every alert the zones raised.
+//! The sightings (`sightings`) list what the recording cameras saw, the alerts (`alerts`) every
+//! alert the zones raised, and the zones (`zones`) every zone on every camera, each edited on its
+//! camera's page.
 //!
 //! A camera's page has its panel beside it (`camera`), and the rail lists each camera. A camera
 //! that records has its review (`review`), which an alert opened from the inbox or told in the
 //! corner goes to at its moment.
 //!
-//! What leads to a page not yet ported is left out until that page is: the rail's other places,
+//! What leads to a page not yet ported is left out until that page is:
 //! Settings and the account menu that opens it, and the palette. An address the port does not
 //! know yet leads nowhere, as the web's does for one it does not know.
 
@@ -18,8 +19,8 @@ use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use sokkel_egui::{
     Appearance, Empty, Icon, Notice, NoticeTone, NotificationInbox, Page, Rail, RailEntry, RailGroup, Shell, ShellPart,
-    StatusLine, StatusTone, Toast, Toaster, TopBar, Tour, TourSide, TourStep, close_toast, install, toast_acted,
-    tour_target,
+    StatusLine, StatusTone, TableState, Toast, Toaster, TopBar, Tour, TourSide, TourStep, close_toast, install,
+    toast_acted, tour_target,
 };
 
 use crate::alerts::{Listed, alerts};
@@ -31,6 +32,7 @@ use crate::settings::Settings;
 use crate::sightings::{Looked, sightings};
 use crate::sim::world::{CAMERAS, CameraSpec, Label, camera_of};
 use crate::wall::{SHOWN, wall};
+use crate::zones::zones;
 
 /// How often a held turn is drawn again, in milliseconds: a step of the view's.
 const STEP_MS: u64 = 40;
@@ -41,9 +43,8 @@ pub const DEMO_START: i64 = 1_796_047_402_000;
 /// The Tidevann mark the rail heads with.
 pub const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 
-/// The places the address leads to: the wall, the sightings, the alerts and the cameras so far,
-/// the web's zones joining once its page is ported.
-pub const PLACES: [&str; 4] = ["wall", "sightings", "alerts", "cameras"];
+/// The places the address leads to: the wall, the cameras, the sightings, the alerts and the zones.
+pub const PLACES: [&str; 5] = ["wall", "cameras", "sightings", "alerts", "zones"];
 
 /// What the tour shows on a first visit.
 pub fn tour_steps() -> Vec<TourStep> {
@@ -109,6 +110,8 @@ pub struct CamerasApp {
     pub looked: Looked,
     /// What the alerts page holds: which it shows, what is typed, and its table.
     pub listed: Listed,
+    /// What the zones page holds: its table.
+    pub zoned: TableState,
     /// The critical alerts told in the corner, by their toast: the camera and the moment its
     /// Review goes to.
     told: Vec<(u64, String, f64)>,
@@ -158,6 +161,7 @@ impl CamerasApp {
             reviewing: Reviewing::default(),
             looked: Looked::default(),
             listed: Listed::default(),
+            zoned: TableState::default(),
             told: Vec::new(),
             started: now,
             started_at: None,
@@ -214,7 +218,7 @@ impl CamerasApp {
         (!first.is_empty() && !PLACES.contains(&first))
             || (first == "cameras" && self.camera().is_none())
             || (first == "cameras" && self.path.len() > 2 && !self.reviewing())
-            || (["wall", "sightings", "alerts"].contains(&first) && self.path.len() > 1)
+            || (["wall", "sightings", "alerts", "zones"].contains(&first) && self.path.len() > 1)
     }
 
     /// The rail's groups, as the web's watch group as far as it is ported and its cameras, each
@@ -232,6 +236,7 @@ impl CamerasApp {
                         open => entry.count(open as u32),
                     }
                 },
+                RailEntry::new("zones", "Zones", Icon::Spline).description("Where the finder watches"),
             ],
         );
         let cameras = RailGroup::new(
@@ -270,6 +275,8 @@ impl CamerasApp {
             trail.push(("Sightings".to_owned(), None));
         } else if self.place() == "alerts" {
             trail.push(("Alerts".to_owned(), None));
+        } else if self.place() == "zones" {
+            trail.push(("Zones".to_owned(), None));
         } else {
             trail.push(("Wall".to_owned(), None));
         }
@@ -407,6 +414,8 @@ impl CamerasApp {
         let reviewing_now = &mut self.reviewing;
         let looked = &mut self.looked;
         let listed = &mut self.listed;
+        let zoned = &mut self.zoned;
+        let mut zones_asked = None;
         let mut alerts_asked = None;
         let mut sightings_asked = None;
         let mut shell = Shell::new();
@@ -436,6 +445,10 @@ impl CamerasApp {
                 // the alerts' table fills the page and scrolls its own rows, as the web's `h-full`
                 if place == "alerts" && !missing {
                     Page::show(ui, |ui| alerts_asked = Some(alerts(ui, watch, listed)));
+                    return;
+                }
+                if place == "zones" && !missing {
+                    Page::show(ui, |ui| zones_asked = Some(zones(ui, watch, zoned)));
                     return;
                 }
                 Page::scroll(ui, |ui| {
@@ -491,6 +504,15 @@ impl CamerasApp {
             }
             if let Some((camera, at)) = asked.review {
                 self.review_camera(&camera, at);
+            }
+        }
+        if let Some(asked) = zones_asked {
+            if let Some(id) = asked.remove {
+                self.watch.remove_zone(&id);
+            }
+            if let Some((camera, zone)) = asked.edit {
+                self.looking.chosen = Some(zone);
+                self.go(&format!("cameras/{camera}"));
             }
         }
         if let Some(asked) = sightings_asked {

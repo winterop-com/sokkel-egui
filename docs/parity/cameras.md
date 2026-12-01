@@ -91,10 +91,21 @@ same example). It began from 0.37.7 (`02189749`); what came between is the batte
   holds the seeded rows and every camera's facts at each time, as seeded and as if live, to the
   web's `facts.tsx` under bun; `tests/screens.rs` wakes the yard and lets it rest. Held beside the
   web's wall shot at the same size, the two agree but for the scene's hour.
+- Stage 6a, the zones (`zones`, `#/zones`, in the rail): every zone on every camera, what it
+  watches for, what it does (counts, warns or alerts) and how many alerts it raised; a row opened,
+  or its Edit on its camera (on the row while it is pointed at), goes to its camera's page with the
+  zone chosen so its corners can be moved, and Remove in its menu removes it. The table wears its
+  bar, the rows counted and the Columns menu, as every web table that is not a list does.
+  `tests/zones.rs` holds them. One fix went into the core: a rail entry's description grows its row
+  by the label's and the description's own line heights from the text roles, as the rail's spec
+  has it (`text.help`), where they were set at 22 and 20; at the normal text size each described
+  entry is now 4 shorter, as on the web, in every example with a described rail. Held beside the
+  web's zones at the same size, the rail, header, bar and rows agree, the columns within a few
+  pixels.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
-  (what cannot work is left out, never stubbed): the zones in the rail, Settings with the account
-  menu that opens it, and the palette. An address the port does not know yet leads nowhere.
+  (what cannot work is left out, never stubbed): Settings with the account menu that opens it,
+  and the palette. An address the port does not know yet leads nowhere.
 
 ## Next
 
-1. The zones page, Settings with the account menu, and the palette.
+1. Settings with the account menu, and the palette.
