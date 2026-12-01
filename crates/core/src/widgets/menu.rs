@@ -32,6 +32,9 @@ pub enum MenuItem {
         keywords: Vec<String>,
         /// The label in the code face, as an id or a code is named.
         code: bool,
+        /// Also drawn as a button on a table's row, shown while the row is pointed at, as the
+        /// web's `DataAction.inline`. Needs an icon.
+        inline: bool,
     },
     /// A label over the items after it.
     Label(String),
@@ -52,6 +55,7 @@ impl MenuItem {
             detail: None,
             keywords: Vec::new(),
             code: false,
+            inline: false,
         }
     }
 
@@ -129,6 +133,15 @@ impl MenuItem {
     pub fn shortcut(mut self, keys: impl Into<String>) -> Self {
         if let MenuItem::Action { shortcut, .. } = &mut self {
             *shortcut = Some(keys.into());
+        }
+        self
+    }
+
+    /// Also a button on a table's row, shown while the row is pointed at (`DataTable::actions`),
+    /// as the web's `DataAction.inline`. Needs an icon.
+    pub fn inline(mut self, on: bool) -> Self {
+        if let MenuItem::Action { inline, .. } = &mut self {
+            *inline = on;
         }
         self
     }

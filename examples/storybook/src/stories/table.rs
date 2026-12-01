@@ -184,6 +184,25 @@ pub fn data_table_cards(state: &mut State, ui: &mut Ui) {
         .footer(false)
         .height(200.0)
         .show(ui);
+    section(
+        ui,
+        "Quick actions: retry and cancel as buttons on the row pointed at, the rest behind the menu",
+    );
+    let quick = |_: usize| {
+        vec![
+            MenuItem::action("Retry").icon(Icon::RotateCcw).inline(true),
+            MenuItem::action("Cancel").icon(Icon::X).inline(true),
+            MenuItem::action("Edit").icon(Icon::PencilLine),
+            MenuItem::Separator,
+            MenuItem::action("Delete").icon(Icon::Trash2).destructive(),
+        ]
+    };
+    DataTable::new("quick-actions", &columns(), &runs[..4], &mut state.quick)
+        .actions(quick)
+        .actions_on_hover(true)
+        .footer(false)
+        .height(200.0)
+        .show(ui);
 }
 
 pub fn item_card(_: &mut State, ui: &mut Ui) {

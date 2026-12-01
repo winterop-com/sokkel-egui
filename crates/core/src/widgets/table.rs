@@ -949,6 +949,8 @@ const PRIMARY_LINES: f32 = 2.0;
 const GAP: f32 = 12.0;
 /// The width of the actions' column at a row's end.
 const ACTIONS: f32 = 40.0;
+/// The room each inline action takes before the menu's button, as the web's 1.75rem.
+const INLINE: f32 = 28.0;
 
 impl<'a> DataTable<'a> {
     pub fn new(
@@ -1213,7 +1215,9 @@ impl<'a> DataTable<'a> {
         self
     }
 
-    /// A menu of actions at each row's end, built for the row.
+    /// A menu of actions at each row's end, built for the row. An action marked `inline` (with an
+    /// icon) is also a 24 button before the menu's, shown while its row is pointed at; the end
+    /// column makes room for as many as the first row has, 28 each.
     pub fn actions(mut self, actions: impl Fn(usize) -> Vec<MenuItem> + 'a) -> Self {
         self.actions = Some(Box::new(actions));
         self
@@ -1312,7 +1316,11 @@ impl<'a> DataTable<'a> {
             + 2.0 * pad
             + select_width
             + if self.reorder { GRIP } else { 0.0 }
-            + if self.actions.is_some() { ACTIONS } else { 0.0 };
+            + if self.actions.is_some() {
+                self.actions_width()
+            } else {
+                0.0
+            };
         // a table whose columns shrink to fit (`minWidth="auto"`) stacks below `stack_below` (480,
         // as the web's `stackDefault`) or once its columns no longer fit, whichever is wider
         width < columns.max(self.stack_below.unwrap_or(480.0))
@@ -2653,6 +2661,28 @@ impl<'a> DataTable<'a> {
         if self.variant == TableVariant::List { GAP } else { 0.0 }
     }
 
+    /// The width of the end column the actions take: the menu's button and the inline actions the
+    /// first row has, as the web fits it.
+    fn actions_width(&self) -> f32 {
+        let inline = match (&self.actions, self.rows.is_empty()) {
+            (Some(actions), false) => actions(0)
+                .iter()
+                .filter(|item| {
+                    matches!(
+                        item,
+                        MenuItem::Action {
+                            inline: true,
+                            icon: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .count(),
+            _ => 0,
+        };
+        ACTIONS + INLINE * inline as f32
+    }
+
     fn end_pad(&self, pad: f32) -> f32 {
         if self.actions.is_some() && !self.fits { 0.0 } else { pad }
     }
@@ -2676,7 +2706,11 @@ impl<'a> DataTable<'a> {
         let shown = (0..self.columns.len()).filter(|i| !hidden(*i)).count();
         let edges = band_edges(self.columns, &self.state.hidden);
         let gaps = GAP * (shown.saturating_sub(1) + edges.iter().filter(|e| **e).count()) as f32;
-        let tail = if self.actions.is_some() { ACTIONS + GAP } else { 0.0 };
+        let tail = if self.actions.is_some() {
+            self.actions_width() + GAP
+        } else {
+            0.0
+        };
         // a table that fits its room (the web's `minWidth="auto"`: one that stacks rather than
         // scrolls) shrinks its columns in proportion where they run past it, none under 56
         let room = right - left - gaps - tail;
@@ -2770,7 +2804,7 @@ impl<'a> DataTable<'a> {
         // the end column starts where the menu's does, or with the chevron alone after the last
         // cell's own padding
         let end = if self.actions.is_some() {
-            Some(row.right() - self.end_pad(pad) - chevron - ACTIONS)
+            Some(row.right() - self.end_pad(pad) - chevron - self.actions_width())
         } else if self.chevron {
             Some(row.right() - chevron)
         } else {
@@ -2787,7 +2821,12 @@ impl<'a> DataTable<'a> {
     /// How far the shown columns in `places` run past their room ending at `right`, before the
     /// actions' column.
     fn overflow_of(&self, places: &[(f32, f32)], right: f32) -> f32 {
-        let right = right - if self.actions.is_some() { ACTIONS + GAP } else { 0.0 };
+        let right = right
+            - if self.actions.is_some() {
+                self.actions_width() + GAP
+            } else {
+                0.0
+            };
         let end = (0..self.columns.len())
             .filter(|i| !self.state.hidden.contains(i))
             .map(|i| places[i].0 + places[i].1)
@@ -3920,6 +3959,53 @@ impl<'a> DataTable<'a> {
                                 );
                             }
                             let items = actions(index);
+                            // the inline actions, before the menu's button while the row is pointed at
+                            // or one of them has the focus, as the web's
+                            if !stacked {
+                                let mut end = button.left() + 2.0;
+                                for (at, item) in items.iter().enumerate().rev() {
+                                    let MenuItem::Action {
+                                        label,
+                                        icon: Some(icon),
+                                        inline: true,
+                                        destructive,
+                                        disabled,
+                                        ..
+                                    } = item
+                                    else {
+                                        continue;
+                                    };
+                                    let slot = Rect::from_min_max(
+                                        pos2(end - INLINE, button.top()),
+                                        pos2(end, button.bottom()),
+                                    );
+                                    end -= INLINE;
+                                    let place = Rect::from_center_size(slot.center(), vec2(24.0, 24.0));
+                                    let sense = if *disabled { Sense::hover() } else { Sense::click() };
+                                    let pressed = ui.interact(place, self.id.with(("inline", index, at)), sense);
+                                    pressed.widget_info(|| {
+                                        egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label)
+                                    });
+                                    if !(ui.rect_contains_pointer(rect) || pressed.has_focus()) {
+                                        continue;
+                                    }
+                                    if pressed.hovered() && !*disabled {
+                                        ui.painter().rect_filled(place, t.radius("control"), t.color("hover"));
+                                    }
+                                    let ink = if *disabled {
+                                        t.color("faint-foreground")
+                                    } else if *destructive {
+                                        t.color("destructive")
+                                    } else {
+                                        t.color("muted-foreground")
+                                    };
+                                    icons::paint(ui.painter(), place.center(), *icon, 14.0, ink);
+                                    if pressed.clicked() {
+                                        out.action = Some((index, at));
+                                    }
+                                    let _ = pressed.on_hover_text(label.as_str());
+                                }
+                            }
                             if let Some(chosen) = DropdownMenu::new(&items).show(&trigger) {
                                 out.action = Some((index, chosen));
                             }

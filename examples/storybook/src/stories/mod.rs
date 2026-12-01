@@ -74,6 +74,7 @@ pub struct State {
     pub arrange_edit: sokkel_egui::DashboardEdit,
     pub cards: sokkel_egui::TableState,
     pub hovered: sokkel_egui::TableState,
+    pub quick: sokkel_egui::TableState,
     pub palette: usize,
     pub chip_tags: Vec<String>,
     pub chip_filter: Option<String>,
@@ -164,6 +165,7 @@ impl Default for State {
                 cards
             },
             hovered: sokkel_egui::TableState::default(),
+            quick: sokkel_egui::TableState::default(),
             palette: 1,
             chip_tags: ["nightly", "harbor", "export", "critical-path"]
                 .map(String::from)
