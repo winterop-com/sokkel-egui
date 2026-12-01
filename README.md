@@ -14,11 +14,9 @@ and its example apps ported one to one. The tokens come from
 [sokkel-design](https://winterop-com.github.io/sokkel-design/), the contract both renderers read,
 so a theme, a scheme or a density reaches the web and the desktop alike.
 
-Its tokens are contract **0.38.2**'s (sokkel-ui 0.38.2), and the parts it draws follow their
-specs at 0.37.7; the 0.38 changes to them (the camera wall's asleep state and facts, the status
-line's whole facts, the rail's unfolding, mentions in markdown, files in the composer) land one by
-one. Each spec says whether egui draws its part yet (`renderers.sokkel-egui`: missing, partial or
-built).
+It meets contract **0.38.2** (sokkel-ui 0.38.2): its tokens are that contract's, and the parts it
+draws follow their specs there. Each spec says whether egui draws its part yet
+(`renderers.sokkel-egui`: missing, partial or built).
 
 ![The analytics example's overview, drawn with egui](examples/analytics/tests/snapshots/analytics_overview.png)
 

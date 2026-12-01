@@ -105,6 +105,8 @@ pub struct MarkdownResponse {
     pub opened: Option<(String, Option<String>)>,
     /// A `#tag` pressed, named without its `#`.
     pub tag: Option<String>,
+    /// With [`Markdown::mentions`] and a mention that opens, the id of the person pressed.
+    pub mention: Option<String>,
     /// An address pressed; it opens in a new tab too unless `open_urls(false)`.
     pub url: Option<String>,
     /// With `anchors`, each heading's id (as [`heading_id`] makes it, a repeated one numbered after
@@ -129,6 +131,9 @@ pub struct Markdown<'a> {
     words: MarkdownWords,
     measure: bool,
     measure_align: MeasureAlign,
+    people: &'a [crate::mentions::MentionPerson],
+    me: Option<&'a str>,
+    mention_opens: bool,
 }
 
 impl<'a> Markdown<'a> {
@@ -147,6 +152,9 @@ impl<'a> Markdown<'a> {
             words: MarkdownWords::default(),
             measure: false,
             measure_align: MeasureAlign::Start,
+            people: &[],
+            me: None,
+            mention_opens: false,
         }
     }
 
@@ -180,6 +188,22 @@ impl<'a> Markdown<'a> {
     /// `exists` says is not there drawn faint; a press comes back in `opened`.
     pub fn links(mut self, exists: &'a dyn Fn(&str) -> bool) -> Self {
         self.exists = Some(exists);
+        self
+    }
+
+    /// Draws each `@handle` of these people as a chip, as the web's `mentions`: padded 2 across at
+    /// 500, on primary/12 in primary-ink, or on warning/20 in the foreground when it names `me`, the
+    /// person's name on hover. Never read inside code or links; an `@` naming no one stays text.
+    pub fn mentions(mut self, people: &'a [crate::mentions::MentionPerson], me: Option<&'a str>) -> Self {
+        self.people = people;
+        self.me = me;
+        self
+    }
+
+    /// Makes each mention a button that follows the person, underlined under the pointer, its id
+    /// coming back in `mention`, as the web's `onOpen`.
+    pub fn mention_opens(mut self, opens: bool) -> Self {
+        self.mention_opens = opens;
         self
     }
 
@@ -235,6 +259,7 @@ impl<'a> Markdown<'a> {
         let reading = Reading {
             notes: self.exists.is_some() || !self.live,
             tags: self.tags && self.live,
+            people: if self.live { self.people } else { &[] },
         };
         let mut draw = Draw {
             metrics: Metrics::of(self.scale, &t),
@@ -248,6 +273,7 @@ impl<'a> Markdown<'a> {
             first_baseline: None,
             opened: None,
             tag: None,
+            mention: None,
             url: None,
             headings: Vec::new(),
             measure: self.measure.then(|| reading_measure(ui, &t)).flatten(),
@@ -285,6 +311,7 @@ impl<'a> Markdown<'a> {
             response,
             opened: draw.opened,
             tag: draw.tag,
+            mention: draw.mention,
             url: draw.url,
             headings: draw.headings,
         }
@@ -367,6 +394,8 @@ const QUOTE_RULE: f32 = 2.0;
 const QUOTE_INDENT: f32 = 14.0;
 /// `px-1`: a chip's room each side of its words.
 const CHIP_PAD: f32 = 4.0;
+/// The room either side of a mention's chip, as the web's `px-0.5`.
+const MENTION_PAD: f32 = 2.0;
 /// `underline-offset-2`: a link's underline below the baseline, the face's own drop with it.
 const UNDERLINE_DROP: f32 = 3.0;
 /// `[&_[id]]:scroll-mt-4`: a revealed heading stands this far below the top.
@@ -468,7 +497,7 @@ struct Draw<'a> {
     t: Arc<Tokens>,
     metrics: Metrics,
     md: &'a Markdown<'a>,
-    reading: Reading,
+    reading: Reading<'a>,
     ids: UniqueIds,
     base: Id,
     /// Sentences drawn so far, so each link's id is its own.
@@ -479,6 +508,7 @@ struct Draw<'a> {
     first_baseline: Option<f32>,
     opened: Option<(String, Option<String>)>,
     tag: Option<String>,
+    mention: Option<String>,
     url: Option<String>,
     headings: Vec<(String, Rect)>,
     /// The reading column's width, for the outermost blocks alone, with `measure`.
@@ -958,7 +988,7 @@ impl Draw<'_> {
 
     /// The runs of a sentence as the drawing reads them: links dropped where they are not live.
     fn runs(&self, text: &str) -> Vec<Run> {
-        let mut read = if self.reading.notes || self.reading.tags {
+        let mut read = if self.reading.notes || self.reading.tags || !self.reading.people.is_empty() {
             inline::read(text, self.reading)
         } else {
             runs(text)
@@ -998,6 +1028,11 @@ impl Draw<'_> {
                     Some(_) => link_ink,
                     None => style.ink,
                 };
+                // a mention of the reader stands on warning in the foreground
+                let reader = matches!(&run.link, Some(RunLink::Mention(id)) if self.md.me == Some(id.as_str()));
+                if reader {
+                    ink = t.color("foreground");
+                }
                 if marked {
                     ink = t.color("primary-ink");
                 }
@@ -1016,6 +1051,8 @@ impl Draw<'_> {
                     }
                     if run.bold {
                         rich = rich.variation("wght", t.weight(crate::Weight::Semibold));
+                    } else if matches!(run.link, Some(RunLink::Mention(_))) {
+                        rich = rich.variation("wght", t.weight(crate::Weight::Medium));
                     } else if style.wght > 0.0 {
                         rich = rich.variation("wght", style.wght);
                     }
@@ -1028,15 +1065,25 @@ impl Draw<'_> {
                     rich
                 };
                 rich.append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
-                let chip = run.code || matches!(run.link, Some(RunLink::Tag(_)));
+                let chip = if run.code || matches!(run.link, Some(RunLink::Tag(_))) {
+                    CHIP_PAD
+                } else if matches!(run.link, Some(RunLink::Mention(_))) {
+                    MENTION_PAD
+                } else {
+                    0.0
+                };
                 if let Some(section) = job.sections.last_mut() {
-                    section.leading_space += pad + if chip { CHIP_PAD } else { 0.0 };
+                    section.leading_space += pad + chip;
                 }
-                pad = if chip { CHIP_PAD } else { 0.0 };
+                pad = chip;
                 let ground = if run.code {
                     Some((t.color("muted"), t.radius("sm"), CHIP_PAD))
                 } else if matches!(run.link, Some(RunLink::Tag(_))) {
                     Some((t.color_at("primary", 0.12), t.radius("sm"), CHIP_PAD))
+                } else if reader {
+                    Some((t.color_at("warning", 0.2), t.radius("sm"), MENTION_PAD))
+                } else if matches!(run.link, Some(RunLink::Mention(_))) {
+                    Some((t.color_at("primary", 0.12), t.radius("sm"), MENTION_PAD))
                 } else if marked {
                     Some((t.color_at("primary", 0.15), t.radius("mini"), 0.0))
                 } else {
@@ -1117,23 +1164,49 @@ impl Draw<'_> {
                 .enumerate()
             {
                 let pad = spans[k].ground.map_or(0.0, |g| g.2);
+                // a mention is a button only when it opens; otherwise its person's name on hover
+                let person = match &link {
+                    RunLink::Mention(id) => self.md.people.iter().find(|p| &p.id == id),
+                    _ => None,
+                };
+                let opens = person.is_none() || self.md.mention_opens;
                 let hit = ui.interact(
                     piece.rect.expand2(vec2(pad, 0.0)),
                     self.base.with((self.count, k, row)),
-                    Sense::click(),
+                    if opens { Sense::click() } else { Sense::hover() },
                 );
                 // a link that wraps is named once, on its first row
                 if row == 0 {
-                    hit.widget_info(|| WidgetInfo::labeled(egui::Role::Link, true, &words));
+                    let role = match (person.is_some(), opens) {
+                        (false, _) => egui::Role::Link,
+                        (true, true) => egui::Role::Button,
+                        (true, false) => egui::Role::Label,
+                    };
+                    hit.widget_info(|| WidgetInfo::labeled(role, true, &words));
                 }
-                if hit.hovered() {
+                if hit.hovered() && opens {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if person.is_some() {
+                        let y = (piece.baseline + UNDERLINE_DROP).round() + 0.5;
+                        let ink = if matches!(&link, RunLink::Mention(id) if self.md.me == Some(id.as_str())) {
+                            t.color("foreground")
+                        } else {
+                            t.color("primary-ink")
+                        };
+                        ui.painter()
+                            .hline(piece.rect.left()..=piece.rect.right(), y, Stroke::new(1.0, ink));
+                    }
                 }
+                let hit = match person {
+                    Some(person) => hit.on_hover_text(&person.name),
+                    None => hit,
+                };
                 if hit.clicked() {
                     match &link {
                         RunLink::Note { target, heading } => self.opened = Some((target.clone(), heading.clone())),
                         RunLink::Tag(tag) => self.tag = Some(tag.clone()),
                         RunLink::Url(url) => self.url = Some(url.clone()),
+                        RunLink::Mention(id) => self.mention = Some(id.clone()),
                     }
                 }
             }

@@ -521,6 +521,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown,
     },
     Story {
+        path: "Patterns/Markdown mentions",
+        doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
+        show: parts::markdown_mentions,
+    },
+    Story {
         path: "Patterns/Windowed pane",
         doc: "A pane whose content opens near full screen in a window, a reference beside it there; the pane keeps its own copy.",
         show: parts::windowed_pane,

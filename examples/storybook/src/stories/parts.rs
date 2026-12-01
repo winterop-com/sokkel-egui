@@ -854,6 +854,27 @@ The person on call keeps an eye on **Recent failures** and hands over at *09:00*
     .show(ui);
 }
 
+pub fn markdown_mentions(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::mentions::MentionPerson;
+    let people = [
+        MentionPerson::new("ada", "Ada Berg"),
+        MentionPerson::new("grace", "Grace Holm"),
+        MentionPerson::new("linus", "Linus Dahl"),
+        MentionPerson::new("margaret", "Margaret Lund"),
+    ];
+    ui.set_max_width(448.0);
+    for text in [
+        "@ada is `12,50` a decimal comma? @linus switched the feed on Monday, so @grace can leave the scheduler alone.",
+        "Right. Mail @harbor-team or write `@margaret` in the config, and ask @nobody.",
+    ] {
+        Markdown::new(text)
+            .mentions(&people, Some("ada"))
+            .mention_opens(true)
+            .show(ui);
+        ui.add_space(12.0);
+    }
+}
+
 pub fn inline_code(_: &mut State, ui: &mut Ui) {
     use sokkel_egui::{InlineCode, InlineCodeTone};
     section(ui, "Tones");

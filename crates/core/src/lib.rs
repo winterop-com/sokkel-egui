@@ -17,6 +17,7 @@ pub mod detections;
 mod download;
 pub mod emoji;
 pub mod icons;
+pub mod mentions;
 pub mod numbers;
 pub mod periods;
 pub mod plugins;

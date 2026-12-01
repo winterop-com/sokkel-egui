@@ -1,5 +1,5 @@
 //! The runs of a sentence: bold, italic, struck and code, links written `[words](address)`,
-//! `<address>` or bare, and, when asked, `[[links]]` between notes and `#tags`.
+//! `<address>` or bare, and, when asked, `[[links]]` between notes, `#tags` and `@mentions`.
 
 /// A run of a sentence and how it is set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,17 +20,21 @@ pub enum RunLink {
     Note { target: String, heading: Option<String> },
     /// A `#tag`, named without its `#`.
     Tag(String),
+    /// An `@handle` naming one of the people given: the person's id.
+    Mention(String),
     /// A link to an address.
     Url(String),
 }
 
 /// What the reader takes as links besides markdown's own.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Reading {
+pub(super) struct Reading<'p> {
     /// `[[links]]` between notes.
     pub notes: bool,
     /// `#tags`.
     pub tags: bool,
+    /// `@handle`s of these people.
+    pub people: &'p [crate::mentions::MentionPerson],
 }
 
 /// The runs of a sentence: `**bold**`, `*italic*` or `_italic_`, `~~struck~~`, `` `code` ``, and
@@ -81,7 +85,7 @@ fn opens_address(c: char) -> bool {
     c.is_whitespace() || "*_~(".contains(c)
 }
 
-pub(super) fn read(text: &str, reading: Reading) -> Vec<Run> {
+pub(super) fn read(text: &str, reading: Reading<'_>) -> Vec<Run> {
     let chars: Vec<char> = text.chars().collect();
     let mut reader = Reader {
         chars: &chars,
@@ -142,7 +146,7 @@ impl Reader<'_> {
         }
     }
 
-    fn read(&mut self, reading: Reading) {
+    fn read(&mut self, reading: Reading<'_>) {
         let chars = self.chars;
         let n = chars.len();
         let mut i = 0;
@@ -317,6 +321,21 @@ impl Reader<'_> {
                     continue;
                 }
             }
+            if c == '@'
+                && let Some(span) = crate::mentions::mention_at(chars, i, reading.people)
+            {
+                self.push();
+                self.out.push(Run {
+                    text: chars[span.start..span.end].iter().collect(),
+                    bold: self.bold,
+                    italic: self.italic,
+                    strike: self.strike,
+                    code: false,
+                    link: Some(RunLink::Mention(span.id)),
+                });
+                i = span.end;
+                continue;
+            }
             if reading.tags && c == '#' && (i == 0 || opens_tag(chars[i - 1])) {
                 let len = chars[i + 1..].iter().take_while(|c| tag_char(**c)).count();
                 let tag: String = chars[i + 1..i + 1 + len].iter().collect();
@@ -435,6 +454,7 @@ mod tests {
             Reading {
                 notes: true,
                 tags: true,
+                ..Default::default()
             },
         );
         let links: Vec<(&str, Option<&RunLink>)> = read
@@ -486,6 +506,7 @@ mod tests {
             Reading {
                 notes: false,
                 tags: true,
+                ..Default::default()
             },
         );
         let tags: Vec<&RunLink> = read.iter().filter_map(|r| r.link.as_ref()).collect();
