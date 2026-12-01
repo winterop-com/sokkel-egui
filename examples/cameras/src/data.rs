@@ -548,6 +548,20 @@ impl Watch {
         self.zones.remove(&mut self.clock, id, Job::Tell);
     }
 
+    /// Takes an alert, as the web's `acknowledge`: marks it read, and taken by whoever is on watch
+    /// here unless someone took it already.
+    pub fn acknowledge(&mut self, id: &str) {
+        let _ = self.alerts.update(
+            &mut self.clock,
+            id,
+            |alert| {
+                alert.read = true;
+                alert.acknowledged_by = alert.acknowledged_by.or(Some(ME));
+            },
+            Job::Tell,
+        );
+    }
+
     /// Puts a sighting's tags, as the web's `marks.upsert`: its mark changed, or made when it has
     /// none.
     pub fn tag(&mut self, id: &str, tags: Vec<String>) {

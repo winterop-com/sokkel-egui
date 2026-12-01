@@ -91,11 +91,17 @@ fn an_address_not_known_leads_nowhere() {
         "cameras/harbor-quay/zones",
         "wall/harbor-quay",
         "sightings/harbor-quay",
+        "alerts/harbor-quay",
     ] {
         let harness = render(path, 1_000);
         assert!(harness.query_all_by_label("Not found").next().is_some(), "{path}");
     }
-    for path in ["sightings", "cameras/harbor-quay", "cameras/harbor-quay/review"] {
+    for path in [
+        "sightings",
+        "alerts",
+        "cameras/harbor-quay",
+        "cameras/harbor-quay/review",
+    ] {
         let harness = render(path, 1_000);
         assert!(harness.query_all_by_label("Not found").next().is_none(), "{path}");
     }

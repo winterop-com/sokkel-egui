@@ -3,7 +3,8 @@
 //! first visit, and a critical alert told in the corner. The clock is the app's: the watch's
 //! timers and the live pictures move with it.
 //!
-//! The sightings (`sightings`) list what the recording cameras saw.
+//! The sightings (`sightings`) list what the recording cameras saw, and the alerts (`alerts`)
+//! every alert the zones raised.
 //!
 //! A camera's page has its panel beside it (`camera`), and the rail lists each camera. A camera
 //! that records has its review (`review`), which an alert opened from the inbox or told in the
@@ -21,6 +22,7 @@ use sokkel_egui::{
     tour_target,
 };
 
+use crate::alerts::{Listed, alerts};
 use crate::camera::{Ask, Looking, apply, camera_page, camera_panel, state_words, turn};
 use crate::data::{AlertRow, AlertTone, Watch, sending};
 use crate::format::{format_ago, format_clock};
@@ -39,9 +41,9 @@ pub const DEMO_START: i64 = 1_796_047_402_000;
 /// The Tidevann mark the rail heads with.
 pub const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 
-/// The places the address leads to: the wall, the sightings and the cameras so far, the web's
-/// others (alerts, zones) joining as their pages are ported.
-pub const PLACES: [&str; 3] = ["wall", "sightings", "cameras"];
+/// The places the address leads to: the wall, the sightings, the alerts and the cameras so far,
+/// the web's zones joining once its page is ported.
+pub const PLACES: [&str; 4] = ["wall", "sightings", "alerts", "cameras"];
 
 /// What the tour shows on a first visit.
 pub fn tour_steps() -> Vec<TourStep> {
@@ -105,6 +107,8 @@ pub struct CamerasApp {
     pub reviewing: Reviewing,
     /// What the sightings hold: the kind shown and the sighting picked.
     pub looked: Looked,
+    /// What the alerts page holds: which it shows, what is typed, and its table.
+    pub listed: Listed,
     /// The critical alerts told in the corner, by their toast: the camera and the moment its
     /// Review goes to.
     told: Vec<(u64, String, f64)>,
@@ -153,6 +157,7 @@ impl CamerasApp {
             panel_open: true,
             reviewing: Reviewing::default(),
             looked: Looked::default(),
+            listed: Listed::default(),
             told: Vec::new(),
             started: now,
             started_at: None,
@@ -209,7 +214,7 @@ impl CamerasApp {
         (!first.is_empty() && !PLACES.contains(&first))
             || (first == "cameras" && self.camera().is_none())
             || (first == "cameras" && self.path.len() > 2 && !self.reviewing())
-            || ((first == "wall" || first == "sightings") && self.path.len() > 1)
+            || (["wall", "sightings", "alerts"].contains(&first) && self.path.len() > 1)
     }
 
     /// The rail's groups, as the web's watch group as far as it is ported and its cameras, each
@@ -220,6 +225,13 @@ impl CamerasApp {
             [
                 RailEntry::new("wall", "Wall", Icon::Grid2x2).description("Every camera at once"),
                 RailEntry::new("sightings", "Sightings", Icon::Images).description("What the finder saw"),
+                {
+                    let entry = RailEntry::new("alerts", "Alerts", Icon::BellRing).description("What the zones raised");
+                    match self.open_alerts() {
+                        0 => entry,
+                        open => entry.count(open as u32),
+                    }
+                },
             ],
         );
         let cameras = RailGroup::new(
@@ -256,6 +268,8 @@ impl CamerasApp {
             }
         } else if self.place() == "sightings" {
             trail.push(("Sightings".to_owned(), None));
+        } else if self.place() == "alerts" {
+            trail.push(("Alerts".to_owned(), None));
         } else {
             trail.push(("Wall".to_owned(), None));
         }
@@ -286,6 +300,16 @@ impl CamerasApp {
                 notice
             })
             .collect()
+    }
+
+    /// How many alerts no one has taken.
+    fn open_alerts(&self) -> usize {
+        self.watch
+            .alerts
+            .seen()
+            .iter()
+            .filter(|alert| alert.acknowledged_by.is_none())
+            .count()
     }
 
     /// Marks an alert read.
@@ -382,6 +406,8 @@ impl CamerasApp {
         let mut review_asked = None;
         let reviewing_now = &mut self.reviewing;
         let looked = &mut self.looked;
+        let listed = &mut self.listed;
+        let mut alerts_asked = None;
         let mut sightings_asked = None;
         let mut shell = Shell::new();
         if self.desktop {
@@ -407,6 +433,11 @@ impl CamerasApp {
                 crumb = out.crumb;
             }
             ShellPart::Page => {
+                // the alerts' table fills the page and scrolls its own rows, as the web's `h-full`
+                if place == "alerts" && !missing {
+                    Page::show(ui, |ui| alerts_asked = Some(alerts(ui, watch, listed)));
+                    return;
+                }
                 Page::scroll(ui, |ui| {
                     if missing {
                         Empty::new("Not found")
@@ -450,6 +481,17 @@ impl CamerasApp {
             }
             page_asks.extend(panel_asks);
             apply(&mut self.watch, &mut self.looking, spec.id, page_asks);
+        }
+        if let Some(asked) = alerts_asked {
+            for id in &asked.take {
+                self.watch.acknowledge(id);
+            }
+            if let Some(id) = &asked.read {
+                self.read(id);
+            }
+            if let Some((camera, at)) = asked.review {
+                self.review_camera(&camera, at);
+            }
         }
         if let Some(asked) = sightings_asked {
             if let Some((id, tags)) = asked.tags {

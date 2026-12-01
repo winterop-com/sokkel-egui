@@ -6,9 +6,10 @@
 //! `tests/web.rs` holds each against the web's own modules, run under bun.
 //!
 //! The UI over it is being ported in stages: the frame (`app`), the wall (`wall`) and each camera's
-//! page with its panel (`camera`) and its review (`review`), and the sightings (`sightings`) so far, each camera's picture painted
+//! page with its panel (`camera`) and its review (`review`), the sightings (`sightings`) and the alerts (`alerts`) so far, each camera's picture painted
 //! from its scene (`sim::picture`).
 
+pub mod alerts;
 pub mod app;
 pub mod camera;
 pub mod data;

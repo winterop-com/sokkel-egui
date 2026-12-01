@@ -69,12 +69,21 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   core: `Card::small`, the web's `size="sm"`, 12 in instead of 16, shown in the Card story. Held
   beside the web's sightings at the same size, header, filter and tiles agree to the pixel; the
   web's words ("Persons", "1 seconds") are kept as the web writes them.
+- Stage 5c, the alerts (`alerts`, `#/alerts`, in the rail with the open ones counted): every alert
+  the zones raised, newest first, the open ones, the critical or all, narrowed by what is typed
+  (its zone, camera, kind and detection); a row opened is taken and goes to its moment, its Review
+  (on the row while it is pointed at) marks it read and goes there, its Take takes it, and Take
+  all takes every open one. `tests/alerts.rs` holds them. One part went into the core: a menu
+  action marked `inline` (`MenuItem::inline`, the web's `DataAction.inline`) is also a button on
+  a table's row shown while the row is pointed at, the end column wider for each, shown in the
+  data table story's quick actions and held in `crates/core/tests/table_inline.rs`. Held beside the
+  web's alerts at the same size, the header, filter, bar and rows agree, the columns within a
+  few pixels; a stamp is now written as a browser writes `en-GB` ("30 Nov, 14:03"), not as bun
+  does ("30 Nov at 14:03"), the web data check holding the browser's.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
-  (what cannot work is left out, never stubbed): the rail's other places, Settings with the
-  account menu that opens it, the palette, and Review on the alerts page. An address the port
-  does not know yet leads nowhere.
+  (what cannot work is left out, never stubbed): the zones in the rail, Settings with the account
+  menu that opens it, and the palette. An address the port does not know yet leads nowhere.
 
 ## Next
 
-1. The alerts, with their Review.
-2. The zones page, Settings with the account menu, and the palette.
+1. The zones page, Settings with the account menu, and the palette.

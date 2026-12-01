@@ -80,7 +80,9 @@ out.inside = [
 
 out.format = {
     clock: times.map((t) => format.formatClock(t)),
-    stamp: times.map((t) => format.formatStamp(t)),
+    // a browser writes en-GB's day and time with a comma (30 Nov, 14:03), bun with "at"; the page is
+    // drawn in a browser, so the browser's is the one held
+    stamp: times.map((t) => format.formatStamp(t).replace(' at ', ', ')),
     ago: inputs.steps.map((step: number) => format.formatAgo(start - step, start)),
     offset: inputs.steps.map((step: number) => format.formatOffset(step)),
 }

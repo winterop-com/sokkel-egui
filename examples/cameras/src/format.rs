@@ -15,10 +15,10 @@ pub fn format_clock(t: f64) -> String {
     format!("{hour:02}:{minute:02}:{second:02}")
 }
 
-/// Scene seconds as a day and a time, as bun writes `en-GB`: `30 Nov at 14:03`.
+/// Scene seconds as a day and a time, as a browser writes `en-GB`: `30 Nov, 14:03`.
 pub fn format_stamp(t: f64) -> String {
     let (_, month, day, hour, minute, _) = utc_parts(ms(t));
-    format!("{day} {} at {hour:02}:{minute:02}", MONTHS[(month - 1) as usize])
+    format!("{day} {}, {hour:02}:{minute:02}", MONTHS[(month - 1) as usize])
 }
 
 /// How long ago, in plain words: just now, 4 min ago, 2 h ago.
