@@ -209,7 +209,10 @@ pub use media_controls::{
     format_remaining, format_time, paint_pause, paint_play, paint_skip, volume_icon,
 };
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
-pub use menu::{CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteOutcome, PaletteWords, palette_shortcut};
+pub use menu::{
+    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteOutcome, PaletteWords, command_score,
+    palette_shortcut, term_score,
+};
 pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
 pub use mini_month::{MiniMonth, MiniMonthResponse, MiniMonthWords};

@@ -92,7 +92,10 @@ impl StudioApp {
                 .icon(Icon::RotateCcw)
                 .id("demo-reset")],
         ));
-        let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight).show(ctx);
+        let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight)
+            // as the web example's paletteFilter="terms"
+            .filter(sokkel_egui::PaletteFilter::Terms)
+            .show(ctx);
         let command = outcome
             .run
             .and_then(|(g, i)| groups[g].items[i].command_id().map(str::to_owned));
@@ -142,6 +145,8 @@ impl StudioApp {
         }
         groups.push(file_commands("Files", &self.by_name()));
         let outcome = CommandPalette::new("switcher", &groups, &mut query, &mut highlight)
+            // as the web example's paletteFilter="terms"
+            .filter(sokkel_egui::PaletteFilter::Terms)
             .words(PaletteWords {
                 placeholder: "Open a file by name".into(),
                 no_match: "No file is named that.".into(),

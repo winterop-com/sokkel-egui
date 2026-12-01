@@ -210,7 +210,10 @@ impl MusicApp {
                 }),
             ));
         }
-        let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight).show(ctx);
+        let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight)
+            // as the web example's paletteFilter="terms"
+            .filter(sokkel_egui::PaletteFilter::Terms)
+            .show(ctx);
         let command = outcome
             .run
             .and_then(|(g, i)| groups[g].items[i].command_id().map(str::to_owned));

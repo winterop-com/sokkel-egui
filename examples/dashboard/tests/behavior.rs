@@ -139,7 +139,13 @@ fn the_palette_opened_from_search_follows_live_data_and_goes_to_a_dashboard() {
     harness.run_steps(2);
     harness.event(egui::Event::Text("team".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
+    // matched fuzzily, as the web's palette matches, "Rename this dashboard" (t, e, a, m in order)
+    // stands first in its group, ahead of the places: the place is pressed, the rail's Team first
+    harness
+        .query_all_by_label("Team")
+        .nth(1)
+        .expect("the palette's Team")
+        .click();
     harness.run_steps(2);
     assert_eq!(harness.state().place, "team");
 }

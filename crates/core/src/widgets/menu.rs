@@ -558,6 +558,68 @@ pub struct CommandPalette<'a> {
     running: Option<(usize, usize)>,
     searching: bool,
     width: f32,
+    filter: PaletteFilter<'a>,
+}
+
+/// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
+/// shell): each command scored, those scoring above nothing kept best first in their group, ties in
+/// the order given; by terms or a score the groups go best first too, fuzzy they keep their order.
+#[derive(Clone, Copy, Default)]
+pub enum PaletteFilter<'a> {
+    /// The list's own matching, cmdk's fuzzy [`command_score`] over a command's label and id,
+    /// found by its keywords and second line too.
+    #[default]
+    Fuzzy,
+    /// Every term typed found in the label, the group's title, the hint, the second line or the
+    /// keywords: a label starting with the query first, then one holding it, then one holding every
+    /// term, as the web's `termScore`.
+    Terms,
+    /// The app's own score: the command, the query and its group's title.
+    Score(&'a dyn Fn(&MenuItem, &str, &str) -> f64),
+}
+
+/// How well `item` in the group titled `group` matches `query` by its terms, as the web's
+/// `termScore`: 4 for a label starting with the query, 3 for one holding it, 2 for one holding
+/// every term, 1 for terms found elsewhere, 0 for a term not found.
+pub fn term_score(item: &MenuItem, query: &str, group: &str) -> f64 {
+    let asked = query.trim().to_lowercase();
+    if asked.is_empty() {
+        return 1.0;
+    }
+    let MenuItem::Action {
+        label,
+        hint,
+        detail,
+        keywords,
+        ..
+    } = item
+    else {
+        return 0.0;
+    };
+    let label = label.to_lowercase();
+    let found = [
+        label.as_str(),
+        group,
+        hint.as_deref().unwrap_or(""),
+        detail.as_deref().unwrap_or(""),
+    ]
+    .into_iter()
+    .chain(keywords.iter().map(String::as_str))
+    .collect::<Vec<_>>()
+    .join("\n")
+    .to_lowercase();
+    let terms: Vec<&str> = asked.split_whitespace().collect();
+    if !terms.iter().all(|term| found.contains(term)) {
+        0.0
+    } else if label.starts_with(&asked) {
+        4.0
+    } else if label.contains(&asked) {
+        3.0
+    } else if terms.iter().all(|term| label.contains(term)) {
+        2.0
+    } else {
+        1.0
+    }
 }
 
 /// When the palette's running command, and its search, began, on the context's clock.
@@ -583,7 +645,14 @@ impl<'a> CommandPalette<'a> {
             running: None,
             searching: false,
             width: 384.0,
+            filter: PaletteFilter::Fuzzy,
         }
+    }
+
+    /// How the commands match what is typed: fuzzy by default, by terms, or by the app's score.
+    pub fn filter(mut self, filter: PaletteFilter<'a>) -> Self {
+        self.filter = filter;
+        self
     }
 
     /// The box's width, as the web's `width` (and the shell's `paletteWidth`): 384 by default
@@ -637,29 +706,59 @@ impl<'a> CommandPalette<'a> {
         let busy = self.running.is_some();
         let released = after(since.running, "busy-release", 5000.0).unwrap_or(false);
         let waiting = after(since.searching, "wait-shown", 300.0).unwrap_or(false);
-        let needle = self.query.to_lowercase();
-        // the commands that match, by group and index, in the order they show
-        let shown: Vec<(usize, usize)> = self
-            .groups
-            .iter()
-            .enumerate()
-            .flat_map(|(g, group)| {
-                let needle = needle.clone();
-                group.items.iter().enumerate().filter_map(move |(i, item)| match item {
-                    MenuItem::Action {
-                        label,
-                        keywords,
-                        detail,
-                        ..
-                    } if label.to_lowercase().contains(&needle)
-                        || keywords.iter().any(|k| k.to_lowercase().contains(&needle))
-                        || detail.as_ref().is_some_and(|d| d.to_lowercase().contains(&needle)) =>
-                    {
-                        Some((g, i))
+        // the commands that match, by group and index, in the order they show: with a query, each
+        // scored by the filter, the rows that score kept best first in their group and the groups
+        // best first; each group's best score and its rows: (score, group, index)
+        type Scored = (f64, Vec<(f64, usize, usize)>);
+        let mut groups: Vec<Scored> = Vec::new();
+        for (g, group) in self.groups.iter().enumerate() {
+            let mut rows = Vec::new();
+            for (i, item) in group.items.iter().enumerate() {
+                let MenuItem::Action {
+                    label,
+                    id,
+                    keywords,
+                    detail,
+                    ..
+                } = item
+                else {
+                    continue;
+                };
+                if self.query.trim().is_empty() {
+                    rows.push((1.0, g, i));
+                    continue;
+                }
+                let score = match self.filter {
+                    PaletteFilter::Fuzzy => {
+                        let value = match id {
+                            Some(id) => format!("{label} {id}"),
+                            None => label.clone(),
+                        };
+                        let aliases: Vec<&str> = keywords.iter().map(String::as_str).chain(detail.as_deref()).collect();
+                        command_score(&value, self.query, &aliases)
                     }
-                    _ => None,
-                })
-            })
+                    PaletteFilter::Terms => term_score(item, self.query, &group.title),
+                    PaletteFilter::Score(score) => score(item, self.query, &group.title),
+                };
+                if score > 0.0 {
+                    rows.push((score, g, i));
+                }
+            }
+            rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let best = rows.first().map_or(0.0, |row| row.0);
+            if !rows.is_empty() {
+                groups.push((best, rows));
+            }
+        }
+        // by terms or the app's score the groups go best first, as the web's `filterCommands` sorts
+        // them; fuzzy, the web's list sorts the rows within each group and leaves the groups in
+        // their order, as its palette draws them
+        if !matches!(self.filter, PaletteFilter::Fuzzy) {
+            groups.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
+        let shown: Vec<(usize, usize)> = groups
+            .into_iter()
+            .flat_map(|(_, rows)| rows.into_iter().map(|(_, g, i)| (g, i)))
             .collect();
         // Mod+K closes an open palette, as it opens a closed one
         let toggled = mod_k(ctx);
@@ -744,7 +843,7 @@ impl<'a> CommandPalette<'a> {
                     pos2(field.left() + 16.0, field.center().y),
                     Icon::Search,
                     16.0,
-                    t.color_at("popover-foreground", 0.5),
+                    t.color("muted-foreground").gamma_multiply(0.5),
                 );
                 let text = egui::Rect::from_min_max(pos2(field.left() + 31.0, field.top()), field.max - vec2(8.0, 0.0));
                 let mut child = ui.new_child(
@@ -791,7 +890,7 @@ impl<'a> CommandPalette<'a> {
                     };
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(TextRole::Body.rich(&t, words).color(t.color("muted-foreground")));
+                        ui.label(TextRole::Body.rich(&t, words).color(t.color("popover-foreground")));
                     });
                     ui.add_space(24.0);
                     return;
@@ -800,12 +899,13 @@ impl<'a> CommandPalette<'a> {
                 if self.searching && waiting {
                     ui.multiply_opacity(0.5);
                 }
-                // the groups, scrolling past 384 and fading at the foot: each 4 in, its title 32 tall, a
-                // rule between them
+                // the groups, scrolling past 384 or 60 percent of the window and fading at the foot:
+                // each 4 in, its title 32 tall, a rule between them, 6 under the last
+                let most = 384.0_f32.min(window.height() * 0.6);
                 let list = egui::ScrollArea::vertical()
                     .id_salt(self.id.with("list"))
-                    .max_height(384.0)
-                    .min_scrolled_height(384.0)
+                    .max_height(most)
+                    .min_scrolled_height(most)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
@@ -907,7 +1007,7 @@ impl<'a> CommandPalette<'a> {
                                 outcome.run = Some((*g, *i));
                             }
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(6.0);
                     });
                 // the foot fades while more is below, as shadcn's `scroll-fade-b`: over its last
                 // twelfth, at most 40, to nothing at the edge
@@ -932,5 +1032,205 @@ impl<'a> CommandPalette<'a> {
             response.should_close() || outcome.run.is_some()
         };
         outcome
+    }
+}
+
+// How well `abbreviation` matches `string` and its aliases, from 0 to 1, as cmdk 1.1.1's
+// `commandScore` (MIT, see THIRD_PARTY_NOTICES.md), which sokkel-ui's palette matches by: a run of
+// matching letters scores 1, a match at a word's start after a space 0.9 and after another break
+// 0.8, any other match 0.17, and a transposed pair 0.1; each skipped letter, a case mismatch and an
+// unmatched tail cost a little more.
+const SCORE_CONTINUE_MATCH: f64 = 1.0;
+const SCORE_SPACE_WORD_JUMP: f64 = 0.9;
+const SCORE_NON_SPACE_WORD_JUMP: f64 = 0.8;
+const SCORE_CHARACTER_JUMP: f64 = 0.17;
+const SCORE_TRANSPOSITION: f64 = 0.1;
+const PENALTY_SKIPPED: f64 = 0.999;
+const PENALTY_CASE_MISMATCH: f64 = 0.9999;
+const PENALTY_NOT_COMPLETE: f64 = 0.99;
+
+fn is_gap(c: char) -> bool {
+    "\\/_+.#\"@[({&".contains(c)
+}
+
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || c == '-'
+}
+
+/// Lower case, with every space and hyphen a space, so they match each other; one character for
+/// each of the string's.
+fn format_input(chars: &[char]) -> Vec<char> {
+    chars
+        .iter()
+        .map(|c| {
+            if is_space(*c) {
+                ' '
+            } else {
+                c.to_lowercase().next().unwrap_or(*c)
+            }
+        })
+        .collect()
+}
+
+struct Scoring<'s> {
+    string: &'s [char],
+    abbreviation: &'s [char],
+    lower: &'s [char],
+    lower_abbreviation: &'s [char],
+    memo: std::collections::HashMap<(usize, usize), f64>,
+}
+
+impl Scoring<'_> {
+    fn find(&self, c: char, from: usize) -> Option<usize> {
+        self.lower.get(from..)?.iter().position(|x| *x == c).map(|at| at + from)
+    }
+
+    fn score(&mut self, string_index: usize, abbreviation_index: usize) -> f64 {
+        if abbreviation_index == self.abbreviation.len() {
+            return if string_index == self.string.len() {
+                SCORE_CONTINUE_MATCH
+            } else {
+                PENALTY_NOT_COMPLETE
+            };
+        }
+        if let Some(known) = self.memo.get(&(string_index, abbreviation_index)) {
+            return *known;
+        }
+        let wanted = self.lower_abbreviation[abbreviation_index];
+        let next_wanted = self.lower_abbreviation.get(abbreviation_index + 1).copied();
+        let mut index = self.find(wanted, string_index);
+        let mut high = 0.0;
+        while let Some(at) = index {
+            let mut score = self.score(at + 1, abbreviation_index + 1);
+            let before = at.checked_sub(1).map(|b| self.string[b]);
+            if score > high {
+                if at == string_index {
+                    score *= SCORE_CONTINUE_MATCH;
+                } else if before.is_some_and(is_gap) {
+                    score *= SCORE_NON_SPACE_WORD_JUMP;
+                    let breaks = self.string[string_index..at - 1].iter().filter(|c| is_gap(**c)).count();
+                    if breaks > 0 && string_index > 0 {
+                        score *= PENALTY_SKIPPED.powi(breaks as i32);
+                    }
+                } else if before.is_some_and(is_space) {
+                    score *= SCORE_SPACE_WORD_JUMP;
+                    let breaks = self.string[string_index..at - 1]
+                        .iter()
+                        .filter(|c| is_space(**c))
+                        .count();
+                    if breaks > 0 && string_index > 0 {
+                        score *= PENALTY_SKIPPED.powi(breaks as i32);
+                    }
+                } else {
+                    score *= SCORE_CHARACTER_JUMP;
+                    if string_index > 0 {
+                        score *= PENALTY_SKIPPED.powi((at - string_index) as i32);
+                    }
+                }
+                if self.string[at] != self.abbreviation[abbreviation_index] {
+                    score *= PENALTY_CASE_MISMATCH;
+                }
+            }
+            // a transposed pair, or a doubled letter, is tried as the two letters swapped
+            let lower_before = at.checked_sub(1).map(|b| self.lower[b]);
+            if (score < SCORE_TRANSPOSITION && next_wanted.is_some() && lower_before == next_wanted)
+                || (next_wanted == Some(wanted) && lower_before != Some(wanted))
+            {
+                let transposed = self.score(at + 1, abbreviation_index + 2);
+                if transposed * SCORE_TRANSPOSITION > score {
+                    score = transposed * SCORE_TRANSPOSITION;
+                }
+            }
+            if score > high {
+                high = score;
+            }
+            index = self.find(wanted, at + 1);
+        }
+        self.memo.insert((string_index, abbreviation_index), high);
+        high
+    }
+}
+
+/// How well `abbreviation` matches `string` and its `aliases`, from 0 (not at all) to 1, as the
+/// palette's own matching scores a command, after cmdk's `commandScore`.
+pub fn command_score(string: &str, abbreviation: &str, aliases: &[&str]) -> f64 {
+    let all = if aliases.is_empty() {
+        string.to_owned()
+    } else {
+        format!("{string} {}", aliases.join(" "))
+    };
+    let string: Vec<char> = all.chars().collect();
+    let abbreviation: Vec<char> = abbreviation.chars().collect();
+    let lower = format_input(&string);
+    let lower_abbreviation = format_input(&abbreviation);
+    let mut scoring = Scoring {
+        string: &string,
+        abbreviation: &abbreviation,
+        lower: &lower,
+        lower_abbreviation: &lower_abbreviation,
+        memo: std::collections::HashMap::new(),
+    };
+    scoring.score(0, 0)
+}
+
+#[cfg(test)]
+mod score_tests {
+    use super::command_score;
+
+    #[test]
+    fn scores_as_cmdk_does() {
+        // a whole word from the start is a run of matches
+        assert!((command_score("Wall", "wall", &[]) - 0.9999).abs() < 1e-12);
+        // nothing of it: no match
+        assert_eq!(command_score("Wall", "xyz", &[]), 0.0);
+        // a word's start beats a letter inside a word
+        assert!(command_score("Go to sightings", "sig", &[]) > command_score("Go to designs", "sig", &[]));
+        // found by an alias
+        assert!(command_score("Take the tour", "help", &["help", "guide"]) > 0.0);
+        // a letter skipped in order still matches, below a run
+        assert!(command_score("Open alerts", "oal", &[]) > 0.0);
+        // a transposed pair still matches, weakly
+        assert!(command_score("wall", "awll", &[]) > 0.0);
+    }
+
+    #[test]
+    fn terms_score_as_sokkel_ui_scores_them() {
+        use super::{MenuItem, term_score};
+        let item = MenuItem::action("Open nightly-export")
+            .hint("harbor")
+            .detail("every night at 02:00")
+            .keywords(["export"]);
+        // the label starting with the query, holding it, holding every term, terms elsewhere
+        assert_eq!(term_score(&item, "open night", "Jobs"), 4.0);
+        assert_eq!(term_score(&item, "nightly", "Jobs"), 3.0);
+        assert_eq!(term_score(&item, "export open", "Jobs"), 2.0);
+        assert_eq!(term_score(&item, "harbor jobs", "Jobs"), 1.0);
+        // a term found nowhere leaves it out, and nothing typed keeps it
+        assert_eq!(term_score(&item, "open juniper", "Jobs"), 0.0);
+        assert_eq!(term_score(&item, "  ", "Jobs"), 1.0);
+    }
+
+    #[test]
+    fn scores_as_sokkel_ui_does_to_the_digit() {
+        // each as sokkel-ui's commandScore gives it under bun
+        let pairs: [(&str, &str, &[&str], f64); 10] = [
+            ("Wall wall", "wall", &[], 0.989901),
+            ("Go to Sightings sightings", "sig", &["What the finder saw"], 0.891),
+            ("Take the tour tour", "tur", &[], 0.167451026104),
+            ("Open alerts open-alerts", "oal", &[], 0.8909109),
+            ("wall", "awll", &[], 0.1),
+            ("Review Harbor quay review-harbor-quay", "harbor q", &[], 0.8909109),
+            ("Take every open alert take-all", "take", &["x"], 0.989901),
+            ("Juniper/dock #2 (east)", "dock 2", &[], 0.6336),
+            ("Larkspur road", "lr", &[], 0.8909109),
+            ("Settings", "SET", &[], 0.9898020099),
+        ];
+        for (string, abbreviation, aliases, web) in pairs {
+            let ours = command_score(string, abbreviation, aliases);
+            assert!(
+                (ours - web).abs() < 1e-9,
+                "{string} / {abbreviation}: {ours} against {web}"
+            );
+        }
     }
 }

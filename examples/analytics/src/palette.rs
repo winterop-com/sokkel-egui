@@ -132,6 +132,8 @@ impl AnalyticsApp {
             ..Default::default()
         };
         let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight)
+            // as the web example's paletteFilter="terms"
+            .filter(sokkel_egui::PaletteFilter::Terms)
             .words(words)
             .show(ctx);
         let command = outcome
