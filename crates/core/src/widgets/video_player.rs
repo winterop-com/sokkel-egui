@@ -809,8 +809,9 @@ fn ghost_icon(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
 }
 
 /// Covers a frame's square corners outside its rounded ones with the page's ground, so a picture
-/// painted to the square reads rounded.
-pub(crate) fn cut_corners(painter: &Painter, rect: Rect, radius: CornerRadius, ground: Color32) {
+/// painted to the square reads rounded, as a picture in a rounded box with its overflow hidden.
+/// The player, the wall's tiles and the gallery's crops are rounded with it.
+pub fn cut_corners(painter: &Painter, rect: Rect, radius: CornerRadius, ground: Color32) {
     let r = f32::from(radius.nw);
     if r <= 0.0 {
         return;

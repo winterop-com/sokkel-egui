@@ -285,7 +285,7 @@ pub use tree_select::{TreeSelect, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};
 pub use video_follow::{VideoFollow, VideoFollowWords, follow_region};
 pub use video_player::{
-    PictureRegion, VIDEO_SKIP, VideoPlayer, VideoPlayerResponse, VideoPlayerWords, VideoQuality, view_rect,
+    PictureRegion, VIDEO_SKIP, VideoPlayer, VideoPlayerResponse, VideoPlayerWords, VideoQuality, cut_corners, view_rect,
 };
 pub use waveform::{AudioScrubber, AudioScrubberResponse, Waveform, static_levels};
 pub use week::{CalendarEvent, PlacedEvent, WeekGrid, WeekGridResponse, layout_day};

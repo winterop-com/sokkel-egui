@@ -1,6 +1,7 @@
 //! The watch's screens at 1440 by 900 on the parity moment, a second after it opened as the
 //! backend's first answers come: the wall with the gate taken large, narrowed to harbor, and the
-//! tour's steps; the bell's inbox open and a notice pressed marked read; an address the port does
+//! tour's steps; the bell's inbox open and a notice pressed marked read and its review opened at
+//! its moment; an address the port does
 //! not know leading nowhere; and a camera's page with its panel, a box followed and its zones.
 
 use cameras::CamerasApp;
@@ -39,7 +40,7 @@ fn the_wall() {
 }
 
 #[test]
-fn the_inbox_marks_what_is_opened_read() {
+fn the_inbox_marks_what_is_opened_read_and_goes_to_its_moment() {
     let mut harness = render("wall", 1_000);
     harness.get_by_label_contains("Notifications").click();
     harness.run_steps(3);
@@ -55,6 +56,16 @@ fn the_inbox_marks_what_is_opened_read() {
             .count()
     };
     let before = unread(&harness);
+    let alert = harness
+        .state()
+        .watch
+        .alerts
+        .seen()
+        .iter()
+        .filter(|alert| alert.zone_name == "Harbor mouth")
+        .max_by(|a, b| a.at.total_cmp(&b.at))
+        .cloned()
+        .expect("an alert in the harbor mouth");
     harness
         .get_all_by_label_contains("Vessel in Harbor mouth")
         .next()
@@ -65,16 +76,28 @@ fn the_inbox_marks_what_is_opened_read() {
     harness.state_mut().wait(200);
     harness.run_steps(2);
     assert_eq!(unread(&harness), before - 1);
+    // the review of its camera, three seconds before it was raised
+    let app = harness.state();
+    assert_eq!(app.path, ["cameras", alert.camera.as_str(), "review"]);
+    assert_eq!(app.reviewing.at.get(&alert.camera), Some(&(alert.at - 3.0)));
 }
 
 #[test]
 fn an_address_not_known_leads_nowhere() {
-    for path in ["harbor", "cameras", "cameras/harbor-pond", "cameras/harbor-quay/review"] {
+    for path in [
+        "harbor",
+        "cameras",
+        "cameras/harbor-pond",
+        "cameras/harbor-quay/zones",
+        "wall/harbor-quay",
+    ] {
         let harness = render(path, 1_000);
         assert!(harness.query_all_by_label("Not found").next().is_some(), "{path}");
     }
-    let harness = render("cameras/harbor-quay", 1_000);
-    assert!(harness.query_all_by_label("Not found").next().is_none());
+    for path in ["cameras/harbor-quay", "cameras/harbor-quay/review"] {
+        let harness = render(path, 1_000);
+        assert!(harness.query_all_by_label("Not found").next().is_none(), "{path}");
+    }
 }
 
 #[test]

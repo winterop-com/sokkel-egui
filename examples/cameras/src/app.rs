@@ -3,23 +3,26 @@
 //! first visit, and a critical alert told in the corner. The clock is the app's: the watch's
 //! timers and the live pictures move with it.
 //!
-//! A camera's page has its panel beside it (`camera`), and the rail lists each camera.
+//! A camera's page has its panel beside it (`camera`), and the rail lists each camera. A camera
+//! that records has its review (`review`), which an alert opened from the inbox or told in the
+//! corner goes to at its moment.
 //!
 //! What leads to a page not yet ported is left out until that page is: the rail's other places,
-//! Settings and the account menu that opens it, the palette, a camera's Review, and the way from an
-//! alert to its moment. An address the port does
-//! not know yet leads nowhere, as the web's does for one it does not know.
+//! Settings and the account menu that opens it, and the palette. An address the port does not
+//! know yet leads nowhere, as the web's does for one it does not know.
 
 use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use sokkel_egui::{
     Appearance, Empty, Icon, Notice, NoticeTone, NotificationInbox, Page, Rail, RailEntry, RailGroup, Shell, ShellPart,
-    StatusLine, StatusTone, Toast, Toaster, TopBar, Tour, TourSide, TourStep, install, tour_target,
+    StatusLine, StatusTone, Toast, Toaster, TopBar, Tour, TourSide, TourStep, close_toast, install, toast_acted,
+    tour_target,
 };
 
-use crate::camera::{Looking, apply, camera_page, camera_panel, state_words, turn};
+use crate::camera::{Ask, Looking, apply, camera_page, camera_panel, state_words, turn};
 use crate::data::{AlertRow, AlertTone, Watch, sending};
 use crate::format::{format_ago, format_clock};
+use crate::review::{Reviewing, review};
 use crate::settings::Settings;
 use crate::sim::world::{CAMERAS, CameraSpec, camera_of};
 use crate::wall::{SHOWN, wall};
@@ -92,6 +95,11 @@ pub struct CamerasApp {
     pub looking: Looking,
     /// Whether the camera's panel shows.
     pub panel_open: bool,
+    /// What the review holds: where it stands by camera, whether it plays and how fast.
+    pub reviewing: Reviewing,
+    /// The critical alerts told in the corner, by their toast: the camera and the moment its
+    /// Review goes to.
+    told: Vec<(u64, String, f64)>,
     started: i64,
     started_at: Option<f64>,
     elapsed: i64,
@@ -134,6 +142,8 @@ impl CamerasApp {
             tour_step: 0,
             looking: Looking::default(),
             panel_open: true,
+            reviewing: Reviewing::default(),
+            told: Vec::new(),
             started: now,
             started_at: None,
             elapsed: 0,
@@ -157,20 +167,32 @@ impl CamerasApp {
         self.path = path.split('/').map(str::to_owned).collect();
     }
 
-    /// The camera the address names, `cameras/<id>`.
+    /// The camera the address names, `cameras/<id>[/review]`.
     pub fn camera(&self) -> Option<&'static CameraSpec> {
         match self.path.as_slice() {
-            [first, second] if first == "cameras" => camera_of(second),
+            [first, second, ..] if first == "cameras" => camera_of(second),
             _ => None,
         }
     }
 
+    /// Whether the address is a camera's review, `cameras/<id>/review`.
+    pub fn reviewing(&self) -> bool {
+        self.camera().is_some() && self.path.len() == 3 && self.path[2] == "review"
+    }
+
+    /// Opens a camera's review at a moment, as the web's `reviewCamera`.
+    pub fn review_camera(&mut self, camera: &str, at: f64) {
+        self.reviewing.open_at(camera, at);
+        self.go(&format!("cameras/{camera}/review"));
+    }
+
     /// Whether the address leads nowhere: a place not known, `cameras` with no camera known, or
-    /// anything past a camera (its review is not ported yet).
+    /// anything past a camera but its review.
     fn missing(&self) -> bool {
         let first = self.path.first().map_or("", String::as_str);
         (!first.is_empty() && !PLACES.contains(&first))
             || (first == "cameras" && self.camera().is_none())
+            || (first == "cameras" && self.path.len() > 2 && !self.reviewing())
             || (first == "wall" && self.path.len() > 1)
     }
 
@@ -201,19 +223,22 @@ impl CamerasApp {
         (vec![watch, cameras], active)
     }
 
-    /// The trail, as the web's: the watch, then the place or the camera.
+    /// The trail, as the web's: the watch, then the place or the camera, and its review.
     pub fn trail(&self) -> Vec<(String, Option<String>)> {
-        let place = if self.missing() {
-            "Not found"
+        let mut trail = vec![("Camera watch".to_owned(), Some("wall".to_owned()))];
+        if self.missing() {
+            trail.push(("Not found".to_owned(), None));
         } else if let Some(spec) = self.camera() {
-            spec.name
+            if self.reviewing() {
+                trail.push((spec.name.to_owned(), Some(format!("cameras/{}", spec.id))));
+                trail.push(("Review".to_owned(), None));
+            } else {
+                trail.push((spec.name.to_owned(), None));
+            }
         } else {
-            "Wall"
-        };
-        vec![
-            ("Camera watch".to_owned(), Some("wall".to_owned())),
-            (place.to_owned(), None),
-        ]
+            trail.push(("Wall".to_owned(), None));
+        }
+        trail
     }
 
     /// The inbox's notices: the 30 latest alerts, newest first.
@@ -250,16 +275,25 @@ impl CamerasApp {
             .update(&mut watch.clock, id, |row| row.read = true, crate::data::Job::Tell);
     }
 
-    /// A critical alert told in the corner; its Review comes with the review.
+    /// A critical alert told in the corner, with a way to its moment.
     fn notices_in_corner(&mut self, ctx: &egui::Context) {
+        for acted in toast_acted(ctx) {
+            if let Some(index) = self.told.iter().position(|(toast, _, _)| *toast == acted) {
+                let (_, camera, at) = self.told.remove(index);
+                close_toast(ctx, acted);
+                self.review_camera(&camera, at);
+            }
+        }
         if let Some(alert) = self.watch.raised.take()
             && self.watch.settings.toasts
         {
             let camera = camera_of(&alert.camera).map_or(alert.camera.as_str(), |spec| spec.name);
-            let _ = Toast::error(format!("{} in {}", alert.label.words(), alert.zone_name))
+            let toast = Toast::error(format!("{} in {}", alert.label.words(), alert.zone_name))
                 .description(format!("{camera}, {}", format_clock(alert.at)))
                 .timeout(Some(8.0))
+                .action("Review")
                 .show(ctx);
+            self.told.push((toast, alert.camera.clone(), alert.at - 3.0));
         }
     }
 
@@ -276,7 +310,15 @@ impl CamerasApp {
         let now = self.now();
         self.watch.advance(now);
         let camera = if self.missing() { None } else { self.camera() };
-        if let Some(spec) = camera {
+        let reviewing = camera.is_some() && self.reviewing();
+        if let Some(spec) = camera.filter(|_| reviewing) {
+            if self.reviewing.step(&self.watch, spec.id, now) {
+                ctx.request_repaint();
+            }
+        } else {
+            self.reviewing.leave();
+        }
+        if let Some(spec) = camera.filter(|_| !reviewing) {
             turn(&mut self.watch, &mut self.looking, spec.id, now);
             if self.looking.turning.last.is_some() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(STEP_MS));
@@ -315,11 +357,13 @@ impl CamerasApp {
         let mut panel_asks = Vec::new();
         let mut tab = looking.tab;
         let mut panel_open = self.panel_open;
+        let mut review_asked = None;
+        let reviewing_now = &mut self.reviewing;
         let mut shell = Shell::new();
         if self.desktop {
             shell = shell.desktop(sokkel_egui::DesktopWindow::native());
         }
-        if let Some(spec) = camera {
+        if let Some(spec) = camera.filter(|_| !reviewing) {
             let (asks, tab) = (&mut panel_asks, &mut tab);
             shell = shell.panel(&mut panel_open, move |ui| {
                 *asks = camera_panel(ui, watch, looking, tab, spec.id);
@@ -344,6 +388,8 @@ impl CamerasApp {
                         Empty::new("Not found")
                             .description("Nothing is at this address.")
                             .show(ui, |_| {});
+                    } else if let Some(spec) = camera.filter(|_| reviewing) {
+                        review_asked = Some(review(ui, watch, reviewing_now, spec.id));
                     } else if let Some(spec) = camera {
                         page_asks = camera_page(ui, watch, looking, spec.id);
                     } else {
@@ -367,7 +413,15 @@ impl CamerasApp {
         self.shown = shown;
         self.panel_open = panel_open;
         self.looking.tab = tab;
-        if let Some(spec) = camera {
+        if let Some(spec) = camera
+            && review_asked.is_some_and(|asked| asked.live)
+        {
+            self.go(&format!("cameras/{}", spec.id));
+        }
+        if let Some(spec) = camera.filter(|_| !reviewing) {
+            if page_asks.iter().any(|ask| matches!(ask, Ask::Review)) {
+                self.go(&format!("cameras/{}/review", spec.id));
+            }
             page_asks.extend(panel_asks);
             apply(&mut self.watch, &mut self.looking, spec.id, page_asks);
         }
@@ -391,6 +445,10 @@ impl CamerasApp {
         if let Some(inbox) = inbox {
             if let Some(id) = inbox.opened {
                 self.read(&id);
+                let alert = self.watch.alerts.seen().iter().find(|alert| alert.id == id);
+                if let Some((camera, at)) = alert.map(|alert| (alert.camera.clone(), alert.at)) {
+                    self.review_camera(&camera, at - 3.0);
+                }
             }
             if inbox.mark_all_read {
                 let unread: Vec<String> = self

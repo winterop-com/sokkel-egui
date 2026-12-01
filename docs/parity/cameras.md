@@ -48,13 +48,24 @@ as sokkel-ui 0.37.7 shipped it (`02189749`; nothing in it has changed since).
   the web's wall and quay as shot at stage 4, the two differ by what is left out (Review, the
   search, the rail's other places, the account menu), the web's picture-in-picture button, and the
   gaps between the header, the segmented control and the wall, a few pixels tighter on the web.
+- Stage 5a, the review (`review`, `cameras/<id>/review`): the recorded half hour back to the last
+  whole minute (or to when recording began), its picture at the moment with the finder's boxes, a
+  way back and on ten seconds, played at one, four or sixteen times on the app's clock and stopped
+  at the end, the timeline of where each thing was seen (the alerted ones on the alerts' lane) that
+  seeks, and each sighting as a tile cropped from its moment's picture that goes to it; a camera
+  not recording says so, and leaving the review stops it. With it came Review on a camera that
+  records, Live back, the trail through the camera, an alert opened from the inbox and the corner's
+  Review going to its moment three seconds early. `tests/review.rs` holds them. One part of the
+  core went public: `cut_corners`, which rounds the picture as the web's box with its overflow
+  hidden. Held beside the web's review shot at the same size, the layout, spacing and every part
+  agree to a few pixels; the web's sighting tiles are stills scaled up, the egui ones painted
+  sharp.
 - What leads to a page not yet ported is left out until that page is, as the examples' rule has it
   (what cannot work is left out, never stubbed): the rail's other places, Settings with the
-  account menu that opens it, the palette, a camera's Review, an alert's Review, and an alert
-  opened from the inbox going to its moment. An address the port does not know yet leads nowhere.
+  account menu that opens it, the palette, and Review on a sighting or on the alerts page. An
+  address the port does not know yet leads nowhere.
 
 ## Next
 
-1. The review (and with it Review on a camera and on an alert, and an alert opened from the inbox
-   going to its moment), the sightings and the alerts.
+1. The sightings and the alerts, with their Review.
 2. The zones page, Settings with the account menu, and the palette.

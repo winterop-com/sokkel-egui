@@ -2,7 +2,7 @@
 //! finder's boxes over it, a box pressed to follow it, the actions its state allows; and beside it
 //! the panel: the camera turned while a direction or a zoom is held, its presets and what is known
 //! of it, and its zones drawn, picked, renamed, toned, narrowed to what they watch for and taken
-//! away. The review, which the web's Review leads to, is left out until it is ported.
+//! away. Review, while it records, goes to its review (`review`).
 //!
 //! The page and the panel draw from the watch as it stands and answer with what was asked
 //! (`Ask`); the app makes those changes once the frame is drawn (`apply`).
@@ -50,6 +50,8 @@ const STEP: i64 = 40;
 /// What the page and the panel ask of the app.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
+    /// To the camera's review; the app goes there.
+    Review,
     Reconnect,
     Record(bool),
     TakeOffline,
@@ -113,9 +115,8 @@ pub fn camera_page(ui: &mut Ui, watch: &Watch, looking: &Looking, id: &str) -> V
         return asks;
     };
     let on = sending(Some(row));
-    let _ = PageHeader::new(spec.name)
-        .count(state_words(row.state))
-        .show(ui, |ui| match row.state {
+    let _ = PageHeader::new(spec.name).count(state_words(row.state)).show(ui, |ui| {
+        match row.state {
             CameraState::Offline => {
                 if ui
                     .add(Button::new("Reconnect").size(ButtonSize::Sm).icon(Icon::Plug))
@@ -148,7 +149,18 @@ pub fn camera_page(ui: &mut Ui, watch: &Watch, looking: &Looking, id: &str) -> V
                     asks.push(Ask::Record(!recording));
                 }
             }
-        });
+        }
+        // laid from the end, so Review, added last, stands first
+        if row.recording_since.is_some() {
+            let review = Button::new("Review")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .icon(Icon::History);
+            if ui.add(review).clicked() {
+                asks.push(Ask::Review);
+            }
+        }
+    });
     if on {
         live(ui, watch, looking, spec, &mut asks);
     } else {
@@ -450,6 +462,7 @@ fn zone_editor(ui: &mut Ui, zone: &ZoneRow, asks: &mut Vec<Ask>) {
 pub fn apply(watch: &mut Watch, looking: &mut Looking, id: &str, asks: Vec<Ask>) {
     for ask in asks {
         match ask {
+            Ask::Review => {}
             Ask::Reconnect => watch.reconnect(id),
             Ask::Record(on) => watch.set_recording(id, on),
             Ask::TakeOffline => watch.take_offline(id),
