@@ -117,11 +117,13 @@ same example). It began from 0.37.7 (`02189749`); what came between is the batte
 - Stage 6c, the palette (`palette`, the top bar's Search or Mod+K): the watch's own commands (the
   tour again, every open alert taken), the rail's places, a review for each camera that records,
   the look with the four themes the web carries, and the demo's data put back after the question,
-  matched by terms as the web's `paletteFilter="terms"`. `tests/palette.rs` holds them. The web's
-  shots could not hold it: in this example's screenshot runs, an overlay opened by a press or a
-  key (the palette, the account menu) does not show, where one the address opens (the settings)
-  does, so the palette was checked against the web's code instead: its groups, their order and
-  their words.
+  matched by terms as the web's `paletteFilter="terms"`. `tests/palette.rs` holds them. Held beside
+  the web's palette at the same size (once the parity script ran a live page's clock on after each
+  step, so what a step opens shows), the groups, their order and their rows agree to the pixel; the
+  web's rows also say each place's description beside its label, the palette's meta, which egui
+  does not draw yet. Two fixes went into the core from it: the palette's rows and group titles
+  take their line heights from the text roles, and the rule between groups goes while a search is
+  typed, as cmdk's.
 - With the palette, every page and part of the web's example is ported. An address the port does not know yet leads nowhere.
 
 ## Next
