@@ -286,3 +286,51 @@ fn a_problem_says_itself_on_hover() {
     }
     harness.snapshot("code_editor_hover");
 }
+
+/// An editable editor and a button after it, for leaving the editor by the keyboard.
+fn with_next(text: &str) -> Harness<'static, String> {
+    let mut harness = Harness::builder().with_size([480.0, 240.0]).build_ui_state(
+        |ui, text: &mut String| {
+            install(ui.ctx(), &Appearance::default());
+            CodeEditor::new("leaving", text).label("Script").show(ui);
+            let _ = ui.button("After");
+        },
+        text.to_owned(),
+    );
+    harness.run_steps(2);
+    harness
+}
+
+#[test]
+fn escape_then_tab_moves_on_and_the_text_says_how() {
+    use egui_kittest::kittest::NodeT;
+    let mut harness = with_next("steps:");
+    let script = harness.get_by_label("Script");
+    assert_eq!(
+        script.accesskit_node().description(),
+        Some("Tab indents. Press Escape, then Tab, to move on.".to_owned())
+    );
+    script.click();
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(1);
+    assert!(harness.get_by_label("Script").is_focused(), "Escape keeps the editor");
+    harness.key_press(Key::Tab);
+    harness.run_steps(3);
+    assert_eq!(harness.state(), "steps:", "the Tab indented nothing");
+    assert!(harness.get_by_label("After").is_focused(), "the focus moved on");
+}
+
+#[test]
+fn a_key_between_escape_and_tab_keeps_tab_indenting() {
+    let mut harness = with_next("a");
+    harness.get_by_label("Script").click();
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(1);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(1);
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    assert_ne!(harness.state(), "a", "the Tab indented");
+}

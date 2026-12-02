@@ -200,6 +200,8 @@ pub struct CodeEditorWords {
     pub syntax: String,
     /// Beside a deprecated key offered in completion.
     pub deprecated: String,
+    /// Said of an editable editor's text to a screen reader: how to leave it, since Tab indents.
+    pub leave: String,
     /// The editor's name for a screen reader when no `label` is given.
     pub editor: String,
     pub find: String,
@@ -246,6 +248,7 @@ impl Default for CodeEditorWords {
             issue_other: s("{message}"),
             syntax: s("Not valid {language}"),
             deprecated: s("deprecated"),
+            leave: s("Tab indents. Press Escape, then Tab, to move on."),
             editor: s("Code editor"),
             find: s("Find"),
             replace: s("Replace"),
@@ -621,6 +624,10 @@ struct State {
     revealed: Option<usize>,
     /// The text's laid-out size last frame, for a field that grows with it.
     content: Vec2,
+    /// Escape was pressed with nothing open: the next Tab moves on rather than indenting.
+    leaving: bool,
+    /// Whether the text had the focus last frame.
+    had_focus: bool,
 }
 
 fn hash_of(parts: impl Hash) -> u64 {
@@ -1159,6 +1166,35 @@ impl CodeEditor<'_> {
 
         analyse(self.text, &reading, &mut st.analysis);
 
+        // Escape, then Tab, leaves an editable editor whose Tab indents, as CodeMirror's. egui lets
+        // go of a field's focus on Escape before the field sees it: the editor takes it back, and
+        // holds Tab no longer, so the next Tab moves on; a press of any other key in between keeps
+        // Tab indenting
+        let leaves = editable && !one_line;
+        let mut focused = focused;
+        if leaves
+            && !focused
+            && st.had_focus
+            && st.open.is_none()
+            && st.snippet.is_none()
+            && st.search.is_none()
+            && ui.input(|i| i.key_pressed(Key::Escape))
+        {
+            ctx.memory_mut(|m| m.request_focus(text_id));
+            focused = true;
+            st.leaving = true;
+        } else if st.leaving
+            && (!focused
+                || ui.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(e, Event::Key { pressed: true, key, .. } if *key != Key::Tab && *key != Key::Escape)
+                            || matches!(e, Event::Text(_))
+                    })
+                }))
+        {
+            st.leaving = false;
+        }
+
         // --- keys, before the text sees them
         if focused {
             if take(ui, Key::S, true, false, false) {
@@ -1261,7 +1297,7 @@ impl CodeEditor<'_> {
                 if take(ui, Key::Enter, false, false, false) {
                     run = true;
                 }
-            } else if editable {
+            } else if editable && !st.leaving {
                 if take(ui, Key::Tab, false, true, false)
                     && let Some(sel) = selection_of(&ctx, text_id, self.text)
                 {
@@ -1552,7 +1588,7 @@ impl CodeEditor<'_> {
                             0.0
                         },
                     ))
-                    .lock_focus(true)
+                    .lock_focus(!st.leaving)
                     .return_key(None)
                     .layouter(&mut layouter);
                 if let Some(p) = placeholder.clone() {
@@ -1569,7 +1605,11 @@ impl CodeEditor<'_> {
         st.analysis = cache;
         let galley = output.galley.clone();
         let response = output.response.response.clone().accessible_name(&name);
+        if editable && !one_line {
+            ctx.accesskit_node_builder(response.id, |node| node.set_description(self.words.leave.clone()));
+        }
         let has_focus = response.has_focus();
+        st.had_focus = has_focus;
         let origin = output.galley_pos - vec2(galley.rect.left(), 0.0);
         let geometry = Geometry::new(&galley, origin);
         let text: &str = self.text.as_str();
