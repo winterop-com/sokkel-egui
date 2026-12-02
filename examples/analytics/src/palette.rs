@@ -121,7 +121,7 @@ impl AnalyticsApp {
                     .detail(format!("{}{left}, {}", now.plan.name(), team.country))
                     .id(format!("customer/{}", team.id));
                 if now.mrr > 0 {
-                    row = row.hint(format!("{} a month", money.full(now.mrr as f64)));
+                    row = row.meta(format!("{} a month", money.full(now.mrr as f64)));
                 }
                 row
             });

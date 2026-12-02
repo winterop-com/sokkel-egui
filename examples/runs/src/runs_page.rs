@@ -126,7 +126,7 @@ impl RunsApp {
         PageHeader::new("Runs")
             .count(counted(runs.len() as i64, "run"))
             .show(ui, |ui| {
-                let items: Vec<MenuItem> = quick.iter().map(|id| MenuItem::action(id).code(true)).collect();
+                let items: Vec<MenuItem> = quick.iter().map(|id| MenuItem::action(id).mono(true)).collect();
                 let trigger = ui.add_enabled(
                     !quick.is_empty(),
                     Button::new("Run a job")

@@ -410,7 +410,7 @@ impl WorkbenchApp {
                     group.results.iter().map(|one| {
                         MenuItem::action(&one.title)
                             .icon(Icon::Database)
-                            .hint(&one.meta)
+                            .meta(&one.meta)
                             .id(format!("open:resources/{}", one.id))
                     }),
                 ));

@@ -762,7 +762,7 @@ impl<'a> RateMenu<'a> {
             .rates
             .iter()
             .map(|r| {
-                let item = MenuItem::action(format_rate(*r)).code(true);
+                let item = MenuItem::action(format_rate(*r)).mono(true);
                 if (*r - self.rate).abs() < 1e-9 {
                     item.icon(Icon::Check)
                 } else {

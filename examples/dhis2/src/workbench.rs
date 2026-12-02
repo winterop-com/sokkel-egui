@@ -372,7 +372,7 @@ impl WorkbenchApp {
         let fact_words: Vec<&str> = facts.iter().map(String::as_str).collect();
         let mut server_items = vec![MenuItem::Label(VERSION_SETTING.0.to_owned())];
         server_items.extend(VERSIONS.iter().map(|one| {
-            let item = MenuItem::action(*one).code(true);
+            let item = MenuItem::action(*one).mono(true);
             if *one == version {
                 item.icon(Icon::Check)
             } else {
@@ -502,7 +502,7 @@ impl WorkbenchApp {
                     group.results.iter().map(|one| {
                         MenuItem::action(&one.title)
                             .icon(icon)
-                            .hint(&one.meta)
+                            .meta(&one.meta)
                             .id(format!("open:{}", search_route(group.kind, &one.id)))
                     }),
                 ));
@@ -525,7 +525,7 @@ impl WorkbenchApp {
                         item.icon(Icon::SquareFunction)
                     };
                     if let Some(code) = &command.code {
-                        item = item.hint(code);
+                        item = item.code(code);
                     }
                     item
                 }),

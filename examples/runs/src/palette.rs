@@ -23,7 +23,7 @@ impl RunsApp {
                 MenuItem::action(&job.name)
                     .icon(Icon::ListChecks)
                     .hint(job.project.word())
-                    .keywords([job.id.as_str()])
+                    .code(&job.id)
                     .id(format!("job/{}", job.id))
             }),
         ));

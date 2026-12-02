@@ -27,7 +27,7 @@ impl RecordsApp {
             forms().iter().map(|form| {
                 MenuItem::action(form.title)
                     .icon(Icon::ClipboardList)
-                    .hint(form.id)
+                    .code(form.id)
                     .keywords([form.kind.label()])
                     .id(format!("form/{}", form.id))
             }),
@@ -74,7 +74,7 @@ impl RecordsApp {
                     let title = form_of(&receipt.form_id).map_or(receipt.form_id.as_str(), |form| form.title);
                     MenuItem::action(title)
                         .icon(Icon::FileText)
-                        .hint(&receipt.receipt[..receipt.receipt.len().min(12)])
+                        .meta(&receipt.receipt[..receipt.receipt.len().min(12)])
                         .detail(receipt.state.key())
                         .id(format!("response/{}", receipt.receipt))
                 });

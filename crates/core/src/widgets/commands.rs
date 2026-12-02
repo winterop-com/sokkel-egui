@@ -5,22 +5,26 @@
 use crate::{Appearance, CommandGroup, Icon, MenuItem, RailEntry, RailGroup, Scheme, ThemeInfo};
 
 /// The places in `groups` as one palette group titled `title` ("Go to" in sokkel-ui), each command
-/// `place-{id}` with the entry's label and icon, a parent's own entries after it hinted with its
-/// label; `None` when the groups hold no entries. A press entry ([`RailEntry::press`]) is listed as
+/// `place-{id}` with the entry's label and icon, hinted by its description, a parent's own entries
+/// after it hinted by theirs or else by its label; `None` when the groups hold no entries. A press entry ([`RailEntry::press`]) is listed as
 /// a place is, and its command is run as the rail's press: see [`press_of`].
 pub fn place_commands(groups: &[RailGroup], title: impl Into<String>) -> Option<CommandGroup> {
     let items: Vec<MenuItem> = groups
         .iter()
         .flat_map(|group| &group.entries)
         .flat_map(|entry| {
-            // a parent's own entries after it, each hinted with the parent's label
-            let own = MenuItem::action(&entry.label)
+            // each hinted by its description, and a parent's own entries after it, hinted by their
+            // own description or else by the parent's label
+            let mut own = MenuItem::action(&entry.label)
                 .icon(entry.icon)
                 .id(format!("place-{}", entry.id));
+            if let Some(description) = &entry.description {
+                own = own.hint(description);
+            }
             std::iter::once(own).chain(entry.entries.iter().map(|child| {
                 MenuItem::action(&child.label)
                     .icon(entry.icon)
-                    .hint(&entry.label)
+                    .hint(child.description.as_deref().unwrap_or(&entry.label))
                     .id(format!("place-{}", child.id))
             }))
         })

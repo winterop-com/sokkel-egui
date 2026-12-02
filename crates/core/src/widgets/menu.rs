@@ -23,15 +23,19 @@ pub enum MenuItem {
         tint: Option<egui::Color32>,
         /// What the app knows the command by, for a palette built from parts of its own.
         id: Option<String>,
-        /// A word at the row's end, muted, such as "in use".
+        /// Quiet words: after the label in the palette, at the row's end in a menu, such as "in use".
         hint: Option<String>,
+        /// An addressable code after the label in the palette, in the code face, such as a job's id.
+        code: Option<String>,
+        /// A quiet summary at a palette row's end, in the code face, such as a count or a time.
+        meta: Option<String>,
         /// A second line under the label in the palette, muted, as the web's `detail`; the row two
         /// lines tall.
         detail: Option<String>,
         /// Other words a palette's search finds it by.
         keywords: Vec<String>,
-        /// The label in the code face, as an id or a code is named.
-        code: bool,
+        /// The label in the code face, for a command named by a code rather than words.
+        mono: bool,
         /// Also drawn as a button on a table's row, shown while the row is pointed at, as the
         /// web's `DataAction.inline`. Needs an icon.
         inline: bool,
@@ -52,22 +56,43 @@ impl MenuItem {
             tint: None,
             id: None,
             hint: None,
+            code: None,
+            meta: None,
             detail: None,
             keywords: Vec::new(),
-            code: false,
+            mono: false,
             inline: false,
         }
     }
 
-    /// The id the app knows the command by.
-    /// The label in the code face, as an id or a code is named.
-    pub fn code(mut self, on: bool) -> Self {
-        if let MenuItem::Action { code, .. } = &mut self {
-            *code = on;
+    /// The label in the code face, for a command named by a code rather than words, as the web's
+    /// `mono`.
+    pub fn mono(mut self, on: bool) -> Self {
+        if let MenuItem::Action { mono, .. } = &mut self {
+            *mono = on;
         }
         self
     }
 
+    /// An addressable code after the label and its hint in the palette, in the code face, such as
+    /// a job's id; the search finds the command by it.
+    pub fn code(mut self, text: impl Into<String>) -> Self {
+        if let MenuItem::Action { code, .. } = &mut self {
+            *code = Some(text.into());
+        }
+        self
+    }
+
+    /// A quiet summary at a palette row's end, in the code face, so a fact such as a count or a
+    /// time need not become a second line.
+    pub fn meta(mut self, text: impl Into<String>) -> Self {
+        if let MenuItem::Action { meta, .. } = &mut self {
+            *meta = Some(text.into());
+        }
+        self
+    }
+
+    /// The id the app knows the command by.
     pub fn id(mut self, command: impl Into<String>) -> Self {
         if let MenuItem::Action { id, .. } = &mut self {
             *id = Some(command.into());
@@ -83,7 +108,8 @@ impl MenuItem {
         self
     }
 
-    /// A muted word at the row's end.
+    /// Quiet words after the label in the palette (at the row's end in a menu): why it cannot run
+    /// now, or the choice in use.
     pub fn hint(mut self, word: impl Into<String>) -> Self {
         if let MenuItem::Action { hint, .. } = &mut self {
             *hint = Some(word.into());
@@ -184,8 +210,10 @@ pub(crate) fn action_row(
         disabled,
         tint,
         hint,
-        detail,
         code,
+        meta,
+        detail,
+        mono,
         ..
     } = item
     else {
@@ -253,22 +281,46 @@ pub(crate) fn action_row(
         // the icon, then 8 to the label
         x += 16.0 + 8.0;
     }
-    // the shortcut (or the hint) first, so the label takes only the room it leaves
+    let quiet = if accent_ink {
+        t.color("accent-foreground")
+    } else {
+        t.color("muted-foreground")
+    };
+    let small = |text: &str, code_face: bool, wrap: TextWrapMode, width: f32| {
+        let rich = if code_face {
+            egui::RichText::new(text).font(crate::mono_font(
+                ui.ctx(),
+                crate::mono_size(t, TextRole::Help.font(t).size),
+                400.0,
+            ))
+        } else {
+            TextRole::Help.rich(t, text)
+        };
+        WidgetText::from(rich).into_galley(ui, Some(wrap), width, TextRole::Help.font(t))
+    };
+    // a one-line palette row says its hint and its code after the label, as the web's; a menu, or
+    // a two-line row, says its quiet fact at its end: the meta, the hint or the code
+    let inline = look == RowLook::Palette && detail.is_none();
     let keys = shortcut
         .as_ref()
-        .map(|keys| super::keys_galley(ui, t, TextRole::Help, keys, 1.0))
-        .or_else(|| {
-            hint.as_ref().map(|hint| {
-                WidgetText::from(TextRole::Help.rich(t, hint)).into_galley(
-                    ui,
-                    Some(TextWrapMode::Extend),
-                    f32::INFINITY,
-                    TextRole::Help.font(t),
-                )
-            })
-        });
-    let room = row.right() - 8.0 - x - keys.as_ref().map_or(0.0, |k| k.size().x + 16.0);
-    let words = if *code {
+        .map(|keys| super::keys_galley(ui, t, TextRole::Help, keys, 1.0));
+    let end_fact: Option<(&str, bool)> = match (look, inline) {
+        (RowLook::Palette, true) => meta.as_deref().map(|m| (m, true)),
+        (RowLook::Palette, false) => meta
+            .as_deref()
+            .map(|m| (m, true))
+            .or(hint.as_deref().map(|h| (h, false)))
+            .or(code.as_deref().map(|c| (c, true))),
+        (RowLook::Menu, _) if keys.is_none() => hint.as_deref().map(|h| (h, false)),
+        _ => None,
+    };
+    let end = end_fact.map(|(text, code_face)| small(text, code_face, TextWrapMode::Extend, f32::INFINITY));
+    let room = row.right()
+        - 8.0
+        - x
+        - keys.as_ref().map_or(0.0, |k| k.size().x + 16.0)
+        - end.as_ref().map_or(0.0, |e| e.size().x + 12.0);
+    let words = if *mono {
         egui::RichText::new(label.as_str()).font(crate::mono_font(
             ui.ctx(),
             crate::mono_size(t, TextRole::Body.font(t).size),
@@ -278,10 +330,43 @@ pub(crate) fn action_row(
         TextRole::Body.rich(t, label)
     };
     let galley = WidgetText::from(words).into_galley(ui, Some(TextWrapMode::Truncate), room, TextRole::Body.font(t));
+    let baseline_of = |galley: &egui::Galley| {
+        galley
+            .rows
+            .first()
+            .and_then(|row| row.row.glyphs.first().map(|g| row.pos.y + g.pos.y))
+            .unwrap_or(galley.size().y)
+    };
     match detail {
-        None => ui
-            .painter()
-            .galley(pos2(x, row.center().y - galley.size().y / 2.0), galley, ink),
+        None => {
+            let label_at = pos2(x, row.center().y - galley.size().y / 2.0);
+            let baseline = label_at.y + baseline_of(&galley);
+            let mut after = x + galley.size().x;
+            let rest = room - galley.size().x;
+            if inline {
+                // on one line the hint gives way first, then the code, and the label last
+                let code_full = code
+                    .as_deref()
+                    .map(|c| small(c, true, TextWrapMode::Extend, f32::INFINITY).size().x);
+                let code_room = code_full.map(|w| w.min((rest - 8.0).max(0.0)));
+                let hint_room = rest - code_room.map_or(0.0, |w| w + 8.0) - 8.0;
+                for (text, code_face, width) in [
+                    (hint.as_deref(), false, hint_room),
+                    (code.as_deref(), true, code_room.unwrap_or(0.0)),
+                ] {
+                    let Some(text) = text else { continue };
+                    if width < 12.0 {
+                        continue;
+                    }
+                    let quiet_words = small(text, code_face, TextWrapMode::Truncate, width);
+                    let top = baseline - baseline_of(&quiet_words);
+                    let width = quiet_words.size().x;
+                    ui.painter().galley(pos2(after + 8.0, top), quiet_words, quiet);
+                    after += 8.0 + width;
+                }
+            }
+            ui.painter().galley(label_at, galley, ink);
+        }
         Some(detail) => {
             let under = WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
                 ui,
@@ -292,22 +377,19 @@ pub(crate) fn action_row(
             let top = row.center().y - (galley.size().y + under.size().y) / 2.0;
             let label_height = galley.size().y;
             ui.painter().galley(pos2(x, top), galley, ink);
-            let quiet = if accent_ink {
-                t.color("accent-foreground")
-            } else {
-                t.color("muted-foreground")
-            };
             ui.painter().galley(pos2(x, top + label_height), under, quiet);
         }
     }
+    let mut right = row.right() - 8.0;
     if let Some(keys) = keys {
-        let at = pos2(row.right() - 8.0 - keys.size().x, row.center().y - keys.size().y / 2.0);
-        let quiet = if accent_ink {
-            t.color("accent-foreground")
-        } else {
-            t.color("muted-foreground")
-        };
+        right -= keys.size().x;
+        let at = pos2(right, row.center().y - keys.size().y / 2.0);
         ui.painter().galley(at, keys, quiet);
+        right -= 16.0;
+    }
+    if let Some(end) = end {
+        let at = pos2(right - end.size().x, row.center().y - end.size().y / 2.0);
+        ui.painter().galley(at, end, quiet);
     }
     let pressed = hit.clicked();
     (hit, pressed)
@@ -594,6 +676,7 @@ pub fn term_score(item: &MenuItem, query: &str, group: &str) -> f64 {
     let MenuItem::Action {
         label,
         hint,
+        code,
         detail,
         keywords,
         ..
@@ -606,6 +689,7 @@ pub fn term_score(item: &MenuItem, query: &str, group: &str) -> f64 {
         label.as_str(),
         group,
         hint.as_deref().unwrap_or(""),
+        code.as_deref().unwrap_or(""),
         detail.as_deref().unwrap_or(""),
     ]
     .into_iter()

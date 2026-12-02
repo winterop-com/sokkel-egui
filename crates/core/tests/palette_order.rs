@@ -49,3 +49,25 @@ fn with_nothing_typed_the_groups_keep_their_order() {
     let harness = harness("");
     assert!(top(&harness, "Nothing ignored") < top(&harness, "Nightly export"));
 }
+
+#[test]
+fn a_command_is_found_by_its_code() {
+    let groups = vec![CommandGroup::new(
+        "Jobs",
+        [
+            MenuItem::action("Nightly export").hint("harbor").code("nightly-export"),
+            MenuItem::action("Morning digest").hint("larkspur").code("send-digest"),
+        ],
+    )];
+    let mut query = "send-digest".to_owned();
+    let mut highlight = 0;
+    let mut harness = Harness::builder().with_size([800.0, 600.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        CommandPalette::new("palette", &groups, &mut query, &mut highlight)
+            .filter(sokkel_egui::PaletteFilter::Terms)
+            .show(ui.ctx());
+    });
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Morning digest").is_some());
+    assert!(harness.query_by_label("Nightly export").is_none());
+}
