@@ -14,7 +14,10 @@ fn harness(query: &str) -> Harness<'static, Held> {
     let held = Held {
         groups: vec![
             CommandGroup::new("Go to", [MenuItem::action("Nothing ignored"), MenuItem::action("Runs")]),
-            CommandGroup::new("Jobs", [MenuItem::action("Nightly export"), MenuItem::action("Sync inventory")]),
+            CommandGroup::new(
+                "Jobs",
+                [MenuItem::action("Nightly export"), MenuItem::action("Sync inventory")],
+            ),
         ],
         query: query.into(),
         highlight: 0,
