@@ -186,6 +186,9 @@ async function web() {
                 else if (kind === 'dblclick-css') await page.locator(what).locator('visible=true').first().dblclick()
                 else if (kind === 'dblclick') await page.getByText(what, { exact: true }).locator('visible=true').first().dblclick()
                 else await page.getByRole(kind as 'button', { name: what, exact: true }).first().click()
+                // a live page's clock is paused: run it on too, or what a step opens on a timer (a
+                // palette, a menu) never opens
+                if (manifest.live === true) await page.clock.runFor(400)
                 await page.waitForTimeout(400)
             }
             const shot = await page.screenshot()
