@@ -194,7 +194,7 @@ pub(crate) fn action_row(
     let (height, pad) = match look {
         RowLook::Menu => (super::choice_row_height(ui.ctx(), t), 6.0),
         RowLook::Palette if super::is_phone(ui.ctx()) => (t.length("spacing-finger"), 8.0),
-        RowLook::Palette => (34.0, 8.0),
+        RowLook::Palette => (palette_row(t), 8.0),
     };
     // a palette row with a detail is two lines tall: the detail's line more
     let detail = detail.as_ref().filter(|_| look == RowLook::Palette);
@@ -561,6 +561,11 @@ pub struct CommandPalette<'a> {
     filter: PaletteFilter<'a>,
 }
 
+/// A palette row's height: 6 over and under its label's line (`py-1.5` on `text-sm`).
+fn palette_row(t: &crate::Tokens) -> f32 {
+    12.0 + TextRole::Body.line_height(t)
+}
+
 /// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
 /// shell): each command scored, those scoring above nothing kept best first in their group, ties in
 /// the order given, and the groups best first by their best command.
@@ -870,7 +875,7 @@ impl<'a> CommandPalette<'a> {
                     let (_, clicked) = ui
                         .horizontal(|ui| {
                             ui.add_space(4.0);
-                            ui.allocate_ui(vec2(inner - 8.0, 34.0), |ui| {
+                            ui.allocate_ui(vec2(inner - 8.0, palette_row(&t)), |ui| {
                                 action_row(ui, &t, self.id.with("stop-waiting"), &stop, false, RowLook::Palette)
                             })
                             .inner
@@ -898,7 +903,9 @@ impl<'a> CommandPalette<'a> {
                     ui.multiply_opacity(0.5);
                 }
                 // the groups, scrolling past 384 or 60 percent of the window and fading at the foot:
-                // each 4 in, its title 32 tall, a rule between them, 6 under the last
+                // each 4 in, its title 6 over and under its `text-xs` line, a rule between them, 6
+                // under the last
+                let searchless = self.query.is_empty();
                 let most = 384.0_f32.min(window.height() * 0.6);
                 let list = egui::ScrollArea::vertical()
                     .id_salt(self.id.with("list"))
@@ -912,6 +919,10 @@ impl<'a> CommandPalette<'a> {
                             if last_group != Some(*g) {
                                 if last_group.is_some() {
                                     ui.add_space(4.0);
+                                }
+                                // the rule between groups, drawn while nothing is typed, as cmdk's
+                                // separator
+                                if last_group.is_some() && searchless {
                                     let (rule, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
                                     ui.painter().hline(
                                         (rule.left() - inset)..=(rule.right() + inset),
@@ -920,7 +931,8 @@ impl<'a> CommandPalette<'a> {
                                     );
                                 }
                                 ui.add_space(4.0);
-                                let (head, _) = ui.allocate_exact_size(vec2(inner, 32.0), Sense::hover());
+                                let (head, _) = ui
+                                    .allocate_exact_size(vec2(inner, 12.0 + t.text("xs").line_height), Sense::hover());
                                 let title = WidgetText::from(TextRole::Badge.rich(&t, &self.groups[*g].title))
                                     .into_galley(
                                         ui,
@@ -939,7 +951,7 @@ impl<'a> CommandPalette<'a> {
                             let (hit, clicked) = ui
                                 .horizontal(|ui| {
                                     ui.add_space(4.0);
-                                    ui.allocate_ui(vec2(inner - 8.0, 34.0), |ui| {
+                                    ui.allocate_ui(vec2(inner - 8.0, palette_row(&t)), |ui| {
                                         action_row(
                                             ui,
                                             &t,
