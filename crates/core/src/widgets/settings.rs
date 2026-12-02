@@ -268,8 +268,11 @@ impl<'a> SettingsDialog<'a> {
                 for (index, section) in entries.iter().enumerate() {
                     if section.group.is_some() && section.group.as_ref() != group {
                         group = section.group.as_ref();
-                        // a group's title: 16 above, its line 20 tall, 4 and the entries' 2 under it
-                        y += 16.0;
+                        // a group's title: 16 above, its `text-xs` line, 4 and the entries' 2 under it
+                        let title_line = t.text("xs").line_height;
+                        // the groups stand 16 apart (`gap-4`): the 2 after a group's last entry is
+                        // not between them
+                        y += if index > 0 { 14.0 } else { 16.0 };
                         let label = egui::WidgetText::from(TextRole::Badge.rich(&t, group.unwrap_or(&String::new())))
                             .into_galley(
                                 ui,
@@ -278,17 +281,22 @@ impl<'a> SettingsDialog<'a> {
                                 TextRole::Badge.font(&t),
                             );
                         painter.galley(
-                            pos2(nav.left() + 20.0, y + 10.0 - label.size().y / 2.0),
+                            pos2(nav.left() + 20.0, y + title_line / 2.0 - label.size().y / 2.0),
                             label,
                             t.color("muted-foreground"),
                         );
-                        y += 26.0;
+                        y += title_line + 6.0;
                     } else if section.group.is_none() {
                         // ungrouped sections: the first keeps the same 12 from the search as a group title
                         y += if index == 0 { 12.0 } else { 2.0 };
                     }
-                    // 34 tall, a finger tall on a phone, where none is marked and each has a chevron
-                    let entry = if phone { t.length("spacing-finger") } else { 34.0 };
+                    // 6 over and under its label's line (`py-1.5`), a finger tall on a phone, where
+                    // none is marked and each has a chevron
+                    let entry = if phone {
+                        t.length("spacing-finger")
+                    } else {
+                        12.0 + TextRole::Body.line_height(&t)
+                    };
                     let row = Rect::from_min_size(pos2(nav.left() + 12.0, y), vec2(nav.width() - 24.0, entry));
                     let hit = ui.interact(row, self.id.with(("section", &section.id)), Sense::click());
                     let active = !phone && *self.active == section.id && query.trim().is_empty();
