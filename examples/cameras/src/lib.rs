@@ -15,6 +15,7 @@ pub mod camera;
 pub mod data;
 pub mod facts;
 pub mod format;
+pub mod preferences;
 pub mod review;
 pub mod settings;
 pub mod sightings;

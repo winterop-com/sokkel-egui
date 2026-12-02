@@ -102,10 +102,21 @@ same example). It began from 0.37.7 (`02189749`); what came between is the batte
   entry is now 4 shorter, as on the web, in every example with a described rail. Held beside the
   web's zones at the same size, the rail, header, bar and rows agree, the columns within a few
   pixels.
-- What leads to a page not yet ported is left out until that page is, as the examples' rule has it
-  (what cannot work is left out, never stubbed): Settings with the account menu that opens it,
-  and the palette. An address the port does not know yet leads nowhere.
+- Stage 6b, the settings (`preferences`, `#/settings`, the rail's Settings and the account menu
+  at its foot): a dialog over the page it was opened from, its section named by the address
+  (`settings/appearance`, where the account menu's Appearance opens it). Finder sets how the boxes
+  are drawn, the trails, the ids and the zones on the picture; Alerts whether a critical alert is
+  told in the corner, and the tour again over the wall; Appearance the look, with the four themes
+  the web carries. Reset to defaults puts back the section shown, and the settings are kept
+  between visits. The tour waits while the dialog is open. `tests/settings.rs` holds them. One
+  fix went into the core: the settings dialog's section list takes its rows' and group titles'
+  line heights from the text roles (`text-sm`, `text-xs`), where they were set at 22 and 20, and
+  stands its groups 16 apart; each section is now 2 shorter, as on the web, in every example's
+  settings. Held beside the web's settings at the same size, the list agrees to a pixel and the
+  rows to a few.
+- What is not yet ported is left out until it is, as the examples' rule has it (what cannot work
+  is left out, never stubbed): the palette. An address the port does not know yet leads nowhere.
 
 ## Next
 
-1. Settings with the account menu, and the palette.
+1. The palette.

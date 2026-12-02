@@ -11,24 +11,26 @@
 //! that records has its review (`review`), which an alert opened from the inbox or told in the
 //! corner goes to at its moment.
 //!
-//! What leads to a page not yet ported is left out until that page is:
-//! Settings and the account menu that opens it, and the palette. An address the port does not
-//! know yet leads nowhere, as the web's does for one it does not know.
+//! The settings (`preferences`) are a dialog over the page, opened by `settings` from the rail's
+//! Settings, and by the account menu at the rail's foot, its Appearance at that section.
+//!
+//! What is not yet ported is left out until it is: the palette. An address the port does not know
+//! leads nowhere, as the web's does for one it does not know.
 
 use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
 use sokkel_egui::{
-    Appearance, Empty, Icon, Notice, NoticeTone, NotificationInbox, Page, Rail, RailEntry, RailGroup, Shell, ShellPart,
-    StatusLine, StatusTone, TableState, Toast, Toaster, TopBar, Tour, TourSide, TourStep, close_toast, install,
-    toast_acted, tour_target,
+    AccountAction, AccountMenu, Appearance, Empty, Icon, Notice, NoticeTone, NotificationInbox, Page, Rail, RailEntry,
+    RailGroup, Shell, ShellPart, StatusLine, StatusTone, TableState, Toast, Toaster, TopBar, Tour, TourSide, TourStep,
+    close_toast, install, toast_acted, tour_target,
 };
 
 use crate::alerts::{Listed, alerts};
 use crate::camera::{Ask, Looking, apply, camera_page, camera_panel, state_words, turn};
-use crate::data::{AlertRow, AlertTone, Watch, sending};
+use crate::data::{AlertRow, AlertTone, ME, Watch, sending};
 use crate::format::{format_ago, format_clock};
 use crate::review::{Reviewing, review};
-use crate::settings::Settings;
+use crate::settings::{KeptSettings, Settings};
 use crate::sightings::{Looked, sightings};
 use crate::sim::world::{CAMERAS, CameraSpec, Label, camera_of};
 use crate::wall::{SHOWN, wall};
@@ -86,6 +88,9 @@ pub struct Kept {
     /// The kind the sightings show, as the web keeps `sightings-label`.
     #[serde(default)]
     pub sightings_shown: usize,
+    /// How the finder's boxes are drawn and how alerts are told, as the web keeps `settings`.
+    #[serde(default)]
+    pub settings: Option<KeptSettings>,
 }
 
 pub struct CamerasApp {
@@ -108,6 +113,9 @@ pub struct CamerasApp {
     pub reviewing: Reviewing,
     /// What the sightings hold: the kind shown and the sighting picked.
     pub looked: Looked,
+    /// Whether the settings are open over the page, and the section they show.
+    pub settings_open: bool,
+    pub settings_section: String,
     /// What the alerts page holds: which it shows, what is typed, and its table.
     pub listed: Listed,
     /// What the zones page holds: its table.
@@ -130,6 +138,9 @@ impl CamerasApp {
             .and_then(|s| eframe::get_value(s, "cameras"))
             .unwrap_or_default();
         let mut app = Self::at(now, kept.appearance.clone());
+        if let Some(settings) = &kept.settings {
+            app.watch.settings = app.watch.settings.with(settings);
+        }
         app.watch.settings.toured = kept.toured;
         app.watch.checked = kept.checked;
         app.focused = kept.focused.or(app.focused);
@@ -161,6 +172,8 @@ impl CamerasApp {
             reviewing: Reviewing::default(),
             looked: Looked::default(),
             listed: Listed::default(),
+            settings_open: false,
+            settings_section: String::new(),
             zoned: TableState::default(),
             told: Vec::new(),
             started: now,
@@ -183,6 +196,16 @@ impl CamerasApp {
     /// Goes to an address, as the web's hash routes: the places, `cameras/<id>[/review]`.
     pub fn go(&mut self, path: &str) {
         let path = path.trim_start_matches('#').trim_matches('/');
+        // the settings are a dialog over the page they were opened from, as the web's overlay
+        // route, at the section the address names: `settings/appearance`
+        if let Some(rest) = path
+            .strip_prefix("settings")
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+        {
+            self.settings_open = true;
+            self.settings_section = rest.trim_start_matches('/').to_owned();
+            return;
+        }
         self.path = path.split('/').map(str::to_owned).collect();
     }
 
@@ -256,7 +279,11 @@ impl CamerasApp {
         } else {
             self.place().to_owned()
         };
-        (vec![watch, cameras], active)
+        let system = RailGroup::new(
+            None,
+            [RailEntry::new("settings", "Settings", Icon::Settings).description("Finder, alerts, look")],
+        );
+        (vec![watch, cameras, system], active)
     }
 
     /// The trail, as the web's: the watch, then the place or the camera, and its review.
@@ -402,6 +429,7 @@ impl CamerasApp {
 
         let mut crumb = None;
         let mut inbox = None;
+        let mut account = None;
         let mut asked = crate::wall::WallAsked::default();
         let mut shown = self.shown;
         let focused = self.focused.clone();
@@ -432,7 +460,12 @@ impl CamerasApp {
             ShellPart::Rail => {
                 ui.add(Rail::new("Camera watch", &groups, &mut active).mark(TIDEVANN_MARK));
             }
-            ShellPart::RailFoot => {}
+            ShellPart::RailFoot => {
+                account = AccountMenu::new(ME.key())
+                    .place("tidevann.example.org")
+                    .appearance(true)
+                    .show(ui);
+            }
             ShellPart::Top => {
                 let out = TopBar::new(&trail).linked(true).show(ui, |ui| {
                     let shown = NotificationInbox::new("alerts-inbox", &notices).openable(true).show(ui);
@@ -565,11 +598,20 @@ impl CamerasApp {
                 }
             }
         }
-        let steps = tour_steps();
-        let was_touring = self.touring;
-        Tour::new("tour", &steps).show(&ctx, &mut self.touring, &mut self.tour_step);
-        if was_touring && !self.touring {
-            self.watch.settings.toured = true;
+        match account {
+            Some(AccountAction::Settings) => self.go("settings"),
+            Some(AccountAction::Appearance) => self.go("settings/appearance"),
+            None => {}
+        }
+        self.settings_dialog(&ctx);
+        // the tour waits while the settings are open over it
+        if !self.settings_open {
+            let steps = tour_steps();
+            let was_touring = self.touring;
+            Tour::new("tour", &steps).show(&ctx, &mut self.touring, &mut self.tour_step);
+            if was_touring && !self.touring {
+                self.watch.settings.toured = true;
+            }
         }
         Toaster::new().show(&ctx);
     }
@@ -583,6 +625,7 @@ impl CamerasApp {
             focused: self.focused.clone(),
             shown: self.shown,
             sightings_shown: self.looked.shown,
+            settings: Some(self.watch.settings.kept()),
         }
     }
 }
