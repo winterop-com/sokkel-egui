@@ -563,7 +563,7 @@ pub struct CommandPalette<'a> {
 
 /// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
 /// shell): each command scored, those scoring above nothing kept best first in their group, ties in
-/// the order given; by terms or a score the groups go best first too, fuzzy they keep their order.
+/// the order given, and the groups best first by their best command.
 #[derive(Clone, Copy, Default)]
 pub enum PaletteFilter<'a> {
     /// The list's own matching, cmdk's fuzzy [`command_score`] over a command's label and id,
@@ -735,7 +735,8 @@ impl<'a> CommandPalette<'a> {
                             None => label.clone(),
                         };
                         let aliases: Vec<&str> = keywords.iter().map(String::as_str).chain(detail.as_deref()).collect();
-                        command_score(&value, self.query, &aliases)
+                        let aliases: Vec<&str> = aliases.into_iter().map(str::trim).collect();
+                        command_score(value.trim(), self.query, &aliases)
                     }
                     PaletteFilter::Terms => term_score(item, self.query, &group.title),
                     PaletteFilter::Score(score) => score(item, self.query, &group.title),
@@ -750,12 +751,9 @@ impl<'a> CommandPalette<'a> {
                 groups.push((best, rows));
             }
         }
-        // by terms or the app's score the groups go best first, as the web's `filterCommands` sorts
-        // them; fuzzy, the web's list sorts the rows within each group and leaves the groups in
-        // their order, as its palette draws them
-        if !matches!(self.filter, PaletteFilter::Fuzzy) {
-            groups.sort_by(|a, b| b.0.total_cmp(&a.0));
-        }
+        // the groups go best first by their best command, ties in their order, as the web's
+        // `filterCommands` sorts them
+        groups.sort_by(|a, b| b.0.total_cmp(&a.0));
         let shown: Vec<(usize, usize)> = groups
             .into_iter()
             .flat_map(|(_, rows)| rows.into_iter().map(|(_, g, i)| (g, i)))
