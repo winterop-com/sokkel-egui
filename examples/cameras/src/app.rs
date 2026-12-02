@@ -14,8 +14,9 @@
 //! The settings (`preferences`) are a dialog over the page, opened by `settings` from the rail's
 //! Settings, and by the account menu at the rail's foot, its Appearance at that section.
 //!
-//! What is not yet ported is left out until it is: the palette. An address the port does not know
-//! leads nowhere, as the web's does for one it does not know.
+//! The search palette (`palette`), from the top bar's search or Mod+K, holds the watch's commands,
+//! the rail's places, a review for each camera that records, the look and the demo's reset. An
+//! address the port does not know leads nowhere, as the web's does for one it does not know.
 
 use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
@@ -113,6 +114,10 @@ pub struct CamerasApp {
     pub reviewing: Reviewing,
     /// What the sightings hold: the kind shown and the sighting picked.
     pub looked: Looked,
+    /// The search palette's query and highlighted row, while it is open.
+    pub palette: Option<(String, usize)>,
+    /// Whether the question before the demo's data go back is open.
+    pub resetting: bool,
     /// Whether the settings are open over the page, and the section they show.
     pub settings_open: bool,
     pub settings_section: String,
@@ -172,6 +177,8 @@ impl CamerasApp {
             reviewing: Reviewing::default(),
             looked: Looked::default(),
             listed: Listed::default(),
+            palette: None,
+            resetting: false,
             settings_open: false,
             settings_section: String::new(),
             zoned: TableState::default(),
@@ -430,6 +437,7 @@ impl CamerasApp {
         let mut crumb = None;
         let mut inbox = None;
         let mut account = None;
+        let mut searched = sokkel_egui::palette_shortcut(&ctx);
         let mut asked = crate::wall::WallAsked::default();
         let mut shown = self.shown;
         let focused = self.focused.clone();
@@ -467,12 +475,16 @@ impl CamerasApp {
                     .show(ui);
             }
             ShellPart::Top => {
-                let out = TopBar::new(&trail).linked(true).show(ui, |ui| {
-                    let shown = NotificationInbox::new("alerts-inbox", &notices).openable(true).show(ui);
-                    tour_target(ui.ctx(), "bell", shown.response.rect);
-                    inbox = Some(shown);
-                });
+                let out = TopBar::new(&trail)
+                    .linked(true)
+                    .search("Search", "\u{2318}K")
+                    .show(ui, |ui| {
+                        let shown = NotificationInbox::new("alerts-inbox", &notices).openable(true).show(ui);
+                        tour_target(ui.ctx(), "bell", shown.response.rect);
+                        inbox = Some(shown);
+                    });
                 crumb = out.crumb;
+                searched = out.search;
             }
             ShellPart::Page => {
                 // the alerts' table fills the page and scrolls its own rows, as the web's `h-full`
@@ -603,7 +615,12 @@ impl CamerasApp {
             Some(AccountAction::Appearance) => self.go("settings/appearance"),
             None => {}
         }
+        if searched {
+            self.palette = Some((String::new(), 0));
+        }
+        self.search_palette(&ctx, &groups);
         self.settings_dialog(&ctx);
+        self.reset_question(&ctx);
         // the tour waits while the settings are open over it
         if !self.settings_open {
             let steps = tour_steps();
@@ -614,6 +631,22 @@ impl CamerasApp {
             }
         }
         Toaster::new().show(&ctx);
+    }
+
+    /// Everything as the demo started: the watch seeded anew now, what was kept dropped and the
+    /// tour shown again; the look stays, as the web keeps it apart from the demo's data.
+    pub(crate) fn reset_demo(&mut self) {
+        let (appearance, desktop, held) = (self.appearance.clone(), self.desktop, self.held);
+        let now = if held {
+            self.now()
+        } else {
+            tidevann_shared::js::now_ms()
+        };
+        *self = Self::at(now, appearance);
+        self.watch.settings.toured = false;
+        self.touring = true;
+        self.held = held;
+        self.desktop = desktop;
     }
 
     /// What is kept between visits.

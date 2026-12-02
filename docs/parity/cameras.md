@@ -114,9 +114,16 @@ same example). It began from 0.37.7 (`02189749`); what came between is the batte
   stands its groups 16 apart; each section is now 2 shorter, as on the web, in every example's
   settings. Held beside the web's settings at the same size, the list agrees to a pixel and the
   rows to a few.
-- What is not yet ported is left out until it is, as the examples' rule has it (what cannot work
-  is left out, never stubbed): the palette. An address the port does not know yet leads nowhere.
+- Stage 6c, the palette (`palette`, the top bar's Search or Mod+K): the watch's own commands (the
+  tour again, every open alert taken), the rail's places, a review for each camera that records,
+  the look with the four themes the web carries, and the demo's data put back after the question,
+  matched by terms as the web's `paletteFilter="terms"`. `tests/palette.rs` holds them. The web's
+  shots could not hold it: in this example's screenshot runs, an overlay opened by a press or a
+  key (the palette, the account menu) does not show, where one the address opens (the settings)
+  does, so the palette was checked against the web's code instead: its groups, their order and
+  their words.
+- With the palette, every page and part of the web's example is ported. An address the port does not know yet leads nowhere.
 
 ## Next
 
-1. The palette.
+1. Follow sokkel-ui's cameras example as it moves.
