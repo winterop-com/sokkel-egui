@@ -51,6 +51,7 @@ mod markdown;
 mod media_controls;
 mod media_slider;
 mod menu;
+mod message_composer;
 mod meta_line;
 mod meter;
 mod mini_month;
@@ -212,6 +213,10 @@ pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{
     CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteFoot, PaletteOutcome, PaletteTone,
     PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
+};
+pub use message_composer::{
+    FenceLanguage, MessageComposer, MessageComposerMode, MessageComposerResponse, MessageComposerWords, MessageFormat,
+    MessageSchedule, composer_action, fence_languages,
 };
 pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};

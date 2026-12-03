@@ -855,6 +855,16 @@ pub const STORIES: &[Story] = &[
         show: chat::composer,
     },
     Story {
+        path: "Patterns/Message composer",
+        doc: "Where a message to people is written, after sokkel-design's message-composer: the format bar over a draft with Write and Preview at its end, the same composer empty with the bar hidden, and narrow, its groups behind More formatting.",
+        show: chat::message_composer,
+    },
+    Story {
+        path: "Patterns/Message composer/Thread reply",
+        doc: "A thread reply that also goes to its channel, more actions after the mention and the times Send can wait for; and people suggested at the caret as an @ is typed.",
+        show: chat::message_composer_reply,
+    },
+    Story {
         path: "Patterns/Conversation history",
         doc: "The conversations beside a chat, newest first under Pinned, Today and Earlier, each with its time (the hour today, the day this year, the date before), the current one marked; each row's menu pins, renames in place and deletes.",
         show: chat::conversation_history,

@@ -6,8 +6,8 @@ use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
     AnswerColumn, AnswerState, AssistantReply, AssistantState, AttachmentKind, Bubble, BubbleVariant, Button,
     ButtonSize, ButtonVariant, Composer, ComposerAttachment, ComposerLayout, ComposerWords, Conversation,
-    ConversationEntry, ConversationHistory, Icon, IconButton, PaneHeader, Reaction, ReactionChips, ReplyFeedback,
-    UsageFigures, UsageLine,
+    ConversationEntry, ConversationHistory, Icon, IconButton, MessageComposer, MessageComposerWords, MessageSchedule,
+    PaneHeader, Reaction, ReactionChips, ReplyFeedback, UsageFigures, UsageLine, composer_action,
 };
 
 use super::{State, section};
@@ -402,5 +402,131 @@ pub fn chat(_: &mut State, ui: &mut Ui) {
                 keep(ui, "chat", draft);
             });
         });
+    });
+}
+
+const FORMATTED: &str = "**validate** now reads amounts with the `nb-NO` locale. Of the 37 rows it rejected last night:\n- 35 pass with a decimal comma\n- 2 still carry `n/a` and need a fix at the source";
+
+/// The times Send can wait for.
+fn times() -> Vec<MessageSchedule> {
+    [
+        ("hour", "In an hour", "10:41"),
+        ("tomorrow", "Tomorrow morning", "Sat 09:00"),
+        ("monday", "Next Monday", "Mon 09:00"),
+    ]
+    .map(|(id, label, detail)| MessageSchedule {
+        id: id.into(),
+        label: label.into(),
+        detail: Some(detail.into()),
+    })
+    .to_vec()
+}
+
+fn channel_words(placeholder: &str) -> MessageComposerWords {
+    MessageComposerWords {
+        placeholder: placeholder.into(),
+        ..MessageComposerWords::default()
+    }
+}
+
+/// A message composer at the foot of a channel: the format bar over a draft with bold, code and a
+/// list, Write and Preview at its end; under it the same composer empty with the bar hidden, Send
+/// muted, as the web's `Formatting` and `Empty`.
+pub fn message_composer(_: &mut State, ui: &mut Ui) {
+    let width = 720.0_f32.min(ui.available_width());
+    ui.allocate_ui(vec2(width, 520.0), |ui| {
+        ui.set_width(width);
+        section(ui, "The format bar over a draft, Write and Preview at its end");
+        let mut draft = kept(ui, "message", FORMATTED);
+        let _ = MessageComposer::new("story-message", &mut draft)
+            .attach(true)
+            .on_emoji(true)
+            .on_mention(true)
+            .send_later(true)
+            .words(channel_words("Message #harbor-ops"))
+            .show(ui);
+        keep(ui, "message", draft);
+        ui.add_space(20.0);
+        section(ui, "Empty, the format bar hidden: Send muted until there is text");
+        let mut empty = kept(ui, "message-empty", "");
+        let _ = MessageComposer::new("story-message-empty", &mut empty)
+            .attach(true)
+            .on_emoji(true)
+            .on_mention(true)
+            .send_later(true)
+            .default_formatting(false)
+            .words(channel_words("Message #harbor-ops"))
+            .show(ui);
+        keep(ui, "message-empty", empty);
+        ui.add_space(20.0);
+        section(
+            ui,
+            "Narrow: the groups with no room behind More formatting, one Preview button",
+        );
+        ui.allocate_ui(vec2(300.0, 200.0), |ui| {
+            ui.set_width(300.0);
+            let mut narrow = kept(ui, "message-narrow", "Rerun nightly-export once the feed is back.");
+            let _ = MessageComposer::new("story-message-narrow", &mut narrow)
+                .on_emoji(true)
+                .words(channel_words("Message #harbor-ops"))
+                .show(ui);
+            keep(ui, "message-narrow", narrow);
+        });
+    });
+}
+
+/// A reply in a thread that also goes to #harbor-ops, more actions after the mention, and the
+/// times Send can wait for; and people suggested at the caret as an `@` is typed, as the web's
+/// `Thread reply` and `Mentions`.
+pub fn message_composer_reply(_: &mut State, ui: &mut Ui) {
+    let width = 720.0_f32.min(ui.available_width());
+    let schedule = times();
+    let people = [
+        ("ada", "Ada Berg"),
+        ("grace", "Grace Lind"),
+        ("linus", "Linus Dahl"),
+        ("margaret", "Margaret Holm"),
+    ]
+    .map(|(id, name)| sokkel_egui::mentions::MentionPerson::new(id, name));
+    ui.allocate_ui(vec2(width, 520.0), |ui| {
+        ui.set_width(width);
+        section(
+            ui,
+            "A thread reply that also goes to the channel, with the times Send can wait for",
+        );
+        let mut reply = kept(
+            ui,
+            "reply",
+            "Merged harbor#412. The next nightly-export run picks it up at 02:00.",
+        );
+        let mut also = ui
+            .data(|d| d.get_temp::<bool>(eframe::egui::Id::unique("story-also")))
+            .unwrap_or(true);
+        let _ = MessageComposer::new("story-reply", &mut reply)
+            .attach(true)
+            .on_emoji(true)
+            .on_mention(true)
+            .also_send("# harbor-ops", &mut also)
+            .actions(|ui| {
+                composer_action(ui, Icon::Mic, "Record a clip", false, true);
+                composer_action(ui, Icon::SquareSlash, "Shortcuts", false, true);
+            })
+            .more(true)
+            .schedule(&schedule)
+            .words(channel_words("Reply"))
+            .show(ui);
+        ui.data_mut(|d| d.insert_temp(eframe::egui::Id::unique("story-also"), also));
+        keep(ui, "reply", reply);
+        ui.add_space(20.0);
+        section(ui, "People suggested at the caret as an @ is typed");
+        let mut mention = kept(ui, "mention", "Thanks for the fix. @");
+        let _ = MessageComposer::new("story-mention", &mut mention)
+            .mentions(&people)
+            .mentions_open(true)
+            .on_emoji(true)
+            .default_formatting(false)
+            .words(channel_words("Message #harbor-ops"))
+            .show(ui);
+        keep(ui, "mention", mention);
     });
 }

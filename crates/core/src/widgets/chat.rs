@@ -1535,7 +1535,11 @@ impl<'a> Composer<'a> {
         let ready = !self.disabled && !self.busy && !uploading && (has_text || !self.attachments.is_empty());
         // Enter sends before the text takes it as a line break; Shift+Enter breaks the line
         let focused = ui.memory(|m| m.has_focus(field_id));
-        if focused && !self.disabled && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) && ready {
+        if focused
+            && !self.disabled
+            && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter))
+            && ready
+        {
             out.send = true;
         }
         let inline = self.layout == ComposerLayout::Inline;
@@ -1717,7 +1721,7 @@ impl<'a> Composer<'a> {
                         .desired_width(if inline { room - 12.0 } else { room })
                         .frame(Frame::NONE.inner_margin(if inline { Margin::symmetric(6, 4) } else { Margin::ZERO }))
                         .interactive(!self.disabled);
-                    let edited = ui.add(edit);
+                    let edited = ui.add(edit).accessible_name(&self.words.placeholder);
                     if !inline {
                         let rest = (48.0 - 16.0 - edited.rect.height()).max(0.0);
                         ui.add_space(rest);
@@ -1820,7 +1824,7 @@ impl<'a> Composer<'a> {
 /// A file waiting to go: 56 tall, at most 224 wide, on the card edged in `border`, `radius-md`, its
 /// icon (or the upload's spinner), its name in the badge role and its detail muted, a 20 round
 /// remove at its top end corner under the pointer; whether remove was pressed.
-fn file_chip(ui: &mut Ui, t: &Tokens, file: &ComposerAttachment, words: &ComposerWords) -> bool {
+pub(crate) fn file_chip(ui: &mut Ui, t: &Tokens, file: &ComposerAttachment, words: &ComposerWords) -> bool {
     let name = WidgetText::from(TextRole::Badge.rich(t, &file.name)).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
