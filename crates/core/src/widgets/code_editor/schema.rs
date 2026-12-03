@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 
-use super::document::{ReadDocument, Span, Spans, parse_string, pointer, yaml_scalar};
+use super::document::{ReadDocument, Span, Spans, YamlVersion, parse_string, pointer, yaml_scalar};
 use super::regex::Regex;
 use super::{CodeEditorWords, MarkTone};
 
@@ -1703,7 +1703,9 @@ fn quote_yaml(value: &Value) -> String {
                     .next()
                     .is_some_and(|c| c.is_alphanumeric() || "_./@-".contains(c))
                 && s.chars().all(|c| c.is_alphanumeric() || " _./@-".contains(c))
-                && yaml_scalar(s).is_string() =>
+                // a word either version reads as something else, such as yes or 010, is quoted
+                && yaml_scalar(s, YamlVersion::V1_2).is_string()
+                && yaml_scalar(s, YamlVersion::V1_1).is_string() =>
         {
             s.clone()
         }
@@ -2062,7 +2064,11 @@ mod tests {
     }
 
     fn messages(text: &str, yaml: bool) -> Vec<(String, String)> {
-        let read = if yaml { read_yaml(text) } else { read_json(text) };
+        let read = if yaml {
+            read_yaml(text, YamlVersion::V1_2)
+        } else {
+            read_json(text)
+        };
         let words = CodeEditorWords::default();
         findings(
             text,
@@ -2204,7 +2210,7 @@ mod tests {
     #[test]
     fn hover_says_a_key_s_type_and_description() {
         let text = "name: x\n";
-        let read = read_yaml(text);
+        let read = read_yaml(text, YamlVersion::V1_2);
         let (kind, description, _) = hover(&pipeline(), &read, 1).unwrap();
         assert_eq!(kind, "string");
         assert_eq!(description.as_deref(), Some("The pipeline's name."));

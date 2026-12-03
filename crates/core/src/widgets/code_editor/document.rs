@@ -266,12 +266,29 @@ pub(crate) fn parse_string(source: &str) -> String {
 
 // --- YAML -------------------------------------------------------------------------------------
 
-/// A plain YAML scalar as the core schema reads it: null, a boolean, a number, else the string.
-pub(crate) fn yaml_scalar(source: &str) -> Value {
+/// The YAML version a document's plain values are read by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum YamlVersion {
+    /// As a YAML 1.1 server reads them: yes, no, on and off are booleans, `010` is octal, `1:30`
+    /// is 90 and an underscore in a number only parts its digits.
+    V1_1,
+    /// By YAML 1.2's core schema.
+    #[default]
+    V1_2,
+}
+
+/// A plain YAML scalar as the version reads it: null, a boolean, a number, else the string. The
+/// core schema reads 1.2's.
+pub(crate) fn yaml_scalar(source: &str, version: YamlVersion) -> Value {
     let plain = source.split('\n').map(str::trim).collect::<Vec<_>>().join(" ");
     let p = plain.as_str();
+    if matches!(p, "" | "~" | "null" | "Null" | "NULL") {
+        return Value::Null;
+    }
+    if version == YamlVersion::V1_1 {
+        return yaml11_scalar(p).unwrap_or(Value::String(plain));
+    }
     match p {
-        "" | "~" | "null" | "Null" | "NULL" => return Value::Null,
         "true" | "True" | "TRUE" => return Value::Bool(true),
         "false" | "False" | "FALSE" => return Value::Bool(false),
         _ => {}
@@ -316,6 +333,110 @@ pub(crate) fn yaml_scalar(source: &str) -> Value {
     Value::String(plain)
 }
 
+/// A plain scalar, not null, as YAML 1.1's types read it; `None` for a string.
+fn yaml11_scalar(p: &str) -> Option<Value> {
+    match p {
+        "y" | "Y" | "yes" | "Yes" | "YES" | "on" | "On" | "ON" | "true" | "True" | "TRUE" => {
+            return Some(Value::Bool(true));
+        }
+        "n" | "N" | "no" | "No" | "NO" | "off" | "Off" | "OFF" | "false" | "False" | "FALSE" => {
+            return Some(Value::Bool(false));
+        }
+        _ => {}
+    }
+    let negative = p.starts_with('-');
+    let body = p.strip_prefix(['-', '+']).unwrap_or(p);
+    let digits: String = body.chars().filter(|c| *c != '_').collect();
+    let all = |s: &str, ok: fn(char) -> bool| !s.is_empty() && s.chars().all(|c| ok(c) || c == '_');
+    let signed = |n: f64| if negative { -n } else { n };
+    let whole = |n: i64| Some(Value::Number((if negative { -n } else { n }).into()));
+    if let Some(bits) = body.strip_prefix("0b")
+        && all(bits, |c| c == '0' || c == '1')
+    {
+        return i64::from_str_radix(&digits[2..], 2).ok().and_then(whole);
+    }
+    if let Some(hex) = body.strip_prefix("0x")
+        && all(hex, |c| c.is_ascii_hexdigit())
+    {
+        return i64::from_str_radix(&digits[2..], 16).ok().and_then(whole);
+    }
+    if let Some(oct) = body.strip_prefix('0')
+        && all(oct, |c| ('0'..='7').contains(&c))
+    {
+        let oct = &digits[1..];
+        return if oct.is_empty() {
+            whole(0)
+        } else {
+            i64::from_str_radix(oct, 8).ok().and_then(whole)
+        };
+    }
+    if body == "0" || (body.starts_with(|c: char| ('1'..='9').contains(&c)) && all(body, |c| c.is_ascii_digit())) {
+        return digits.parse::<i64>().ok().and_then(whole);
+    }
+    // sexagesimal, base 60: 1:30 is 90, 1:30.5 is 90.5
+    if let Some((head, _)) = body.split_once(':') {
+        let parts: Vec<&str> = body.split(':').collect();
+        let (last, middle) = parts[1..].split_last()?;
+        let sixty = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 2
+                && s.chars().all(|c| c.is_ascii_digit())
+                && (s.len() < 2 || s.as_bytes()[0] <= b'5')
+        };
+        let (last_whole, fraction) = match last.split_once('.') {
+            Some((w, f)) => (w, Some(f)),
+            None => (*last, None),
+        };
+        let head_ok = match fraction {
+            None => head.starts_with(|c: char| ('1'..='9').contains(&c)) && all(head, |c| c.is_ascii_digit()),
+            Some(f) => {
+                all(head, |c| c.is_ascii_digit())
+                    && !head.starts_with('_')
+                    && f.chars().all(|c| c.is_ascii_digit() || c == '_')
+            }
+        };
+        if head_ok && middle.iter().all(|m| sixty(m)) && sixty(last_whole) {
+            let parts: Vec<&str> = digits.split(':').collect();
+            let mut sum = 0.0;
+            for part in &parts {
+                sum = sum * 60.0 + part.parse::<f64>().ok()?;
+            }
+            return if fraction.is_none() {
+                whole(sum as i64)
+            } else {
+                Number::from_f64(signed(sum)).map(Value::Number)
+            };
+        }
+        return None;
+    }
+    let (mantissa, exponent) = match body.find(['e', 'E']) {
+        Some(e) => (&body[..e], Some(&body[e + 1..])),
+        None => (body, None),
+    };
+    let mantissa_ok = match mantissa.split_once('.') {
+        Some((a, b)) => {
+            (a.is_empty() && all(b, |c| c.is_ascii_digit()) && !b.starts_with('_'))
+                || (all(a, |c| c.is_ascii_digit())
+                    && !a.starts_with('_')
+                    && b.chars().all(|c| c.is_ascii_digit() || c == '_'))
+        }
+        None => false,
+    };
+    let exponent_ok = exponent.is_none_or(|e| {
+        let e = e.strip_prefix(['-', '+']).unwrap_or(e);
+        !e.is_empty() && e.chars().all(|c| c.is_ascii_digit())
+    });
+    if mantissa_ok && exponent_ok {
+        return digits
+            .parse::<f64>()
+            .ok()
+            .map(signed)
+            .and_then(Number::from_f64)
+            .map(Value::Number);
+    }
+    None
+}
+
 fn yaml_quoted(source: &str) -> String {
     if let Some(inner) = source.strip_prefix('\'') {
         return inner.strip_suffix('\'').unwrap_or(inner).replace("''", "'");
@@ -356,7 +477,7 @@ impl Line {
 }
 
 /// A YAML document or stream read with its spans; each document of a stream is read on its own.
-pub(crate) fn read_yaml(text: &str) -> ReadDocument {
+pub(crate) fn read_yaml(text: &str, version: YamlVersion) -> ReadDocument {
     let mut all: Vec<Line> = Vec::new();
     let mut offset = 0;
     let mut error = None;
@@ -422,6 +543,7 @@ pub(crate) fn read_yaml(text: &str) -> ReadDocument {
             spans: Spans::new(),
             anchors: HashMap::new(),
             error: None,
+            version,
         };
         let value = parser.node(0, String::new(), None);
         parser.skip_blank();
@@ -459,6 +581,7 @@ struct Yaml<'a> {
     spans: Spans,
     anchors: HashMap<String, Value>,
     error: Option<usize>,
+    version: YamlVersion,
 }
 
 impl Yaml<'_> {
@@ -695,6 +818,7 @@ impl Yaml<'_> {
                 pos: from,
                 spans: Vec::new(),
                 error: None,
+                version: self.version,
             };
             let value = flow.value(at.to_owned(), None);
             for (path, span) in flow.spans {
@@ -820,7 +944,7 @@ impl Yaml<'_> {
             if rest.contains(": ") || rest.ends_with(':') {
                 self.fail(from);
             }
-            (yaml_scalar(&parts.join("\n")), to)
+            (yaml_scalar(&parts.join("\n"), self.version), to)
         };
         if let Some(anchor) = anchor {
             self.anchors.insert(anchor, value.clone());
@@ -878,6 +1002,7 @@ struct Flow<'a> {
     pos: usize,
     spans: Vec<(String, Span)>,
     error: Option<usize>,
+    version: YamlVersion,
 }
 
 impl Flow<'_> {
@@ -982,7 +1107,7 @@ impl Flow<'_> {
                     self.fail();
                     self.pos += 1;
                 }
-                yaml_scalar(&text)
+                yaml_scalar(&text, self.version)
             }
         };
         self.spans.push((
@@ -1027,6 +1152,62 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn plain_scalars_read_as_yaml_1_1_reads_them_when_asked() {
+        let old = |s: &str| yaml_scalar(s, YamlVersion::V1_1);
+        let new = |s: &str| yaml_scalar(s, YamlVersion::V1_2);
+        for word in ["y", "Y", "yes", "Yes", "YES", "on", "On", "ON", "true"] {
+            assert_eq!(old(word), json!(true), "{word}");
+        }
+        for word in ["n", "N", "no", "No", "NO", "off", "Off", "OFF", "false"] {
+            assert_eq!(old(word), json!(false), "{word}");
+        }
+        assert_eq!(old("~"), Value::Null);
+        let cases = [
+            ("010", json!(8)),
+            ("-010", json!(-8)),
+            ("0o10", json!("0o10")),
+            ("0b101", json!(5)),
+            ("0x1_f", json!(31)),
+            ("1_000", json!(1000)),
+            ("0", json!(0)),
+            ("09", json!("09")),
+            ("1:30", json!(90)),
+            ("-1:30", json!(-90)),
+            ("1:30.5", json!(90.5)),
+            ("1_000.5", json!(1000.5)),
+            (".5", json!(0.5)),
+            ("nightly-export", json!("nightly-export")),
+        ];
+        for (word, value) in cases {
+            assert_eq!(old(word), value, "{word}");
+        }
+        // YAML 1.2 reads the same words as strings and numbers by its core schema
+        assert_eq!(
+            [new("yes"), new("off"), new("010"), new("0o10")],
+            [json!("yes"), json!("off"), json!(10), json!(8)]
+        );
+        assert_eq!(
+            [new("0b101"), new("1_000"), new("1:30")],
+            [json!("0b101"), json!("1_000"), json!("1:30")]
+        );
+    }
+
+    #[test]
+    fn a_document_reads_by_its_version() {
+        let text = "code: nightly-export\npaused: yes\nsteps:\n  - name: fetch\n    retries: 010\n  - {name: upload, on: off}\n";
+        assert_eq!(
+            read_yaml(text, YamlVersion::V1_1).value,
+            Some(json!({"code": "nightly-export", "paused": true,
+                "steps": [{"name": "fetch", "retries": 8}, {"name": "upload", "on": false}]}))
+        );
+        assert_eq!(
+            read_yaml(text, YamlVersion::V1_2).value,
+            Some(json!({"code": "nightly-export", "paused": "yes",
+                "steps": [{"name": "fetch", "retries": 10}, {"name": "upload", "on": "off"}]}))
+        );
+    }
+
+    #[test]
     fn json_reads_with_spans() {
         let text = r#"{"name": "nightly-export", "steps": [{"id": "fetch"}]}"#;
         let read = read_json(text);
@@ -1050,7 +1231,7 @@ mod tests {
     #[test]
     fn yaml_reads_mappings_lists_and_scalars() {
         let text = "name: nightly-export\nretries: 2\nsteps:\n  - id: fetch\n    kind: fetch\n  - id: upload\n    needs: [fetch]\nnote: |\n  line one\n  line two\nflag: true\n";
-        let read = read_yaml(text);
+        let read = read_yaml(text, YamlVersion::V1_2);
         assert!(read.broken.is_none(), "{:?}", read.broken);
         assert_eq!(
             read.value,
@@ -1071,7 +1252,7 @@ mod tests {
     #[test]
     fn yaml_lists_at_the_key_s_indent_anchors_and_streams() {
         let text = "base: &b\n  retries: 1\nsteps:\n- id: a\n  <<: *b\n---\nname: two\n";
-        let read = read_yaml(text);
+        let read = read_yaml(text, YamlVersion::V1_2);
         assert!(read.broken.is_none(), "{:?}", read.broken);
         assert_eq!(
             read.value,
@@ -1083,7 +1264,7 @@ mod tests {
 
     #[test]
     fn broken_yaml_says_where() {
-        let read = read_yaml("name: x\n  bad: 1\n");
+        let read = read_yaml("name: x\n  bad: 1\n", YamlVersion::V1_2);
         assert!(read.broken.is_some());
     }
 }

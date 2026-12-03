@@ -9,6 +9,7 @@
 //! lays the text out in its colors and draws everything else around and over it.
 
 mod document;
+pub use document::YamlVersion;
 mod edit;
 mod highlight;
 mod popup;
@@ -366,6 +367,7 @@ pub struct CodeEditor<'a> {
     links: Option<&'a [String]>,
     schema: Option<&'a serde_json::Value>,
     deferred: Option<&'a dyn Fn(&serde_json::Value) -> bool>,
+    yaml_version: YamlVersion,
     keys: &'a [&'a str],
     search: bool,
     folding: bool,
@@ -399,6 +401,7 @@ impl<'a> CodeEditor<'a> {
             links: None,
             schema: None,
             deferred: None,
+            yaml_version: YamlVersion::V1_2,
             keys: &[],
             search: false,
             folding: false,
@@ -511,6 +514,14 @@ impl<'a> CodeEditor<'a> {
     /// nothing of them, nor of what they hold, as the web's `deferred`.
     pub fn deferred(mut self, deferred: &'a dyn Fn(&serde_json::Value) -> bool) -> Self {
         self.deferred = Some(deferred);
+        self
+    }
+
+    /// The YAML version a YAML document's plain values are read by, for the schema's check, its
+    /// hover and completion: `V1_1` reads them as a YAML 1.1 server does, yes, no, on and off as
+    /// booleans and `010` as octal. 1.2 by default.
+    pub fn yaml_version(mut self, version: YamlVersion) -> Self {
+        self.yaml_version = version;
         self
     }
 
@@ -968,6 +979,7 @@ struct Sources<'s> {
     completions: &'s [CodeCompletion],
     complete: Option<&'s Complete<'s>>,
     language_words: bool,
+    yaml_version: YamlVersion,
     links: Option<&'s [String]>,
     schema: Option<&'s serde_json::Value>,
     words: &'s CodeEditorWords,
@@ -1109,7 +1121,7 @@ fn offers(text: &str, caret: usize, explicit: bool, sources: &Sources, tokens: &
             let read = if json {
                 document::read_json(text)
             } else {
-                document::read_yaml(text)
+                document::read_yaml(text, sources.yaml_version)
             };
             let options = schema::options(
                 schema,
@@ -1712,6 +1724,7 @@ impl CodeEditor<'_> {
             self.schema.map(|s| s as *const _ as usize),
             self.language,
             &self.words,
+            self.yaml_version,
         ));
         if st.checked.key != mark_key {
             st.checked = self.check(text, &offsets, mark_key);
@@ -2147,6 +2160,7 @@ impl CodeEditor<'_> {
                 completions: self.completions,
                 complete: self.complete.as_ref(),
                 language_words: self.language_words,
+                yaml_version: self.yaml_version,
                 links: if following { self.links } else { None },
                 schema: if schema_language { self.schema } else { None },
                 words: &self.words,
@@ -2305,7 +2319,7 @@ impl CodeEditor<'_> {
             Arc::new(if self.language == CodeLanguage::Json {
                 document::read_json(text)
             } else {
-                document::read_yaml(text)
+                document::read_yaml(text, self.yaml_version)
             })
         });
         let mut ranges: Vec<Placed> = Vec::new();

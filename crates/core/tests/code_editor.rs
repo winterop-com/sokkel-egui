@@ -8,7 +8,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use serde_json::{Value, json};
 use sokkel_egui::{
     ActiveLine, Appearance, CodeCompletion, CodeEditor, CodeLanguage, CodeMark, CodeSize, CodeVariant, MarkTone,
-    Scheme, install,
+    Scheme, YamlVersion, install,
 };
 
 fn schema() -> Value {
@@ -123,6 +123,7 @@ struct One {
     keys: &'static [&'static str],
     pressed: Vec<String>,
     language_words: bool,
+    yaml_version: YamlVersion,
 }
 
 fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
@@ -134,7 +135,8 @@ fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
                 .language(one.language)
                 .completions(&one.words)
                 .keys(one.keys)
-                .language_words(one.language_words);
+                .language_words(one.language_words)
+                .yaml_version(one.yaml_version);
             if let Some(schema) = &one.schema {
                 editor = editor.schema(schema);
             }
@@ -153,6 +155,7 @@ fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
             keys: &[],
             pressed: Vec::new(),
             language_words: true,
+            yaml_version: YamlVersion::V1_2,
         },
     );
     harness.run_steps(2);
@@ -386,4 +389,22 @@ fn jq_s_own_words_are_offered_unless_turned_off() {
     harness.run_steps(3);
     assert!(harness.query_by_label("lengthen").is_some(), "the app's word is");
     assert!(harness.query_by_label("length").is_none(), "jq's is not");
+}
+
+#[test]
+fn a_yaml_1_1_document_is_checked_as_1_1_reads_it() {
+    let mut harness = one("paused: yes\nretries: 010\n", CodeLanguage::Yaml);
+    harness.state_mut().schema = Some(json!({
+        "type": "object",
+        "properties": {"paused": {"type": "boolean"}, "retries": {"type": "integer", "maximum": 9}}
+    }));
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().problems,
+        ["Expected a boolean", "Must be at most 9"],
+        "1.2 reads a string and ten"
+    );
+    harness.state_mut().yaml_version = YamlVersion::V1_1;
+    harness.run_steps(2);
+    assert!(harness.state().problems.is_empty(), "1.1 reads true and eight");
 }
