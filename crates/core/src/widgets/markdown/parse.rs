@@ -60,8 +60,64 @@ pub enum Callout {
 
 /// The blocks of a markdown text.
 pub fn blocks(text: &str) -> Vec<Block> {
+    lined(text).0
+}
+
+/// The lines (from 1) a block was written on, and those of what it holds: a quote's blocks, a
+/// list's items and an item's blocks, in the order the blocks hold them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lines {
+    pub first: usize,
+    pub last: usize,
+    pub inner: Vec<Lines>,
+}
+
+/// The blocks of a markdown text and the lines each was written on.
+pub fn lined(text: &str) -> (Vec<Block>, Vec<Lines>) {
     let lines: Vec<String> = text.lines().map(|line| line.replace('\t', "    ")).collect();
-    parse(&lines)
+    parse(&lines, 1)
+}
+
+/// The block for `line`, as a path of indexes (a list's item standing between the list and the
+/// item's blocks): the innermost block written across the line, a later one on the same lines
+/// being the deeper, else the first written after it.
+pub fn block_at(read: &[Block], spans: &[Lines], line: usize) -> Option<Vec<usize>> {
+    #[derive(Default)]
+    struct Found {
+        within: Option<(usize, Vec<usize>)>,
+        after: Option<(usize, Vec<usize>)>,
+    }
+    fn walk(read: &[Block], spans: &[Lines], line: usize, path: &mut Vec<usize>, found: &mut Found) {
+        for (i, (block, span)) in read.iter().zip(spans).enumerate() {
+            path.push(i);
+            if span.first <= line && line <= span.last {
+                if found
+                    .within
+                    .as_ref()
+                    .is_none_or(|(width, _)| span.last - span.first <= *width)
+                {
+                    found.within = Some((span.last - span.first, path.clone()));
+                }
+            } else if span.first > line && found.after.as_ref().is_none_or(|(first, _)| span.first < *first) {
+                found.after = Some((span.first, path.clone()));
+            }
+            match block {
+                Block::Quote(_, inner) => walk(inner, &span.inner, line, path, found),
+                Block::List(_, items) => {
+                    for (j, (item, lines)) in items.iter().zip(&span.inner).enumerate() {
+                        path.push(j);
+                        walk(&item.blocks, &lines.inner, line, path, found);
+                        path.pop();
+                    }
+                }
+                _ => {}
+            }
+            path.pop();
+        }
+    }
+    let mut found = Found::default();
+    walk(read, spans, line, &mut Vec::new(), &mut found);
+    found.within.or(found.after).map(|(_, path)| path)
 }
 
 fn indent(line: &str) -> usize {
@@ -285,12 +341,22 @@ fn callout(text: &str) -> Option<(Callout, &str)> {
     Some((kind, rest[close + 1..].trim_start()))
 }
 
-fn parse(lines: &[String]) -> Vec<Block> {
+/// The blocks of `lines`, the first of which is line `base` of the text, and the lines of each.
+fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
     let mut out = Vec::new();
+    let mut spans: Vec<Lines> = Vec::new();
     let mut paragraph: Vec<String> = Vec::new();
-    let flush = |paragraph: &mut Vec<String>, out: &mut Vec<Block>| {
+    // the index of the paragraph's first line
+    let mut from = 0;
+    let span = |first: usize, last: usize| Lines {
+        first: base + first,
+        last: base + last,
+        inner: Vec::new(),
+    };
+    let flush = |paragraph: &mut Vec<String>, out: &mut Vec<Block>, spans: &mut Vec<Lines>, from: usize| {
         if !paragraph.is_empty() {
             out.push(Block::Paragraph(paragraph.join(" ")));
+            spans.push(span(from, from + paragraph.len() - 1));
             paragraph.clear();
         }
     };
@@ -298,7 +364,7 @@ fn parse(lines: &[String]) -> Vec<Block> {
     while i < lines.len() {
         let line = &lines[i];
         if blank(line) {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
             i += 1;
             continue;
         }
@@ -306,12 +372,14 @@ fn parse(lines: &[String]) -> Vec<Block> {
             && let Some(level) = setext(line)
         {
             out.push(Block::Heading(level, paragraph.join(" ")));
+            spans.push(span(from, i));
             paragraph.clear();
             i += 1;
             continue;
         }
         if let Some((at, mark, count, language)) = fence_open(line) {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
+            let opened = i;
             let mut body = Vec::new();
             i += 1;
             while i < lines.len() && !fence_close(&lines[i], mark, count) {
@@ -320,13 +388,16 @@ fn parse(lines: &[String]) -> Vec<Block> {
                 body.push(inner[strip..].to_owned());
                 i += 1;
             }
+            // the closing fence, when there is one, is the block's last line
+            spans.push(span(opened, i.min(lines.len() - 1)));
             i += 1;
             out.push(Block::Code(language, body.join("\n")));
             continue;
         }
         if let Some((level, text)) = atx(line) {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
             out.push(Block::Heading(level, text));
+            spans.push(span(i, i));
             i += 1;
             continue;
         }
@@ -340,6 +411,7 @@ fn parse(lines: &[String]) -> Vec<Block> {
                 row
             };
             let mut rows = Vec::new();
+            let head_at = i;
             i += 2;
             // the body: each line after, until a blank one or another block
             while i < lines.len() && !blank(&lines[i]) && !starts_block(&lines[i]) {
@@ -347,16 +419,19 @@ fn parse(lines: &[String]) -> Vec<Block> {
                 i += 1;
             }
             out.push(Block::Table(aligns, head, rows));
+            spans.push(span(head_at, i - 1));
             continue;
         }
         if rule(line) {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
             out.push(Block::Rule);
+            spans.push(span(i, i));
             i += 1;
             continue;
         }
         if quote_line(line) {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
+            let opened = i;
             let mut inner: Vec<String> = Vec::new();
             while i < lines.len() {
                 let next = &lines[i];
@@ -370,7 +445,7 @@ fn parse(lines: &[String]) -> Vec<Block> {
                 }
                 i += 1;
             }
-            let mut read = parse(&inner);
+            let (mut read, mut held) = parse(&inner, base + opened);
             let mut kind = None;
             if let Some(Block::Paragraph(first)) = read.first_mut()
                 && let Some((found, rest)) = callout(first)
@@ -378,18 +453,33 @@ fn parse(lines: &[String]) -> Vec<Block> {
                 kind = Some(found);
                 if rest.is_empty() {
                     read.remove(0);
+                    held.remove(0);
                 } else {
                     *first = rest.to_owned();
+                    // a marker alone on its line leaves the paragraph to start on the next
+                    if inner
+                        .first()
+                        .and_then(|line| callout(line.trim()))
+                        .is_some_and(|(_, after)| after.is_empty())
+                        && let Some(lines) = held.first_mut()
+                    {
+                        lines.first = (lines.first + 1).min(lines.last);
+                    }
                 }
             }
             out.push(Block::Quote(kind, read));
+            spans.push(Lines {
+                inner: held,
+                ..span(opened, i - 1)
+            });
             continue;
         }
         if let Some(marker) = list_marker(line)
             // a numbered item interrupts a paragraph only when it counts from 1
             && (paragraph.is_empty() || marker.number.is_none_or(|n| n == 1))
         {
-            flush(&mut paragraph, &mut out);
+            flush(&mut paragraph, &mut out, &mut spans, from);
+            let opened = i;
             let mut item: Vec<String> = vec![marker.rest.clone()];
             i += 1;
             while i < lines.len() {
@@ -420,21 +510,36 @@ fn parse(lines: &[String]) -> Vec<Block> {
                     item[0] = rest.trim_start().to_owned();
                 }
             }
-            let read = ListItem {
-                task,
-                blocks: parse(&item),
+            let (blocks, held) = parse(&item, base + opened);
+            let read = ListItem { task, blocks };
+            let lines = Lines {
+                inner: held,
+                ..span(opened, opened + item.len() - 1)
             };
-            match out.last_mut() {
-                Some(Block::List(kind, items)) if kind.is_some() == marker.number.is_some() => items.push(read),
-                _ => out.push(Block::List(marker.number, vec![read])),
+            match (out.last_mut(), spans.last_mut()) {
+                (Some(Block::List(kind, items)), Some(list)) if kind.is_some() == marker.number.is_some() => {
+                    items.push(read);
+                    list.last = lines.last;
+                    list.inner.push(lines);
+                }
+                _ => {
+                    out.push(Block::List(marker.number, vec![read]));
+                    spans.push(Lines {
+                        inner: vec![lines.clone()],
+                        ..lines
+                    });
+                }
             }
             continue;
+        }
+        if paragraph.is_empty() {
+            from = i;
         }
         paragraph.push(line.trim().to_owned());
         i += 1;
     }
-    flush(&mut paragraph, &mut out);
-    out
+    flush(&mut paragraph, &mut out, &mut spans, from);
+    (out, spans)
 }
 
 /// The id a heading is given under `anchors`: its text lowercased, spaces as dashes, punctuation
@@ -470,6 +575,37 @@ impl UniqueIds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NOTE: &str = "# Checks\n\nThe first paragraph.\n\n- one\n- two\n- three\n\nA paragraph\nover two lines.\n\n```json\n{\"a\": 1}\n```\n\n> [!NOTE]\n> held\n>\n> - deep\n";
+
+    #[test]
+    fn each_block_knows_its_lines() {
+        let (_, spans) = lined(NOTE);
+        let tops: Vec<(usize, usize)> = spans.iter().map(|s| (s.first, s.last)).collect();
+        assert_eq!(tops, [(1, 1), (3, 3), (5, 7), (9, 10), (12, 14), (16, 19)]);
+        let items: Vec<(usize, usize)> = spans[2].inner.iter().map(|s| (s.first, s.last)).collect();
+        assert_eq!(items, [(5, 5), (6, 6), (7, 7)]);
+        // the callout's marker line is no block of its own
+        let held: Vec<(usize, usize)> = spans[5].inner.iter().map(|s| (s.first, s.last)).collect();
+        assert_eq!(held, [(17, 17), (19, 19)]);
+        assert_eq!(
+            spans[5].inner[1].inner[0].inner[0].first, 19,
+            "the item's paragraph inside"
+        );
+    }
+
+    #[test]
+    fn a_line_finds_the_innermost_block_or_the_next() {
+        let (read, spans) = lined(NOTE);
+        let at = |line| block_at(&read, &spans, line);
+        assert_eq!(at(3), Some(vec![1]));
+        assert_eq!(at(6), Some(vec![2, 1, 0]), "the second item's paragraph");
+        assert_eq!(at(10), Some(vec![3]));
+        assert_eq!(at(4), Some(vec![2]), "between blocks, the list after");
+        assert_eq!(at(13), Some(vec![4]), "inside the code");
+        assert_eq!(at(19), Some(vec![5, 1, 0, 0]), "deep in the callout's list");
+        assert_eq!(at(40), None, "past the end");
+    }
 
     #[test]
     fn blocks_are_read() {

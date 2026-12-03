@@ -112,6 +112,20 @@ pub struct MarkdownResponse {
     /// With `anchors`, each heading's id (as [`heading_id`] makes it, a repeated one numbered after
     /// the first) and where it stands, in order.
     pub headings: Vec<(String, Rect)>,
+    /// With `line`, where the block drawn for it stands, for an app that scrolls by itself.
+    pub reached: Option<Rect>,
+}
+
+/// How long the block a `line` brought into view stays marked, in seconds.
+const REACHED: f64 = 2.0;
+
+/// The line last opened at and the text it was opened in, kept so a draw for anything else keeps
+/// the reader's place; and when it was opened, for the mark.
+#[derive(Clone, Copy, Default)]
+struct Opened {
+    line: usize,
+    text: u64,
+    at: f64,
 }
 
 /// Text written in markdown, as sokkel-ui's `Markdown`: paragraphs and lists 8 apart, list items
@@ -127,6 +141,7 @@ pub struct Markdown<'a> {
     highlight: &'a str,
     inline: Option<(TextRole, &'static str)>,
     reveal: Option<&'a str>,
+    line: Option<usize>,
     open_urls: bool,
     words: MarkdownWords,
     measure: bool,
@@ -148,6 +163,7 @@ impl<'a> Markdown<'a> {
             highlight: "",
             inline: None,
             reveal: None,
+            line: None,
             open_urls: true,
             words: MarkdownWords::default(),
             measure: false,
@@ -241,6 +257,14 @@ impl<'a> Markdown<'a> {
         self
     }
 
+    /// Opens the text at this line of its source (from 1), as a check naming `notes/x.md:174`
+    /// does: the innermost block written across the line, or the first after it, is scrolled into
+    /// view, marked for a moment and given the focus, once for each line and text.
+    pub fn line(mut self, line: Option<usize>) -> Self {
+        self.line = line;
+        self
+    }
+
     /// False leaves an address pressed to the caller, in `url`, rather than opening it in a new tab.
     pub fn open_urls(mut self, open: bool) -> Self {
         self.open_urls = open;
@@ -256,6 +280,22 @@ impl<'a> Markdown<'a> {
         let t = tokens(ui.ctx());
         let base = ui.next_auto_id();
         ui.skip_ahead_auto_ids(1);
+        let (read, spans) = parse::lined(self.text);
+        let target = self.line.and_then(|line| parse::block_at(&read, &spans, line));
+        let now = ui.input(|i| i.time);
+        let opened_id = base.with("opened");
+        let opened: Option<Opened> = ui.data(|d| d.get_temp(opened_id));
+        let text_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            self.text.hash(&mut hasher);
+            hasher.finish()
+        };
+        let fresh = target.is_some()
+            && self
+                .line
+                .is_some_and(|line| opened.is_none_or(|o| o.line != line || o.text != text_key));
+        let marked = target.is_some() && (fresh || opened.is_some_and(|o| now - o.at < REACHED));
         let reading = Reading {
             notes: self.exists.is_some() || !self.live,
             tags: self.tags && self.live,
@@ -277,6 +317,10 @@ impl<'a> Markdown<'a> {
             url: None,
             headings: Vec::new(),
             measure: self.measure.then(|| reading_measure(ui, &t)).flatten(),
+            path: Vec::new(),
+            target,
+            marked,
+            reached: None,
         };
         let spacing = ui.spacing().item_spacing.y;
         let response = ui
@@ -293,7 +337,7 @@ impl<'a> Markdown<'a> {
                     draw.sentence(ui, &text, &style);
                 } else {
                     let pane = ui.available_width();
-                    draw.blocks(ui, &blocks(self.text), t.color("foreground"), None);
+                    draw.blocks(ui, &read, t.color("foreground"), None);
                     // measured, the view is the pane's width whatever its column's, as the web's is
                     if self.measure {
                         ui.set_min_width(pane);
@@ -307,6 +351,30 @@ impl<'a> Markdown<'a> {
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }
+        // the block for `line`: focusable while it is the one, scrolled to and focused once
+        let reached = draw.reached.take().map(|(rect, words)| {
+            let block = ui.interact(rect, base.with("line"), Sense::focusable_noninteractive());
+            block.widget_info(|| WidgetInfo::labeled(egui::Role::Paragraph, true, &words));
+            if fresh && let Some(line) = self.line {
+                ui.scroll_to_rect(rect, Some(Align::Center));
+                block.request_focus();
+                ui.data_mut(|d| {
+                    d.insert_temp(
+                        opened_id,
+                        Opened {
+                            line,
+                            text: text_key,
+                            at: now,
+                        },
+                    )
+                });
+            }
+            if marked {
+                let since = if fresh { 0.0 } else { opened.map_or(0.0, |o| now - o.at) };
+                ui.ctx().request_repaint_after_secs((REACHED - since).max(0.0) as f32);
+            }
+            rect
+        });
         MarkdownResponse {
             response,
             opened: draw.opened,
@@ -314,6 +382,7 @@ impl<'a> Markdown<'a> {
             mention: draw.mention,
             url: draw.url,
             headings: draw.headings,
+            reached,
         }
     }
 }
@@ -513,6 +582,15 @@ struct Draw<'a> {
     headings: Vec<(String, Rect)>,
     /// The reading column's width, for the outermost blocks alone, with `measure`.
     measure: Option<f32>,
+    /// Where the block being drawn stands: its index in each block list around it, a list's item
+    /// between the list and the item's blocks.
+    path: Vec<usize>,
+    /// The path of the block for `line`.
+    target: Option<Vec<usize>>,
+    /// Whether that block is marked, for the moment after it was opened at.
+    marked: bool,
+    /// Where it was drawn and its words.
+    reached: Option<(Rect, String)>,
 }
 
 impl Draw<'_> {
@@ -535,12 +613,19 @@ impl Draw<'_> {
         let measure = self.measure.take();
         let center = self.md.measure_align == MeasureAlign::Center;
         let mut below: Option<f32> = None;
-        for block in read {
+        for (index, block) in read.iter().enumerate() {
             let (above, after) = self.room(block, paragraph);
             if let Some(below) = below {
                 ui.add_space(below.max(above));
             }
+            self.path.push(index);
+            let here = self.target.as_ref() == Some(&self.path);
+            let top = ui.cursor().top();
+            // the mark goes under the block, so it is put in before the block is drawn
+            let mark = (here && self.marked).then(|| ui.painter().add(Shape::Noop));
             // code and tables keep the pane's width, unless the column stands in the middle
+            // the column the block was drawn in, when it was held to the measure
+            let mut column = None;
             match measure.filter(|_| center || !matches!(block, Block::Code(..) | Block::Table(..))) {
                 Some(measure) => {
                     let mut rect = ui.available_rect_before_wrap();
@@ -549,6 +634,7 @@ impl Draw<'_> {
                         rect.min.x += ((rect.width() - width) / 2.0).floor();
                     }
                     rect.set_width(width);
+                    column = Some(rect);
                     ui.scope_builder(
                         egui::UiBuilder::new()
                             .max_rect(rect)
@@ -558,6 +644,20 @@ impl Draw<'_> {
                 }
                 None => self.block(ui, block, ink),
             }
+            if here {
+                let room = column.unwrap_or_else(|| ui.max_rect());
+                let rect = Rect::from_min_max(pos2(room.left(), top), pos2(room.right(), ui.min_rect().bottom()));
+                if let Some(mark) = mark {
+                    // `bg-warning/10`, `rounded-sm`
+                    let t = &self.t;
+                    ui.painter().set(
+                        mark,
+                        Shape::rect_filled(rect, t.radius("sm"), t.color_at("warning", 0.10)),
+                    );
+                }
+                self.reached = Some((rect, flat(std::slice::from_ref(block))));
+            }
+            self.path.pop();
             below = Some(after);
         }
         self.measure = measure;
@@ -772,7 +872,9 @@ impl Draw<'_> {
                 let outer = self.first_baseline.replace(f32::NAN);
                 ui.vertical(|ui| {
                     ui.set_max_width(width - LIST_INDENT);
+                    self.path.push(i);
                     self.blocks(ui, &item.blocks, ink, None);
+                    self.path.pop();
                 });
                 let baseline = std::mem::replace(&mut self.first_baseline, outer).filter(|b| b.is_finite());
                 self.lead = 0.0;

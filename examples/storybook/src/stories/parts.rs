@@ -851,6 +851,61 @@ The person on call keeps an eye on **Recent failures** and hands over at *09:00*
     .show(ui);
 }
 
+/// The runbook a check names lines of.
+const RUNBOOK: &str = "# Nightly runbook
+
+What the person on call does when a nightly job fails, from the first page to the hand-over.
+
+## Before you start
+
+Open the runs list and filter it to the last night. Each failed run names its step and the line of
+its log where it stopped.
+
+- Check that the scheduler is up
+- Check that the worker has room on its disk
+- Read the newest note in this runbook
+
+## nightly-export
+
+The export writes every project's records to the archive at 02:00. A failure at fetch is almost
+always the api being restarted: wait five minutes and retry.
+
+A failure at upload means the archive refused the file. Look for a size limit in the log first.
+
+```sh
+tidevann runs retry nightly-export --from upload
+```
+
+## sync-inventory
+
+The sync reads the inventory of harbor, juniper and larkspur in turn. One project failing leaves
+the others synced; retry only the one that failed.
+
+> [!WARNING]
+> Never retry the sync while rebuild-index runs: both lock the same tables.
+
+## Hand-over
+
+Write what is left in the hand-over note, with the run ids, before 09:00.
+";
+
+/// The lines a check names in the runbook.
+const CHECKED: [usize; 3] = [9, 17, 30];
+
+pub fn markdown_at_line(state: &mut State, ui: &mut Ui) {
+    let labels: Vec<String> = CHECKED.iter().map(|line| format!("Line {line}")).collect();
+    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+    ui.add(sokkel_egui::Segmented::new(&mut state.opened_line, options));
+    ui.add_space(12.0);
+    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        Markdown::new(RUNBOOK)
+            .scale(sokkel_egui::MarkdownScale::Document)
+            .measure(true)
+            .line(Some(CHECKED[state.opened_line.min(CHECKED.len() - 1)]))
+            .show(ui);
+    });
+}
+
 pub fn markdown_mentions(_: &mut State, ui: &mut Ui) {
     use sokkel_egui::mentions::MentionPerson;
     let people = [

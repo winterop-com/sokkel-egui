@@ -53,6 +53,8 @@ pub struct State {
     pub icon_size: f32,
     pub tab: usize,
     pub period: usize,
+    /// Which of the checked lines the markdown at a line is opened at.
+    pub opened_line: usize,
     pub map: sokkel_egui_maps::MapView,
     pub place: String,
     pub runs: sokkel_egui::TableState,
@@ -135,6 +137,7 @@ impl Default for State {
             icon_size: 20.0,
             tab: 0,
             period: 1,
+            opened_line: 1,
             map: sokkel_egui_maps::MapView::new(60.4, 11.5, 5.0),
             place: "runs".into(),
             runs: sokkel_egui::TableState::sorted(5, false),
@@ -563,6 +566,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Markdown mentions",
         doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
         show: parts::markdown_mentions,
+    },
+    Story {
+        path: "Patterns/Markdown at a line",
+        doc: "A long page opened at a line of its source, as a check naming `notes/runbook.md:17` opens it: the block written there is scrolled into view, marked for a moment and given the focus.",
+        show: parts::markdown_at_line,
     },
     Story {
         path: "Patterns/Windowed pane",
