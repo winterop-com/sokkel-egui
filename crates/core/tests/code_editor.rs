@@ -535,3 +535,30 @@ fn a_schema_still_downloading_is_asked_for_again_until_it_lands() {
     harness.run_steps(60);
     assert_eq!(harness.state().asked, settled, "and not asked again");
 }
+
+#[test]
+fn tab_moves_on_from_a_line_as_from_a_field() {
+    let mut harness = Harness::builder().with_size([480.0, 160.0]).build_ui_state(
+        |ui, text: &mut String| {
+            install(ui.ctx(), &Appearance::default());
+            CodeEditor::new("query", text)
+                .label("Query")
+                .language(CodeLanguage::Jq)
+                .variant(CodeVariant::Line)
+                .show(ui);
+            let _ = ui.button("Run");
+        },
+        ".runs".to_owned(),
+    );
+    harness.run_steps(2);
+    harness.get_by_label("Query").click();
+    harness.run_steps(2);
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    assert_eq!(harness.state(), ".runs", "Tab writes nothing");
+    use egui_kittest::kittest::NodeT;
+    assert!(
+        harness.get_by_label("Run").accesskit_node().is_focused(),
+        "and moves on"
+    );
+}
