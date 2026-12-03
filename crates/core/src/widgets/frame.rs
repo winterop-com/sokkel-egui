@@ -31,6 +31,9 @@ pub struct RailEntry {
     /// row is a button that changes no route, drawn pressed while this holds true. A press lands in
     /// [`Rail::presses`].
     pub pressed: Option<bool>,
+    /// Something new there without a number, as the web's `unread`: a small dot where a count
+    /// would stand. A count, when given, wins.
+    pub unread: bool,
 }
 
 impl RailEntry {
@@ -45,7 +48,15 @@ impl RailEntry {
             dot: None,
             entries: Vec::new(),
             pressed: None,
+            unread: false,
         }
+    }
+
+    /// Something new there without a number: a dot at the row's end, or at the icon's corner in a
+    /// collapsed rail, where a count would stand. A count wins.
+    pub fn unread(mut self, unread: bool) -> Self {
+        self.unread = unread;
+        self
     }
 
     /// Makes the entry a press, not a place, as the web's entry `onSelect`: the same face and
@@ -121,6 +132,7 @@ pub struct Rail<'a> {
     body: Option<RailBody<'a>>,
     drops: Option<&'a mut Option<RailDrop>>,
     presses: Option<&'a mut Option<String>>,
+    default_flyout: Option<String>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -160,6 +172,8 @@ pub struct RailWords {
     pub expand: String,
     /// The row over a body that goes back to the places.
     pub places: String,
+    /// The name of an entry's unread dot.
+    pub unread: String,
 }
 
 impl Default for RailWords {
@@ -168,6 +182,7 @@ impl Default for RailWords {
             collapse: "Collapse the navigation".into(),
             expand: "Expand the navigation".into(),
             places: "All places".into(),
+            unread: "Unread".into(),
         }
     }
 }
@@ -181,6 +196,7 @@ impl<'a> Rail<'a> {
             collapsed: false,
             toggle: None,
             collapse_with: RailCollapse::Button,
+            default_flyout: None,
             mark: None,
             words: RailWords::default(),
             body: None,
@@ -225,6 +241,13 @@ impl<'a> Rail<'a> {
 
     /// What collapses the expanded rail: the control at the head's end (the default), or the
     /// mark's tile, as the web's `collapseWith="mark"`.
+    /// The parent whose flyout stands open at the start in a collapsed rail, as the web's
+    /// `defaultFlyout`.
+    pub fn default_flyout(mut self, parent: impl Into<String>) -> Self {
+        self.default_flyout = Some(parent.into());
+        self
+    }
+
     pub fn collapse_with(mut self, with: RailCollapse) -> Self {
         self.collapse_with = with;
         self
@@ -250,6 +273,137 @@ impl<'a> Rail<'a> {
     /// The rail's width: 240 open, 57 collapsed (3.5rem and its edge).
     pub fn width(collapsed: bool) -> f32 {
         if collapsed { 57.0 } else { 240.0 }
+    }
+}
+
+impl Rail<'_> {
+    /// A collapsed parent's entries in a small flyout beside its icon, as the web's `Flyout`: a
+    /// popover at least 176 wide, 12 past the icon and level with its top, padded 4, the parent's
+    /// label over its entries in the rail's row look. True once it closes: an entry chosen,
+    /// Escape, or a press outside it.
+    fn flyout(&mut self, ui: &mut Ui, t: &crate::Tokens, id: egui::Id, parent: &RailEntry, trigger: Rect) -> bool {
+        let mut close = false;
+        let row = if is_phone(ui.ctx()) {
+            t.length("spacing-finger")
+        } else {
+            t.density("row")
+        };
+        let area = egui::Area::new(id.with(("flyout", &parent.id)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(trigger.right() + 12.0, trigger.top()))
+            .show(ui.ctx(), |ui| {
+                crate::widgets::menu::popover_frame(t).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    // as wide as its longest label asks, 176 at least
+                    let widest = parent
+                        .entries
+                        .iter()
+                        .map(|child| galley(ui, TextRole::Body, &child.label, f32::INFINITY).size().x + 52.0)
+                        .fold(176.0 - 8.0, f32::max);
+                    ui.set_width(widest);
+                    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                        node.set_role(egui::accesskit::Role::Dialog);
+                        node.set_label(parent.label.clone());
+                    });
+                    // the parent's label as a group label, 10 in, 4 over and 2 under
+                    let label = super::group_label_galley(ui, &parent.label, widest - 20.0);
+                    let (head, _) =
+                        ui.allocate_exact_size(vec2(widest, 4.0 + t.text("xs").line_height + 2.0), Sense::hover());
+                    ui.painter()
+                        .galley(pos2(head.left() + 10.0, head.top() + 4.0), label, t.color("faint"));
+                    for child in &parent.entries {
+                        let (bounds, hit) = ui.allocate_exact_size(vec2(widest, row), Sense::click());
+                        let active = *self.active == child.id;
+                        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &child.label));
+                        let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
+                        let corners = CornerRadius {
+                            nw: sm,
+                            sw: sm,
+                            ne: md,
+                            se: md,
+                        };
+                        let painter = ui.painter();
+                        if active {
+                            painter.rect_filled(bounds, corners, t.color("sidebar-accent"));
+                            painter.rect_filled(
+                                Rect::from_min_size(bounds.min, vec2(2.0, bounds.height())),
+                                CornerRadius {
+                                    nw: 2,
+                                    sw: 2,
+                                    ne: 0,
+                                    se: 0,
+                                },
+                                t.color("sidebar-primary"),
+                            );
+                        } else if hit.hovered() {
+                            painter.rect_filled(bounds, corners, t.color("hover"));
+                        }
+                        super::focus_ring(painter, t, bounds, t.radius("md"), &hit);
+                        let ink = if active {
+                            t.color("sidebar-accent-foreground")
+                        } else if hit.hovered() {
+                            t.color("foreground")
+                        } else {
+                            t.color("muted-foreground")
+                        };
+                        let line = bounds.center().y;
+                        match &child.dot {
+                            Some(token) => {
+                                painter.circle_filled(pos2(bounds.left() + 12.0 + 8.0, line), 5.0, t.color(token));
+                            }
+                            None => {
+                                icons::paint(painter, pos2(bounds.left() + 12.0 + 8.0, line), child.icon, 16.0, ink)
+                            }
+                        }
+                        let role = if active { TextRole::Action } else { TextRole::Body };
+                        let words = galley(ui, role, &child.label, widest - 52.0);
+                        ui.painter()
+                            .galley(pos2(bounds.left() + 40.0, line - words.size().y / 2.0), words, ink);
+                        if child.count.is_some_and(|count| count > 0) || child.unread {
+                            let center = pos2(bounds.right() - 12.0 - 4.0, line);
+                            if let Some(count) = child.count.filter(|count| *count > 0) {
+                                let rich = TextRole::Badge
+                                    .rich(t, count.to_string())
+                                    .variation("wght", t.weight(crate::Weight::Semibold));
+                                let figure = WidgetText::from(rich).into_galley(
+                                    ui,
+                                    Some(TextWrapMode::Extend),
+                                    f32::INFINITY,
+                                    TextRole::Badge.font(t),
+                                );
+                                let at = pos2(bounds.right() - 12.0 - figure.size().x, line - figure.size().y / 2.0);
+                                ui.painter().galley(at, figure, t.color("foreground"));
+                            } else {
+                                unread_dot(
+                                    ui,
+                                    ui.painter(),
+                                    t,
+                                    hit.id.with("unread"),
+                                    center,
+                                    false,
+                                    &self.words.unread,
+                                );
+                            }
+                        }
+                        if hit.clicked() {
+                            if child.pressed.is_some() {
+                                if let Some(pressed) = self.presses.as_deref_mut() {
+                                    *pressed = Some(child.id.clone());
+                                }
+                            } else {
+                                *self.active = child.id.clone();
+                            }
+                            close = true;
+                        }
+                    }
+                });
+            });
+        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let outside = ui.input(|i| i.pointer.any_pressed())
+            && ui
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|at| !area.response.rect.contains(at) && !trigger.contains(at));
+        close || escape || outside
     }
 }
 
@@ -450,6 +604,22 @@ impl Widget for Rail<'_> {
         };
         // collapsed under the window's buttons, the mark's own line (`py-1`) stands over the groups
         let mut y = head.bottom() + untitled_top + if under { 40.0 } else { 0.0 };
+        // the collapsed parent whose flyout stands open, and where its icon is
+        let flyout_id = response.id.with("flyout");
+        // the first time it is drawn, the flyout the app names stands open
+        let started_id = response.id.with("flyout-started");
+        if !ui.data(|d| d.get_temp::<bool>(started_id).unwrap_or(false)) {
+            ui.data_mut(|d| d.insert_temp(started_id, true));
+            if let Some(parent) = &self.default_flyout {
+                ui.data_mut(|d| d.insert_temp(flyout_id, parent.clone()));
+            }
+        }
+        let mut flyout: Option<String> = if narrow {
+            ui.data(|d| d.get_temp(flyout_id))
+        } else {
+            None
+        };
+        let mut flyout_at: Option<(&RailEntry, Rect)> = None;
         for (index, group) in self.groups.iter().enumerate() {
             // the groups stand one under the other with no gap: the 4 after a group's last entry
             // is its own gap, not one between groups
@@ -561,7 +731,16 @@ impl Widget for Rail<'_> {
                     }
                 }
                 hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &entry.label));
-                if hit.clicked() && entry.pressed.is_some() {
+                let flies = narrow && matches!(nested, Nested::Parent { .. });
+                if flies && flyout.as_deref() == Some(entry.id.as_str()) {
+                    flyout_at = Some((entry, bounds));
+                }
+                if hit.clicked() && flies {
+                    // collapsed, a parent opens its entries in a flyout beside the rail
+                    let open = flyout.as_deref() == Some(entry.id.as_str());
+                    flyout = (!open).then(|| entry.id.clone());
+                    flyout_at = (!open).then_some((entry, bounds));
+                } else if hit.clicked() && entry.pressed.is_some() {
                     // a press changes no route: its id goes to the app, which keeps the pressed state
                     if let Some(pressed) = self.presses.as_deref_mut() {
                         *pressed = Some(entry.id.clone());
@@ -602,7 +781,8 @@ impl Widget for Rail<'_> {
                             t.color("sidebar-primary"),
                         );
                     }
-                } else if hit.hovered() {
+                } else if hit.hovered() || (flies && flyout.as_deref() == Some(entry.id.as_str())) {
+                    // hovered, or a collapsed parent while its flyout is open
                     let corners = if narrow { t.radius("md") } else { row_corners };
                     painter.rect_filled(bounds, corners, t.color("hover"));
                 }
@@ -689,6 +869,19 @@ impl Widget for Rail<'_> {
                             figure,
                             t.color("critical-foreground"),
                         );
+                    } else if entry.unread {
+                        // the unread dot at the tile's upper corner, 4 in, ringed in the rail's
+                        // ground so it reads as cut out
+                        let center = pos2(bounds.right() - 4.0 - 4.0, bounds.top() + 4.0 + 4.0);
+                        unread_dot(
+                            ui,
+                            &painter,
+                            &t,
+                            hit.id.with("unread"),
+                            center,
+                            true,
+                            &self.words.unread,
+                        );
                     }
                 } else {
                     // an entry under a parent has no mark: its label lines up under the parent's
@@ -730,6 +923,18 @@ impl Widget for Rail<'_> {
                         );
                         let at = pos2(bounds.right() - 12.0 - figure.size().x, line - figure.size().y / 2.0);
                         painter.galley(at, figure, t.color("foreground"));
+                    } else if entry.unread && !matches!(nested, Nested::Parent { .. }) {
+                        // the unread dot at the row's end, level with the label
+                        let center = pos2(bounds.right() - 12.0 - 4.0, line);
+                        unread_dot(
+                            ui,
+                            &painter,
+                            &t,
+                            hit.id.with("unread"),
+                            center,
+                            false,
+                            &self.words.unread,
+                        );
                     }
                 }
                 if let Some((chevron, open, hovered)) = chevron_drawn {
@@ -746,6 +951,22 @@ impl Widget for Rail<'_> {
                 }
                 y += if narrow { row } else { height } + 4.0;
             }
+        }
+        // the open flyout: the parent's entries beside its icon
+        if let Some((parent, trigger)) = flyout_at {
+            if self.flyout(ui, &t, response.id, parent, trigger) {
+                flyout = None;
+            }
+        } else {
+            flyout = None;
+        }
+        if narrow {
+            ui.data_mut(|d| match &flyout {
+                Some(open) => {
+                    d.insert_temp(flyout_id, open.clone());
+                }
+                None => d.remove::<String>(flyout_id),
+            });
         }
         // a body under the places, both shown at once
         if above
@@ -1204,6 +1425,26 @@ fn palette_keys_button(ui: &mut Ui, word: &str, keys: &str) -> Response {
     }
     painter.galley(pos2(x, rect.center().y - text.size().y / 2.0), text, ink);
     response.on_hover_text(word)
+}
+
+/// An entry's unread dot, 8 across in `foreground`, ringed 2 in the rail's ground where it stands
+/// over an icon; named for a screen reader.
+fn unread_dot(
+    ui: &Ui,
+    painter: &egui::Painter,
+    t: &crate::Tokens,
+    id: egui::Id,
+    center: egui::Pos2,
+    ringed: bool,
+    said: &str,
+) {
+    if ringed {
+        painter.circle_filled(center, 6.0, t.color("sidebar"));
+    }
+    painter.circle_filled(center, 4.0, t.color("foreground"));
+    let place = Rect::from_center_size(center, vec2(8.0, 8.0));
+    ui.interact(place, id, Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, said));
 }
 
 /// The palette's button: 224 wide, a control tall, a field's ground and edge, a magnifier, the word

@@ -118,12 +118,19 @@ pub fn rail_nested(_: &mut State, ui: &mut Ui) {
         ),
     ];
     let mut place: String = held(ui, "rail-place", || "resources-Patient".to_owned());
-    section(ui, "Open on the place shown, and collapsed to the parent");
+    section(
+        ui,
+        "Open on the place shown, and collapsed to the parent, its flyout open",
+    );
     ui.horizontal_top(|ui| {
         for collapsed in [false, true] {
             let (rect, _) = ui.allocate_exact_size(vec2(Rail::width(collapsed), 640.0), Sense::hover());
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                ui.add(Rail::new("FHIR Workbench", &groups, &mut place).collapsed(collapsed));
+                ui.add(
+                    Rail::new("FHIR Workbench", &groups, &mut place)
+                        .collapsed(collapsed)
+                        .default_flyout("resources"),
+                );
             });
             ui.add_space(24.0);
         }

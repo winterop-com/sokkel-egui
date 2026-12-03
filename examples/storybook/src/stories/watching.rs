@@ -359,7 +359,7 @@ pub fn rail_collapsed(_: &mut State, ui: &mut Ui) {
             [
                 RailEntry::new("later", "Watch later", Icon::Clock).count(3),
                 RailEntry::new("liked", "Liked videos", Icon::ThumbsUp).count(12),
-                RailEntry::new("downloads", "Downloads", Icon::Download),
+                RailEntry::new("downloads", "Downloads", Icon::Download).unread(true),
             ],
         ),
         RailGroup::new(
@@ -373,7 +373,7 @@ pub fn rail_collapsed(_: &mut State, ui: &mut Ui) {
     let mut place: String = held(ui, "rail-place", || "home".to_owned());
     section(
         ui,
-        "Collapsed: the icons, the counts at their corners, the channels' dots; and open",
+        "Collapsed: the icons, the counts and an unread dot at their corners, the channels' dots; and open",
     );
     ui.horizontal_top(|ui| {
         for collapsed in [true, false] {

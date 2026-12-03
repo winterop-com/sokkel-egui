@@ -803,7 +803,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Rail nested places",
-        doc: "A rail place holding places of its own, as a workbench's resource types under Resources: open under its chevron while one of them is shown, each with its count, the parent set apart; collapsed, the parent marked.",
+        doc: "A rail place holding places of its own, as a workbench's resource types under Resources: open under its chevron while one of them is shown, each with its count, the parent set apart; collapsed, the parent marked and its entries in a flyout beside it.",
         show: fhir::rail_nested,
     },
     Story {
@@ -818,7 +818,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Rail collapsed",
-        doc: "A rail collapsed to its icons, as a video's page asks: each count a round badge at its icon's corner, a channel's color as a dot in its icon's place; beside it the same rail open.",
+        doc: "A rail collapsed to its icons, as a video's page asks: each count a round badge at its icon's corner, an unread dot where there is something new, a channel's color as a dot in its icon's place; beside it the same rail open.",
         show: watching::rail_collapsed,
     },
     Story {
