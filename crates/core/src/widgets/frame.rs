@@ -105,6 +105,9 @@ impl RailEntry {
 pub struct RailGroup {
     pub title: Option<String>,
     pub entries: Vec<RailEntry>,
+    /// The reader puts the group's entries in another order, as the web's group `onReorder`
+    /// inside `RailDrops`: inside a rail with [`Rail::reorders`].
+    pub reorder: bool,
 }
 
 impl RailGroup {
@@ -112,8 +115,26 @@ impl RailGroup {
         Self {
             title: title.map(Into::into),
             entries: entries.into_iter().collect(),
+            reorder: false,
         }
     }
+
+    /// The reader drags the group's entries into another order by their rows, and moves the
+    /// focused one a place with Alt and the up and down arrows; the moves land in
+    /// [`Rail::reorders`], and the app puts the entries in their new order.
+    pub fn reorder(mut self, reorder: bool) -> Self {
+        self.reorder = reorder;
+        self
+    }
+}
+
+/// An entry moved within its group: the group's index among the rail's groups, and the entry's
+/// index before and after, as the web's `onReorder(from, to)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RailReorder {
+    pub group: usize,
+    pub from: usize,
+    pub to: usize,
 }
 
 /// The rail of an app's places, filling the height it is given: the app's mark and name, then
@@ -136,6 +157,7 @@ pub struct Rail<'a> {
     resizable: bool,
     strip: bool,
     foot: Option<ShellBanner<'a>>,
+    reorders: Option<&'a mut Option<RailReorder>>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -179,6 +201,8 @@ pub struct RailWords {
     pub unread: String,
     /// The name of the edge that resizes the rail.
     pub resize: String,
+    /// Said once an entry is moved: `{item}`, `{place}` and `{count}` filled in.
+    pub placed: String,
 }
 
 impl Default for RailWords {
@@ -189,6 +213,7 @@ impl Default for RailWords {
             places: "All places".into(),
             unread: "Unread".into(),
             resize: "Resize the navigation".into(),
+            placed: "{item} was dropped at {place} of {count}.".into(),
         }
     }
 }
@@ -206,6 +231,7 @@ impl<'a> Rail<'a> {
             resizable: true,
             strip: false,
             foot: None,
+            reorders: None,
             mark: None,
             words: RailWords::default(),
             body: None,
@@ -226,6 +252,13 @@ impl<'a> Rail<'a> {
     /// [`takes`](RailEntry::takes), the rail shows its places rather than its body, the entry's
     /// row is ringed while the thing is over it, and the thing let go there lands in `dropped`.
     /// A rail without it takes no drops.
+    /// Lets the reader put a group's entries in another order, in the groups made with
+    /// [`RailGroup::reorder`]: a move lands in `moved`, for the app to apply.
+    pub fn reorders(mut self, moved: &'a mut Option<RailReorder>) -> Self {
+        self.reorders = Some(moved);
+        self
+    }
+
     pub fn drops(mut self, dropped: &'a mut Option<RailDrop>) -> Self {
         self.drops = Some(dropped);
         self
@@ -957,7 +990,15 @@ impl Widget for Rail<'_> {
             None
         };
         let mut flyout_at: Option<(&RailEntry, Rect)> = None;
+        // an entry being moved: by a drag, held as its group and its place, or by the keys
+        let drag_id = response.id.with("reorder-drag");
+        let refocus_id = response.id.with("reorder-focus");
+        let refocus: Option<String> = ui.data(|d| d.get_temp(refocus_id));
+        let held: Option<(usize, usize)> = ui.data(|d| d.get_temp(drag_id));
+        let mut moved: Option<(usize, usize, usize, String, usize)> = None;
         for (index, group) in self.groups.iter().enumerate() {
+            let sorting = self.reorders.is_some() && group.reorder;
+            let mut rows: Vec<(usize, Rect)> = Vec::new();
             // the groups stand one under the other with no gap: the 4 after a group's last entry
             // is its own gap, not one between groups
             if index > 0 {
@@ -1044,7 +1085,45 @@ impl Widget for Rail<'_> {
                 } else {
                     bounds.center().y
                 };
-                let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
+                // in a group the reader orders, a top-level row drags, and Alt with the arrows moves it
+                let place = (sorting && nested != Nested::Child)
+                    .then(|| group.entries.iter().position(|e| std::ptr::eq(e, entry)))
+                    .flatten();
+                let sense = if place.is_some() {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::click()
+                };
+                let hit = ui.interact(bounds, response.id.with(&entry.id), sense);
+                if let Some(place) = place {
+                    rows.push((place, bounds));
+                    if refocus.as_deref() == Some(entry.id.as_str()) {
+                        hit.request_focus();
+                        ui.data_mut(|d| d.remove::<String>(refocus_id));
+                    }
+                    if hit.drag_started() {
+                        ui.data_mut(|d| d.insert_temp(drag_id, (index, place)));
+                    }
+                    if hit.has_focus() {
+                        let step = ui.input_mut(|i| {
+                            if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
+                                Some(-1)
+                            } else if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
+                                Some(1)
+                            } else {
+                                None
+                            }
+                        });
+                        let count = group.entries.len() as i64;
+                        if let Some(step) = step {
+                            let to = place as i64 + step;
+                            if (0..count).contains(&to) {
+                                moved = Some((index, place, to as usize, entry.label.clone(), group.entries.len()));
+                                ui.data_mut(|d| d.insert_temp(refocus_id, entry.id.clone()));
+                            }
+                        }
+                    }
+                }
                 // a tour's step can be about any entry, by `rail:<id>`
                 super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
                 // a parent is marked while one of its entries is shown and it is folded (or the
@@ -1261,6 +1340,53 @@ impl Widget for Rail<'_> {
                 }
                 y += if narrow { row } else { height } + 4.0;
             }
+            // a row dragged in this group: a 2 wide line where it would land, and the move once let go
+            if let Some((_, from)) = held.filter(|(g, _)| *g == index && sorting)
+                && let Some(pointer) = ui.input(|i| i.pointer.latest_pos())
+            {
+                let before = rows.iter().filter(|(_, r)| r.center().y < pointer.y).count();
+                let at_y = match rows.get(before) {
+                    Some((_, r)) => r.top() - 2.0,
+                    None => rows.last().map_or(y, |(_, r)| r.bottom() + 2.0),
+                };
+                if let Some((_, first)) = rows.first() {
+                    painter.hline(first.left()..=first.right(), at_y, Stroke::new(2.0, t.color("primary")));
+                }
+                let to = if before > from { before - 1 } else { before };
+                if ui.input(|i| i.pointer.any_released()) {
+                    ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
+                    if to != from
+                        && let Some(entry) = group.entries.get(from)
+                    {
+                        moved = Some((index, from, to, entry.label.clone(), group.entries.len()));
+                    }
+                }
+            }
+        }
+        // a move lands with the app, and is said to a screen reader
+        if let Some((group, from, to, label, count)) = moved
+            && let Some(sink) = self.reorders.as_deref_mut()
+        {
+            *sink = Some(RailReorder { group, from, to });
+            let said = self
+                .words
+                .placed
+                .replace("{item}", &label)
+                .replace("{place}", &(to + 1).to_string())
+                .replace("{count}", &count.to_string());
+            ui.data_mut(|d| d.insert_temp(response.id.with("reorder-said"), said));
+        }
+        if let Some(said) = ui.data(|d| d.get_temp::<String>(response.id.with("reorder-said"))) {
+            let live = ui.interact(
+                Rect::from_min_size(rect.min, vec2(1.0, 1.0)),
+                response.id.with("reorder-live"),
+                Sense::hover(),
+            );
+            ui.ctx().accesskit_node_builder(live.id, |node| {
+                node.set_role(egui::accesskit::Role::Status);
+                node.set_live(egui::accesskit::Live::Polite);
+                node.set_label(said);
+            });
         }
         // the end edge resizes the rail, or expands it collapsed; not in the drawer
         if self.resizable && !in_drawer {
