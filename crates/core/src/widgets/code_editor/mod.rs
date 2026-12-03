@@ -277,6 +277,8 @@ pub struct CodeEditorResponse {
     pub run: bool,
     /// Mod-s pressed.
     pub saved: bool,
+    /// The keys given to `keys` pressed this frame, by the names given, in the order pressed.
+    pub keys: Vec<String>,
     /// A `[[link]]`'s target, clicked with Mod held.
     pub followed: Option<String>,
     /// The heading after `#` in the `[[link]]` followed, if it names one.
@@ -359,10 +361,12 @@ pub struct CodeEditor<'a> {
     marks: &'a [CodeMark],
     completions: &'a [CodeCompletion],
     complete: Option<Complete<'a>>,
+    language_words: bool,
     hover: Option<Describe<'a>>,
     links: Option<&'a [String]>,
     schema: Option<&'a serde_json::Value>,
     deferred: Option<&'a dyn Fn(&serde_json::Value) -> bool>,
+    keys: &'a [&'a str],
     search: bool,
     folding: bool,
     bracket_colors: bool,
@@ -390,10 +394,12 @@ impl<'a> CodeEditor<'a> {
             marks: &[],
             completions: &[],
             complete: None,
+            language_words: true,
             hover: None,
             links: None,
             schema: None,
             deferred: None,
+            keys: &[],
             search: false,
             folding: false,
             bracket_colors: false,
@@ -475,6 +481,13 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
+    /// Whether the language's own words (jq's built-ins and keywords) are offered beside the app's;
+    /// on by default. An app's word replaces the language's of the same label either way.
+    pub fn language_words(mut self, on: bool) -> Self {
+        self.language_words = on;
+        self
+    }
+
     /// What a word is (letters, digits, `_`, a leading `$` or `@`), shown after the pointer rests
     /// on it; `None` shows nothing.
     pub fn hover(mut self, describe: impl Fn(&str) -> Option<String> + 'a) -> Self {
@@ -498,6 +511,16 @@ impl<'a> CodeEditor<'a> {
     /// nothing of them, nor of what they hold, as the web's `deferred`.
     pub fn deferred(mut self, deferred: &'a dyn Fn(&serde_json::Value) -> bool) -> Self {
         self.deferred = Some(deferred);
+        self
+    }
+
+    /// More keys, by CodeMirror's names (`Mod-s`, `Alt-ArrowUp`, `Mod-Shift-k`, `F5`): `Mod` is
+    /// Cmd on a Mac and Ctrl elsewhere, `Ctrl` the Control key on every system, then `Alt` and
+    /// `Shift`. A key named here is taken before the editor's own, so `Mod-Enter` or `Mod-s` named
+    /// here no longer runs or saves; each press comes back in the response's `keys`. A name egui
+    /// cannot read is left out.
+    pub fn keys(mut self, names: &'a [&'a str]) -> Self {
+        self.keys = names;
         self
     }
 
@@ -668,6 +691,42 @@ fn analyse(text: &str, reading: &Reading, cache: &mut Analysis) {
 // --- Keys -------------------------------------------------------------------------------------
 
 /// Takes a key press with exactly these modifiers (Mod being Cmd on a Mac and Ctrl elsewhere).
+/// A key named as CodeMirror names it, such as `Mod-Shift-k`: its modifiers and its key. The last
+/// part is the key, so `Mod--` is Mod and minus.
+fn key_named(name: &str) -> Option<(egui::Modifiers, Key)> {
+    let (mods, key) = match name.strip_suffix("--") {
+        Some(rest) => (rest, "-"),
+        None if name == "-" => ("", "-"),
+        None => match name.rsplit_once('-') {
+            Some((mods, key)) => (mods, key),
+            None => ("", name),
+        },
+    };
+    let mut modifiers = egui::Modifiers::NONE;
+    for part in mods.split('-').filter(|part| !part.is_empty()) {
+        modifiers |= match part {
+            "Mod" => egui::Modifiers::COMMAND,
+            "Ctrl" | "Control" | "c" => egui::Modifiers::CTRL,
+            "Alt" | "a" => egui::Modifiers::ALT,
+            "Shift" | "s" => egui::Modifiers::SHIFT,
+            "Cmd" | "Meta" | "m" => egui::Modifiers::MAC_CMD,
+            _ => return None,
+        };
+    }
+    Some((modifiers, Key::from_name(key)?))
+}
+
+/// Takes a key pressed with exactly these modifiers.
+fn take_named(ui: &Ui, key: Key, pattern: egui::Modifiers) -> bool {
+    ui.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(e, Event::Key { key: k, pressed: true, modifiers, .. }
+                if *k == key && modifiers.matches_exact(pattern))
+        });
+        at.map(|at| i.events.remove(at)).is_some()
+    })
+}
+
 fn take(ui: &Ui, key: Key, command: bool, shift: bool, alt: bool) -> bool {
     ui.input_mut(|i| {
         let at = i.events.iter().position(|e| {
@@ -908,6 +967,7 @@ struct Sources<'s> {
     language: CodeLanguage,
     completions: &'s [CodeCompletion],
     complete: Option<&'s Complete<'s>>,
+    language_words: bool,
     links: Option<&'s [String]>,
     schema: Option<&'s serde_json::Value>,
     words: &'s CodeEditorWords,
@@ -982,7 +1042,7 @@ fn offers(text: &str, caret: usize, explicit: bool, sources: &Sources, tokens: &
             .collect();
         results.push((from, items));
     }
-    if sources.language == CodeLanguage::Jq && !edit::in_string_or_comment(tokens, caret) {
+    if sources.language == CodeLanguage::Jq && sources.language_words && !edit::in_string_or_comment(tokens, caret) {
         let name_from = caret
             - (before.len()
                 - before
@@ -1195,8 +1255,16 @@ impl CodeEditor<'_> {
             st.leaving = false;
         }
 
-        // --- keys, before the text sees them
+        // --- keys, before the text sees them; the app's first, over the editor's own
+        let mut pressed = Vec::new();
         if focused {
+            for name in self.keys {
+                if let Some((modifiers, key)) = key_named(name)
+                    && take_named(ui, key, modifiers)
+                {
+                    pressed.push((*name).to_owned());
+                }
+            }
             if take(ui, Key::S, true, false, false) {
                 saved = true;
             }
@@ -2078,6 +2146,7 @@ impl CodeEditor<'_> {
                 language: self.language,
                 completions: self.completions,
                 complete: self.complete.as_ref(),
+                language_words: self.language_words,
                 links: if following { self.links } else { None },
                 schema: if schema_language { self.schema } else { None },
                 words: &self.words,
@@ -2195,6 +2264,7 @@ impl CodeEditor<'_> {
             changed,
             run,
             saved,
+            keys: pressed,
             followed,
             followed_heading,
             problems,

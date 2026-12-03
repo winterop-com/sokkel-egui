@@ -1,6 +1,7 @@
 //! The code editor: drawn in light and dark (a YAML pipeline checked against its schema with a
 //! mark and folding, a markdown note, a jq line), and its keys: Tab indents, Enter keeps the
-//! indent, Mod-Enter runs, the schema's problems are reported, and a word offered goes in.
+//! indent, Mod-Enter runs, the app's own keys come back by name, jq's words can be turned off, the
+//! schema's problems are reported, and a word offered goes in.
 
 use egui::{Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable};
@@ -119,6 +120,9 @@ struct One {
     schema: Option<Value>,
     run: bool,
     problems: Vec<String>,
+    keys: &'static [&'static str],
+    pressed: Vec<String>,
+    language_words: bool,
 }
 
 fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
@@ -128,12 +132,15 @@ fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
             let mut editor = CodeEditor::new("one", &mut one.text)
                 .label("Script")
                 .language(one.language)
-                .completions(&one.words);
+                .completions(&one.words)
+                .keys(one.keys)
+                .language_words(one.language_words);
             if let Some(schema) = &one.schema {
                 editor = editor.schema(schema);
             }
             let shown = editor.show(ui);
             one.run |= shown.run;
+            one.pressed.extend(shown.keys);
             one.problems = shown.problems.into_iter().map(|p| p.message).collect();
         },
         One {
@@ -143,6 +150,9 @@ fn one(text: &str, language: CodeLanguage) -> Harness<'static, One> {
             schema: None,
             run: false,
             problems: Vec::new(),
+            keys: &[],
+            pressed: Vec::new(),
+            language_words: true,
         },
     );
     harness.run_steps(2);
@@ -333,4 +343,47 @@ fn a_key_between_escape_and_tab_keeps_tab_indenting() {
     harness.key_press(Key::Tab);
     harness.run_steps(2);
     assert_ne!(harness.state(), "a", "the Tab indented");
+}
+
+#[test]
+fn the_app_s_keys_come_back_by_name_over_the_editor_s_own() {
+    let mut harness = one(".runs", CodeLanguage::Jq);
+    harness.state_mut().keys = &["Alt-ArrowUp", "Mod-Shift-k", "Mod-Enter", "F5"];
+    focus(&mut harness);
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::K);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    harness.key_press(Key::F5);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().pressed,
+        ["Alt-ArrowUp", "Mod-Shift-k", "F5", "Mod-Enter"]
+    );
+    assert!(
+        !harness.state().run,
+        "a Mod-Enter the app names is the app's, not a run"
+    );
+    assert_eq!(harness.state().text, ".runs");
+}
+
+#[test]
+fn jq_s_own_words_are_offered_unless_turned_off() {
+    let mut harness = one("", CodeLanguage::Jq);
+    focus(&mut harness);
+    harness.get_by_label("Script").type_text("leng");
+    harness.run_steps(3);
+    assert!(harness.query_by_label("length").is_some(), "jq's built-in is offered");
+
+    let mut harness = one("", CodeLanguage::Jq);
+    harness.state_mut().language_words = false;
+    harness.state_mut().words = vec![CodeCompletion {
+        label: "lengthen".into(),
+        ..Default::default()
+    }];
+    focus(&mut harness);
+    harness.get_by_label("Script").type_text("leng");
+    harness.run_steps(3);
+    assert!(harness.query_by_label("lengthen").is_some(), "the app's word is");
+    assert!(harness.query_by_label("length").is_none(), "jq's is not");
 }
