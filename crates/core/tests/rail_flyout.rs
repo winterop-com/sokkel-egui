@@ -70,3 +70,27 @@ fn an_entry_with_something_new_wears_an_unread_dot() {
         assert!(harness.query_by_label("Unread").is_some(), "collapsed: {collapsed}");
     }
 }
+
+#[test]
+fn a_strip_is_laid_out_72_wide_and_its_parent_opens_a_flyout() {
+    let appearance = Appearance::default();
+    let mut harness = Harness::builder().with_size(vec2(400.0, 480.0)).build_ui_state(
+        move |ui, active: &mut String| {
+            install(ui.ctx(), &appearance);
+            let groups = groups();
+            let width = Rail::width_in(ui.ctx(), false);
+            let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 480.0));
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                ui.add(Rail::new("Tidevann", &groups, active).strip(true));
+            });
+        },
+        "runs".to_owned(),
+    );
+    harness.run_steps(3);
+    assert_eq!(Rail::width_in(&harness.ctx, false), 72.0);
+    harness.get_by_label("Projects").click();
+    harness.run_steps(3);
+    harness.get_by_label("harbor").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state(), "harbor");
+}

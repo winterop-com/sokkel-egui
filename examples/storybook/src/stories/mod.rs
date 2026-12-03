@@ -2,6 +2,9 @@
 //! it shows, and how to draw it.
 
 use eframe::egui::{Stroke, Ui};
+
+/// Tidevann's mark, as sokkel-ui's stories draw it (`fixtures/TidevannMark`).
+pub(crate) const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 use sokkel_egui::{TextRole, tokens};
 
 mod chart_kinds;
@@ -820,6 +823,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Rail collapsed",
         doc: "A rail collapsed to its icons, as a video's page asks: each count a round badge at its icon's corner, an unread dot where there is something new, a channel's color as a dot in its icon's place; beside it the same rail open.",
         show: watching::rail_collapsed,
+    },
+    Story {
+        path: "Patterns/Rail strip",
+        doc: "The rail as a strip: each place a tile over its short label, what waits at a tile's corner, the foot's account and button at the bottom; beside it More's places in a flyout.",
+        show: watching::rail_strip,
     },
     Story {
         path: "Primitives/Chat/Bubble",

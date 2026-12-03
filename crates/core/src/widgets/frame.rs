@@ -134,6 +134,8 @@ pub struct Rail<'a> {
     presses: Option<&'a mut Option<String>>,
     default_flyout: Option<String>,
     resizable: bool,
+    strip: bool,
+    foot: Option<ShellBanner<'a>>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -202,6 +204,8 @@ impl<'a> Rail<'a> {
             collapse_with: RailCollapse::Button,
             default_flyout: None,
             resizable: true,
+            strip: false,
+            foot: None,
             mark: None,
             words: RailWords::default(),
             body: None,
@@ -283,11 +287,29 @@ impl<'a> Rail<'a> {
     /// The rail's width as drawn: collapsed, 57; open, the width the reader dragged its edge to
     /// (200 to 360), else 240, as the web's rail holds its own size from `defaultSize`.
     pub fn width_in(ctx: &egui::Context, collapsed: bool) -> f32 {
+        if ctx.data(|d| d.get_temp::<bool>(rail_strip_id())).unwrap_or(false) {
+            return 72.0;
+        }
         if collapsed {
             return Self::width(true);
         }
         ctx.data_mut(|d| d.get_persisted::<f32>(rail_width_id()))
             .map_or(Self::width(false), |width| width.clamp(RAIL_MIN, RAIL_MAX))
+    }
+
+    /// The rail as a strip, as the web's `variant="strip"`: 72 wide, the mark's tile at the top,
+    /// each entry a 36 tile over its short label, a parent opening its entries in a flyout. It
+    /// neither collapses nor resizes, and the shell lays it out 72 wide.
+    pub fn strip(mut self, strip: bool) -> Self {
+        self.strip = strip;
+        self
+    }
+
+    /// What a strip stacks at its foot, centered, 12 apart, from the bottom up: such as a button
+    /// that makes something new and the account. The nav rail's foot is the shell's own cell.
+    pub fn foot(mut self, foot: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.foot = Some(Box::new(foot));
+        self
     }
 
     /// Whether the end edge resizes the rail, and, collapsed, pulled outward expands it (the
@@ -377,6 +399,11 @@ impl<'a> Rail<'a> {
 const RAIL_MIN: f32 = 200.0;
 const RAIL_MAX: f32 = 360.0;
 
+/// Whether the rail drawn last was a strip, for the shell to lay it out 72 wide.
+fn rail_strip_id() -> egui::Id {
+    egui::Id::unique("sokkel-rail-strip")
+}
+
 /// Where the width the reader dragged the rail to is kept, for the shell to lay it out by.
 fn rail_width_id() -> egui::Id {
     egui::Id::unique("sokkel-rail-width")
@@ -387,7 +414,15 @@ impl Rail<'_> {
     /// popover at least 176 wide, 12 past the icon and level with its top, padded 4, the parent's
     /// label over its entries in the rail's row look. True once it closes: an entry chosen,
     /// Escape, or a press outside it.
-    fn flyout(&mut self, ui: &mut Ui, t: &crate::Tokens, id: egui::Id, parent: &RailEntry, trigger: Rect) -> bool {
+    fn flyout(
+        &mut self,
+        ui: &mut Ui,
+        t: &crate::Tokens,
+        id: egui::Id,
+        parent: &RailEntry,
+        trigger: Rect,
+        beside: f32,
+    ) -> bool {
         let mut close = false;
         let row = if is_phone(ui.ctx()) {
             t.length("spacing-finger")
@@ -396,7 +431,7 @@ impl Rail<'_> {
         };
         let area = egui::Area::new(id.with(("flyout", &parent.id)))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(trigger.right() + 12.0, trigger.top()))
+            .fixed_pos(pos2(trigger.right() + beside, trigger.top()))
             .show(ui.ctx(), |ui| {
                 crate::widgets::menu::popover_frame(t).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -513,6 +548,189 @@ impl Rail<'_> {
     }
 }
 
+impl Rail<'_> {
+    /// The strip: the mark's 36 tile in the head, then each group's entries as tiles over their
+    /// labels, 12 apart, a 32 rule between groups, as the web's `Strip`.
+    fn show_strip(mut self, ui: &mut Ui, t: &crate::Tokens, lights: Option<f32>) -> Response {
+        let rect = ui.available_rect_before_wrap();
+        let response = ui.allocate_rect(rect, Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, CornerRadius::ZERO, t.color("sidebar"));
+        painter.vline(
+            rect.right() - 0.5,
+            rect.top()..=rect.bottom(),
+            Stroke::new(1.0, t.color("border-strong")),
+        );
+        // the head as tall as the top bar, the mark's tile centered in it; under the window's
+        // buttons, the head stays empty and the tile stands 4 under it
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), t.length("spacing-shell-top")));
+        let mut y = head.bottom();
+        let tile_center = if lights.is_some() {
+            y += 4.0 + 36.0 + 4.0;
+            pos2(head.center().x, head.bottom() + 4.0 + 18.0)
+        } else {
+            head.center()
+        };
+        let mark = Rect::from_center_size(tile_center, vec2(36.0, 36.0));
+        painter.rect_filled(mark, t.radius("md"), t.color("primary"));
+        paint_mark(ui, &painter, t, mark, self.mark, &self.name, 20.0);
+        // the entries' column: 4 in across, 8 down
+        let column = rect.shrink2(vec2(4.0, 0.0));
+        y += 8.0;
+        let flyout_id = response.id.with("flyout");
+        let started_id = response.id.with("flyout-started");
+        if !ui.data(|d| d.get_temp::<bool>(started_id).unwrap_or(false)) {
+            ui.data_mut(|d| d.insert_temp(started_id, true));
+            if let Some(parent) = &self.default_flyout {
+                ui.data_mut(|d| d.insert_temp(flyout_id, parent.clone()));
+            }
+        }
+        let mut flyout: Option<String> = ui.data(|d| d.get_temp(flyout_id));
+        let mut flyout_at: Option<(&RailEntry, Rect)> = None;
+        let small = t.text("2xs");
+        for (index, group) in self.groups.iter().enumerate() {
+            if index > 0 {
+                // a 32 rule between groups, 12 from the entries either side
+                painter.hline(
+                    rect.center().x - 16.0..=rect.center().x + 16.0,
+                    y + 0.5,
+                    Stroke::new(1.0, t.color("border-strong")),
+                );
+                y += 1.0 + 12.0;
+            }
+            for entry in &group.entries {
+                let holds = entry.entries.iter().any(|child| child.id == *self.active);
+                let active = entry.pressed.unwrap_or(*self.active == entry.id || holds);
+                let parent = !entry.entries.is_empty();
+                let bounds = Rect::from_min_size(
+                    pos2(column.left(), y),
+                    vec2(column.width(), 36.0 + 2.0 + small.line_height),
+                );
+                let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
+                super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
+                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &entry.label));
+                super::focus_ring(&painter, t, bounds, t.radius("md"), &hit);
+                let open = parent && flyout.as_deref() == Some(entry.id.as_str());
+                if open {
+                    flyout_at = Some((entry, bounds));
+                }
+                let tile = Rect::from_center_size(pos2(bounds.center().x, bounds.top() + 18.0), vec2(36.0, 36.0));
+                if active {
+                    painter.rect_filled(tile, t.radius("md"), t.color("sidebar-accent"));
+                } else if hit.hovered() || open {
+                    painter.rect_filled(tile, t.radius("md"), t.color("hover"));
+                }
+                let ink = if active {
+                    t.color("sidebar-accent-foreground")
+                } else if hit.hovered() {
+                    t.color("foreground")
+                } else {
+                    t.color("muted-foreground")
+                };
+                match &entry.dot {
+                    Some(token) => {
+                        painter.circle_filled(tile.center(), 5.0, t.color(token));
+                    }
+                    None => icons::paint(&painter, tile.center(), entry.icon, 20.0, ink),
+                }
+                // a count at the tile's corner, or else the unread dot
+                if let Some(count) = entry.count.filter(|count| *count > 0) {
+                    corner_count(ui, &painter, t, tile, count);
+                } else if entry.unread {
+                    let center = pos2(tile.right() - 2.0 - 4.0, tile.top() + 2.0 + 4.0);
+                    unread_dot(ui, &painter, t, hit.id.with("unread"), center, true, &self.words.unread);
+                }
+                // the short label under the tile, medium and in the foreground while active
+                let rich = egui::RichText::new(&entry.label)
+                    .size(small.size)
+                    .line_height(Some(small.line_height))
+                    .variation("wght", if active { t.weight(crate::Weight::Medium) } else { 400.0 });
+                let label = WidgetText::from(rich).into_galley(
+                    ui,
+                    Some(TextWrapMode::Truncate),
+                    bounds.width() - 4.0,
+                    TextRole::Badge.font(t),
+                );
+                let label_ink = if active || hit.hovered() {
+                    t.color("foreground")
+                } else {
+                    t.color("muted-foreground")
+                };
+                painter.galley(
+                    pos2(bounds.center().x - label.size().x / 2.0, tile.bottom() + 2.0),
+                    label,
+                    label_ink,
+                );
+                if hit.clicked() {
+                    if parent {
+                        flyout = (!open).then(|| entry.id.clone());
+                        flyout_at = (!open).then_some((entry, bounds));
+                    } else if entry.pressed.is_some() {
+                        if let Some(pressed) = self.presses.as_deref_mut() {
+                            *pressed = Some(entry.id.clone());
+                        }
+                    } else {
+                        *self.active = entry.id.clone();
+                    }
+                }
+                y = bounds.bottom() + 12.0;
+            }
+        }
+        // the foot's items stacked at the bottom, 12 apart, 12 over the edge and 8 under the entries
+        if let Some(foot) = self.foot.take() {
+            let room = Rect::from_min_max(pos2(column.left(), y), pos2(column.right(), rect.bottom() - 12.0));
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(room)
+                    .layout(Layout::bottom_up(Align::Center)),
+            );
+            child.spacing_mut().item_spacing.y = 12.0;
+            foot(&mut child);
+        }
+        // a parent's flyout, 8 beside the strip's entry
+        if let Some((parent, trigger)) = flyout_at {
+            if self.flyout(ui, t, response.id, parent, trigger, 8.0) {
+                flyout = None;
+            }
+        } else {
+            flyout = None;
+        }
+        ui.data_mut(|d| match &flyout {
+            Some(open) => {
+                d.insert_temp(flyout_id, open.clone());
+            }
+            None => d.remove::<String>(flyout_id),
+        });
+        response
+    }
+}
+
+/// A count over an icon's corner: a round critical badge 16 tall at 600, ringed 2 in the rail's
+/// ground, 4 over the tile and 6 past its end; 99+ above 99.
+fn corner_count(ui: &Ui, painter: &egui::Painter, t: &crate::Tokens, tile: Rect, count: u32) {
+    let spec = t.text("2xs");
+    let words = if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let rich = egui::RichText::new(words)
+        .size(spec.size)
+        .line_height(Some(spec.line_height))
+        .variation("wght", t.weight(crate::Weight::Semibold));
+    let figure =
+        WidgetText::from(rich).into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Badge.font(t));
+    let width = (figure.size().x + 8.0).max(16.0);
+    let badge = Rect::from_min_size(pos2(tile.right() + 6.0 - width, tile.top() - 4.0), vec2(width, 16.0));
+    painter.rect_filled(badge.expand(2.0), CornerRadius::same(10), t.color("sidebar"));
+    painter.rect_filled(badge, CornerRadius::same(8), t.color("critical"));
+    painter.galley(
+        badge.center() - figure.size() / 2.0,
+        figure,
+        t.color("critical-foreground"),
+    );
+}
+
 impl Widget for Rail<'_> {
     fn ui(mut self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
@@ -520,6 +738,16 @@ impl Widget for Rail<'_> {
         let lights = desktop_lights(ui.ctx());
         // in the shell's drawer: expanded, without its edge, its head's control closing the drawer
         let in_drawer = drawer(ui.ctx()).drawing;
+        // a strip, outside the drawer, draws on its own; the shell is told so it lays it out 72 wide
+        let strip = self.strip && !in_drawer;
+        let was = ui.ctx().data(|d| d.get_temp::<bool>(rail_strip_id())).unwrap_or(false);
+        if was != strip {
+            ui.ctx().data_mut(|d| d.insert_temp(rail_strip_id(), strip));
+            ui.ctx().request_repaint();
+        }
+        if strip {
+            return self.show_strip(ui, &t, lights);
+        }
         let narrow = self.collapsed && !in_drawer;
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::hover());
@@ -596,7 +824,7 @@ impl Widget for Rail<'_> {
                 *toggle = !narrow;
             }
         } else {
-            paint_mark(ui, &painter, &t, mark, self.mark, &self.name);
+            paint_mark(ui, &painter, &t, mark, self.mark, &self.name, 16.0);
         }
         // open and collapsible, a button at the head's end narrows the rail (in the drawer, the
         // drawer's close stands there instead; with mark_toggles, none does)
@@ -950,34 +1178,7 @@ impl Widget for Rail<'_> {
                     // the count over the icon's corner: a round critical badge 16 tall, ringed in the
                     // rail's ground, 4 over the tile and 6 past its end
                     if let Some(count) = entry.count.filter(|count| *count > 0) {
-                        let spec = t.text("2xs");
-                        let words = if count > 99 {
-                            "99+".to_owned()
-                        } else {
-                            count.to_string()
-                        };
-                        let rich = egui::RichText::new(words)
-                            .size(spec.size)
-                            .line_height(Some(spec.line_height))
-                            .variation("wght", t.weight(crate::Weight::Semibold));
-                        let figure = WidgetText::from(rich).into_galley(
-                            ui,
-                            Some(TextWrapMode::Extend),
-                            f32::INFINITY,
-                            TextRole::Badge.font(&t),
-                        );
-                        let width = (figure.size().x + 8.0).max(16.0);
-                        let badge = Rect::from_min_size(
-                            pos2(bounds.right() + 6.0 - width, bounds.top() - 4.0),
-                            vec2(width, 16.0),
-                        );
-                        painter.rect_filled(badge.expand(2.0), CornerRadius::same(10), t.color("sidebar"));
-                        painter.rect_filled(badge, CornerRadius::same(8), t.color("critical"));
-                        painter.galley(
-                            badge.center() - figure.size() / 2.0,
-                            figure,
-                            t.color("critical-foreground"),
-                        );
+                        corner_count(ui, &painter, &t, bounds, count);
                     } else if entry.unread {
                         // the unread dot at the tile's upper corner, 4 in, ringed in the rail's
                         // ground so it reads as cut out
@@ -1067,7 +1268,7 @@ impl Widget for Rail<'_> {
         }
         // the open flyout: the parent's entries beside its icon
         if let Some((parent, trigger)) = flyout_at {
-            if self.flyout(ui, &t, response.id, parent, trigger) {
+            if self.flyout(ui, &t, response.id, parent, trigger, 12.0) {
                 flyout = None;
             }
         } else {
@@ -1147,7 +1348,15 @@ fn draw_rail_body(ui: &mut Ui, t: &crate::Tokens, rect: Rect, id: egui::Id, mut 
 }
 
 /// The app's mark on its tile's ink: the SVG, drawn in `currentColor`, or the name's initial.
-fn paint_mark(ui: &Ui, painter: &egui::Painter, t: &crate::Tokens, tile: Rect, svg: Option<&str>, name: &str) {
+fn paint_mark(
+    ui: &Ui,
+    painter: &egui::Painter,
+    t: &crate::Tokens,
+    tile: Rect,
+    svg: Option<&str>,
+    name: &str,
+    glyph: f32,
+) {
     match svg {
         Some(svg) => {
             // the mark's ink is `currentColor`: drawn white, then tinted with the tile's ink
@@ -1155,7 +1364,7 @@ fn paint_mark(ui: &Ui, painter: &egui::Painter, t: &crate::Tokens, tile: Rect, s
             let uri = format!("bytes://rail-mark-{}.svg", egui::Id::unique(svg).value());
             egui::Image::from_bytes(uri, white.into_bytes())
                 .tint(t.color("primary-foreground"))
-                .paint_at(ui, Rect::from_center_size(tile.center(), vec2(16.0, 16.0)));
+                .paint_at(ui, Rect::from_center_size(tile.center(), vec2(glyph, glyph)));
         }
         None => {
             let initial: String = name.chars().take(1).collect();
@@ -1393,7 +1602,7 @@ impl<'a> TopBar<'a> {
                 if let Some(svg) = self.mark {
                     let (tile, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
                     ui.painter().rect_filled(tile, t.radius("md"), t.color("primary"));
-                    paint_mark(ui, ui.painter(), &t, tile, Some(svg), "");
+                    paint_mark(ui, ui.painter(), &t, tile, Some(svg), "", 16.0);
                     ui.add_space(12.0 - ui.spacing().item_spacing.x);
                 }
                 if let Some(start) = self.start {

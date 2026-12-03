@@ -5,15 +5,16 @@
 use eframe::egui::{self, Id, Sense, Ui, vec2};
 use sokkel_egui::captions::CAPTION_STYLE;
 use sokkel_egui::{
-    CommentComposer, CommentThread, Icon, MediaTone, MenuItem, MetaLine, Rail, RailEntry, RailGroup, Reaction,
-    ShowMore, TextRole, ThreadComment, TransportButton, TransportSize, VideoPlayer, VideoQuality, tokens,
+    AvatarSize, CommentComposer, CommentThread, Icon, IconButton, MediaTone, MenuItem, MetaLine, PersonAvatar, Rail,
+    RailEntry, RailGroup, Reaction, ShowMore, TextRole, ThreadComment, TransportButton, TransportSize, VideoPlayer,
+    VideoQuality, tokens,
 };
 use sokkel_egui_media::{
     Artwork, ChannelRow, MediaAction, MediaActions, MediaRating, UpNext, VideoStats, VideoStatsOverlay, VideoStatsTone,
     WatchLayout,
 };
 
-use super::{State, section};
+use super::{State, TIDEVANN_MARK, section};
 
 /// A value the story holds between frames, in egui's memory.
 fn held<T: Clone + Send + Sync + 'static>(ui: &Ui, key: &str, from: impl FnOnce() -> T) -> T {
@@ -382,6 +383,60 @@ pub fn rail_collapsed(_: &mut State, ui: &mut Ui) {
                 ui.add(Rail::new("Video", &groups, &mut place).collapsed(collapsed));
             });
             ui.add_space(24.0);
+        }
+    });
+    hold(ui, "rail-place", place);
+}
+
+/// The rail as a strip, as the web's `Counts` and `Strip flyout`: each place a tile over its short
+/// label, what waits at a tile's corner (a count to 99+, a dot for Files), the foot's button and
+/// account at the bottom; beside it the same strip with More's places in a flyout.
+pub fn rail_strip(_: &mut State, ui: &mut Ui) {
+    let entries = |waiting: bool, nested: bool| {
+        let mut more = RailEntry::new("more", "More", Icon::Ellipsis);
+        if nested {
+            more = more.entries([
+                RailEntry::new("saved", "Saved", Icon::Bookmark),
+                RailEntry::new("schedules", "Schedules", Icon::CalendarClock),
+                RailEntry::new("docs", "Docs", Icon::BookOpen),
+            ]);
+        }
+        let mut dms = RailEntry::new("dms", "DMs", Icon::MessagesSquare);
+        let mut activity = RailEntry::new("activity", "Activity", Icon::Bell);
+        if waiting {
+            dms = dms.count(3);
+            activity = activity.count(128);
+        }
+        vec![RailGroup::new(
+            None,
+            [
+                RailEntry::new("home", "Home", Icon::House),
+                dms,
+                activity,
+                RailEntry::new("files", "Files", Icon::Files).unread(waiting),
+                more,
+            ],
+        )]
+    };
+    let mut place: String = held(ui, "rail-place", || "home".to_owned());
+    section(ui, "A strip with counts and a dot; and with More's flyout open");
+    ui.horizontal_top(|ui| {
+        for (waiting, nested) in [(true, false), (false, true)] {
+            let groups = entries(waiting, nested);
+            let (rect, _) = ui.allocate_exact_size(vec2(72.0, 520.0), Sense::hover());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.add(
+                    Rail::new("Tidevann", &groups, &mut place)
+                        .strip(true)
+                        .mark(TIDEVANN_MARK)
+                        .default_flyout("more")
+                        .foot(|ui| {
+                            ui.add(PersonAvatar::new("ada").color("blue").size(AvatarSize::Lg));
+                            ui.add(IconButton::new(Icon::Plus, "Create"));
+                        }),
+                );
+            });
+            ui.add_space(220.0);
         }
     });
     hold(ui, "rail-place", place);

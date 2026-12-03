@@ -4,7 +4,7 @@ use sokkel_egui::{
     TextRole, tokens,
 };
 
-use super::{State, section};
+use super::{State, TIDEVANN_MARK, section};
 
 pub fn dropdown(state: &mut State, ui: &mut Ui) {
     let t = tokens(ui.ctx());
@@ -221,9 +221,6 @@ pub fn palette_chooser(state: &mut State, ui: &mut Ui) {
     ];
     palette_of(state, ui, "story-palette-chooser", &groups);
 }
-
-/// Tidevann's mark, as sokkel-ui's stories draw it (`fixtures/TidevannMark`).
-const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 
 /// Rows that do different things and are different things: a verb per group, a kind per row, and
 /// the foot saying the active row's verb beside Enter, as the web's `Verbs and kinds`.
