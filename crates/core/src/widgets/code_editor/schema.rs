@@ -1414,6 +1414,77 @@ fn string_end(b: &[u8], start: usize) -> usize {
     }
 }
 
+/// The schema a document names for itself: a top-level `$schema` key, or in YAML a
+/// `# yaml-language-server: $schema=<address>` line, which goes first.
+pub(crate) fn named_schema(source: &str, yaml: bool) -> Option<String> {
+    if yaml {
+        let comment = source.lines().find_map(|line| {
+            let rest = line.strip_prefix('#')?.trim_start();
+            let rest = rest.strip_prefix("yaml-language-server:")?.trim_start();
+            let address = rest.strip_prefix("$schema=")?;
+            let address = address.split_whitespace().next()?;
+            Some(address.to_owned())
+        });
+        if comment.is_some() {
+            return comment;
+        }
+        return source.lines().find_map(|line| {
+            let rest = ["$schema", "\"$schema\"", "'$schema'"]
+                .iter()
+                .find_map(|key| line.strip_prefix(key))?
+                .trim_start();
+            let rest = rest.strip_prefix(':')?.trim_start();
+            let rest = rest.strip_prefix(['"', '\'']).unwrap_or(rest);
+            let end = rest
+                .find(|c: char| c.is_whitespace() || "\"'#".contains(c))
+                .unwrap_or(rest.len());
+            (end > 0).then(|| rest[..end].to_owned())
+        });
+    }
+    let bytes = source.as_bytes();
+    let string_end = |from: usize| {
+        let mut at = from + 1;
+        while at < bytes.len() {
+            match bytes[at] {
+                b'\\' => at += 2,
+                b'"' => return at + 1,
+                _ => at += 1,
+            }
+        }
+        bytes.len()
+    };
+    let mut depth = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth -= 1,
+            b'"' => {
+                let end = string_end(at);
+                let name = &source[at..end];
+                at = end;
+                if depth == 1 && name == "\"$schema\"" {
+                    let rest = source[end..].trim_start();
+                    if let Some(rest) = rest.strip_prefix(':') {
+                        let rest = rest.trim_start();
+                        if rest.starts_with('"') {
+                            let start = source.len() - rest.len();
+                            let close = string_end(start);
+                            if close <= source.len() && source[..close].ends_with('"') && close > start + 1 {
+                                return Some(parse_string(&source[start..close]));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
 /// The keys of the JSON object around `pos`, without the key being written there.
 pub(crate) fn json_keys(source: &str, pos: usize) -> Vec<String> {
     let b = source.as_bytes();
@@ -2156,6 +2227,28 @@ mod tests {
         assert_eq!(issues[0].path, vec!["bucket".to_owned()]);
         let wrong = validate(&schema, &json!({"kind": "notify"}));
         assert_eq!(wrong[0].kind, IssueKind::Enum(vec![json!("fetch"), json!("upload")]));
+    }
+
+    #[test]
+    fn a_document_names_its_schema() {
+        assert_eq!(
+            named_schema("# yaml-language-server: $schema=./job.schema.json\ncode: x\n", true).as_deref(),
+            Some("./job.schema.json")
+        );
+        assert_eq!(
+            named_schema(
+                "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\n",
+                true
+            )
+            .as_deref(),
+            Some("https://json-schema.org/draft/2020-12/schema")
+        );
+        assert_eq!(named_schema("steps:\n  $schema: nested\n", true), None);
+        assert_eq!(
+            named_schema("{\"a\": {\"$schema\": \"nested\"}, \"$schema\": \"top\", ", false).as_deref(),
+            Some("top")
+        );
+        assert_eq!(named_schema("{\"$schema\": \"unfinished", false), None);
     }
 
     #[test]

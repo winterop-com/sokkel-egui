@@ -1,7 +1,8 @@
 //! The code editor: drawn in light and dark (a YAML pipeline checked against its schema with a
 //! mark and folding, a markdown note, a jq line), and its keys: Tab indents, Enter keeps the
 //! indent, Mod-Enter runs, the app's own keys come back by name, jq's words can be turned off, the
-//! schema's problems are reported, and a word offered goes in.
+//! schema's problems are reported (YAML 1.1 read as 1.1, a schema the document names resolved
+//! once typing pauses), and a word offered goes in.
 
 use egui::{Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable};
@@ -407,4 +408,66 @@ fn a_yaml_1_1_document_is_checked_as_1_1_reads_it() {
     harness.state_mut().yaml_version = YamlVersion::V1_1;
     harness.run_steps(2);
     assert!(harness.state().problems.is_empty(), "1.1 reads true and eight");
+}
+
+struct Named {
+    text: String,
+    asked: Vec<String>,
+    problems: Vec<String>,
+}
+
+#[test]
+fn the_schema_a_document_names_is_resolved_once_typing_pauses() {
+    let mut harness = Harness::builder()
+        .with_size([480.0, 200.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, named: &mut Named| {
+                install(ui.ctx(), &Appearance::default());
+                let asked = std::cell::RefCell::new(Vec::new());
+                let shown = CodeEditor::new("named", &mut named.text)
+                    .label("Job")
+                    .language(CodeLanguage::Yaml)
+                    .resolve_schema(|address| {
+                        asked.borrow_mut().push(address.to_owned());
+                        (address == "tidevann:job").then(
+                        || json!({"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}}}),
+                    )
+                    })
+                    .show(ui);
+                named.asked.extend(asked.into_inner());
+                named.problems = shown.problems.into_iter().map(|p| p.message).collect();
+            },
+            Named {
+                text: "# yaml-language-server: $schema=tidevann:job\ncode: nightly-export\n".into(),
+                asked: Vec::new(),
+                problems: Vec::new(),
+            },
+        );
+    harness.run_steps(3);
+    assert_eq!(harness.state().asked, ["tidevann:job"], "at the start, once");
+    assert_eq!(harness.state().problems, ["Missing the property steps"]);
+
+    harness.state_mut().text = "# yaml-language-server: $schema=tidevann:jo\ncode: nightly-export\n".into();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().asked,
+        ["tidevann:job"],
+        "not while the address is typed"
+    );
+    assert_eq!(
+        harness.state().problems,
+        ["Missing the property steps"],
+        "the last schema holds"
+    );
+    harness.run_steps(60);
+    assert_eq!(
+        harness.state().asked,
+        ["tidevann:job", "tidevann:jo"],
+        "once typing pauses"
+    );
+    assert!(
+        harness.state().problems.is_empty(),
+        "an address the app does not know checks nothing"
+    );
 }

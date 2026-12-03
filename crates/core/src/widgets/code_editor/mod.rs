@@ -297,6 +297,13 @@ const HOVER_WAIT: f32 = 0.3;
 /// What a word is, as the app says it.
 type Describe<'a> = Box<dyn Fn(&str) -> Option<String> + 'a>;
 
+/// The schema an address names, as the app finds it.
+type Resolve<'a> = Box<dyn Fn(&str) -> Option<serde_json::Value> + 'a>;
+
+/// How long typing in a document's `$schema` address pauses before the address is resolved, in
+/// seconds.
+const RESOLVE_PAUSE: f64 = 0.5;
+
 /// The words offered for the word being typed and what is before it on its line.
 type Complete<'a> = Box<dyn Fn(&str, &str) -> Vec<CodeCompletion> + 'a>;
 
@@ -367,6 +374,7 @@ pub struct CodeEditor<'a> {
     links: Option<&'a [String]>,
     schema: Option<&'a serde_json::Value>,
     deferred: Option<&'a dyn Fn(&serde_json::Value) -> bool>,
+    resolve: Option<Resolve<'a>>,
     yaml_version: YamlVersion,
     keys: &'a [&'a str],
     search: bool,
@@ -401,6 +409,7 @@ impl<'a> CodeEditor<'a> {
             links: None,
             schema: None,
             deferred: None,
+            resolve: None,
             yaml_version: YamlVersion::V1_2,
             keys: &[],
             search: false,
@@ -514,6 +523,16 @@ impl<'a> CodeEditor<'a> {
     /// nothing of them, nor of what they hold, as the web's `deferred`.
     pub fn deferred(mut self, deferred: &'a dyn Fn(&serde_json::Value) -> bool) -> Self {
         self.deferred = Some(deferred);
+        self
+    }
+
+    /// Finds the schema a document names for itself when `schema` is not given: a top-level
+    /// `$schema` key, or a `# yaml-language-server: $schema=<address>` line in YAML. The editor
+    /// fetches nothing; it calls this at the start and then once typing in the address pauses,
+    /// once for each address, and keeps what it gives. The address is whatever the document says,
+    /// so it is untrusted: a resolver that fetches should fetch only from places it knows.
+    pub fn resolve_schema(mut self, resolve: impl Fn(&str) -> Option<serde_json::Value> + 'a) -> Self {
+        self.resolve = Some(Box::new(resolve));
         self
     }
 
@@ -662,6 +681,12 @@ struct State {
     leaving: bool,
     /// Whether the text had the focus last frame.
     had_focus: bool,
+    /// The schema the document names: the text and language it was looked for in, the address
+    /// found, since when, and the address last resolved with what it gave.
+    named_key: u64,
+    address: Option<String>,
+    address_since: f64,
+    resolved: Option<(Option<String>, Option<Arc<serde_json::Value>>)>,
 }
 
 fn hash_of(parts: impl Hash) -> u64 {
@@ -1212,7 +1237,9 @@ impl CodeEditor<'_> {
         let folding =
             self.folding && !one_line && !large && matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml);
         let following = self.links.is_some() && self.language == CodeLanguage::Markdown && !large;
-        let schema_language = self.schema.is_some() && matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml);
+        let named = self.named_schema(&ctx, &mut st);
+        let schema: Option<&serde_json::Value> = self.schema.or(named.as_deref());
+        let schema_language = schema.is_some() && matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml);
         let diagnosing = schema_language || self.marks.iter().any(|m| m.message.is_some());
         let before = self.text.clone();
 
@@ -1721,13 +1748,13 @@ impl CodeEditor<'_> {
         let mark_key = hash_of((
             text,
             self.marks,
-            self.schema.map(|s| s as *const _ as usize),
+            schema.map(|s| s as *const _ as usize),
             self.language,
             &self.words,
             self.yaml_version,
         ));
         if st.checked.key != mark_key {
-            st.checked = self.check(text, &offsets, mark_key);
+            st.checked = self.check(text, &offsets, mark_key, schema);
         }
         let checked = st.checked.clone();
 
@@ -2120,7 +2147,7 @@ impl CodeEditor<'_> {
                     {
                         tips.push(Tip::Problem(r.tone, r.message.clone().unwrap_or_default()));
                     }
-                    if let Some(schema) = self.schema
+                    if let Some(schema) = schema
                         && schema_language
                         && let Some(read) = checked.read.as_ref()
                         && let Some((kind, description, _)) = schema::hover(schema, read, byte)
@@ -2162,7 +2189,7 @@ impl CodeEditor<'_> {
                 language_words: self.language_words,
                 yaml_version: self.yaml_version,
                 links: if following { self.links } else { None },
-                schema: if schema_language { self.schema } else { None },
+                schema: if schema_language { schema } else { None },
                 words: &self.words,
             };
             let keep_open = st
@@ -2313,7 +2340,39 @@ impl CodeEditor<'_> {
     }
 
     /// The marks and the schema's findings placed on the text.
-    fn check(&self, text: &str, offsets: &Offsets, key: u64) -> Checked {
+    /// The schema the document names, resolved by the app's resolver once per address, the first
+    /// at once and a later one once typing in it pauses; none while the app gives a schema.
+    fn named_schema(&self, ctx: &egui::Context, st: &mut State) -> Option<Arc<serde_json::Value>> {
+        let resolve = self.resolve.as_ref()?;
+        if self.schema.is_some() || !matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml) {
+            return None;
+        }
+        let now = ctx.input(|i| i.time);
+        let key = hash_of((self.text.as_str(), self.language));
+        if st.named_key != key || st.resolved.is_none() {
+            st.named_key = key;
+            let address = schema::named_schema(self.text, self.language == CodeLanguage::Yaml);
+            if address != st.address {
+                st.address = address;
+                st.address_since = now;
+            }
+        }
+        let settled = match &st.resolved {
+            Some((done, _)) if *done == st.address => true,
+            Some(_) if now - st.address_since < RESOLVE_PAUSE => {
+                ctx.request_repaint_after_secs((RESOLVE_PAUSE - (now - st.address_since)) as f32);
+                true
+            }
+            _ => false,
+        };
+        if !settled {
+            let found = st.address.as_deref().and_then(resolve).map(Arc::new);
+            st.resolved = Some((st.address.clone(), found));
+        }
+        st.resolved.as_ref().and_then(|(_, found)| found.clone())
+    }
+
+    fn check(&self, text: &str, offsets: &Offsets, key: u64, schema: Option<&serde_json::Value>) -> Checked {
         let json_or_yaml = matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml);
         let read = json_or_yaml.then(|| {
             Arc::new(if self.language == CodeLanguage::Json {
@@ -2357,7 +2416,7 @@ impl CodeEditor<'_> {
                 _ => {}
             }
         }
-        if let (Some(schema), Some(read)) = (self.schema, read.as_ref()) {
+        if let (Some(schema), Some(read)) = (schema, read.as_ref()) {
             for (finding, _) in schema::findings(text, read, schema, self.language.name(), &self.words, self.deferred) {
                 ranges.push(Placed {
                     from: finding.from,
