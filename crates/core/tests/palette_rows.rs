@@ -131,3 +131,35 @@ fn typing_clears_a_refusal() {
     harness.run_steps(3);
     assert_eq!(harness.state().refusal, None);
 }
+
+#[test]
+fn on_a_phone_the_search_and_rows_are_a_finger_tall_and_a_summary_folds() {
+    let held = Held {
+        groups: vec![CommandGroup::new(
+            "Jobs",
+            [
+                MenuItem::action("nightly-export")
+                    .mono(true)
+                    .icon(sokkel_egui::Icon::Workflow)
+                    .meta("4m 12s · 02:00"),
+                MenuItem::action("import-orders")
+                    .mono(true)
+                    .icon(sokkel_egui::Icon::Workflow)
+                    .meta("no upload step")
+                    .meta_tone(sokkel_egui::PaletteTone::Critical),
+            ],
+        )],
+        query: String::new(),
+        highlight: 0,
+        outcome: PaletteOutcome::default(),
+    };
+    let mut harness = Harness::builder().with_size([390.0, 600.0]).build_ui_state(
+        |ui, held: &mut Held| {
+            install(ui.ctx(), &Default::default());
+            CommandPalette::new("palette", &held.groups, &mut held.query, &mut held.highlight).show(ui.ctx());
+        },
+        held,
+    );
+    harness.run_steps(3);
+    harness.snapshot("palette_phone");
+}

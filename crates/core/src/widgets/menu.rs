@@ -690,7 +690,11 @@ pub(crate) fn palette_action_row(
     let hint = reason.as_deref().or(hint.as_deref());
     // a two-line row's quiet fact at its end, in words: why, the meta, the hint or the code; a
     // one-line row's summary in the code face, 12 after the label
-    let fact = if two {
+    // below 640 a one-line row's summary folds under its label, as the web's `max-sm`
+    let folded = !two && meta.is_some() && ui.ctx().content_rect().width() < 640.0;
+    let fact = if folded {
+        None
+    } else if two {
         match (reason.as_deref(), meta.as_deref()) {
             (Some(why), _) => Some((why, false, false)),
             (None, Some(meta)) => Some((meta, false, true)),
@@ -804,7 +808,9 @@ pub(crate) fn palette_action_row(
             words
         }
     } else if let Some((_, height)) = &flowing {
-        height.max(body_line)
+        height.max(body_line) + if folded { help_line } else { 0.0 }
+    } else if folded {
+        body_line + help_line
     } else {
         body_line
     };
@@ -931,7 +937,7 @@ pub(crate) fn palette_action_row(
             let under_top = top + title_line + (help_line - under.size().y).max(0.0) / 2.0;
             ui.painter().galley(pos2(words_x, under_top), under, toned(tone));
         }
-    } else if let Some((placed, _)) = flowing {
+    } else if let Some((placed, height)) = flowing {
         for (galley, which, at) in placed {
             let color = match which {
                 0 => ink,
@@ -939,6 +945,20 @@ pub(crate) fn palette_action_row(
                 _ => quiet,
             };
             ui.painter().galley(pos2(words_x, top) + at, galley, color);
+        }
+        if folded && let Some(meta) = meta.as_deref() {
+            let summary = small_galley(ui, t, meta, true, TextWrapMode::Wrap, room);
+            let under_top = top + height.max(body_line) + (help_line - summary.rows[0].height()).max(0.0) / 2.0;
+            ui.painter().galley(pos2(words_x, under_top), summary, toned(meta_tone));
+        }
+    } else if folded {
+        // the label on its line, the summary under it in the code face
+        let title_top = top + (body_line - title.size().y) / 2.0;
+        ui.painter().galley(pos2(words_x, title_top), title, ink);
+        if let Some(meta) = meta.as_deref() {
+            let summary = small_galley(ui, t, meta, true, TextWrapMode::Truncate, room);
+            let under_top = top + body_line + (help_line - summary.size().y) / 2.0;
+            ui.painter().galley(pos2(words_x, under_top), summary, toned(meta_tone));
         }
     } else {
         let label_at = pos2(words_x, row.center().y - title.size().y / 2.0);
@@ -1726,7 +1746,13 @@ impl<'a> CommandPalette<'a> {
                 }
                 // the search: a field on the input's tint, 4 in from the palette's own inset
                 ui.add_space(4.0);
-                let (field, _) = ui.allocate_exact_size(vec2(inner, t.density("control")), Sense::hover());
+                // a finger tall on a phone, as the rows are
+                let field_height = if super::is_phone(ctx) {
+                    t.length("spacing-finger")
+                } else {
+                    t.density("control")
+                };
+                let (field, _) = ui.allocate_exact_size(vec2(inner, field_height), Sense::hover());
                 let field = field.shrink2(vec2(4.0, 0.0));
                 ui.painter().rect(
                     field,
