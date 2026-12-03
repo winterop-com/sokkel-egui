@@ -630,8 +630,9 @@ fn setting_row_body(
                 ui.add(egui::Label::new(TextRole::Body.rich(t, description).color(t.color("muted-foreground"))).wrap());
             }
             ui.add_space(10.0);
-            // one line, as tall as the control
-            ui.horizontal(control);
+            // one line, as tall as the control and at its top: `horizontal` would center a control
+            // shorter than the interact size, low by the difference
+            ui.with_layout(Layout::left_to_right(Align::Min), control);
             return;
         }
         // narrower than 512, the control under the words, 12 down, a select across the row
