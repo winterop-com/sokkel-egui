@@ -1,7 +1,7 @@
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
-    Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Card, Chip, ChipTone, Icon, Separator, Skeleton,
-    TextRole, tokens,
+    Alert, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Card, Chip, ChipHue, ChipTone, Icon, LineBadge,
+    LineBadgeSize, Separator, Skeleton, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -217,4 +217,55 @@ fn meters(ui: &mut Ui) {
                 .value_text("812,000 of 1,000,000"),
         );
     });
+}
+
+/// The lines of the departures fixture, each in its hue.
+fn lines() -> [(&'static str, ChipHue, &'static str); 5] {
+    [
+        ("H1", ChipHue::Blue, "Harbor – Larkspur"),
+        ("H2", ChipHue::Teal, "Harbor – Airport"),
+        ("J4", ChipHue::Green, "Juniper – Old town"),
+        ("R10", ChipHue::Chart1, "Larkspur – Riverside"),
+        ("X1", ChipHue::Violet, "Airport express"),
+    ]
+}
+
+/// A transit line's code in its color, as the web's `Lines`, `Own` and `Sizes`: every line in its
+/// hue and one in the foreground; lines in their own colors; and the three sizes.
+pub fn line_badge(_: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    section(ui, "Every line in its hue, then one with none, in the foreground");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (code, hue, name) in lines() {
+            ui.add(LineBadge::new(code).hue(hue).name(name));
+        }
+        ui.add(LineBadge::new("N9").name("Night bus"));
+    });
+    ui.add_space(16.0);
+    section(
+        ui,
+        "Lines in their own colors, each code in the light ink drawn on a fill",
+    );
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add(LineBadge::new("L1").color(t.color("good")).name("Harbor – Hillcrest"));
+        ui.add(
+            LineBadge::new("R13")
+                .color(t.color("critical"))
+                .name("Juniper – Riverside"),
+        );
+        ui.add(LineBadge::new("F2").color(t.color("info")).name("Airport shuttle"));
+    });
+    ui.add_space(16.0);
+    section(ui, "Small in a dense list, medium in a page, large on a board");
+    for size in [LineBadgeSize::Sm, LineBadgeSize::Md, LineBadgeSize::Lg] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (code, hue, name) in lines() {
+                ui.add(LineBadge::new(code).hue(hue).name(name).size(size));
+            }
+        });
+        ui.add_space(12.0);
+    }
 }

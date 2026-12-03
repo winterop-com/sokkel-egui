@@ -865,6 +865,11 @@ pub const STORIES: &[Story] = &[
         show: chat::message_composer_reply,
     },
     Story {
+        path: "Patterns/Line badge",
+        doc: "A transit line's code in its color: every line in its hue and one in the foreground, lines in their own colors, and the three sizes.",
+        show: display::line_badge,
+    },
+    Story {
         path: "Patterns/Conversation history",
         doc: "The conversations beside a chat, newest first under Pinned, Today and Earlier, each with its time (the hour today, the day this year, the date before), the current one marked; each row's menu pins, renames in place and deletes.",
         show: chat::conversation_history,
