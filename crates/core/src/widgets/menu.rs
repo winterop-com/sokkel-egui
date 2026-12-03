@@ -586,33 +586,46 @@ fn two_lines(item: &MenuItem) -> bool {
     matches!(item, MenuItem::Action { detail, artwork, .. } if detail.is_some() || artwork.is_some())
 }
 
-/// A palette row's height: one line, a finger tall on a phone, or a two-line row's.
-fn palette_row_height(ctx: &Context, t: &Tokens, item: &MenuItem) -> f32 {
-    let one = if super::is_phone(ctx) {
+/// A palette row's one-line height: a finger tall on a phone.
+fn one_line_height(ctx: &Context, t: &Tokens) -> f32 {
+    if super::is_phone(ctx) {
         t.length("spacing-finger")
     } else {
         palette_row(t)
-    };
-    let MenuItem::Action { detail, .. } = item else {
-        return one;
-    };
-    if !two_lines(item) {
-        return one;
     }
-    // the tile's 32, or the title over its second line, between the row's insets
-    let lines = TextRole::Body.line_height(t)
-        + if detail.is_some() {
-            TextRole::Help.line_height(t)
-        } else {
-            0.0
-        };
-    one.max(2.0 * t.length("palette-row-inset-y") + lines.max(32.0))
+}
+
+/// Rounds a picture's tile: the painter clips to rectangles only, so each corner outside its arc
+/// is filled in the row's grounds, a fan from the corner.
+fn round_corners(painter: &egui::Painter, tile: egui::Rect, radius: f32, grounds: &[egui::Color32]) {
+    let inner = tile.shrink(radius);
+    for ground in grounds {
+        let mut mesh = egui::Mesh::default();
+        for (corner, center, start) in [
+            (tile.right_bottom(), inner.right_bottom(), 0.0_f32),
+            (tile.left_bottom(), inner.left_bottom(), 90.0),
+            (tile.left_top(), inner.left_top(), 180.0),
+            (tile.right_top(), inner.right_top(), 270.0),
+        ] {
+            let base = mesh.vertices.len() as u32;
+            mesh.colored_vertex(corner, *ground);
+            for step in 0..=8 {
+                let angle = (start + step as f32 * 90.0 / 8.0).to_radians();
+                mesh.colored_vertex(center + radius * vec2(angle.cos(), angle.sin()), *ground);
+            }
+            for step in 0..8 {
+                mesh.add_triangle(base, base + 1 + step, base + 2 + step);
+            }
+        }
+        painter.add(mesh);
+    }
 }
 
 /// Draw one command palette row, as the web's palette draws a command: its icon, label, hint and
 /// code, and at its end a summary, its kind and its keys; a two-line row as a search result is
-/// drawn. `then` is the word between a sequence's presses and `group_kind` the kind its group
-/// already says. True when it was pressed.
+/// drawn. `then` is the word between a sequence's presses, `group_kind` the kind its group already
+/// says, and `wrap` lets its words wrap whole over more lines. True when it was pressed.
+#[allow(clippy::too_many_arguments, reason = "the row's look comes from its palette")]
 pub(crate) fn palette_action_row(
     ui: &mut Ui,
     t: &Tokens,
@@ -621,6 +634,7 @@ pub(crate) fn palette_action_row(
     highlighted: bool,
     then: &str,
     group_kind: Option<&str>,
+    wrap: bool,
 ) -> (Response, bool) {
     let MenuItem::Action {
         label,
@@ -646,9 +660,156 @@ pub(crate) fn palette_action_row(
     else {
         unreachable!()
     };
-    let height = palette_row_height(ui.ctx(), t, item);
     let pad = t.length("palette-row-inset-x");
-    let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let inset_y = t.length("palette-row-inset-y");
+    let width = ui.available_width();
+    let two = two_lines(item);
+    // the pieces first, so the row knows its height: at the start the icon or the tile, at the end
+    // right to left the keys, the kind 8 before them, then the quiet fact or the summary
+    let start = if two && (artwork.is_some() || icon.is_some()) {
+        32.0 + 10.0
+    } else if !two && icon.is_some() {
+        16.0 + 8.0
+    } else {
+        0.0
+    };
+    let pieces = shortcut
+        .as_deref()
+        .map(|keys| key_pieces(ui, t, keys, next.as_deref(), then));
+    let kind = kind.as_deref().filter(|kind| Some(*kind) != group_kind);
+    let shown_kind = kind.map(|kind| small_galley(ui, t, kind, false, TextWrapMode::Extend, f32::INFINITY));
+    let keys_wide = pieces.as_ref().map_or(0.0, |p| keys_width(p));
+    let mut end = keys_wide;
+    if let Some(kind) = &shown_kind {
+        end += kind.size().x + if pieces.is_some() { 8.0 } else { 0.0 };
+    }
+    if end > 0.0 {
+        end += 8.0;
+    }
+    // the hint's place says why a disabled command cannot run
+    let hint = reason.as_deref().or(hint.as_deref());
+    // a two-line row's quiet fact at its end, in words: why, the meta, the hint or the code; a
+    // one-line row's summary in the code face, 12 after the label
+    let fact = if two {
+        match (reason.as_deref(), meta.as_deref()) {
+            (Some(why), _) => Some((why, false, false)),
+            (None, Some(meta)) => Some((meta, false, true)),
+            (None, None) => hint.or(code.as_deref()).map(|fact| (fact, false, false)),
+        }
+    } else {
+        meta.as_deref().map(|meta| (meta, true, true))
+    };
+    let fact = fact.map(|(text, code_face, is_meta)| {
+        (
+            small_galley(ui, t, text, code_face, TextWrapMode::Extend, f32::INFINITY),
+            is_meta,
+        )
+    });
+    if let Some((galley, _)) = &fact {
+        end += galley.size().x + if two { 10.0 } else { 12.0 };
+    }
+    let room = (width - 2.0 * pad - start - end).max(1.0);
+    let line_mode = if wrap {
+        TextWrapMode::Wrap
+    } else {
+        TextWrapMode::Truncate
+    };
+    let label_words = |ui: &Ui| {
+        let words = if *mono {
+            egui::RichText::new(label.as_str()).font(crate::mono_font(
+                ui.ctx(),
+                crate::mono_size(t, TextRole::Body.font(t).size),
+                400.0,
+            ))
+        } else {
+            TextRole::Body.rich(t, label)
+        };
+        WidgetText::from(words).into_galley(ui, Some(line_mode), room, TextRole::Body.font(t))
+    };
+    // two lines: the title over its second line; one: the label, then the hint and the code after
+    // it on its baseline, or, wrapping, all three as words that flow over the lines
+    let title = label_words(ui);
+    let under = if two {
+        detail.as_deref().map(|detail| {
+            WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
+                ui,
+                Some(line_mode),
+                room,
+                TextRole::Help.font(t),
+            )
+        })
+    } else {
+        None
+    };
+    let body_line = TextRole::Body.line_height(t);
+    let help_line = TextRole::Help.line_height(t);
+    // wrapping, the label, the hint and the code flow as the web's `flex-wrap`: each beside the
+    // last, 8 apart, where it fits, else on a line of its own, wrapping inside when wider than
+    // one; each line set on its first baseline. Each piece with its place from the words' top
+    // left, and which piece it is: 0 the label, 1 the hint, 2 the code
+    let flowing = (!two && wrap).then(|| {
+        let mut items = vec![(title.clone(), 0, TextRole::Body.line_height(t))];
+        if let Some(hint) = hint {
+            items.push((small_galley(ui, t, hint, false, TextWrapMode::Wrap, room), 1, help_line));
+        }
+        if let Some(code) = code.as_deref() {
+            items.push((small_galley(ui, t, code, true, TextWrapMode::Wrap, room), 2, help_line));
+        }
+        type Placed = (std::sync::Arc<egui::Galley>, usize, f32, f32);
+        let mut lines: Vec<Vec<Placed>> = vec![Vec::new()];
+        let mut x = 0.0;
+        for (galley, which, line_height) in items {
+            let wide = galley.size().x;
+            let line = lines.last_mut().expect("a line");
+            if !line.is_empty() && x + 8.0 + wide > room {
+                lines.push(Vec::new());
+                x = 0.0;
+            }
+            let line = lines.last_mut().expect("a line");
+            let at = if line.is_empty() { 0.0 } else { x + 8.0 };
+            x = at + wide;
+            line.push((galley, which, at, line_height));
+        }
+        // each piece stands in lines of its role's height, its glyphs centered in each: its
+        // baseline that far down, and the line as deep as its deepest piece under the baseline
+        let ascent = |g: &egui::Galley, line_height: f32| {
+            let glyphs = g.rows.first().map_or(g.size().y, |row| row.height());
+            (line_height - glyphs) / 2.0 + baseline_of(g)
+        };
+        let depth =
+            |g: &egui::Galley, line_height: f32| g.rows.len().max(1) as f32 * line_height - ascent(g, line_height);
+        let mut placed = Vec::new();
+        let mut y = 0.0;
+        for line in lines {
+            let baseline = line.iter().map(|(g, _, _, h)| ascent(g, *h)).fold(0.0, f32::max);
+            let below = line.iter().map(|(g, _, _, h)| depth(g, *h)).fold(0.0, f32::max);
+            for (galley, which, at, line_height) in line {
+                let glyphs = galley.rows.first().map_or(galley.size().y, |row| row.height());
+                let top = y + baseline - ascent(&galley, line_height) + (line_height - glyphs) / 2.0;
+                placed.push((galley, which, vec2(at, top)));
+            }
+            y += baseline + below;
+        }
+        (placed, y)
+    });
+    let lines = if two {
+        let title_height = if wrap { title.size().y.max(body_line) } else { body_line };
+        let under_height = under
+            .as_ref()
+            .map_or(0.0, |u| if wrap { u.size().y.max(help_line) } else { help_line });
+        let words = title_height + under_height;
+        if artwork.is_some() || icon.is_some() {
+            words.max(32.0)
+        } else {
+            words
+        }
+    } else if let Some((_, height)) = &flowing {
+        height.max(body_line)
+    } else {
+        body_line
+    };
+    let height = (2.0 * inset_y + lines).max(one_line_height(ui.ctx(), t));
+    let (row, hit) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let sense = if *disabled { Sense::hover() } else { Sense::click() };
     let hit = ui.interact(row, id, sense).union(hit);
     hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label));
@@ -656,16 +817,13 @@ pub(crate) fn palette_action_row(
     let opacity = if *disabled { super::DISABLED } else { 1.0 };
     let fade = |color: egui::Color32| color.gamma_multiply(opacity);
     let lit = !*disabled && (highlighted || hit.hovered() || hit.has_focus());
+    let highlight_ground = if *destructive {
+        t.color_at("destructive", 0.1)
+    } else {
+        super::ground(t, "dropdown-menu.base.highlighted.item", "accent")
+    };
     if lit {
-        ui.painter().rect_filled(
-            row,
-            t.radius("lg"),
-            if *destructive {
-                t.color_at("destructive", 0.1)
-            } else {
-                super::ground(t, "dropdown-menu.base.highlighted.item", "accent")
-            },
-        );
+        ui.painter().rect_filled(row, t.radius("lg"), highlight_ground);
     }
     // the active row's icon, label and quiet words take the accent's ink, unless a tone sets them
     let accent_ink = lit && !*destructive;
@@ -682,51 +840,22 @@ pub(crate) fn palette_action_row(
         t.color("muted-foreground")
     });
     let toned = |ink: &Option<PaletteTone>| ink.map_or(quiet, |tone| fade(tone.ink(t)));
-    let two = two_lines(item);
-    let mut x = row.left() + pad;
+    let x = row.left() + pad;
     if two {
-        // a tile at the start: the artwork, or the icon on `muted`, 10 to the words
+        // a tile at the start: the artwork, or the icon on `muted`
         let tile = egui::Rect::from_min_size(pos2(x, row.center().y - 16.0), vec2(32.0, 32.0));
-        let corner = if *round {
-            egui::CornerRadius::same(16)
-        } else {
-            t.radius("md")
-        };
+        let radius = if *round { 16.0 } else { f32::from(t.radius("md").nw) };
         if artwork.is_some() || icon.is_some() {
-            ui.painter().rect_filled(tile, corner, fade(t.color("muted")));
+            ui.painter()
+                .rect_filled(tile, egui::CornerRadius::same(radius as u8), fade(t.color("muted")));
         }
         if let Some(RowArtwork(paint)) = artwork {
             paint(&ui.painter().with_clip_rect(tile.intersect(ui.clip_rect())), tile);
-            {
-                // the painter clips to rectangles only, so the tile's corners are rounded by
-                // filling each outside its arc in the row's own ground: a fan from the corner
-                let radius = if *round { 16.0 } else { f32::from(t.radius("md").nw) };
-                let mut grounds = vec![t.color("popover")];
-                if lit {
-                    grounds.push(super::ground(t, "dropdown-menu.base.highlighted.item", "accent"));
-                }
-                let inner = tile.shrink(radius);
-                for ground in grounds {
-                    let mut mesh = egui::Mesh::default();
-                    for (corner, center, start) in [
-                        (tile.right_bottom(), inner.right_bottom(), 0.0_f32),
-                        (tile.left_bottom(), inner.left_bottom(), 90.0),
-                        (tile.left_top(), inner.left_top(), 180.0),
-                        (tile.right_top(), inner.right_top(), 270.0),
-                    ] {
-                        let base = mesh.vertices.len() as u32;
-                        mesh.colored_vertex(corner, ground);
-                        for step in 0..=8 {
-                            let angle = (start + step as f32 * 90.0 / 8.0).to_radians();
-                            mesh.colored_vertex(center + radius * vec2(angle.cos(), angle.sin()), ground);
-                        }
-                        for step in 0..8 {
-                            mesh.add_triangle(base, base + 1 + step, base + 2 + step);
-                        }
-                    }
-                    ui.painter().add(mesh);
-                }
+            let mut grounds = vec![t.color("popover")];
+            if lit {
+                grounds.push(highlight_ground);
             }
+            round_corners(ui.painter(), tile, radius, &grounds);
         } else if let Some(glyph) = icon {
             icons::paint(
                 ui.painter(),
@@ -736,45 +865,33 @@ pub(crate) fn palette_action_row(
                 fade(t.color("muted-foreground")),
             );
         }
-        if artwork.is_some() || icon.is_some() {
-            x += 32.0 + 10.0;
-        }
     } else if let Some(glyph) = icon {
         icons::paint(
             ui.painter(),
             pos2(x + 8.0, row.center().y),
             *glyph,
             16.0,
-            fade(if *destructive || accent_ink {
-                if *destructive {
-                    t.color("destructive")
-                } else {
-                    t.color("accent-foreground")
-                }
+            fade(if *destructive {
+                t.color("destructive")
+            } else if accent_ink {
+                t.color("accent-foreground")
             } else {
                 tint.unwrap_or(t.color("muted-foreground"))
             }),
         );
-        x += 16.0 + 8.0;
     }
-    // at the end, right to left: the keys, the kind 8 before them, then the summary 8 before those
     let mut right = row.right() - pad;
-    let pieces = shortcut
-        .as_deref()
-        .map(|keys| key_pieces(ui, t, keys, next.as_deref(), then));
-    let kind = kind.as_deref().filter(|kind| Some(*kind) != group_kind);
-    let shown_kind = kind.map(|kind| small_galley(ui, t, kind, false, TextWrapMode::Extend, f32::INFINITY));
-    let mut end_pieces = 0.0;
-    if let Some(pieces) = &pieces {
-        end_pieces += keys_width(pieces);
-    }
-    if let Some(kind) = &shown_kind {
-        end_pieces += kind.size().x + if pieces.is_some() { 8.0 } else { 0.0 };
-    }
     if let Some(pieces) = pieces {
-        let width = keys_width(&pieces);
-        paint_keys(ui.painter(), t, pieces, right - width, row.center().y, quiet, opacity);
-        right -= width + 8.0;
+        paint_keys(
+            ui.painter(),
+            t,
+            pieces,
+            right - keys_wide,
+            row.center().y,
+            quiet,
+            opacity,
+        );
+        right -= keys_wide + 8.0;
     }
     if let Some(kind) = shown_kind {
         let faint = fade(if accent_ink {
@@ -787,67 +904,47 @@ pub(crate) fn palette_action_row(
             .galley(pos2(right - width, row.center().y - kind.size().y / 2.0), kind, faint);
         right -= width + 8.0;
     }
-    if end_pieces == 0.0 {
-        right = row.right() - pad;
-    }
-    // the hint's place says why a disabled command cannot run
-    let hint = reason.as_deref().or(hint.as_deref());
-    if two {
-        // the quiet fact at the end: why it cannot run, the meta, the hint or the code, in words
-        let (fact, fact_ink) = match (reason.as_deref(), meta.as_deref()) {
-            (Some(why), _) => (Some(why), quiet),
-            (None, Some(meta)) => (Some(meta), toned(meta_tone)),
-            (None, None) => (hint.or(code.as_deref()), quiet),
+    if let Some((galley, is_meta)) = fact {
+        let ink = if is_meta && reason.is_none() {
+            toned(meta_tone)
+        } else {
+            quiet
         };
-        if let Some(fact) = fact {
-            let galley = small_galley(ui, t, fact, false, TextWrapMode::Extend, f32::INFINITY);
-            let width = galley.size().x;
-            ui.painter().galley(
-                pos2(right - width, row.center().y - galley.size().y / 2.0),
-                galley,
-                fact_ink,
-            );
-            right -= width + 10.0;
-        }
-        let room = right - x;
-        let title = label_galley(ui, t, label, *mono, room);
-        let under = detail.as_deref().map(|detail| {
-            WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                room.max(1.0),
-                TextRole::Help.font(t),
-            )
-        });
-        let lines = TextRole::Body.line_height(t) + under.as_ref().map_or(0.0, |_| TextRole::Help.line_height(t));
-        let top = row.center().y - lines / 2.0;
-        let title_top = top + (TextRole::Body.line_height(t) - title.size().y) / 2.0;
-        ui.painter().galley(pos2(x, title_top), title, ink);
+        let width = galley.size().x;
+        ui.painter()
+            .galley(pos2(right - width, row.center().y - galley.size().y / 2.0), galley, ink);
+    }
+    let words_x = x + start;
+    let top = row.center().y - lines / 2.0;
+    if two {
+        let words_height = lines.min(
+            if wrap { title.size().y.max(body_line) } else { body_line }
+                + under
+                    .as_ref()
+                    .map_or(0.0, |u| if wrap { u.size().y.max(help_line) } else { help_line }),
+        );
+        let top = row.center().y - words_height / 2.0;
+        let title_line = if wrap { title.size().y.max(body_line) } else { body_line };
+        let title_top = top + (title_line - title.size().y).max(0.0) / 2.0;
+        ui.painter().galley(pos2(words_x, title_top), title, ink);
         if let Some(under) = under {
-            let under_top =
-                top + TextRole::Body.line_height(t) + (TextRole::Help.line_height(t) - under.size().y) / 2.0;
-            ui.painter().galley(pos2(x, under_top), under, toned(tone));
+            let under_top = top + title_line + (help_line - under.size().y).max(0.0) / 2.0;
+            ui.painter().galley(pos2(words_x, under_top), under, toned(tone));
+        }
+    } else if let Some((placed, _)) = flowing {
+        for (galley, which, at) in placed {
+            let color = match which {
+                0 => ink,
+                1 if reason.is_none() => toned(tone),
+                _ => quiet,
+            };
+            ui.painter().galley(pos2(words_x, top) + at, galley, color);
         }
     } else {
-        // the summary stands 12 after the label, at the row's end before the kind and keys
-        let summary = meta
-            .as_deref()
-            .map(|meta| small_galley(ui, t, meta, true, TextWrapMode::Extend, f32::INFINITY));
-        if let Some(summary) = &summary {
-            let width = summary.size().x;
-            right -= width;
-            let at = pos2(right, row.center().y - summary.size().y / 2.0);
-            ui.painter().galley(at, summary.clone(), toned(meta_tone));
-            right -= 12.0;
-        } else if end_pieces > 0.0 {
-            // the label's room ends 8 before the kind and keys, as the row's gap
-        }
-        let room = right - x;
-        let galley = label_galley(ui, t, label, *mono, room);
-        let label_at = pos2(x, row.center().y - galley.size().y / 2.0);
-        let baseline = label_at.y + baseline_of(&galley);
-        let mut after = x + galley.size().x;
-        let rest = room - galley.size().x;
+        let label_at = pos2(words_x, row.center().y - title.size().y / 2.0);
+        let baseline = label_at.y + baseline_of(&title);
+        let mut after = words_x + title.size().x;
+        let rest = room - title.size().x;
         // on one line the hint gives way first, then the code, and the label last
         let code_full = code.as_deref().map(|c| {
             small_galley(ui, t, c, true, TextWrapMode::Extend, f32::INFINITY)
@@ -875,7 +972,7 @@ pub(crate) fn palette_action_row(
             ui.painter().galley(pos2(after + 8.0, top), words, color);
             after += 8.0 + width;
         }
-        ui.painter().galley(label_at, galley, ink);
+        ui.painter().galley(label_at, title, ink);
     }
     let pressed = hit.clicked() && !*disabled;
     (hit, pressed)
@@ -1026,6 +1123,9 @@ pub struct CommandGroup {
     pub kind: Option<String>,
     /// The foot's word for choosing a row of the group (Run, Switch), unless the row names one.
     pub verb: Option<String>,
+    /// Where the group stands among the others: lower first, 0 by default, the given order kept
+    /// at equal rank.
+    pub rank: i32,
 }
 
 impl CommandGroup {
@@ -1035,7 +1135,14 @@ impl CommandGroup {
             items: items.into_iter().collect(),
             kind: None,
             verb: None,
+            rank: 0,
         }
+    }
+
+    /// Where the group stands among the others: lower first, the given order kept at equal rank.
+    pub fn rank(mut self, rank: i32) -> Self {
+        self.rank = rank;
+        self
     }
 
     /// What every row of the group is, so a row of that kind does not say it again.
@@ -1076,6 +1183,16 @@ pub struct PaletteWords {
     pub searching: String,
     /// Between a sequence's two presses: G then D.
     pub sequence: String,
+    /// The dialog's name to a screen reader.
+    pub title: String,
+    /// The touch screen's Close at the foot.
+    pub close: String,
+    /// The foot's verb beside Enter when neither the row nor its group names one.
+    pub open: String,
+    /// The foot's word beside the keys that open the palette.
+    pub palette: String,
+    /// Under the rows when a command was refused without words of its own.
+    pub refused: String,
 }
 
 impl Default for PaletteWords {
@@ -1087,6 +1204,11 @@ impl Default for PaletteWords {
             stop_waiting: "Stop waiting".into(),
             searching: "Searching".into(),
             sequence: "then".into(),
+            title: "Command palette".into(),
+            close: "Close".into(),
+            open: "Open".into(),
+            palette: "Command palette".into(),
+            refused: "The command did not run.".into(),
         }
     }
 }
@@ -1136,6 +1258,63 @@ fn mod_k(ctx: &Context) -> bool {
     pressed
 }
 
+/// The touch screen's Close: a small ghost button with its word; true when pressed.
+fn close_button(
+    ui: &mut Ui,
+    t: &Tokens,
+    id: Id,
+    rect: egui::Rect,
+    word: std::sync::Arc<egui::Galley>,
+    said: &str,
+    enabled: bool,
+) -> bool {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let hit = ui.interact(rect, id, sense);
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, said));
+    if enabled && hit.hovered() {
+        ui.painter().rect_filled(rect, t.radius("control"), t.color("accent"));
+    }
+    let ink = super::dim(t.color("popover-foreground"), enabled);
+    ui.painter().galley(rect.center() - word.size() / 2.0, word, ink);
+    enabled && hit.clicked()
+}
+
+/// The strip at the palette's foot, as the web's `foot`: the app's mark and name at its start, and
+/// at its end the active row's verb beside Enter and the keys that open the palette.
+#[derive(Clone, Debug, Default)]
+pub struct PaletteFoot {
+    /// The app's mark as SVG, its `currentColor` drawn in the foot's ink at 16.
+    pub mark: Option<&'static str>,
+    /// The app's name beside its mark.
+    pub name: Option<String>,
+    /// The keys that open the palette; ⌘K on a Mac, Ctrl K elsewhere, when not given.
+    pub keys: Option<String>,
+}
+
+impl PaletteFoot {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The app's mark as SVG, its `currentColor` drawn in the foot's ink at 16.
+    pub fn mark(mut self, svg: &'static str) -> Self {
+        self.mark = Some(svg);
+        self
+    }
+
+    /// The app's name beside its mark.
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The keys that open the palette, as a shortcut is written (`⌘K`).
+    pub fn keys(mut self, keys: impl Into<String>) -> Self {
+        self.keys = Some(keys.into());
+        self
+    }
+}
+
 /// The command palette: a search over the page's commands in their groups, narrowed as one types,
 /// the arrows moving the highlight and Enter running it.
 pub struct CommandPalette<'a> {
@@ -1148,6 +1327,11 @@ pub struct CommandPalette<'a> {
     searching: bool,
     width: f32,
     filter: PaletteFilter<'a>,
+    description: Option<String>,
+    wrap: bool,
+    foot: Option<PaletteFoot>,
+    refusal: Option<&'a mut Option<String>>,
+    touch: Option<bool>,
 }
 
 /// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
@@ -1237,7 +1421,47 @@ impl<'a> CommandPalette<'a> {
             searching: false,
             width: 384.0,
             filter: PaletteFilter::Fuzzy,
+            description: None,
+            wrap: false,
+            foot: None,
+            refusal: None,
+            touch: None,
         }
+    }
+
+    /// A line over the search saying what is chosen, for a chooser; a screen reader reads it as the
+    /// dialog's description.
+    pub fn description(mut self, line: impl Into<String>) -> Self {
+        self.description = Some(line.into());
+        self
+    }
+
+    /// Rows whose words wrap whole over more lines rather than being cut short.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    /// The strip at the foot: the app's mark and name, the active row's verb beside Enter, and the
+    /// keys that open the palette.
+    pub fn foot(mut self, foot: PaletteFoot) -> Self {
+        self.foot = Some(foot);
+        self
+    }
+
+    /// Why the last command was refused, said under the rows in the critical ink: the app sets it
+    /// when a command it ran fails (an empty text says the `refused` word), and the palette clears
+    /// it as the query changes or another command is chosen.
+    pub fn refusal(mut self, refusal: &'a mut Option<String>) -> Self {
+        self.refusal = Some(refusal);
+        self
+    }
+
+    /// Whether the screen is a touch screen, with no Escape: Close at the foot. Unset, the palette
+    /// takes a touch it has seen as saying so.
+    pub fn touch(mut self, touch: bool) -> Self {
+        self.touch = Some(touch);
+        self
     }
 
     /// How the commands match what is typed: fuzzy by default, by terms, or by the app's score.
@@ -1275,7 +1499,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    pub fn show(self, ctx: &Context) -> PaletteOutcome {
+    pub fn show(mut self, ctx: &Context) -> PaletteOutcome {
         let t = tokens(ctx);
         // how long the command has run and the search been out, on the context's clock
         let now = ctx.input(|i| i.time);
@@ -1300,40 +1524,68 @@ impl<'a> CommandPalette<'a> {
         // the commands that match, by group and index, in the order they show: with a query, each
         // scored by the filter, the rows that score kept best first in their group and the groups
         // best first; each group's best score and its rows: (score, group, index)
-        type Scored = (f64, Vec<(f64, usize, usize)>);
-        let mut groups: Vec<Scored> = Vec::new();
+        // the groups as the web's `mergeGroups` lists them: one to a title, at the first one's
+        // place and with the lowest rank among them, a command's id listed once; then by rank,
+        // lowest first, the given order kept at equal rank
+        let mut merged: Vec<(i32, usize, Vec<usize>)> = Vec::new();
         for (g, group) in self.groups.iter().enumerate() {
-            let mut rows = Vec::new();
-            for (i, item) in group.items.iter().enumerate() {
-                let MenuItem::Action {
-                    label,
-                    id,
-                    keywords,
-                    detail,
-                    ..
-                } = item
-                else {
-                    continue;
-                };
-                if self.query.trim().is_empty() {
-                    rows.push((1.0, g, i));
-                    continue;
+            match merged
+                .iter_mut()
+                .find(|(_, _, members)| self.groups[members[0]].title == group.title)
+            {
+                Some((rank, _, members)) => {
+                    *rank = (*rank).min(group.rank);
+                    members.push(g);
                 }
-                let score = match self.filter {
-                    PaletteFilter::Fuzzy => {
-                        let value = match id {
-                            Some(id) => format!("{label} {id}"),
-                            None => label.clone(),
-                        };
-                        let aliases: Vec<&str> = keywords.iter().map(String::as_str).chain(detail.as_deref()).collect();
-                        let aliases: Vec<&str> = aliases.into_iter().map(str::trim).collect();
-                        command_score(value.trim(), self.query, &aliases)
+                None => merged.push((group.rank, merged.len(), vec![g])),
+            }
+        }
+        merged.sort_by_key(|(rank, order, _)| (*rank, *order));
+        let lead: Vec<usize> = merged.iter().map(|(_, _, members)| members[0]).collect();
+        type Scored = (f64, Vec<(f64, usize, usize, usize)>);
+        let mut groups: Vec<Scored> = Vec::new();
+        for (d, (_, _, members)) in merged.iter().enumerate() {
+            let mut rows = Vec::new();
+            let mut ids = std::collections::HashSet::new();
+            for &g in members {
+                let group = &self.groups[g];
+                for (i, item) in group.items.iter().enumerate() {
+                    let MenuItem::Action {
+                        label,
+                        id,
+                        keywords,
+                        detail,
+                        ..
+                    } = item
+                    else {
+                        continue;
+                    };
+                    if let Some(id) = id
+                        && !ids.insert(id.as_str())
+                    {
+                        continue;
                     }
-                    PaletteFilter::Terms => term_score(item, self.query, &group.title),
-                    PaletteFilter::Score(score) => score(item, self.query, &group.title),
-                };
-                if score > 0.0 {
-                    rows.push((score, g, i));
+                    if self.query.trim().is_empty() {
+                        rows.push((1.0, d, g, i));
+                        continue;
+                    }
+                    let score = match self.filter {
+                        PaletteFilter::Fuzzy => {
+                            let value = match id {
+                                Some(id) => format!("{label} {id}"),
+                                None => label.clone(),
+                            };
+                            let aliases: Vec<&str> =
+                                keywords.iter().map(String::as_str).chain(detail.as_deref()).collect();
+                            let aliases: Vec<&str> = aliases.into_iter().map(str::trim).collect();
+                            command_score(value.trim(), self.query, &aliases)
+                        }
+                        PaletteFilter::Terms => term_score(item, self.query, &group.title),
+                        PaletteFilter::Score(score) => score(item, self.query, &group.title),
+                    };
+                    if score > 0.0 {
+                        rows.push((score, d, g, i));
+                    }
                 }
             }
             rows.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1345,9 +1597,9 @@ impl<'a> CommandPalette<'a> {
         // the groups go best first by their best command, ties in their order, as the web's
         // `filterCommands` sorts them
         groups.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let shown: Vec<(usize, usize)> = groups
+        let shown: Vec<(usize, usize, usize)> = groups
             .into_iter()
-            .flat_map(|(_, rows)| rows.into_iter().map(|(_, g, i)| (g, i)))
+            .flat_map(|(_, rows)| rows.into_iter().map(|(_, d, g, i)| (d, g, i)))
             .collect();
         // Mod+K closes an open palette, as it opens a closed one
         let toggled = mod_k(ctx);
@@ -1364,7 +1616,7 @@ impl<'a> CommandPalette<'a> {
         let open: Vec<usize> = shown
             .iter()
             .enumerate()
-            .filter(|(_, (g, i))| !matches!(self.groups[*g].items[*i], MenuItem::Action { disabled: true, .. }))
+            .filter(|(_, (_, g, i))| !matches!(self.groups[*g].items[*i], MenuItem::Action { disabled: true, .. }))
             .map(|(position, _)| position)
             .collect();
         if open.is_empty() {
@@ -1408,9 +1660,9 @@ impl<'a> CommandPalette<'a> {
         if choosing
             && enter
             && open.contains(&*self.highlight)
-            && let Some(choice) = shown.get(*self.highlight)
+            && let Some((_, g, i)) = shown.get(*self.highlight)
         {
-            outcome.run = Some(*choice);
+            outcome.run = Some((*g, *i));
         }
         // a dialog a third of the way down the window, as wide as its `width` (`max-w-sm` by default)
         let window = ctx.content_rect();
@@ -1420,6 +1672,22 @@ impl<'a> CommandPalette<'a> {
         let area = egui::Area::new(self.id.with("area"))
             .anchor(egui::Align2::CENTER_TOP, vec2(0.0, (window.height() / 3.0).round()));
         let moved = down || up;
+        // a touch screen, as the app says or as a touch seen says
+        let seen_id = Id::unique("sokkel-touch-seen");
+        if ctx.input(|i| i.any_touches()) {
+            ctx.data_mut(|d| d.insert_temp(seen_id, true));
+        }
+        let touch = self
+            .touch
+            .unwrap_or_else(|| ctx.data(|d| d.get_temp::<bool>(seen_id)).unwrap_or(false));
+        // the foot's verb: the active row's, its group's, or the palette's `open`
+        let verb = shown
+            .get(*self.highlight)
+            .and_then(|(_, g, i)| match &self.groups[*g].items[*i] {
+                MenuItem::Action { verb, .. } => verb.clone().or_else(|| self.groups[*g].verb.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| self.words.open.clone());
         let response = egui::Modal::new(self.id)
             .area(area)
             .backdrop_color(t.color_at("shade", 0.1))
@@ -1428,6 +1696,34 @@ impl<'a> CommandPalette<'a> {
                 let inner = width - 2.0 - 2.0 * inset;
                 ui.set_width(inner);
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // the dialog's name to a screen reader, and the description's or the placeholder's
+                // words as what it is for
+                let said = self
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| self.words.placeholder.clone());
+                let title = self.words.title.clone();
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(egui::accesskit::Role::Dialog);
+                    node.set_label(title);
+                    node.set_description(said);
+                });
+                // a line over the search saying what is chosen, inset as the rows' words are
+                if let Some(description) = &self.description {
+                    ui.add_space(4.0);
+                    let line = WidgetText::from(TextRole::Body.rich(&t, description)).into_galley(
+                        ui,
+                        Some(TextWrapMode::Wrap),
+                        inner - 2.0 * row_x,
+                        TextRole::Body.font(&t),
+                    );
+                    let (place, _) = ui.allocate_exact_size(vec2(inner, line.size().y + 8.0), Sense::hover());
+                    ui.painter().galley(
+                        pos2(place.left() + row_x, place.top()),
+                        line,
+                        t.color("muted-foreground"),
+                    );
+                }
                 // the search: a field on the input's tint, 4 in from the palette's own inset
                 ui.add_space(4.0);
                 let (field, _) = ui.allocate_exact_size(vec2(inner, t.density("control")), Sense::hover());
@@ -1465,7 +1761,14 @@ impl<'a> CommandPalette<'a> {
                             .color(t.color("muted-foreground")),
                     )
                     .desired_width(text.width());
-                child.add(edit).accessible_name(&self.words.placeholder).request_focus();
+                let typed = child.add(edit).accessible_name(&self.words.placeholder);
+                typed.request_focus();
+                // typing clears a refusal, as choosing again does
+                if (typed.changed() || outcome.run.is_some())
+                    && let Some(refusal) = self.refusal.as_deref_mut()
+                {
+                    *refusal = None;
+                }
                 // released, a row at the list's top lets the running command go
                 if busy && released {
                     ui.add_space(4.0);
@@ -1482,6 +1785,7 @@ impl<'a> CommandPalette<'a> {
                                     false,
                                     &self.words.sequence,
                                     None,
+                                    false,
                                 )
                             })
                             .inner
@@ -1502,156 +1806,287 @@ impl<'a> CommandPalette<'a> {
                         ui.label(TextRole::Body.rich(&t, words).color(t.color("popover-foreground")));
                     });
                     ui.add_space(24.0);
-                    return;
                 }
-                // the earlier rows, dimmed and passed over, while the search is out past its wait
-                if self.searching && waiting {
-                    ui.multiply_opacity(0.5);
-                }
-                // the groups, scrolling past 384 or 60 percent of the window and fading at the foot:
-                // each 4 in, its title 6 over and under its `text-xs` line, a rule between them, 6
-                // under the last
-                let searchless = self.query.is_empty();
-                let most = 384.0_f32.min(window.height() * 0.6);
-                let list = egui::ScrollArea::vertical()
-                    .id_salt(self.id.with("list"))
-                    .max_height(most)
-                    .min_scrolled_height(most)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let mut last_group = None;
-                        for (position, (g, i)) in shown.iter().enumerate() {
-                            if last_group != Some(*g) {
-                                if last_group.is_some() {
-                                    ui.add_space(4.0);
-                                }
-                                // the rule between groups, drawn while nothing is typed, as cmdk's
-                                // separator
-                                if last_group.is_some() && searchless {
-                                    let (rule, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
-                                    ui.painter().hline(
-                                        (rule.left() - inset)..=(rule.right() + inset),
-                                        rule.center().y,
-                                        Stroke::new(1.0, t.color("border")),
-                                    );
-                                }
-                                ui.add_space(4.0);
-                                let (head, _) = ui
-                                    .allocate_exact_size(vec2(inner, 12.0 + t.text("xs").line_height), Sense::hover());
-                                let title = WidgetText::from(TextRole::Badge.rich(&t, &self.groups[*g].title))
-                                    .into_galley(
-                                        ui,
-                                        Some(TextWrapMode::Truncate),
-                                        inner - 2.0 * row_x,
-                                        TextRole::Badge.font(&t),
-                                    );
-                                ui.painter().galley(
-                                    pos2(head.left() + 4.0 + row_x, head.center().y - title.size().y / 2.0),
-                                    title,
-                                    t.color("muted-foreground"),
-                                );
-                                last_group = Some(*g);
-                            }
-                            let item = &self.groups[*g].items[*i];
-                            let (hit, clicked) = ui
-                                .horizontal(|ui| {
-                                    ui.add_space(4.0);
-                                    ui.allocate_ui(vec2(inner - 8.0, palette_row_height(ui.ctx(), &t, item)), |ui| {
-                                        palette_action_row(
-                                            ui,
-                                            &t,
-                                            self.id.with((g, i)),
-                                            item,
-                                            position == *self.highlight,
-                                            &self.words.sequence,
-                                            self.groups[*g].kind.as_deref(),
-                                        )
-                                    })
-                                    .inner
-                                })
-                                .inner;
-                            if position == *self.highlight && moved {
-                                hit.scroll_to_me(None);
-                            }
-                            if self.running == Some((*g, *i)) {
-                                // the running command's spinner and word in its keys' place
-                                let words = WidgetText::from(
-                                    TextRole::Help
-                                        .rich(&t, &self.words.running)
-                                        .color(t.color("muted-foreground")),
-                                )
-                                .into_galley(
-                                    ui,
-                                    Some(TextWrapMode::Extend),
-                                    f32::INFINITY,
-                                    TextRole::Help.font(&t),
-                                );
-                                let right = hit.rect.right() - row_x;
-                                ui.painter().rect_filled(
-                                    egui::Rect::from_min_max(
-                                        pos2(right - words.size().x - 22.0, hit.rect.top() + 2.0),
-                                        pos2(right + 2.0, hit.rect.bottom() - 2.0),
-                                    ),
-                                    0.0,
-                                    if position == *self.highlight {
-                                        t.color("accent")
-                                    } else {
-                                        t.color("popover")
-                                    },
-                                );
-                                super::spinner(
-                                    ui,
-                                    ui.painter(),
-                                    pos2(right - words.size().x - 12.0, hit.rect.center().y),
-                                    5.0,
-                                    t.color("muted-foreground"),
-                                );
-                                ui.painter().galley(
-                                    pos2(right - words.size().x, hit.rect.center().y - words.size().y / 2.0),
-                                    words,
-                                    t.color("muted-foreground"),
-                                );
-                                // what a screen reader hears of the running row
-                                let said = self.words.running.clone();
-                                ui.interact(hit.rect, self.id.with("running"), Sense::hover())
-                                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
-                            }
-                            if choosing
-                                && open.contains(&position)
-                                && hit.hovered()
-                                && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO)
-                            {
-                                *self.highlight = position;
-                            }
-                            if choosing && clicked {
-                                outcome.run = Some((*g, *i));
-                            }
+                if !shown.is_empty() {
+                    ui.scope(|ui| {
+                        // the earlier rows, dimmed and passed over, while the search is out past its wait
+                        if self.searching && waiting {
+                            ui.multiply_opacity(0.5);
                         }
-                        ui.add_space(6.0);
+                        // the groups, scrolling past 384 or 60 percent of the window and fading at the foot:
+                        // each 4 in, its title 6 over and under its `text-xs` line, a rule between them, 6
+                        // under the last
+                        let searchless = self.query.is_empty();
+                        let most = 384.0_f32.min(window.height() * 0.6);
+                        let list = egui::ScrollArea::vertical()
+                            .id_salt(self.id.with("list"))
+                            .max_height(most)
+                            .min_scrolled_height(most)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let mut last_group = None;
+                                for (position, (d, g, i)) in shown.iter().enumerate() {
+                                    if last_group != Some(*d) {
+                                        if last_group.is_some() {
+                                            ui.add_space(4.0);
+                                        }
+                                        // the rule between groups, drawn while nothing is typed, as cmdk's
+                                        // separator
+                                        if last_group.is_some() && searchless {
+                                            let (rule, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
+                                            ui.painter().hline(
+                                                (rule.left() - inset)..=(rule.right() + inset),
+                                                rule.center().y,
+                                                Stroke::new(1.0, t.color("border")),
+                                            );
+                                        }
+                                        ui.add_space(4.0);
+                                        let (head, _) = ui.allocate_exact_size(
+                                            vec2(inner, 12.0 + t.text("xs").line_height),
+                                            Sense::hover(),
+                                        );
+                                        let title =
+                                            WidgetText::from(TextRole::Badge.rich(&t, &self.groups[lead[*d]].title))
+                                                .into_galley(
+                                                    ui,
+                                                    Some(TextWrapMode::Truncate),
+                                                    inner - 2.0 * row_x,
+                                                    TextRole::Badge.font(&t),
+                                                );
+                                        ui.painter().galley(
+                                            pos2(head.left() + 4.0 + row_x, head.center().y - title.size().y / 2.0),
+                                            title,
+                                            t.color("muted-foreground"),
+                                        );
+                                        last_group = Some(*d);
+                                    }
+                                    let item = &self.groups[*g].items[*i];
+                                    // 4 in from the group's sides, as tall as the row asks
+                                    let (hit, clicked) = Frame::NONE
+                                        .inner_margin(Margin::symmetric(4, 0))
+                                        .show(ui, |ui| {
+                                            ui.set_width(inner - 8.0);
+                                            palette_action_row(
+                                                ui,
+                                                &t,
+                                                self.id.with((g, i)),
+                                                item,
+                                                position == *self.highlight,
+                                                &self.words.sequence,
+                                                self.groups[lead[*d]].kind.as_deref(),
+                                                self.wrap,
+                                            )
+                                        })
+                                        .inner;
+                                    if position == *self.highlight && moved {
+                                        hit.scroll_to_me(None);
+                                    }
+                                    if self.running == Some((*g, *i)) {
+                                        // the running command's spinner and word in its keys' place
+                                        let words = WidgetText::from(
+                                            TextRole::Help
+                                                .rich(&t, &self.words.running)
+                                                .color(t.color("muted-foreground")),
+                                        )
+                                        .into_galley(
+                                            ui,
+                                            Some(TextWrapMode::Extend),
+                                            f32::INFINITY,
+                                            TextRole::Help.font(&t),
+                                        );
+                                        let right = hit.rect.right() - row_x;
+                                        ui.painter().rect_filled(
+                                            egui::Rect::from_min_max(
+                                                pos2(right - words.size().x - 22.0, hit.rect.top() + 2.0),
+                                                pos2(right + 2.0, hit.rect.bottom() - 2.0),
+                                            ),
+                                            0.0,
+                                            if position == *self.highlight {
+                                                t.color("accent")
+                                            } else {
+                                                t.color("popover")
+                                            },
+                                        );
+                                        super::spinner(
+                                            ui,
+                                            ui.painter(),
+                                            pos2(right - words.size().x - 12.0, hit.rect.center().y),
+                                            5.0,
+                                            t.color("muted-foreground"),
+                                        );
+                                        ui.painter().galley(
+                                            pos2(right - words.size().x, hit.rect.center().y - words.size().y / 2.0),
+                                            words,
+                                            t.color("muted-foreground"),
+                                        );
+                                        // what a screen reader hears of the running row
+                                        let said = self.words.running.clone();
+                                        ui.interact(hit.rect, self.id.with("running"), Sense::hover())
+                                            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+                                    }
+                                    if choosing
+                                        && open.contains(&position)
+                                        && hit.hovered()
+                                        && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO)
+                                    {
+                                        *self.highlight = position;
+                                    }
+                                    if choosing && clicked {
+                                        outcome.run = Some((*g, *i));
+                                    }
+                                }
+                                ui.add_space(6.0);
+                            });
+                        // the foot fades while more is below, as shadcn's `scroll-fade-b`: over its last
+                        // twelfth, at most 40, to nothing at the edge
+                        let below = list.content_size.y - list.inner_rect.height() - list.state.clamped_offset().y;
+                        if below > 0.5 {
+                            let size = (list.inner_rect.height() * 0.12).min(40.0);
+                            let fade = egui::Rect::from_min_max(
+                                egui::pos2(list.inner_rect.left(), list.inner_rect.bottom() - size),
+                                list.inner_rect.max,
+                            );
+                            ui.painter().add(egui::Shape::gradient_rect(
+                                fade,
+                                egui::epaint::Direction::TopDown,
+                                [egui::Color32::TRANSPARENT, t.color("popover")],
+                            ));
+                        }
                     });
-                // the foot fades while more is below, as shadcn's `scroll-fade-b`: over its last
-                // twelfth, at most 40, to nothing at the edge
-                let below = list.content_size.y - list.inner_rect.height() - list.state.clamped_offset().y;
-                if below > 0.5 {
-                    let size = (list.inner_rect.height() * 0.12).min(40.0);
-                    let fade = egui::Rect::from_min_max(
-                        egui::pos2(list.inner_rect.left(), list.inner_rect.bottom() - size),
-                        list.inner_rect.max,
+                }
+                // why the last command was refused, across the box under a rule, its words inset
+                // as the rows' are
+                if let Some(Some(refusal)) = self.refusal.as_deref() {
+                    let words = if refusal.is_empty() {
+                        &self.words.refused
+                    } else {
+                        refusal
+                    };
+                    let (rule, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
+                    ui.painter().hline(
+                        (rule.left() - inset)..=(rule.right() + inset),
+                        rule.center().y,
+                        Stroke::new(1.0, t.color("border")),
                     );
-                    ui.painter().add(egui::Shape::gradient_rect(
-                        fade,
-                        egui::epaint::Direction::TopDown,
-                        [egui::Color32::TRANSPARENT, t.color("popover")],
-                    ));
+                    Frame::NONE
+                        .inner_margin(Margin::symmetric(row_x as i8, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(inner - 2.0 * row_x);
+                            super::overlay::problem_line(ui, &t, words);
+                        });
+                }
+                // the foot: under a rule across the box, the app's mark and name, the active row's
+                // verb beside Enter and the keys that open the palette; on a touch screen, Close
+                let close_here = touch && !(busy && !released);
+                if self.foot.is_some() || touch {
+                    let (rule, _) = ui.allocate_exact_size(vec2(inner, 1.0), Sense::hover());
+                    ui.painter().hline(
+                        (rule.left() - inset)..=(rule.right() + inset),
+                        rule.center().y,
+                        Stroke::new(1.0, t.color("border")),
+                    );
+                }
+                if let Some(foot) = &self.foot {
+                    let height = 12.0 + 20.0;
+                    let (strip, _) = ui.allocate_exact_size(vec2(inner, height), Sense::hover());
+                    let strip = strip.expand2(vec2(inset, 0.0)).shrink2(vec2(12.0, 6.0));
+                    let quiet = t.color("muted-foreground");
+                    let y = strip.center().y;
+                    let mut left = strip.left();
+                    if let Some(svg) = foot.mark {
+                        // drawn white, then tinted with the foot's ink
+                        let white = svg.replace("currentColor", "#ffffff");
+                        let uri = format!("bytes://palette-mark-{}.svg", Id::unique(svg).value());
+                        egui::Image::from_bytes(uri, white.into_bytes())
+                            .tint(quiet)
+                            .paint_at(ui, egui::Rect::from_center_size(pos2(left + 8.0, y), vec2(16.0, 16.0)));
+                        left += 16.0 + 12.0;
+                    }
+                    let mut right = strip.right();
+                    if touch {
+                        let close = WidgetText::from(TextRole::Body.rich(&t, &self.words.close)).into_galley(
+                            ui,
+                            Some(TextWrapMode::Extend),
+                            f32::INFINITY,
+                            TextRole::Body.font(&t),
+                        );
+                        let button = egui::Rect::from_min_max(
+                            pos2(right - close.size().x - 20.0, strip.top() - 2.0),
+                            pos2(right, strip.bottom() + 2.0),
+                        );
+                        if close_button(
+                            ui,
+                            &t,
+                            self.id.with("close"),
+                            button,
+                            close,
+                            &self.words.close,
+                            close_here,
+                        ) {
+                            outcome.close = true;
+                        }
+                        right = button.left() - 12.0;
+                    } else {
+                        // the keys that open the palette, after the word, 6 apart
+                        let keys = foot.keys.clone().unwrap_or_else(|| {
+                            if ctx.os() == egui::os::OperatingSystem::Mac {
+                                "⌘K".into()
+                            } else {
+                                "Ctrl K".into()
+                            }
+                        });
+                        for (word, keys) in [(self.words.palette.as_str(), keys.as_str()), (verb.as_str(), "↵")] {
+                            let pieces = key_pieces(ui, &t, keys, None, "");
+                            let wide = keys_width(&pieces);
+                            right -= wide;
+                            paint_keys(ui.painter(), &t, pieces, right, y, quiet, 1.0);
+                            let galley = small_galley(ui, &t, word, false, TextWrapMode::Extend, f32::INFINITY);
+                            right -= 6.0 + galley.size().x;
+                            ui.painter()
+                                .galley(pos2(right, y - galley.size().y / 2.0), galley, quiet);
+                            right -= 12.0;
+                        }
+                    }
+                    if let Some(name) = &foot.name {
+                        let galley = small_galley(ui, &t, name, false, TextWrapMode::Truncate, (right - left).max(1.0));
+                        ui.painter()
+                            .galley(pos2(left, y - galley.size().y / 2.0), galley, quiet);
+                    }
+                } else if touch {
+                    // no foot: Close alone at the end, 6 in
+                    let close = WidgetText::from(TextRole::Body.rich(&t, &self.words.close)).into_galley(
+                        ui,
+                        Some(TextWrapMode::Extend),
+                        f32::INFINITY,
+                        TextRole::Body.font(&t),
+                    );
+                    let (strip, _) = ui.allocate_exact_size(vec2(inner, 12.0 + 32.0), Sense::hover());
+                    let strip = strip.shrink(6.0);
+                    let button =
+                        egui::Rect::from_min_max(pos2(strip.right() - close.size().x - 20.0, strip.top()), strip.max);
+                    if close_button(
+                        ui,
+                        &t,
+                        self.id.with("close"),
+                        button,
+                        close,
+                        &self.words.close,
+                        close_here,
+                    ) {
+                        outcome.close = true;
+                    }
                 }
             });
         // a running command holds the palette until it is let go
         outcome.close = if busy {
-            outcome.stop_waiting
+            outcome.stop_waiting || (released && outcome.close)
         } else {
-            response.should_close() || outcome.run.is_some()
+            outcome.close || response.should_close() || outcome.run.is_some()
         };
+        if busy && released && outcome.close {
+            outcome.stop_waiting = true;
+        }
         outcome
     }
 }

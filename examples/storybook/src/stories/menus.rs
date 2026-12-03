@@ -1,6 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonVariant, CommandGroup, CommandPalette, DropdownMenu, Icon, MenuItem, PaletteTone, TextRole, tokens,
+    Button, ButtonVariant, CommandGroup, CommandPalette, DropdownMenu, Icon, MenuItem, PaletteFoot, PaletteTone,
+    TextRole, tokens,
 };
 
 use super::{State, section};
@@ -219,4 +220,121 @@ pub fn palette_chooser(state: &mut State, ui: &mut Ui) {
         .verb("Compare"),
     ];
     palette_of(state, ui, "story-palette-chooser", &groups);
+}
+
+/// Tidevann's mark, as sokkel-ui's stories draw it (`fixtures/TidevannMark`).
+const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
+
+/// Rows that do different things and are different things: a verb per group, a kind per row, and
+/// the foot saying the active row's verb beside Enter, as the web's `Verbs and kinds`.
+pub fn palette_verbs_and_kinds(state: &mut State, ui: &mut Ui) {
+    let groups = vec![
+        CommandGroup::new(
+            "Actions",
+            [
+                MenuItem::action("Rerun nightly-export").icon(Icon::RotateCcw),
+                MenuItem::action("Cancel import-orders").icon(Icon::CircleStop),
+            ],
+        )
+        .verb("Run"),
+        CommandGroup::new(
+            "Recent",
+            [
+                MenuItem::action("Runs").icon(Icon::Play).kind("Page"),
+                MenuItem::action("nightly-export")
+                    .icon(Icon::Workflow)
+                    .hint("failed 02:00")
+                    .kind("Job"),
+                MenuItem::action("sync-inventory")
+                    .icon(Icon::ScrollText)
+                    .code("01a1a5c6")
+                    .kind("Run"),
+                MenuItem::action("harbor").icon(Icon::FolderGit2).kind("Project"),
+            ],
+        ),
+        CommandGroup::new(
+            "Pages",
+            [
+                MenuItem::action("Jobs")
+                    .icon(Icon::ListChecks)
+                    .kind("Page")
+                    .shortcut("G J"),
+                MenuItem::action("People").icon(Icon::Users).kind("Page"),
+            ],
+        )
+        .kind("Page"),
+        CommandGroup::new(
+            "Projects",
+            [
+                MenuItem::action("juniper").icon(Icon::FolderGit2),
+                MenuItem::action("larkspur").icon(Icon::FolderGit2),
+            ],
+        )
+        .verb("Switch"),
+    ];
+    let (query, highlight) = state.palettes.entry("story-palette-verbs").or_default();
+    CommandPalette::new("story-palette-verbs", &groups, query, highlight)
+        .foot(PaletteFoot::new().mark(TIDEVANN_MARK).name("Tidevann").keys("⌘K"))
+        .show(ui.ctx());
+}
+
+/// A wider palette as a chooser: a line over the search saying what is chosen, rows whose words
+/// wrap whole, and jobs named by their codes, as the web's `Wide chooser`.
+pub fn palette_wide_chooser(state: &mut State, ui: &mut Ui) {
+    let groups = vec![
+        CommandGroup::new(
+            "Start from",
+            [
+                MenuItem::action("A schedule")
+                    .hint("Runs the job at set times, such as every night at 02:00 in the worker")
+                    .code("cron")
+                    .icon(Icon::CalendarClock),
+                MenuItem::action("A call from another service")
+                    .hint("Runs when the api is called at its own address on example.org")
+                    .code("webhook")
+                    .icon(Icon::Workflow),
+            ],
+        )
+        .verb("Start"),
+        CommandGroup::new(
+            "Copy a job",
+            [
+                MenuItem::action("nightly-export")
+                    .mono(true)
+                    .hint("harbor")
+                    .icon(Icon::Workflow),
+                MenuItem::action("import-orders")
+                    .mono(true)
+                    .hint("larkspur")
+                    .icon(Icon::Workflow),
+            ],
+        )
+        .verb("Copy"),
+    ];
+    let (query, highlight) = state.palettes.entry("story-palette-wide").or_default();
+    CommandPalette::new("story-palette-wide", &groups, query, highlight)
+        .width(512.0)
+        .description("Choose how the new job starts.")
+        .wrap(true)
+        .show(ui.ctx());
+}
+
+/// A command the app refused: the palette stays open and says why under its rows, until the
+/// query changes or another command is chosen, as the web's `Refused` once Rerun was refused.
+pub fn palette_refused(state: &mut State, ui: &mut Ui) {
+    let groups = vec![CommandGroup::new(
+        "Run 4812",
+        [
+            MenuItem::action("Rerun nightly-export").icon(Icon::RotateCcw),
+            MenuItem::action("Cancel the run").icon(Icon::CircleStop),
+            MenuItem::action("Show the log").icon(Icon::ScrollText).shortcut("L"),
+        ],
+    )];
+    let refusal = state
+        .palette_refusal
+        .get_or_insert_with(|| Some("Only an owner of harbor can rerun nightly-export; ask ada.".into()));
+    let (query, highlight) = state.palettes.entry("story-palette-refused").or_default();
+    CommandPalette::new("story-palette-refused", &groups, query, highlight)
+        .refusal(refusal)
+        .show(ui.ctx());
 }

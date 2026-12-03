@@ -210,8 +210,8 @@ pub use media_controls::{
 };
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{
-    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteOutcome, PaletteTone, PaletteWords,
-    RowArtwork, command_score, palette_shortcut, term_score,
+    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteFoot, PaletteOutcome, PaletteTone,
+    PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
 };
 pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
@@ -461,6 +461,7 @@ pub fn keys_galley(
         '⇧' => Some(crate::Icon::ArrowBigUp),
         '⌥' => Some(crate::Icon::Option),
         '⌃' => Some(crate::Icon::ChevronUp),
+        '↵' => Some(crate::Icon::CornerDownLeft),
         _ => None,
     };
     let mut run = String::new();

@@ -5,7 +5,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use sokkel_egui::{CommandGroup, CommandPalette, MenuItem, PaletteOutcome, install};
+use sokkel_egui::{CommandGroup, CommandPalette, MenuItem, PaletteFoot, PaletteOutcome, install};
 
 struct Held {
     groups: Vec<CommandGroup>,
@@ -65,4 +65,69 @@ fn a_disabled_command_is_never_run() {
     assert_eq!(harness.state().outcome.run, None);
     let row = harness.get_by_label("Run 4811");
     assert!(row.accesskit_node().is_disabled());
+}
+
+struct Chrome {
+    groups: Vec<CommandGroup>,
+    query: String,
+    highlight: usize,
+    refusal: Option<String>,
+}
+
+fn chrome(groups: Vec<CommandGroup>, refusal: Option<String>) -> Harness<'static, Chrome> {
+    let held = Chrome {
+        groups,
+        query: String::new(),
+        highlight: 0,
+        refusal,
+    };
+    let mut harness = Harness::builder().with_size([800.0, 600.0]).build_ui_state(
+        |ui, held: &mut Chrome| {
+            install(ui.ctx(), &Default::default());
+            CommandPalette::new("palette", &held.groups, &mut held.query, &mut held.highlight)
+                .refusal(&mut held.refusal)
+                .foot(PaletteFoot::new().name("Tidevann"))
+                .show(ui.ctx());
+        },
+        held,
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn groups_go_by_rank_and_one_title_is_one_group() {
+    let harness = chrome(
+        vec![
+            CommandGroup::new("Theme", [MenuItem::action("Paper")]).rank(1),
+            CommandGroup::new("Go to", [MenuItem::action("Runs").id("runs")]),
+            CommandGroup::new("Run", [MenuItem::action("Rerun")]).rank(-1),
+            CommandGroup::new(
+                "Go to",
+                [MenuItem::action("Runs again").id("runs"), MenuItem::action("Jobs")],
+            ),
+        ],
+        None,
+    );
+    let top = |label: &str| harness.get_by_label(label).rect().top();
+    assert!(top("Rerun") < top("Runs"));
+    assert!(top("Runs") < top("Jobs"));
+    assert!(top("Jobs") < top("Paper"));
+    // a command's id is listed once, the first one kept
+    assert!(harness.query_by_label("Runs again").is_none());
+}
+
+#[test]
+fn typing_clears_a_refusal() {
+    let mut harness = chrome(
+        vec![
+            CommandGroup::new("Actions", [MenuItem::action("Rerun nightly-export")]).verb("Run"),
+            CommandGroup::new("Pages", [MenuItem::action("Jobs")]),
+        ],
+        Some("Only an owner can rerun it.".into()),
+    );
+    assert!(harness.query_by_label("Only an owner can rerun it.").is_some());
+    harness.get_by_label("Search or run a command").type_text("jo");
+    harness.run_steps(3);
+    assert_eq!(harness.state().refusal, None);
 }

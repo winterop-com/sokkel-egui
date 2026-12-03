@@ -65,6 +65,8 @@ pub struct State {
     pub palette_highlight: usize,
     /// Each palette story's query and highlight.
     pub palettes: std::collections::HashMap<&'static str, (String, usize)>,
+    /// The refused story's refusal, once set: `Some(None)` once cleared.
+    pub palette_refusal: Option<Option<String>>,
     pub choice: String,
     pub starts: Option<sokkel_egui::Moment>,
     pub region: String,
@@ -147,6 +149,7 @@ impl Default for State {
             palette_query: "run".into(),
             palette_highlight: 0,
             palettes: Default::default(),
+            palette_refusal: None,
             choice: "some".into(),
             starts: Some(sokkel_egui::Moment::new(
                 sokkel_egui::Day::parse("2026-11-17").expect("a day"),
@@ -422,6 +425,21 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Command palette/Chooser",
         doc: "The palette as a chooser of runs: second lines and a hint in status inks, and a run that cannot be chosen saying why.",
         show: menus::palette_chooser,
+    },
+    Story {
+        path: "Patterns/Command palette/Verbs and kinds",
+        doc: "Rows that do and are different things: a verb per group, a kind per row, and the foot with the app's mark, the active row's verb beside Enter and the keys that open it.",
+        show: menus::palette_verbs_and_kinds,
+    },
+    Story {
+        path: "Patterns/Command palette/Wide chooser",
+        doc: "A wider palette as a chooser: a line over the search saying what is chosen, rows whose words wrap whole, and jobs named by their codes.",
+        show: menus::palette_wide_chooser,
+    },
+    Story {
+        path: "Patterns/Command palette/Refused",
+        doc: "A command the app refused: the palette stays open and says why under its rows until the query changes.",
+        show: menus::palette_refused,
     },
     Story {
         path: "Patterns/Activity list",
