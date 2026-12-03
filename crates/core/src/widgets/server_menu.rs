@@ -7,7 +7,7 @@ use egui::{
     vec2,
 };
 
-use super::menu::{RowLook, action_row, popover_frame};
+use super::menu::{action_row, popover_frame};
 use crate::{Icon, MenuItem, TextRole, Tokens, icons, tokens};
 
 /// Whether the server answers: it does, it does not, the app is asking it now, or a state of the
@@ -530,7 +530,7 @@ impl<'a> ServerMenu<'a> {
                         // the icon turns while the server is asked: drawn here, turning
                         item = item.tint(Color32::TRANSPARENT);
                     }
-                    let (row, clicked) = action_row(ui, &t, popup.with("check"), &item, false, RowLook::Menu);
+                    let (row, clicked) = action_row(ui, &t, popup.with("check"), &item, false);
                     if checking {
                         let time = ui.input(|i| i.time) as f32;
                         let center = pos2(row.rect.left() + 6.0 + 8.0, row.rect.center().y);
@@ -548,7 +548,7 @@ impl<'a> ServerMenu<'a> {
                     out.check = clicked;
                 }
                 for (index, item) in self.items.iter().enumerate() {
-                    let (_, clicked) = action_row(ui, &t, popup.with(index), item, false, RowLook::Menu);
+                    let (_, clicked) = action_row(ui, &t, popup.with(index), item, false);
                     if clicked {
                         out.item = Some(index);
                         ui.close();

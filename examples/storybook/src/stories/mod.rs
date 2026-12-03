@@ -63,6 +63,8 @@ pub struct State {
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_highlight: usize,
+    /// Each palette story's query and highlight.
+    pub palettes: std::collections::HashMap<&'static str, (String, usize)>,
     pub choice: String,
     pub starts: Option<sokkel_egui::Moment>,
     pub region: String,
@@ -144,6 +146,7 @@ impl Default for State {
             palette_open: true,
             palette_query: "run".into(),
             palette_highlight: 0,
+            palettes: Default::default(),
             choice: "some".into(),
             starts: Some(sokkel_egui::Moment::new(
                 sokkel_egui::Day::parse("2026-11-17").expect("a day"),
@@ -404,6 +407,21 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Command palette",
         doc: "The palette over the page, open with the story and narrowed by \"run\": the arrows move the highlight, Enter runs it.",
         show: menus::palette,
+    },
+    Story {
+        path: "Patterns/Command palette/Two lines",
+        doc: "Records as two-line rows: albums with a drawn cover, people with their picture, round, and a job with its icon on a tile.",
+        show: menus::palette_two_lines,
+    },
+    Story {
+        path: "Patterns/Command palette/Summaries",
+        doc: "A summary at each row's end in the code face: how long a job last ran, how many jobs a project holds; one saying something is missing in the critical ink.",
+        show: menus::palette_summaries,
+    },
+    Story {
+        path: "Patterns/Command palette/Chooser",
+        doc: "The palette as a chooser of runs: second lines and a hint in status inks, and a run that cannot be chosen saying why.",
+        show: menus::palette_chooser,
     },
     Story {
         path: "Patterns/Activity list",

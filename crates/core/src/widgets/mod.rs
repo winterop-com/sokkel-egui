@@ -210,8 +210,8 @@ pub use media_controls::{
 };
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{
-    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteOutcome, PaletteWords, command_score,
-    palette_shortcut, term_score,
+    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteOutcome, PaletteTone, PaletteWords,
+    RowArtwork, command_score, palette_shortcut, term_score,
 };
 pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};

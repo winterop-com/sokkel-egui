@@ -8,8 +8,45 @@ use egui::{
 
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
+/// The status inks a palette row's hint, second line or meta can take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteTone {
+    Critical,
+    Warning,
+    Good,
+    Info,
+}
+
+impl PaletteTone {
+    fn ink(self, t: &Tokens) -> egui::Color32 {
+        t.color(match self {
+            PaletteTone::Critical => "critical-ink",
+            PaletteTone::Warning => "warning-ink",
+            PaletteTone::Good => "good-ink",
+            PaletteTone::Info => "info-ink",
+        })
+    }
+}
+
+/// Paints a picture into a rect.
+pub type PaintArtwork = dyn Fn(&egui::Painter, egui::Rect) + Send + Sync;
+
+/// A picture painted into a palette row's tile.
+#[derive(Clone)]
+pub struct RowArtwork(pub std::sync::Arc<PaintArtwork>);
+
+impl std::fmt::Debug for RowArtwork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RowArtwork")
+    }
+}
+
 /// One entry in a menu.
 #[derive(Clone, Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a menu holds a few entries, most of them actions"
+)]
 pub enum MenuItem {
     /// An action: its label, an icon, and the shortcut that does the same, drawn at its end.
     Action {
@@ -39,6 +76,22 @@ pub enum MenuItem {
         /// Also drawn as a button on a table's row, shown while the row is pointed at, as the
         /// web's `DataAction.inline`. Needs an icon.
         inline: bool,
+        /// Why a disabled command cannot run now, said in the hint's place.
+        reason: Option<String>,
+        /// The status ink of the hint, or of a two-line row's second line, as the web's `tone`.
+        tone: Option<PaletteTone>,
+        /// The status ink of the meta, as the web's `metaTone`.
+        meta_tone: Option<PaletteTone>,
+        /// What the row is, said faint at its end (Page, Job), unless its group's kind says it.
+        kind: Option<String>,
+        /// The palette foot's word for choosing it (Open, Run, Switch), over its group's.
+        verb: Option<String>,
+        /// The keys of a sequence's second press, drawn after the shortcut's with "then" between.
+        next: Option<String>,
+        /// A picture at a palette row's start in the icon's place; the row two lines tall.
+        artwork: Option<RowArtwork>,
+        /// The artwork's tile round, as a person's picture.
+        round: bool,
     },
     /// A label over the items after it.
     Label(String),
@@ -62,7 +115,85 @@ impl MenuItem {
             keywords: Vec::new(),
             mono: false,
             inline: false,
+            reason: None,
+            tone: None,
+            meta_tone: None,
+            kind: None,
+            verb: None,
+            next: None,
+            artwork: None,
+            round: false,
         }
+    }
+
+    /// Lists the command dimmed and never runs it, saying why in the hint's place, as the web's
+    /// `disabled` given words.
+    pub fn disabled_because(mut self, why: impl Into<String>) -> Self {
+        if let MenuItem::Action { disabled, reason, .. } = &mut self {
+            *disabled = true;
+            *reason = Some(why.into());
+        }
+        self
+    }
+
+    /// Sets the hint, or a two-line row's second line, in a status ink.
+    pub fn tone(mut self, ink: PaletteTone) -> Self {
+        if let MenuItem::Action { tone, .. } = &mut self {
+            *tone = Some(ink);
+        }
+        self
+    }
+
+    /// Sets the meta in a status ink: a summary saying something is missing, critical.
+    pub fn meta_tone(mut self, ink: PaletteTone) -> Self {
+        if let MenuItem::Action { meta_tone, .. } = &mut self {
+            *meta_tone = Some(ink);
+        }
+        self
+    }
+
+    /// What the row is, said at its end (Page, Form, Receipt), so a group of mixed things tells
+    /// them apart; left out where its group's kind already says it.
+    pub fn kind(mut self, word: impl Into<String>) -> Self {
+        if let MenuItem::Action { kind, .. } = &mut self {
+            *kind = Some(word.into());
+        }
+        self
+    }
+
+    /// The palette foot's word for what choosing this row does, said beside Enter while it is the
+    /// active row; its group's verb, then the palette's `open` word, when not given.
+    pub fn verb(mut self, word: impl Into<String>) -> Self {
+        if let MenuItem::Action { verb, .. } = &mut self {
+            *verb = Some(word.into());
+        }
+        self
+    }
+
+    /// The keys of a sequence's second press, drawn after the shortcut's with the word `then`
+    /// between: G then D.
+    pub fn next(mut self, keys: impl Into<String>) -> Self {
+        if let MenuItem::Action { next, .. } = &mut self {
+            *next = Some(keys.into());
+        }
+        self
+    }
+
+    /// A picture at the palette row's start in the icon's place, painted into its 32 square tile,
+    /// such as a drawn cover or a person's picture; the row two lines tall.
+    pub fn artwork(mut self, paint: impl Fn(&egui::Painter, egui::Rect) + Send + Sync + 'static) -> Self {
+        if let MenuItem::Action { artwork, .. } = &mut self {
+            *artwork = Some(RowArtwork(std::sync::Arc::new(paint)));
+        }
+        self
+    }
+
+    /// The artwork's tile round, as a person's picture.
+    pub fn round(mut self, on: bool) -> Self {
+        if let MenuItem::Action { round, .. } = &mut self {
+            *round = on;
+        }
+        self
     }
 
     /// The label in the code face, for a command named by a code rather than words, as the web's
@@ -185,23 +316,53 @@ pub(crate) fn popover_frame(t: &Tokens) -> Frame {
     super::popup_frame(t).inner_margin(Margin::same(4))
 }
 
-/// Draw one action row; true when it was pressed.
-/// How a row of actions is drawn: a dropdown menu's (a control tall, 6 in) or the palette's (34
-/// tall, 8 in); both a finger tall on a phone, and lit in the accent, as every list of choices is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RowLook {
-    Menu,
-    Palette,
+/// Lays out a quiet piece of a row in the help size, in the code face or not.
+fn small_galley(
+    ui: &Ui,
+    t: &Tokens,
+    text: &str,
+    code_face: bool,
+    wrap: TextWrapMode,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let rich = if code_face {
+        egui::RichText::new(text).font(crate::mono_font(
+            ui.ctx(),
+            crate::mono_size(t, TextRole::Help.font(t).size),
+            400.0,
+        ))
+    } else {
+        TextRole::Help.rich(t, text)
+    };
+    WidgetText::from(rich).into_galley(ui, Some(wrap), width, TextRole::Help.font(t))
 }
 
-pub(crate) fn action_row(
-    ui: &mut Ui,
-    t: &Tokens,
-    id: Id,
-    item: &MenuItem,
-    highlighted: bool,
-    look: RowLook,
-) -> (Response, bool) {
+/// A label's first baseline, from its galley's top.
+fn baseline_of(galley: &egui::Galley) -> f32 {
+    galley
+        .rows
+        .first()
+        .and_then(|row| row.row.glyphs.first().map(|g| row.pos.y + g.pos.y))
+        .unwrap_or(galley.size().y)
+}
+
+/// A row's label in the body size, or in the code face with `mono`.
+fn label_galley(ui: &Ui, t: &Tokens, label: &str, mono: bool, room: f32) -> std::sync::Arc<egui::Galley> {
+    let words = if mono {
+        egui::RichText::new(label).font(crate::mono_font(
+            ui.ctx(),
+            crate::mono_size(t, TextRole::Body.font(t).size),
+            400.0,
+        ))
+    } else {
+        TextRole::Body.rich(t, label)
+    };
+    WidgetText::from(words).into_galley(ui, Some(TextWrapMode::Truncate), room.max(1.0), TextRole::Body.font(t))
+}
+
+/// Draw one dropdown menu row (a control tall, 6 in, a finger tall on a phone, lit in the accent
+/// as every list of choices is); true when it was pressed.
+pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highlighted: bool) -> (Response, bool) {
     let MenuItem::Action {
         label,
         icon,
@@ -210,28 +371,15 @@ pub(crate) fn action_row(
         disabled,
         tint,
         hint,
-        code,
-        meta,
-        detail,
+        reason,
         mono,
         ..
     } = item
     else {
         unreachable!()
     };
-    let (height, pad) = match look {
-        RowLook::Menu => (super::choice_row_height(ui.ctx(), t), 6.0),
-        RowLook::Palette if super::is_phone(ui.ctx()) => (t.length("spacing-finger"), 8.0),
-        RowLook::Palette => (palette_row(t), 8.0),
-    };
-    // a palette row with a detail is two lines tall: the detail's line more
-    let detail = detail.as_ref().filter(|_| look == RowLook::Palette);
-    let height = height
-        + if detail.is_some() {
-            TextRole::Help.line_height(t)
-        } else {
-            0.0
-        };
+    let height = super::choice_row_height(ui.ctx(), t);
+    let pad = 6.0;
     let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let sense = if *disabled { Sense::hover() } else { Sense::click() };
     let hit = ui.interact(row, id, sense).union(hit);
@@ -241,8 +389,7 @@ pub(crate) fn action_row(
     if lit {
         painter.rect_filled(
             row,
-            // a menu's rows round as radius-md; the palette's, in a dialog, as radius-lg
-            t.radius(if look == RowLook::Menu { "md" } else { "lg" }),
+            t.radius("md"),
             if *destructive {
                 t.color_at("destructive", 0.1)
             } else {
@@ -281,105 +428,33 @@ pub(crate) fn action_row(
         // the icon, then 8 to the label
         x += 16.0 + 8.0;
     }
-    let quiet = if accent_ink {
-        t.color("accent-foreground")
-    } else {
-        t.color("muted-foreground")
-    };
-    let small = |text: &str, code_face: bool, wrap: TextWrapMode, width: f32| {
-        let rich = if code_face {
-            egui::RichText::new(text).font(crate::mono_font(
-                ui.ctx(),
-                crate::mono_size(t, TextRole::Help.font(t).size),
-                400.0,
-            ))
+    let quiet = super::dim(
+        if accent_ink {
+            t.color("accent-foreground")
         } else {
-            TextRole::Help.rich(t, text)
-        };
-        WidgetText::from(rich).into_galley(ui, Some(wrap), width, TextRole::Help.font(t))
-    };
-    // a one-line palette row says its hint and its code after the label, as the web's; a menu, or
-    // a two-line row, says its quiet fact at its end: the meta, the hint or the code
-    let inline = look == RowLook::Palette && detail.is_none();
+            t.color("muted-foreground")
+        },
+        !*disabled,
+    );
+    // a menu says its quiet words (why it cannot run, or its hint) at its end, where no keys are
     let keys = shortcut
         .as_ref()
         .map(|keys| super::keys_galley(ui, t, TextRole::Help, keys, 1.0));
-    let end_fact: Option<(&str, bool)> = match (look, inline) {
-        (RowLook::Palette, true) => meta.as_deref().map(|m| (m, true)),
-        (RowLook::Palette, false) => meta
+    let end = match keys {
+        None => reason
             .as_deref()
-            .map(|m| (m, true))
-            .or(hint.as_deref().map(|h| (h, false)))
-            .or(code.as_deref().map(|c| (c, true))),
-        (RowLook::Menu, _) if keys.is_none() => hint.as_deref().map(|h| (h, false)),
-        _ => None,
+            .or(hint.as_deref())
+            .map(|h| small_galley(ui, t, h, false, TextWrapMode::Extend, f32::INFINITY)),
+        Some(_) => None,
     };
-    let end = end_fact.map(|(text, code_face)| small(text, code_face, TextWrapMode::Extend, f32::INFINITY));
     let room = row.right()
         - 8.0
         - x
         - keys.as_ref().map_or(0.0, |k| k.size().x + 16.0)
         - end.as_ref().map_or(0.0, |e| e.size().x + 12.0);
-    let words = if *mono {
-        egui::RichText::new(label.as_str()).font(crate::mono_font(
-            ui.ctx(),
-            crate::mono_size(t, TextRole::Body.font(t).size),
-            400.0,
-        ))
-    } else {
-        TextRole::Body.rich(t, label)
-    };
-    let galley = WidgetText::from(words).into_galley(ui, Some(TextWrapMode::Truncate), room, TextRole::Body.font(t));
-    let baseline_of = |galley: &egui::Galley| {
-        galley
-            .rows
-            .first()
-            .and_then(|row| row.row.glyphs.first().map(|g| row.pos.y + g.pos.y))
-            .unwrap_or(galley.size().y)
-    };
-    match detail {
-        None => {
-            let label_at = pos2(x, row.center().y - galley.size().y / 2.0);
-            let baseline = label_at.y + baseline_of(&galley);
-            let mut after = x + galley.size().x;
-            let rest = room - galley.size().x;
-            if inline {
-                // on one line the hint gives way first, then the code, and the label last
-                let code_full = code
-                    .as_deref()
-                    .map(|c| small(c, true, TextWrapMode::Extend, f32::INFINITY).size().x);
-                let code_room = code_full.map(|w| w.min((rest - 8.0).max(0.0)));
-                let hint_room = rest - code_room.map_or(0.0, |w| w + 8.0) - 8.0;
-                for (text, code_face, width) in [
-                    (hint.as_deref(), false, hint_room),
-                    (code.as_deref(), true, code_room.unwrap_or(0.0)),
-                ] {
-                    let Some(text) = text else { continue };
-                    if width < 12.0 {
-                        continue;
-                    }
-                    let quiet_words = small(text, code_face, TextWrapMode::Truncate, width);
-                    let top = baseline - baseline_of(&quiet_words);
-                    let width = quiet_words.size().x;
-                    ui.painter().galley(pos2(after + 8.0, top), quiet_words, quiet);
-                    after += 8.0 + width;
-                }
-            }
-            ui.painter().galley(label_at, galley, ink);
-        }
-        Some(detail) => {
-            let under = WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                room,
-                TextRole::Help.font(t),
-            );
-            let top = row.center().y - (galley.size().y + under.size().y) / 2.0;
-            let label_height = galley.size().y;
-            ui.painter().galley(pos2(x, top), galley, ink);
-            ui.painter().galley(pos2(x, top + label_height), under, quiet);
-        }
-    }
+    let galley = label_galley(ui, t, label, *mono, room);
+    ui.painter()
+        .galley(pos2(x, row.center().y - galley.size().y / 2.0), galley, ink);
     let mut right = row.right() - 8.0;
     if let Some(keys) = keys {
         right -= keys.size().x;
@@ -392,6 +467,417 @@ pub(crate) fn action_row(
         ui.painter().galley(at, end, quiet);
     }
     let pressed = hit.clicked();
+    (hit, pressed)
+}
+
+/// One piece of a palette row's keys: a key cap, or the word between a sequence's presses.
+enum KeyPiece {
+    Cap(std::sync::Arc<egui::Galley>),
+    Word(std::sync::Arc<egui::Galley>),
+}
+
+/// The caps of one press: whitespace parts each a cap, a modifier's symbol a cap of its own
+/// (`⌘K` is ⌘ and K), as the web's `keyLabels` writes them.
+fn press_caps(keys: &str) -> Vec<String> {
+    let mut caps = Vec::new();
+    for part in keys.split_whitespace() {
+        let mut rest = String::new();
+        for c in part.chars() {
+            if matches!(c, '⌘' | '⇧' | '⌥' | '⌃') && rest.is_empty() {
+                caps.push(c.to_string());
+            } else {
+                rest.push(c);
+            }
+        }
+        if !rest.is_empty() {
+            caps.push(rest);
+        }
+    }
+    caps
+}
+
+/// The keys that run a command as key caps (on `muted`, 20 tall, at least 20 wide, 4 in, 4 apart),
+/// a sequence's two presses with `then` between, 6 from it.
+fn key_pieces(ui: &Ui, t: &Tokens, keys: &str, next: Option<&str>, then: &str) -> Vec<KeyPiece> {
+    let cap = |key: &str| KeyPiece::Cap(super::keys_galley(ui, t, TextRole::Badge, key, 0.0));
+    let mut pieces: Vec<KeyPiece> = press_caps(keys).iter().map(|k| cap(k)).collect();
+    if let Some(next) = next {
+        pieces.push(KeyPiece::Word(small_galley(
+            ui,
+            t,
+            then,
+            false,
+            TextWrapMode::Extend,
+            f32::INFINITY,
+        )));
+        pieces.extend(press_caps(next).iter().map(|k| cap(k)));
+    }
+    pieces
+}
+
+fn cap_width(galley: &egui::Galley) -> f32 {
+    (galley.size().x + 8.0).max(20.0)
+}
+
+fn keys_width(pieces: &[KeyPiece]) -> f32 {
+    let mut width = 0.0;
+    for (index, piece) in pieces.iter().enumerate() {
+        if index > 0 {
+            let word = matches!(piece, KeyPiece::Word(_)) || matches!(pieces[index - 1], KeyPiece::Word(_));
+            width += if word { 6.0 } else { 4.0 };
+        }
+        width += match piece {
+            KeyPiece::Cap(g) => cap_width(g),
+            KeyPiece::Word(g) => g.size().x,
+        };
+    }
+    width
+}
+
+/// Paints the keys from `left`, centered on `y`; the words between presses in `word_ink`.
+fn paint_keys(
+    painter: &egui::Painter,
+    t: &Tokens,
+    pieces: Vec<KeyPiece>,
+    left: f32,
+    y: f32,
+    word_ink: egui::Color32,
+    opacity: f32,
+) {
+    let mut x = left;
+    let mut word_before = false;
+    for (index, piece) in pieces.into_iter().enumerate() {
+        let word = matches!(piece, KeyPiece::Word(_));
+        if index > 0 {
+            x += if word || word_before { 6.0 } else { 4.0 };
+        }
+        word_before = word;
+        match piece {
+            KeyPiece::Cap(galley) => {
+                let width = cap_width(&galley);
+                let cap = egui::Rect::from_min_size(pos2(x, y - 10.0), vec2(width, 20.0));
+                painter.rect_filled(cap, t.radius("sm"), t.color("muted").gamma_multiply(opacity));
+                painter.galley(
+                    pos2(
+                        cap.center().x - galley.size().x / 2.0,
+                        cap.center().y - galley.size().y / 2.0,
+                    ),
+                    galley,
+                    t.color("muted-foreground").gamma_multiply(opacity),
+                );
+                x += width;
+            }
+            KeyPiece::Word(galley) => {
+                let width = galley.size().x;
+                painter.galley(pos2(x, y - galley.size().y / 2.0), galley, word_ink);
+                x += width;
+            }
+        }
+    }
+}
+
+/// A palette row's height: its inset over and under its label's line (`py-1.5` on `text-sm`).
+fn palette_row(t: &crate::Tokens) -> f32 {
+    2.0 * t.length("palette-row-inset-y") + TextRole::Body.line_height(t)
+}
+
+/// Whether a command is drawn as a two-line row: with a second line or a picture.
+fn two_lines(item: &MenuItem) -> bool {
+    matches!(item, MenuItem::Action { detail, artwork, .. } if detail.is_some() || artwork.is_some())
+}
+
+/// A palette row's height: one line, a finger tall on a phone, or a two-line row's.
+fn palette_row_height(ctx: &Context, t: &Tokens, item: &MenuItem) -> f32 {
+    let one = if super::is_phone(ctx) {
+        t.length("spacing-finger")
+    } else {
+        palette_row(t)
+    };
+    let MenuItem::Action { detail, .. } = item else {
+        return one;
+    };
+    if !two_lines(item) {
+        return one;
+    }
+    // the tile's 32, or the title over its second line, between the row's insets
+    let lines = TextRole::Body.line_height(t)
+        + if detail.is_some() {
+            TextRole::Help.line_height(t)
+        } else {
+            0.0
+        };
+    one.max(2.0 * t.length("palette-row-inset-y") + lines.max(32.0))
+}
+
+/// Draw one command palette row, as the web's palette draws a command: its icon, label, hint and
+/// code, and at its end a summary, its kind and its keys; a two-line row as a search result is
+/// drawn. `then` is the word between a sequence's presses and `group_kind` the kind its group
+/// already says. True when it was pressed.
+pub(crate) fn palette_action_row(
+    ui: &mut Ui,
+    t: &Tokens,
+    id: Id,
+    item: &MenuItem,
+    highlighted: bool,
+    then: &str,
+    group_kind: Option<&str>,
+) -> (Response, bool) {
+    let MenuItem::Action {
+        label,
+        icon,
+        shortcut,
+        destructive,
+        disabled,
+        tint,
+        hint,
+        code,
+        meta,
+        detail,
+        mono,
+        reason,
+        tone,
+        meta_tone,
+        kind,
+        next,
+        artwork,
+        round,
+        ..
+    } = item
+    else {
+        unreachable!()
+    };
+    let height = palette_row_height(ui.ctx(), t, item);
+    let pad = t.length("palette-row-inset-x");
+    let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let sense = if *disabled { Sense::hover() } else { Sense::click() };
+    let hit = ui.interact(row, id, sense).union(hit);
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label));
+    // a disabled row at half strength, every piece of it
+    let opacity = if *disabled { super::DISABLED } else { 1.0 };
+    let fade = |color: egui::Color32| color.gamma_multiply(opacity);
+    let lit = !*disabled && (highlighted || hit.hovered() || hit.has_focus());
+    if lit {
+        ui.painter().rect_filled(
+            row,
+            t.radius("lg"),
+            if *destructive {
+                t.color_at("destructive", 0.1)
+            } else {
+                super::ground(t, "dropdown-menu.base.highlighted.item", "accent")
+            },
+        );
+    }
+    // the active row's icon, label and quiet words take the accent's ink, unless a tone sets them
+    let accent_ink = lit && !*destructive;
+    let ink = fade(if *destructive {
+        t.color("destructive")
+    } else if accent_ink {
+        t.color("accent-foreground")
+    } else {
+        t.color("popover-foreground")
+    });
+    let quiet = fade(if accent_ink {
+        t.color("accent-foreground")
+    } else {
+        t.color("muted-foreground")
+    });
+    let toned = |ink: &Option<PaletteTone>| ink.map_or(quiet, |tone| fade(tone.ink(t)));
+    let two = two_lines(item);
+    let mut x = row.left() + pad;
+    if two {
+        // a tile at the start: the artwork, or the icon on `muted`, 10 to the words
+        let tile = egui::Rect::from_min_size(pos2(x, row.center().y - 16.0), vec2(32.0, 32.0));
+        let corner = if *round {
+            egui::CornerRadius::same(16)
+        } else {
+            t.radius("md")
+        };
+        if artwork.is_some() || icon.is_some() {
+            ui.painter().rect_filled(tile, corner, fade(t.color("muted")));
+        }
+        if let Some(RowArtwork(paint)) = artwork {
+            paint(&ui.painter().with_clip_rect(tile.intersect(ui.clip_rect())), tile);
+            {
+                // the painter clips to rectangles only, so the tile's corners are rounded by
+                // filling each outside its arc in the row's own ground: a fan from the corner
+                let radius = if *round { 16.0 } else { f32::from(t.radius("md").nw) };
+                let mut grounds = vec![t.color("popover")];
+                if lit {
+                    grounds.push(super::ground(t, "dropdown-menu.base.highlighted.item", "accent"));
+                }
+                let inner = tile.shrink(radius);
+                for ground in grounds {
+                    let mut mesh = egui::Mesh::default();
+                    for (corner, center, start) in [
+                        (tile.right_bottom(), inner.right_bottom(), 0.0_f32),
+                        (tile.left_bottom(), inner.left_bottom(), 90.0),
+                        (tile.left_top(), inner.left_top(), 180.0),
+                        (tile.right_top(), inner.right_top(), 270.0),
+                    ] {
+                        let base = mesh.vertices.len() as u32;
+                        mesh.colored_vertex(corner, ground);
+                        for step in 0..=8 {
+                            let angle = (start + step as f32 * 90.0 / 8.0).to_radians();
+                            mesh.colored_vertex(center + radius * vec2(angle.cos(), angle.sin()), ground);
+                        }
+                        for step in 0..8 {
+                            mesh.add_triangle(base, base + 1 + step, base + 2 + step);
+                        }
+                    }
+                    ui.painter().add(mesh);
+                }
+            }
+        } else if let Some(glyph) = icon {
+            icons::paint(
+                ui.painter(),
+                tile.center(),
+                *glyph,
+                16.0,
+                fade(t.color("muted-foreground")),
+            );
+        }
+        if artwork.is_some() || icon.is_some() {
+            x += 32.0 + 10.0;
+        }
+    } else if let Some(glyph) = icon {
+        icons::paint(
+            ui.painter(),
+            pos2(x + 8.0, row.center().y),
+            *glyph,
+            16.0,
+            fade(if *destructive || accent_ink {
+                if *destructive {
+                    t.color("destructive")
+                } else {
+                    t.color("accent-foreground")
+                }
+            } else {
+                tint.unwrap_or(t.color("muted-foreground"))
+            }),
+        );
+        x += 16.0 + 8.0;
+    }
+    // at the end, right to left: the keys, the kind 8 before them, then the summary 8 before those
+    let mut right = row.right() - pad;
+    let pieces = shortcut
+        .as_deref()
+        .map(|keys| key_pieces(ui, t, keys, next.as_deref(), then));
+    let kind = kind.as_deref().filter(|kind| Some(*kind) != group_kind);
+    let shown_kind = kind.map(|kind| small_galley(ui, t, kind, false, TextWrapMode::Extend, f32::INFINITY));
+    let mut end_pieces = 0.0;
+    if let Some(pieces) = &pieces {
+        end_pieces += keys_width(pieces);
+    }
+    if let Some(kind) = &shown_kind {
+        end_pieces += kind.size().x + if pieces.is_some() { 8.0 } else { 0.0 };
+    }
+    if let Some(pieces) = pieces {
+        let width = keys_width(&pieces);
+        paint_keys(ui.painter(), t, pieces, right - width, row.center().y, quiet, opacity);
+        right -= width + 8.0;
+    }
+    if let Some(kind) = shown_kind {
+        let faint = fade(if accent_ink {
+            t.color("accent-foreground")
+        } else {
+            t.color("faint")
+        });
+        let width = kind.size().x;
+        ui.painter()
+            .galley(pos2(right - width, row.center().y - kind.size().y / 2.0), kind, faint);
+        right -= width + 8.0;
+    }
+    if end_pieces == 0.0 {
+        right = row.right() - pad;
+    }
+    // the hint's place says why a disabled command cannot run
+    let hint = reason.as_deref().or(hint.as_deref());
+    if two {
+        // the quiet fact at the end: why it cannot run, the meta, the hint or the code, in words
+        let (fact, fact_ink) = match (reason.as_deref(), meta.as_deref()) {
+            (Some(why), _) => (Some(why), quiet),
+            (None, Some(meta)) => (Some(meta), toned(meta_tone)),
+            (None, None) => (hint.or(code.as_deref()), quiet),
+        };
+        if let Some(fact) = fact {
+            let galley = small_galley(ui, t, fact, false, TextWrapMode::Extend, f32::INFINITY);
+            let width = galley.size().x;
+            ui.painter().galley(
+                pos2(right - width, row.center().y - galley.size().y / 2.0),
+                galley,
+                fact_ink,
+            );
+            right -= width + 10.0;
+        }
+        let room = right - x;
+        let title = label_galley(ui, t, label, *mono, room);
+        let under = detail.as_deref().map(|detail| {
+            WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                room.max(1.0),
+                TextRole::Help.font(t),
+            )
+        });
+        let lines = TextRole::Body.line_height(t) + under.as_ref().map_or(0.0, |_| TextRole::Help.line_height(t));
+        let top = row.center().y - lines / 2.0;
+        let title_top = top + (TextRole::Body.line_height(t) - title.size().y) / 2.0;
+        ui.painter().galley(pos2(x, title_top), title, ink);
+        if let Some(under) = under {
+            let under_top =
+                top + TextRole::Body.line_height(t) + (TextRole::Help.line_height(t) - under.size().y) / 2.0;
+            ui.painter().galley(pos2(x, under_top), under, toned(tone));
+        }
+    } else {
+        // the summary stands 12 after the label, at the row's end before the kind and keys
+        let summary = meta
+            .as_deref()
+            .map(|meta| small_galley(ui, t, meta, true, TextWrapMode::Extend, f32::INFINITY));
+        if let Some(summary) = &summary {
+            let width = summary.size().x;
+            right -= width;
+            let at = pos2(right, row.center().y - summary.size().y / 2.0);
+            ui.painter().galley(at, summary.clone(), toned(meta_tone));
+            right -= 12.0;
+        } else if end_pieces > 0.0 {
+            // the label's room ends 8 before the kind and keys, as the row's gap
+        }
+        let room = right - x;
+        let galley = label_galley(ui, t, label, *mono, room);
+        let label_at = pos2(x, row.center().y - galley.size().y / 2.0);
+        let baseline = label_at.y + baseline_of(&galley);
+        let mut after = x + galley.size().x;
+        let rest = room - galley.size().x;
+        // on one line the hint gives way first, then the code, and the label last
+        let code_full = code.as_deref().map(|c| {
+            small_galley(ui, t, c, true, TextWrapMode::Extend, f32::INFINITY)
+                .size()
+                .x
+        });
+        let code_room = code_full.map(|w| w.min((rest - 8.0).max(0.0)));
+        let hint_room = rest - code_room.map_or(0.0, |w| w + 8.0) - 8.0;
+        for (text, code_face, width, color) in [
+            (
+                hint,
+                false,
+                hint_room,
+                if reason.is_some() { quiet } else { toned(tone) },
+            ),
+            (code.as_deref(), true, code_room.unwrap_or(0.0), quiet),
+        ] {
+            let Some(text) = text else { continue };
+            if width < 12.0 {
+                continue;
+            }
+            let words = small_galley(ui, t, text, code_face, TextWrapMode::Truncate, width);
+            let top = baseline - baseline_of(&words);
+            let width = words.size().x;
+            ui.painter().galley(pos2(after + 8.0, top), words, color);
+            after += 8.0 + width;
+        }
+        ui.painter().galley(label_at, galley, ink);
+    }
+    let pressed = hit.clicked() && !*disabled;
     (hit, pressed)
 }
 
@@ -518,7 +1004,7 @@ impl<'a> DropdownMenu<'a> {
                             ui.add_space(4.0);
                         }
                         action => {
-                            let (_, clicked) = action_row(ui, &t, popup_id.with(index), action, false, RowLook::Menu);
+                            let (_, clicked) = action_row(ui, &t, popup_id.with(index), action, false);
                             if clicked {
                                 pressed = Some(index);
                                 ui.close();
@@ -536,6 +1022,10 @@ impl<'a> DropdownMenu<'a> {
 pub struct CommandGroup {
     pub title: String,
     pub items: Vec<MenuItem>,
+    /// What every row of the group is (Page), so no row need say it.
+    pub kind: Option<String>,
+    /// The foot's word for choosing a row of the group (Run, Switch), unless the row names one.
+    pub verb: Option<String>,
 }
 
 impl CommandGroup {
@@ -543,7 +1033,21 @@ impl CommandGroup {
         Self {
             title: title.into(),
             items: items.into_iter().collect(),
+            kind: None,
+            verb: None,
         }
+    }
+
+    /// What every row of the group is, so a row of that kind does not say it again.
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
+    /// The foot's word for choosing a row of the group, unless the row names its own.
+    pub fn verb(mut self, verb: impl Into<String>) -> Self {
+        self.verb = Some(verb.into());
+        self
     }
 }
 
@@ -570,6 +1074,8 @@ pub struct PaletteWords {
     pub stop_waiting: String,
     /// Said where nothing is listed while the app's own search is out.
     pub searching: String,
+    /// Between a sequence's two presses: G then D.
+    pub sequence: String,
 }
 
 impl Default for PaletteWords {
@@ -580,6 +1086,7 @@ impl Default for PaletteWords {
             running: "Running".into(),
             stop_waiting: "Stop waiting".into(),
             searching: "Searching".into(),
+            sequence: "then".into(),
         }
     }
 }
@@ -641,11 +1148,6 @@ pub struct CommandPalette<'a> {
     searching: bool,
     width: f32,
     filter: PaletteFilter<'a>,
-}
-
-/// A palette row's height: 6 over and under its label's line (`py-1.5` on `text-sm`).
-fn palette_row(t: &crate::Tokens) -> f32 {
-    12.0 + TextRole::Body.line_height(t)
 }
 
 /// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
@@ -858,24 +1360,35 @@ impl<'a> CommandPalette<'a> {
                 i.consume_key(Modifiers::NONE, Key::Enter),
             )
         });
-        if shown.is_empty() {
+        // the rows that can be chosen: a disabled command is passed over
+        let open: Vec<usize> = shown
+            .iter()
+            .enumerate()
+            .filter(|(_, (g, i))| !matches!(self.groups[*g].items[*i], MenuItem::Action { disabled: true, .. }))
+            .map(|(position, _)| position)
+            .collect();
+        if open.is_empty() {
             *self.highlight = 0;
         } else {
-            // the arrows stop at the first and the last row; Home and End reach them
-            let last = shown.len() - 1;
+            // the arrows stop at the first and the last row that can be chosen; Home and End reach
+            // them; a highlight on a disabled row moves on to the next that can be chosen
+            let at = *self.highlight;
+            let first = open[0];
+            let last = open[open.len() - 1];
+            let mut chosen = open.iter().copied().find(|p| *p >= at).unwrap_or(last);
             if down {
-                *self.highlight = (*self.highlight + 1).min(last);
+                chosen = open.iter().copied().find(|p| *p > at).unwrap_or(last);
             }
             if up {
-                *self.highlight = self.highlight.saturating_sub(1);
+                chosen = open.iter().rev().copied().find(|p| *p < at).unwrap_or(first);
             }
             if home {
-                *self.highlight = 0;
+                chosen = first;
             }
             if end {
-                *self.highlight = last;
+                chosen = last;
             }
-            *self.highlight = (*self.highlight).min(last);
+            *self.highlight = chosen;
         }
         let mut outcome = PaletteOutcome::default();
         let escape = ctx.input(|i| i.key_pressed(Key::Escape));
@@ -894,6 +1407,7 @@ impl<'a> CommandPalette<'a> {
         let choosing = !busy && !(self.searching && waiting);
         if choosing
             && enter
+            && open.contains(&*self.highlight)
             && let Some(choice) = shown.get(*self.highlight)
         {
             outcome.run = Some(*choice);
@@ -960,7 +1474,15 @@ impl<'a> CommandPalette<'a> {
                         .horizontal(|ui| {
                             ui.add_space(4.0);
                             ui.allocate_ui(vec2(inner - 8.0, palette_row(&t)), |ui| {
-                                action_row(ui, &t, self.id.with("stop-waiting"), &stop, false, RowLook::Palette)
+                                palette_action_row(
+                                    ui,
+                                    &t,
+                                    self.id.with("stop-waiting"),
+                                    &stop,
+                                    false,
+                                    &self.words.sequence,
+                                    None,
+                                )
                             })
                             .inner
                         })
@@ -1035,14 +1557,15 @@ impl<'a> CommandPalette<'a> {
                             let (hit, clicked) = ui
                                 .horizontal(|ui| {
                                     ui.add_space(4.0);
-                                    ui.allocate_ui(vec2(inner - 8.0, palette_row(&t)), |ui| {
-                                        action_row(
+                                    ui.allocate_ui(vec2(inner - 8.0, palette_row_height(ui.ctx(), &t, item)), |ui| {
+                                        palette_action_row(
                                             ui,
                                             &t,
                                             self.id.with((g, i)),
                                             item,
                                             position == *self.highlight,
-                                            RowLook::Palette,
+                                            &self.words.sequence,
+                                            self.groups[*g].kind.as_deref(),
                                         )
                                     })
                                     .inner
@@ -1094,7 +1617,11 @@ impl<'a> CommandPalette<'a> {
                                 ui.interact(hit.rect, self.id.with("running"), Sense::hover())
                                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
                             }
-                            if choosing && hit.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                            if choosing
+                                && open.contains(&position)
+                                && hit.hovered()
+                                && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO)
+                            {
                                 *self.highlight = position;
                             }
                             if choosing && clicked {
