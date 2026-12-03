@@ -487,8 +487,11 @@ impl Rail<'_> {
                         .galley(pos2(head.left() + 10.0, head.top() + 4.0), label, t.color("faint"));
                     for child in &parent.entries {
                         let (bounds, hit) = ui.allocate_exact_size(vec2(widest, row), Sense::click());
-                        let active = *self.active == child.id;
-                        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &child.label));
+                        let pressed = child.pressed == Some(true);
+                        let active = child.pressed.is_none() && *self.active == child.id;
+                        hit.widget_info(|| {
+                            egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &child.label)
+                        });
                         let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
                         let corners = CornerRadius {
                             nw: sm,
@@ -515,21 +518,30 @@ impl Rail<'_> {
                         super::focus_ring(painter, t, bounds, t.radius("md"), &hit);
                         let ink = if active {
                             t.color("sidebar-accent-foreground")
-                        } else if hit.hovered() {
+                        } else if hit.hovered() || pressed {
                             t.color("foreground")
                         } else {
                             t.color("muted-foreground")
                         };
+                        let mark_ink = if pressed { t.color("sidebar-primary") } else { ink };
                         let line = bounds.center().y;
                         match &child.dot {
                             Some(token) => {
                                 painter.circle_filled(pos2(bounds.left() + 12.0 + 8.0, line), 5.0, t.color(token));
                             }
-                            None => {
-                                icons::paint(painter, pos2(bounds.left() + 12.0 + 8.0, line), child.icon, 16.0, ink)
-                            }
+                            None => icons::paint(
+                                painter,
+                                pos2(bounds.left() + 12.0 + 8.0, line),
+                                child.icon,
+                                16.0,
+                                mark_ink,
+                            ),
                         }
-                        let role = if active { TextRole::Action } else { TextRole::Body };
+                        let role = if active || pressed {
+                            TextRole::Action
+                        } else {
+                            TextRole::Body
+                        };
                         let words = galley(ui, role, &child.label, widest - 52.0);
                         ui.painter()
                             .galley(pos2(bounds.left() + 40.0, line - words.size().y / 2.0), words, ink);
@@ -633,7 +645,9 @@ impl Rail<'_> {
             }
             for entry in &group.entries {
                 let holds = entry.entries.iter().any(|child| child.id == *self.active);
-                let active = entry.pressed.unwrap_or(*self.active == entry.id || holds);
+                // a press that is on wears the accent on its icon alone, never the place's wash
+                let pressed = entry.pressed == Some(true);
+                let active = entry.pressed.is_none() && (*self.active == entry.id || holds);
                 let parent = !entry.entries.is_empty();
                 let bounds = Rect::from_min_size(
                     pos2(column.left(), y),
@@ -641,7 +655,9 @@ impl Rail<'_> {
                 );
                 let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
                 super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
-                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &entry.label));
+                hit.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                });
                 super::focus_ring(&painter, t, bounds, t.radius("md"), &hit);
                 let open = parent && flyout.as_deref() == Some(entry.id.as_str());
                 if open {
@@ -655,6 +671,8 @@ impl Rail<'_> {
                 }
                 let ink = if active {
                     t.color("sidebar-accent-foreground")
+                } else if pressed {
+                    t.color("sidebar-primary")
                 } else if hit.hovered() {
                     t.color("foreground")
                 } else {
@@ -677,14 +695,21 @@ impl Rail<'_> {
                 let rich = egui::RichText::new(&entry.label)
                     .size(small.size)
                     .line_height(Some(small.line_height))
-                    .variation("wght", if active { t.weight(crate::Weight::Medium) } else { 400.0 });
+                    .variation(
+                        "wght",
+                        if active || pressed {
+                            t.weight(crate::Weight::Medium)
+                        } else {
+                            400.0
+                        },
+                    );
                 let label = WidgetText::from(rich).into_galley(
                     ui,
                     Some(TextWrapMode::Truncate),
                     bounds.width() - 4.0,
                     TextRole::Badge.font(t),
                 );
-                let label_ink = if active || hit.hovered() {
+                let label_ink = if active || pressed || hit.hovered() {
                     t.color("foreground")
                 } else {
                     t.color("muted-foreground")
@@ -1132,7 +1157,9 @@ impl Widget for Rail<'_> {
                     Nested::Parent { open, holds } => (holds && open && !narrow, holds && (!open || narrow)),
                     _ => (false, false),
                 };
-                let active = entry.pressed.unwrap_or(*self.active == entry.id || folded_over);
+                // a press that is on wears the accent on its icon alone, never the place's wash and bar
+                let pressed = entry.pressed == Some(true);
+                let active = entry.pressed.is_none() && (*self.active == entry.id || folded_over);
                 // the chevron at a parent's end folds and unfolds its entries, drawn over the row
                 let mut chevron_drawn = None;
                 if let Nested::Parent { open, .. } = nested
@@ -1146,7 +1173,9 @@ impl Widget for Rail<'_> {
                         ui.data_mut(|d| d.insert_temp(response.id.with(("open", &entry.id)), !open));
                     }
                 }
-                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &entry.label));
+                hit.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                });
                 let flies = narrow && matches!(nested, Nested::Parent { .. });
                 if flies && flyout.as_deref() == Some(entry.id.as_str()) {
                     flyout_at = Some((entry, bounds));
@@ -1240,17 +1269,18 @@ impl Widget for Rail<'_> {
                 super::focus_ring(&painter, &t, bounds, t.radius("md"), &hit);
                 let ink = if active {
                     t.color("sidebar-accent-foreground")
-                } else if hit.hovered() || holding {
+                } else if hit.hovered() || holding || pressed {
                     t.color("foreground")
                 } else {
                     t.color("muted-foreground")
                 };
+                let mark_ink = if pressed { t.color("sidebar-primary") } else { ink };
                 // the entry's mark: its color dot (10 across), or its icon
                 let mark = |at: egui::Pos2| match &entry.dot {
                     Some(token) => {
                         painter.circle_filled(at, 5.0, t.color(token));
                     }
-                    None => icons::paint(&painter, at, entry.icon, 16.0, ink),
+                    None => icons::paint(&painter, at, entry.icon, 16.0, mark_ink),
                 };
                 if narrow {
                     mark(bounds.center());
@@ -1277,7 +1307,7 @@ impl Widget for Rail<'_> {
                     if nested != Nested::Child {
                         mark(pos2(bounds.left() + 12.0 + 8.0, line));
                     }
-                    let role = if active || holding {
+                    let role = if active || holding || pressed {
                         TextRole::Action
                     } else {
                         TextRole::Body
