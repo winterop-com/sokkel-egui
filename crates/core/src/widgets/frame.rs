@@ -133,6 +133,7 @@ pub struct Rail<'a> {
     drops: Option<&'a mut Option<RailDrop>>,
     presses: Option<&'a mut Option<String>>,
     default_flyout: Option<String>,
+    resizable: bool,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -174,6 +175,8 @@ pub struct RailWords {
     pub places: String,
     /// The name of an entry's unread dot.
     pub unread: String,
+    /// The name of the edge that resizes the rail.
+    pub resize: String,
 }
 
 impl Default for RailWords {
@@ -183,6 +186,7 @@ impl Default for RailWords {
             expand: "Expand the navigation".into(),
             places: "All places".into(),
             unread: "Unread".into(),
+            resize: "Resize the navigation".into(),
         }
     }
 }
@@ -197,6 +201,7 @@ impl<'a> Rail<'a> {
             toggle: None,
             collapse_with: RailCollapse::Button,
             default_flyout: None,
+            resizable: true,
             mark: None,
             words: RailWords::default(),
             body: None,
@@ -274,6 +279,107 @@ impl<'a> Rail<'a> {
     pub fn width(collapsed: bool) -> f32 {
         if collapsed { 57.0 } else { 240.0 }
     }
+
+    /// The rail's width as drawn: collapsed, 57; open, the width the reader dragged its edge to
+    /// (200 to 360), else 240, as the web's rail holds its own size from `defaultSize`.
+    pub fn width_in(ctx: &egui::Context, collapsed: bool) -> f32 {
+        if collapsed {
+            return Self::width(true);
+        }
+        ctx.data_mut(|d| d.get_persisted::<f32>(rail_width_id()))
+            .map_or(Self::width(false), |width| width.clamp(RAIL_MIN, RAIL_MAX))
+    }
+
+    /// Whether the end edge resizes the rail, and, collapsed, pulled outward expands it (the
+    /// default); false keeps it fixed, as the web's `resizable={false}`.
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+
+    /// The edge along the rail's end, as the web's `ResizeHandle`: 8 wide, a 2 wide `primary` line
+    /// while hovered, focused or dragged. Expanded, it drags the width between 200 and 360, the
+    /// arrows move it 16 a press, Home and End go to the ends, and Enter or a double press puts back
+    /// 240; collapsed, pulled outward or pressed with Enter, Space or ArrowRight, it expands the rail.
+    fn edge(&mut self, ui: &mut Ui, t: &crate::Tokens, id: egui::Id, rect: Rect, narrow: bool) {
+        let handle = Rect::from_center_size(pos2(rect.right(), rect.center().y), vec2(8.0, rect.height()));
+        let response = ui.interact(handle, id.with("edge"), Sense::click_and_drag());
+        let width = rect.width();
+        let word = &self.words.resize;
+        response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, word);
+            info.value = Some(f64::from(width));
+            info
+        });
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
+        }
+        if narrow {
+            let pulled = response.dragged()
+                && response
+                    .interact_pointer_pos()
+                    .is_some_and(|at| at.x > rect.right() + 24.0);
+            let pressed = response.has_focus()
+                && ui.input(|i| {
+                    i.key_pressed(egui::Key::Enter)
+                        || i.key_pressed(egui::Key::Space)
+                        || i.key_pressed(egui::Key::ArrowRight)
+                });
+            if (pulled || pressed)
+                && let Some(toggle) = self.toggle.as_deref_mut()
+            {
+                *toggle = false;
+            }
+        } else {
+            let mut next: Option<Option<f32>> = None;
+            if response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                next = Some(Some((pointer.x - rect.left()).clamp(RAIL_MIN, RAIL_MAX).round()));
+            }
+            if response.double_clicked() {
+                next = Some(None);
+            }
+            if response.has_focus() {
+                ui.input(|i| {
+                    if i.key_pressed(egui::Key::ArrowRight) {
+                        next = Some(Some((width + 16.0).clamp(RAIL_MIN, RAIL_MAX)));
+                    } else if i.key_pressed(egui::Key::ArrowLeft) {
+                        next = Some(Some((width - 16.0).clamp(RAIL_MIN, RAIL_MAX)));
+                    } else if i.key_pressed(egui::Key::Home) {
+                        next = Some(Some(RAIL_MIN));
+                    } else if i.key_pressed(egui::Key::End) {
+                        next = Some(Some(RAIL_MAX));
+                    } else if i.key_pressed(egui::Key::Enter) {
+                        next = Some(None);
+                    }
+                });
+            }
+            if let Some(next) = next {
+                ui.ctx().data_mut(|d| match next {
+                    Some(width) => d.insert_persisted(rail_width_id(), width),
+                    None => d.remove::<f32>(rail_width_id()),
+                });
+                ui.ctx().request_repaint();
+            }
+        }
+        if response.hovered() || response.dragged() || response.has_focus() {
+            ui.painter().rect_filled(
+                Rect::from_center_size(pos2(rect.right() - 1.0, rect.center().y), vec2(2.0, rect.height())),
+                0.0,
+                t.color("primary"),
+            );
+        }
+    }
+}
+
+/// The narrowest and the widest a reader can drag the rail, as the web's `minSize` and `maxSize`.
+const RAIL_MIN: f32 = 200.0;
+const RAIL_MAX: f32 = 360.0;
+
+/// Where the width the reader dragged the rail to is kept, for the shell to lay it out by.
+fn rail_width_id() -> egui::Id {
+    egui::Id::unique("sokkel-rail-width")
 }
 
 impl Rail<'_> {
@@ -594,6 +700,9 @@ impl Widget for Rail<'_> {
             }
             y = back.bottom();
             draw_rail_body(ui, &t, rect, response.id, y, body);
+            if self.resizable && !in_drawer {
+                self.edge(ui, &t, response.id, rect, narrow);
+            }
             return response;
         }
         // a first group without a title keeps 4 over its first entry, so the entry's focus is whole
@@ -951,6 +1060,10 @@ impl Widget for Rail<'_> {
                 }
                 y += if narrow { row } else { height } + 4.0;
             }
+        }
+        // the end edge resizes the rail, or expands it collapsed; not in the drawer
+        if self.resizable && !in_drawer {
+            self.edge(ui, &t, response.id, rect, narrow);
         }
         // the open flyout: the parent's entries beside its icon
         if let Some((parent, trigger)) = flyout_at {
@@ -2084,7 +2197,7 @@ impl<'a> Shell<'a> {
         let t = tokens(ui.ctx());
         let foot = t.length("spacing-shell-foot");
         let top = t.length("spacing-shell-top");
-        let rail_width = Rail::width(self.collapsed);
+        let rail_width = Rail::width_in(ui.ctx(), self.collapsed);
         // the bottom strip across the window over the foot row, the rail and the column over it
         let floor = self.place_bottom(ui, rect.left(), rect.right(), rect.bottom() - foot);
         // the rail runs the window's height, its foot cell level with the status line under the page
