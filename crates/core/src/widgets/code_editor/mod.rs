@@ -298,7 +298,22 @@ const HOVER_WAIT: f32 = 0.3;
 type Describe<'a> = Box<dyn Fn(&str) -> Option<String> + 'a>;
 
 /// The schema an address names, as the app finds it.
-type Resolve<'a> = Box<dyn Fn(&str) -> Option<serde_json::Value> + 'a>;
+type Resolve<'a> = Box<dyn Fn(&str) -> SchemaLookup + 'a>;
+
+/// What an app's resolver says of the schema an address names.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SchemaLookup {
+    /// The schema, which the editor keeps for the address.
+    Found(serde_json::Value),
+    /// Not yet, such as while it downloads: the editor asks again shortly, until it settles.
+    Waiting,
+    /// No schema for the address: the document is not checked by one.
+    Unknown,
+}
+
+/// How long the editor waits before asking again about an address the app is still finding, in
+/// seconds.
+const RESOLVE_RETRY: f64 = 0.25;
 
 /// How long typing in a document's `$schema` address pauses before the address is resolved, in
 /// seconds.
@@ -529,9 +544,10 @@ impl<'a> CodeEditor<'a> {
     /// Finds the schema a document names for itself when `schema` is not given: a top-level
     /// `$schema` key, or a `# yaml-language-server: $schema=<address>` line in YAML. The editor
     /// fetches nothing; it calls this at the start and then once typing in the address pauses,
-    /// once for each address, and keeps what it gives. The address is whatever the document says,
+    /// and keeps what it finds for the address. An app still finding one (a download) answers
+    /// `Waiting` and is asked again shortly, the last schema found standing meanwhile. The address is whatever the document says,
     /// so it is untrusted: a resolver that fetches should fetch only from places it knows.
-    pub fn resolve_schema(mut self, resolve: impl Fn(&str) -> Option<serde_json::Value> + 'a) -> Self {
+    pub fn resolve_schema(mut self, resolve: impl Fn(&str) -> SchemaLookup + 'a) -> Self {
         self.resolve = Some(Box::new(resolve));
         self
     }
@@ -687,6 +703,8 @@ struct State {
     address: Option<String>,
     address_since: f64,
     resolved: Option<(Option<String>, Option<Arc<serde_json::Value>>)>,
+    /// When the app last answered `Waiting` for the address.
+    waiting_since: Option<f64>,
 }
 
 fn hash_of(parts: impl Hash) -> u64 {
@@ -2339,9 +2357,9 @@ impl CodeEditor<'_> {
         });
     }
 
-    /// The marks and the schema's findings placed on the text.
-    /// The schema the document names, resolved by the app's resolver once per address, the first
-    /// at once and a later one once typing in it pauses; none while the app gives a schema.
+    /// The schema the document names, resolved by the app's resolver once per address (asked again
+    /// while it waits), the first at once and a later one once typing in it pauses; none while
+    /// the app gives a schema.
     fn named_schema(&self, ctx: &egui::Context, st: &mut State) -> Option<Arc<serde_json::Value>> {
         let resolve = self.resolve.as_ref()?;
         if self.schema.is_some() || !matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml) {
@@ -2355,23 +2373,44 @@ impl CodeEditor<'_> {
             if address != st.address {
                 st.address = address;
                 st.address_since = now;
+                st.waiting_since = None;
             }
         }
-        let settled = match &st.resolved {
-            Some((done, _)) if *done == st.address => true,
+        let due = match &st.resolved {
+            Some((done, _)) if *done == st.address => false,
             Some(_) if now - st.address_since < RESOLVE_PAUSE => {
                 ctx.request_repaint_after_secs((RESOLVE_PAUSE - (now - st.address_since)) as f32);
-                true
+                false
             }
-            _ => false,
+            _ => match st.waiting_since {
+                Some(at) if now - at < RESOLVE_RETRY => {
+                    ctx.request_repaint_after_secs((RESOLVE_RETRY - (now - at)) as f32);
+                    false
+                }
+                _ => true,
+            },
         };
-        if !settled {
-            let found = st.address.as_deref().and_then(resolve).map(Arc::new);
-            st.resolved = Some((st.address.clone(), found));
+        if due {
+            let lookup = st.address.as_deref().map_or(SchemaLookup::Unknown, resolve);
+            match lookup {
+                SchemaLookup::Waiting => {
+                    st.waiting_since = Some(now);
+                    ctx.request_repaint_after_secs(RESOLVE_RETRY as f32);
+                }
+                SchemaLookup::Found(found) => {
+                    st.resolved = Some((st.address.clone(), Some(Arc::new(found))));
+                    st.waiting_since = None;
+                }
+                SchemaLookup::Unknown => {
+                    st.resolved = Some((st.address.clone(), None));
+                    st.waiting_since = None;
+                }
+            }
         }
         st.resolved.as_ref().and_then(|(_, found)| found.clone())
     }
 
+    /// The marks and the schema's findings placed on the text.
     fn check(&self, text: &str, offsets: &Offsets, key: u64, schema: Option<&serde_json::Value>) -> Checked {
         let json_or_yaml = matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml);
         let read = json_or_yaml.then(|| {

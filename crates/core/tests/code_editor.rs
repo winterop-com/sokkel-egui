@@ -9,7 +9,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use serde_json::{Value, json};
 use sokkel_egui::{
     ActiveLine, Appearance, CodeCompletion, CodeEditor, CodeLanguage, CodeMark, CodeSize, CodeVariant, MarkTone,
-    Scheme, YamlVersion, install,
+    SchemaLookup, Scheme, YamlVersion, install,
 };
 
 fn schema() -> Value {
@@ -410,6 +410,10 @@ fn a_yaml_1_1_document_is_checked_as_1_1_reads_it() {
     assert!(harness.state().problems.is_empty(), "1.1 reads true and eight");
 }
 
+fn job_schema() -> Value {
+    json!({"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}}})
+}
+
 struct Named {
     text: String,
     asked: Vec<String>,
@@ -430,9 +434,11 @@ fn the_schema_a_document_names_is_resolved_once_typing_pauses() {
                     .language(CodeLanguage::Yaml)
                     .resolve_schema(|address| {
                         asked.borrow_mut().push(address.to_owned());
-                        (address == "tidevann:job").then(
-                        || json!({"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}}}),
-                    )
+                        if address == "tidevann:job" {
+                            SchemaLookup::Found(job_schema())
+                        } else {
+                            SchemaLookup::Unknown
+                        }
                     })
                     .show(ui);
                 named.asked.extend(asked.into_inner());
@@ -470,4 +476,62 @@ fn the_schema_a_document_names_is_resolved_once_typing_pauses() {
         harness.state().problems.is_empty(),
         "an address the app does not know checks nothing"
     );
+}
+
+struct Fetched {
+    text: String,
+    landed: bool,
+    asked: usize,
+    problems: Vec<String>,
+}
+
+#[test]
+fn a_schema_still_downloading_is_asked_for_again_until_it_lands() {
+    let mut harness = Harness::builder()
+        .with_size([480.0, 200.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, fetched: &mut Fetched| {
+                install(ui.ctx(), &Appearance::default());
+                let asked = std::cell::Cell::new(0);
+                let landed = fetched.landed;
+                let shown = CodeEditor::new("fetched", &mut fetched.text)
+                    .label("Job")
+                    .language(CodeLanguage::Yaml)
+                    .resolve_schema(|_| {
+                        asked.set(asked.get() + 1);
+                        if landed {
+                            SchemaLookup::Found(job_schema())
+                        } else {
+                            SchemaLookup::Waiting
+                        }
+                    })
+                    .show(ui);
+                fetched.asked += asked.get();
+                fetched.problems = shown.problems.into_iter().map(|p| p.message).collect();
+            },
+            Fetched {
+                text: "# yaml-language-server: $schema=https://example.org/job.json\ncode: nightly-export\n".into(),
+                landed: false,
+                asked: 0,
+                problems: Vec::new(),
+            },
+        );
+    harness.run_steps(60);
+    let asked = harness.state().asked;
+    assert!(
+        (2..=8).contains(&asked),
+        "asked again a few times a second, not each frame: {asked}"
+    );
+    assert!(harness.state().problems.is_empty(), "nothing to check against yet");
+    harness.state_mut().landed = true;
+    harness.run_steps(30);
+    assert_eq!(
+        harness.state().problems,
+        ["Missing the property steps"],
+        "checked once it lands"
+    );
+    let settled = harness.state().asked;
+    harness.run_steps(60);
+    assert_eq!(harness.state().asked, settled, "and not asked again");
 }

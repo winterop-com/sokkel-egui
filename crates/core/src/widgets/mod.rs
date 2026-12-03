@@ -145,7 +145,7 @@ pub use clip_timeline::{
 pub use code_editor::regex;
 pub use code_editor::{
     ActiveLine, CodeCompletion, CodeEditor, CodeEditorResponse, CodeEditorWords, CodeLanguage, CodeMark, CodeProblem,
-    CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone, YamlVersion,
+    CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone, SchemaLookup, YamlVersion,
 };
 pub use color_field::{ColorField, ColorFieldWords, ColorSwatch, Hsv, from_hsv, read_color, to_hsv};
 pub use commands::{
