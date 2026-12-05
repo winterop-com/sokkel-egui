@@ -88,3 +88,33 @@ fn escape_clears_the_query_then_asks_to_close() {
     harness.run_steps(2);
     assert!(harness.state().closed);
 }
+
+/// Scrolls the grid by `by` points, the pointer at `over`.
+fn scroll(harness: &mut Harness<'static, Pick>, over: egui::Pos2, by: f32) {
+    harness.hover_at(over);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -by),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+}
+
+#[test]
+fn a_heading_sticks_while_its_section_scrolls_and_the_next_pushes_it_up() {
+    let mut harness = picker();
+    let grid_top = harness.get_by_role_and_label(Role::Label, "Recent").rect().top();
+    let over = harness.get_by_label("grinning face").rect().center();
+    // into the smileys: their heading stays at the grid's top over the cells scrolling under it
+    scroll(&mut harness, over, 400.0);
+    harness.snapshot("emoji_picker_sticky");
+    // the people's heading reaching the top pushes the smileys' up and out
+    let people = harness
+        .get_by_role_and_label(Role::Label, "People and body")
+        .rect()
+        .top();
+    scroll(&mut harness, over, people - grid_top - 10.0);
+    harness.snapshot("emoji_picker_sticky_pushed");
+}

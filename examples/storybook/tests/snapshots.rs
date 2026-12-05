@@ -79,3 +79,30 @@ fn every_theme_draws_every_color() {
         }
     }
 }
+
+/// The emoji picker's story scrolled into the smileys: their heading stays at the grid's top over
+/// the cells scrolling under it.
+#[test]
+fn the_emoji_pickers_headings_stick() {
+    if !chosen("Patterns/Emoji picker") {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut harness = render("tidevann", Scheme::Light, "Patterns/Emoji picker");
+    let over = harness
+        .get_all_by_label("grinning face")
+        .next()
+        .expect("a grid")
+        .rect()
+        .center();
+    harness.hover_at(over);
+    harness.event(eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: eframe::egui::vec2(0.0, -400.0),
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Unknown,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    harness.run();
+    harness.snapshot("patterns_emoji_picker_scrolled");
+}

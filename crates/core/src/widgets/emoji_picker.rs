@@ -6,7 +6,8 @@
 //! keeps its few one-glyph flags).
 
 use egui::{
-    CursorIcon, Id, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder,
+    WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use super::SearchField;
@@ -264,6 +265,7 @@ impl<'a> EmojiPicker<'a> {
                 .min_scrolled_height(280.0)
                 .auto_shrink([false, false]);
             let wanted_tab: Option<Option<EmojiGroup>> = ui.data(|d| d.get_temp(id.with("tab")));
+            let mut head = 0.0;
             let scrolled = scroll.show(ui, |ui| {
                 ui.set_width(width);
                 if cells.is_empty() {
@@ -277,20 +279,26 @@ impl<'a> EmojiPicker<'a> {
                     });
                     return;
                 }
+                // each heading's section, top and foot, and its words, to stick once all is laid out
+                let mut heads: Vec<(f32, f32, std::sync::Arc<egui::Galley>)> = Vec::new();
                 for section in &sections {
                     let top = ui.cursor().top();
                     tops.push((section.group, top));
                     // the heading, 4 across, 6 over and 4 under
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(8.0 + 4.0);
-                        ui.label(
-                            TextRole::Badge
-                                .rich(&t, &section.title)
-                                .color(t.color("muted-foreground")),
-                        );
-                    });
-                    ui.add_space(4.0);
+                    let title = WidgetText::from(
+                        TextRole::Badge
+                            .rich(&t, &section.title)
+                            .color(t.color("muted-foreground")),
+                    )
+                    .into_galley(
+                        ui,
+                        Some(TextWrapMode::Extend),
+                        f32::INFINITY,
+                        TextRole::Badge.font(&t),
+                    );
+                    let (_, heading) = ui.allocate_exact_size(vec2(width, 6.0 + title.size().y + 4.0), Sense::hover());
+                    heading.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &section.title));
+                    head = 6.0 + title.size().y + 4.0;
                     if wanted_tab == Some(section.group) && !searching {
                         ui.scroll_to_rect(
                             Rect::from_min_size(pos2(0.0, top), vec2(1.0, 1.0)),
@@ -309,7 +317,8 @@ impl<'a> EmojiPicker<'a> {
                         let current = cursor == Some(at);
                         if current && !press.has_focus() {
                             press.request_focus();
-                            ui.scroll_to_rect(rect, None);
+                            // clear of the heading that sticks over the grid's top
+                            ui.scroll_to_rect(rect.with_min_y(rect.top() - head), None);
                         }
                         // a cell reached by Tab or a press takes the cursor
                         if press.gained_focus() && !current {
@@ -339,6 +348,28 @@ impl<'a> EmojiPicker<'a> {
                         }
                         at += 1;
                     }
+                    heads.push((top, ui.cursor().top(), title));
+                }
+                // the headings stick at the grid's top while their section scrolls under them,
+                // the next one pushing the last up, on the popover's ground over the cells
+                let view = ui.clip_rect().top();
+                for (index, (top, foot, title)) in heads.into_iter().enumerate() {
+                    let y = view.max(top).min(foot - head);
+                    if y <= top {
+                        // at rest in its place
+                        ui.painter().galley(
+                            pos2(8.0 + 4.0 + ui.max_rect().left(), top + 6.0),
+                            title,
+                            t.color("muted-foreground"),
+                        );
+                        continue;
+                    }
+                    let band = Rect::from_min_size(pos2(ui.max_rect().left() + 8.0, y), vec2(width - 16.0, head));
+                    ui.painter().rect_filled(band, 0.0, t.color("popover"));
+                    ui.painter()
+                        .galley(pos2(band.left() + 4.0, y + 6.0), title, t.color("muted-foreground"));
+                    // the cells under it are not reached through it
+                    let _ = ui.interact(band, id.with(("heading", index)), Sense::CLICK);
                 }
                 ui.add_space(8.0);
             });

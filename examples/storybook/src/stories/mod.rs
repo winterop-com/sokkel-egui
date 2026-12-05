@@ -924,7 +924,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Emoji picker",
-        doc: "The full list of emoji to pick one from, after sokkel-ui's EmojiPicker: a search over names and keywords, the grid grouped by kind with Recent first, and a tab per group along the foot. egui shapes no emoji sequences, so it offers no skin tones or country flags.",
+        doc: "The full list of emoji to pick one from, after sokkel-ui's EmojiPicker: a search over names and keywords, the grid grouped by kind with Recent first under headings that stay at the grid's top as it scrolls, the next pushing the last up, and a tab per group along the foot. egui shapes no emoji sequences, so it offers no skin tones or country flags.",
         show: reactions::emoji_picker,
     },
     Story {
