@@ -479,6 +479,16 @@ pub const STORIES: &[Story] = &[
         show: wall::freshness,
     },
     Story {
+        path: "Patterns/Status wall",
+        doc: "A wall of data sources for a screen across a room: each tile its kind and name, its status as a word with a dot, its latency, a line of detail, its freshness and its latency over time along the foot. Up in good, degraded in warning, down in critical and pulsing, unknown with no color, a dashed edge and a hollow dot. Tiles that are buttons ring the one picked; tiles that are links take the wall's widest size.",
+        show: wall::status_wall,
+    },
+    Story {
+        path: "Patterns/Service notice",
+        doc: "A notice of trouble on a line, as a traffic page lists them: folded, its kind's mark, the stretch and its times; unfolded, what happens, the lines and the stations it may touch and the links out, each saying it opens another site. Then one of each kind: an incident with no end yet, work under way and planned work.",
+        show: wall::service_notice,
+    },
+    Story {
         path: "Patterns/Detail pane",
         doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
         show: frame::detail_pane_story,

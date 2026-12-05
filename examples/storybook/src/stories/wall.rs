@@ -3,7 +3,9 @@
 
 use eframe::egui::{Id, Ui};
 use sokkel_egui::{
-    AlertTicker, AlertTickerItem, AlertTone, DescriptionList, Freshness, FreshnessThresholds, Icon, TextRole, tokens,
+    AlertTicker, AlertTickerItem, AlertTone, ChipHue, DescriptionList, Freshness, FreshnessThresholds, Icon,
+    ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TextRole,
+    WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -154,5 +156,276 @@ pub fn alert_ticker(_: &mut State, ui: &mut Ui) {
             ui.set_width(304.0);
             AlertTicker::new("ticker-empty", "Alerts", &[]).show(ui);
         });
+    });
+}
+
+/// One source of the wall as a tile shows it.
+struct Source {
+    id: &'static str,
+    name: &'static str,
+    kind: &'static str,
+    icon: Option<Icon>,
+    status: WallStatus,
+    latency: Option<u32>,
+    detail: &'static str,
+    series: &'static [f64],
+    /// Milliseconds before the wall's now it last answered; none when it never has.
+    lag: Option<i64>,
+    simulated: bool,
+}
+
+/// The feeds and services on Tidevann's wall: most up, one slow, one gone, one not heard from yet.
+const SOURCES: &[Source] = &[
+    Source {
+        id: "earthquakes",
+        name: "Earthquakes",
+        kind: "Feed",
+        icon: Some(Icon::Activity),
+        status: WallStatus::Up,
+        latency: Some(182),
+        detail: "14 events in the last hour",
+        series: &[190., 176., 204., 181., 172., 188., 195., 179., 184., 170., 191., 182.],
+        lag: Some(2 * SECOND),
+        simulated: false,
+    },
+    Source {
+        id: "vessels",
+        name: "Vessels",
+        kind: "Feed",
+        icon: Some(Icon::Ship),
+        status: WallStatus::Up,
+        latency: Some(96),
+        detail: "312 vessels in view",
+        series: &[88., 92., 101., 97., 90., 94., 99., 103., 95., 91., 98., 96.],
+        lag: Some(SECOND),
+        simulated: true,
+    },
+    Source {
+        id: "flights",
+        name: "Flights",
+        kind: "Feed",
+        icon: Some(Icon::Plane),
+        status: WallStatus::Degraded,
+        latency: Some(1240),
+        detail: "Slow answers since 14:12",
+        series: &[
+            210., 224., 218., 240., 390., 620., 810., 990., 1180., 1090., 1310., 1240.,
+        ],
+        lag: Some(48 * SECOND),
+        simulated: false,
+    },
+    Source {
+        id: "satellites",
+        name: "Satellites",
+        kind: "Feed",
+        icon: Some(Icon::Satellite),
+        status: WallStatus::Up,
+        latency: Some(340),
+        detail: "58 passes today",
+        series: &[320., 335., 362., 348., 330., 341., 356., 338., 329., 344., 351., 340.],
+        lag: Some(4 * SECOND),
+        simulated: true,
+    },
+    Source {
+        id: "weather",
+        name: "Weather warnings",
+        kind: "Feed",
+        icon: Some(Icon::CloudLightning),
+        status: WallStatus::Down,
+        latency: None,
+        detail: "No answer from feeds.example.org",
+        series: &[
+            410., 432., 398., 455., 470., 620., 900., 1400., 2800., 5000., 5000., 5000.,
+        ],
+        lag: Some(9 * MINUTE),
+        simulated: false,
+    },
+    Source {
+        id: "tides",
+        name: "Tide gauges",
+        kind: "Feed",
+        icon: Some(Icon::Waves),
+        status: WallStatus::Unknown,
+        latency: None,
+        detail: "Not checked yet",
+        series: &[],
+        lag: None,
+        simulated: false,
+    },
+    Source {
+        id: "api",
+        name: "api",
+        kind: "Service",
+        icon: None,
+        status: WallStatus::Up,
+        latency: Some(41),
+        detail: "api.example.org",
+        series: &[38., 44., 40., 39., 47., 42., 36., 41., 45., 40., 43., 41.],
+        lag: Some(SECOND),
+        simulated: false,
+    },
+    Source {
+        id: "worker",
+        name: "worker",
+        kind: "Service",
+        icon: None,
+        status: WallStatus::Up,
+        latency: Some(67),
+        detail: "3 jobs running",
+        series: &[70., 64., 72., 69., 61., 66., 74., 68., 63., 71., 65., 67.],
+        lag: Some(3 * SECOND),
+        simulated: false,
+    },
+];
+
+/// A source as a tile, every field it has filled in.
+fn tile(source: &Source) -> StatusTile {
+    let mut tile = StatusTile::new(source.id, source.name, source.status)
+        .caption(source.kind)
+        .detail(source.detail)
+        .updated_at(source.lag.map(|lag| WALL_NOW - lag))
+        .now(WALL_NOW);
+    if let Some(icon) = source.icon {
+        tile = tile.icon(icon);
+    }
+    if let Some(latency) = source.latency {
+        tile = tile
+            .value(sokkel_egui::numbers::locale_number(f64::from(latency)))
+            .unit("ms");
+    }
+    if !source.series.is_empty() {
+        tile = tile
+            .series(source.series)
+            .series_label(format!("{}: latency over the last hour", source.name));
+    }
+    if source.simulated {
+        tile = tile.flag("Simulated");
+    }
+    tile
+}
+
+/// The four statuses with nothing but a name, one source alone, the wall with a tile picked, and
+/// tiles that are links on the widest tiles.
+pub fn status_wall(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Statuses: up, degraded, down and pulsing, unknown hollow and dashed",
+    );
+    let statuses: Vec<StatusTile> = WALL_STATUSES
+        .iter()
+        .map(|&status| StatusTile::new(status.key(), "api", status).caption("Service"))
+        .collect();
+    StatusWall::new("wall-statuses", "Statuses", &statuses)
+        .tile(WallTile::Sm)
+        .show(ui);
+    section(ui, "A wall of tiles that are buttons: the one picked is ringed");
+    let picked = held(ui, "picked", || "flights".to_owned());
+    let tiles: Vec<StatusTile> = SOURCES
+        .iter()
+        .map(|source| tile(source).selectable(true).selected(source.id == picked))
+        .collect();
+    let shown = StatusWall::new("wall-sources", "Sources", &tiles).show(ui);
+    if let Some(id) = shown.pressed {
+        hold(ui, "picked", id);
+    }
+    section(ui, "One source alone, and links on the widest tiles");
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.vertical(|ui| {
+            ui.set_width(288.0);
+            ui.add(tile(&SOURCES[0]));
+        });
+        ui.vertical(|ui| {
+            let links: Vec<StatusTile> = SOURCES[2..5]
+                .iter()
+                .map(|source| tile(source).href(format!("https://status.example.org/{}", source.id)))
+                .collect();
+            StatusWall::new("wall-links", "Sources", &links)
+                .tile(WallTile::Lg)
+                .show(ui);
+        });
+    });
+}
+
+/// The lines the notices name.
+fn line(code: &str) -> ServiceNoticeLine {
+    match code {
+        "H1" => ServiceNoticeLine::new("H1")
+            .hue(ChipHue::Blue)
+            .name("Harbor – Larkspur"),
+        "H2" => ServiceNoticeLine::new("H2").hue(ChipHue::Teal).name("Harbor – Airport"),
+        "J4" => ServiceNoticeLine::new("J4")
+            .hue(ChipHue::Green)
+            .name("Juniper – Old town"),
+        "R10" => ServiceNoticeLine::new("R10")
+            .hue(ChipHue::Chart1)
+            .name("Larkspur – Riverside"),
+        _ => ServiceNoticeLine::new("X1")
+            .hue(ChipHue::Violet)
+            .name("Airport express"),
+    }
+}
+
+/// Folded, unfolded with all it holds, and a list of each kind.
+pub fn service_notice(_: &mut State, ui: &mut Ui) {
+    let width = 640.0_f32.min(ui.available_width());
+    let operators = vec![
+        ServiceNoticeLink::new("Tidevann trains", "https://example.org/trains"),
+        ServiceNoticeLink::new("Tidevann buses", "https://example.org/buses"),
+    ];
+    let closed = "The line between harbor and juniper is closed while the tracks are renewed. Buses run in its place.";
+    ui.scope(|ui| {
+        ui.set_max_width(width);
+        section(
+            ui,
+            "Folded: the kind's mark, the stretch, and when it runs and was changed",
+        );
+        ServiceNotice::new("notice-folded", "Harbor – Juniper", ServiceNoticeKind::Planned)
+            .from("06.12 00:30")
+            .to("08.12 05:00")
+            .updated("28.11 14:02")
+            .body(closed)
+            .show(ui);
+        section(
+            ui,
+            "Unfolded: what happens, the lines and stations it may touch, the links out",
+        );
+        ServiceNotice::new("notice-unfolded", "Harbor – Juniper", ServiceNoticeKind::Planned)
+            .from("06.12 00:30")
+            .to("08.12 05:00")
+            .updated("28.11 14:02")
+            .body(closed)
+            .lines(vec![line("H1"), line("J4")])
+            .stations(["Harbor", "North quay", "Old town", "Juniper"])
+            .links(operators)
+            .default_open(true)
+            .show(ui);
+        section(
+            ui,
+            "Each kind: an incident with no end yet, work under way at night, planned work",
+        );
+        ui.spacing_mut().item_spacing.y = 16.0;
+        ServiceNotice::new("notice-incident", "Juniper – Airport", ServiceNoticeKind::Incident)
+            .from("30.11 11:40")
+            .updated("30.11 11:52")
+            .body("A signal fault stops trains between juniper and the airport. We expect to know more at twelve.")
+            .lines(vec![line("H2"), line("X1")])
+            .stations(["Juniper", "Airport"])
+            .show(ui);
+        ServiceNotice::new("notice-work", "Larkspur – Riverside", ServiceNoticeKind::Work)
+            .from("25.11 23:00")
+            .to("13.12 05:00")
+            .updated("24.11 09:15")
+            .body("Work on the bridge at night: the last trains of each evening are replaced by buses.")
+            .lines(vec![line("R10")])
+            .show(ui);
+        ServiceNotice::new("notice-planned", "Harbor station", ServiceNoticeKind::Planned)
+            .from("14.12 10:00")
+            .to("14.12 16:00")
+            .updated("30.11 08:00")
+            .body("Trains do not stop at harbor while its platforms are rebuilt.")
+            .lines(vec![line("H1"), line("H2")])
+            .stations(["Harbor"])
+            .show(ui);
     });
 }

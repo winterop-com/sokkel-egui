@@ -633,6 +633,8 @@ pub struct Unfoldable<'a> {
     open: Option<&'a mut bool>,
     aside: Option<super::section::Tools<'a>>,
     summary: Option<String>,
+    summary_ui: Option<super::section::Tools<'a>>,
+    label: Option<String>,
     wrap_summary: bool,
     dot: Option<egui::Color32>,
     ink: Option<egui::Color32>,
@@ -652,6 +654,8 @@ impl<'a> Unfoldable<'a> {
             open: None,
             aside: None,
             summary: None,
+            summary_ui: None,
+            label: None,
             wrap_summary: false,
             dot: None,
             ink: None,
@@ -703,6 +707,20 @@ impl<'a> Unfoldable<'a> {
     /// A line under the heading while it is shut, saying in short what the folded part holds.
     pub fn summary(mut self, summary: impl Into<String>) -> Self {
         self.summary = Some(summary.into());
+        self
+    }
+
+    /// A summary the part draws itself, in place of [`Unfoldable::summary`]'s line, under the
+    /// heading's start while it is shut, as the web's `summary` takes any node.
+    pub fn summary_ui(mut self, summary: impl FnOnce(&mut egui::Ui) + 'a) -> Self {
+        self.summary_ui = Some(Box::new(summary));
+        self
+    }
+
+    /// What a screen reader hears of the row, in place of the heading, as a heading with words
+    /// for a screen reader alone says (a notice's kind before its stretch).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -764,13 +782,14 @@ impl<'a> Unfoldable<'a> {
             let face = egui::Rect::from_min_max(row.min, pos2(row.right() - aside_width, row.bottom()));
             let sense = if control { Sense::click() } else { Sense::hover() };
             let hit = ui.interact(face, self.id.with("row"), sense);
+            let said = self.label.clone().unwrap_or_else(|| self.heading.clone());
             if control {
-                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, &self.heading));
+                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, &said));
                 if hit.hovered() {
                     ui.painter().rect_filled(face, t.radius("md"), t.color("hover"));
                 }
             } else {
-                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &self.heading));
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
             }
             if unfolds {
                 icons::paint(
@@ -819,7 +838,17 @@ impl<'a> Unfoldable<'a> {
                 chosen = !chosen;
                 open = chosen;
             }
-            if !open && let Some(summary) = &self.summary {
+            if !open && let Some(summary) = self.summary_ui.take() {
+                // 6 up into the column's gap, under the heading's start
+                ui.add_space(-6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(UNFOLD_INDENT);
+                    ui.vertical(|ui| {
+                        ui.set_width(width - UNFOLD_INDENT);
+                        summary(ui);
+                    });
+                });
+            } else if !open && let Some(summary) = &self.summary {
                 // 6 up into the column's gap, under the heading's start
                 ui.add_space(-6.0);
                 let wrap = if self.wrap_summary {

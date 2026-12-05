@@ -81,6 +81,7 @@ mod search_results;
 mod secret_field;
 mod section;
 mod server_menu;
+mod service_notice;
 mod settings;
 mod sheet;
 mod show_more;
@@ -94,6 +95,7 @@ mod speak_button;
 mod star_button;
 mod stat;
 mod stat_panel;
+mod status_wall;
 mod switch;
 mod table;
 mod table_edit;
@@ -277,6 +279,9 @@ pub use search_results::{
 pub use secret_field::{SecretField, SecretFieldWords};
 pub use section::{DescriptionLayout, DescriptionList, PersonRow, Section, Timeline, TimelineEvent};
 pub use server_menu::{ServerCheck, ServerMenu, ServerMenuResponse, ServerMenuWords, ServerOwnState, ServerState};
+pub use service_notice::{
+    ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, ServiceNoticeResponse, ServiceNoticeWords,
+};
 pub use settings::{
     SettingRow, SettingsDialog, SettingsOutcome, SettingsSection, SettingsWords, ThemeWords, setting_row,
     setting_row_below, setting_row_found_by, theme_settings, theme_settings_listed, theme_settings_of,
@@ -293,6 +298,10 @@ pub use speak_button::{SpeakButton, SpeakButtonWords, SpeakPress, SpeakState, pa
 pub use star_button::{StarButton, StarButtonWords};
 pub use stat::{KpiRow, Stat, StatTiles, sparkline};
 pub use stat_panel::{StatColorMode, StatPanel, StatWords, Threshold, format_compact, format_value, threshold_color};
+pub use status_wall::{
+    StatusTile, StatusWall, StatusWallResponse, StatusWallWords, WALL_STATUSES, WallStatus, WallTile, wall_columns,
+    wall_series_points,
+};
 pub use switch::Switch;
 pub use table::{
     Aggregate, Cell, CellEdit, CellFocus, CellRun, Column, DataTable, ReadOutcome, RowActions, RowCard, StackLayout,
@@ -481,6 +490,36 @@ pub const PAINTS_READ: &[&str] = &[
     "alert-ticker.base.rest.when",
     "alert-ticker.base.rest.position",
     "alert-ticker.base.rest.empty",
+    "status-wall.base.rest.tile",
+    "status-wall.base.up.tile",
+    "status-wall.base.degraded.tile",
+    "status-wall.base.down.tile",
+    "status-wall.base.unknown.tile",
+    "status-wall.base.hover.tile",
+    "status-wall.base.selected.tile",
+    "status-wall.base.focus.tile",
+    "status-wall.base.up.glow",
+    "status-wall.base.degraded.glow",
+    "status-wall.base.down.glow",
+    "status-wall.base.rest.caption",
+    "status-wall.base.rest.name",
+    "status-wall.base.up.status",
+    "status-wall.base.degraded.status",
+    "status-wall.base.down.status",
+    "status-wall.base.unknown.status",
+    "status-wall.base.rest.value",
+    "status-wall.base.rest.unit",
+    "status-wall.base.rest.detail",
+    "status-wall.base.up.series",
+    "status-wall.base.degraded.series",
+    "status-wall.base.down.series",
+    "status-wall.base.unknown.series",
+    "service-notice.base.rest.mark",
+    "service-notice.base.incident.mark",
+    "service-notice.base.work.mark",
+    "service-notice.base.rest.times",
+    "service-notice.base.rest.head",
+    "service-notice.base.rest.link",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

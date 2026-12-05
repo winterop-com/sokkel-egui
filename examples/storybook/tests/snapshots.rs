@@ -131,3 +131,40 @@ fn the_wall_parts_in_dark_held_still() {
         results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
     }
 }
+
+/// The status wall whole, taller than a story's canvas, in tidevann light, and both it and the
+/// service notice in dark, with motion off: the down tile's dot and glow held still at their full color, as
+/// principle 21 draws a pulse where it cannot move.
+#[test]
+fn the_wall_and_the_notices_whole_in_light_and_dark() {
+    let mut results = SnapshotResults::new();
+    for path in ["Patterns/Status wall", "Patterns/Service notice"] {
+        if !chosen(path) {
+            continue;
+        }
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            // the notices fit the story's canvas, which every_story draws in light
+            if scheme == Scheme::Light && path == "Patterns/Service notice" {
+                continue;
+            }
+            let appearance = Appearance {
+                theme: "tidevann".into(),
+                scheme,
+                motion: sokkel_egui::Motion::Off,
+                ..Default::default()
+            };
+            let mut book = Storybook::with(appearance);
+            assert!(book.select(path), "no story {path}");
+            let mut harness = Harness::builder()
+                .with_size([1040.0, 1320.0])
+                .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);
+            harness.run_steps(3);
+            let name = if scheme == Scheme::Dark {
+                format!("{}_whole_dark", slug(path))
+            } else {
+                format!("{}_whole", slug(path))
+            };
+            results.add(harness.try_snapshot(name));
+        }
+    }
+}
