@@ -33,6 +33,7 @@ mod spec;
 mod table;
 mod themes;
 mod video;
+mod wall;
 mod watching;
 
 pub struct Story {
@@ -466,6 +467,16 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Description list",
         doc: "Facts as terms and values: side by side in two columns with a missing value and a wide fact, in a line, numeric values with their figures at one width, terms as wide as the longest, small, and stacked with values changed in place.",
         show: parts::description_list,
+    },
+    Story {
+        path: "Patterns/Alert ticker",
+        doc: "The latest alerts in one strip, one at a time: a dot in the alert's tone (breathing for a critical one, hollow for a quiet one), its words cut with an ellipsis, when it happened and its place at the end. Running, it moves on every five seconds, the next sliding in, and holds under the pointer; as buttons, the one shown is pressed; with no alerts it says so.",
+        show: wall::alert_ticker,
+    },
+    Story {
+        path: "Patterns/Freshness",
+        doc: "How fresh a reading is against a fixed now: Live and breathing just in, seconds ago, quieter and hollow once stale, in the warning tone once lost, hours and days, and no data; the time of the reading in its tooltip. Then the thresholds an app sets for a slower feed.",
+        show: wall::freshness,
     },
     Story {
         path: "Patterns/Detail pane",

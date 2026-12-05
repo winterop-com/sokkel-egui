@@ -106,3 +106,28 @@ fn the_emoji_pickers_headings_stick() {
     harness.run();
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
+
+/// The wall's parts in tidevann dark too, with motion off: the live and critical dots held still
+/// at their full color, as principle 21 draws a pulse where it cannot move.
+#[test]
+fn the_wall_parts_in_dark_held_still() {
+    let mut results = SnapshotResults::new();
+    for path in ["Patterns/Freshness", "Patterns/Alert ticker"] {
+        if !chosen(path) {
+            continue;
+        }
+        let appearance = Appearance {
+            theme: "tidevann".into(),
+            scheme: Scheme::Dark,
+            motion: sokkel_egui::Motion::Off,
+            ..Default::default()
+        };
+        let mut book = Storybook::with(appearance);
+        assert!(book.select(path), "no story {path}");
+        let mut harness = Harness::builder()
+            .with_size([1040.0, 900.0])
+            .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+}

@@ -57,6 +57,9 @@ struct SchemeSource {
     /// Durations in milliseconds (`motion-base`, `busy-release`, ...).
     #[serde(default)]
     durations: HashMap<String, f32>,
+    /// Easing curves as CSS's `cubic-bezier` control points (`motion-ease`, ...).
+    #[serde(default)]
+    easings: HashMap<String, [f32; 4]>,
 }
 
 /// One layer of a box shadow.
@@ -109,6 +112,8 @@ pub struct Paint {
     pub ink: Option<Color32>,
     /// A rule the piece draws, such as the line under a panel's section.
     pub rule: Option<Color32>,
+    /// A small mark the piece draws in a tone, such as an alert's dot.
+    pub mark: Option<Color32>,
     /// The focus outline: its color, width and offset (negative drawn inside the part).
     pub outline: Option<(Color32, f32, f32)>,
     /// The invalid ring: its color and width.
@@ -144,6 +149,7 @@ impl Paint {
             edge: color("edge"),
             ink: color("ink"),
             rule: color("rule"),
+            mark: color("mark"),
             outline,
             ring,
             opacity: value.get("opacity").and_then(|v| v.as_f64()).map(|v| v as f32),
@@ -304,6 +310,7 @@ pub struct Tokens {
     density: HashMap<String, f32>,
     elevations: HashMap<String, Vec<egui::Shadow>>,
     durations: HashMap<String, f32>,
+    easings: HashMap<String, [f32; 4]>,
     paints: HashMap<String, Paint>,
 }
 
@@ -362,6 +369,7 @@ impl Tokens {
             length_order: scheme.lengths.keys().cloned().collect(),
             numbers: scheme.numbers.clone(),
             durations: scheme.durations.clone(),
+            easings: scheme.easings.clone(),
             paints: catalog
                 .paints
                 .get(&info.name)
@@ -460,6 +468,12 @@ impl Tokens {
     /// A duration token in milliseconds, such as `busy-release`.
     pub fn duration(&self, key: &str) -> Option<f32> {
         self.durations.get(key).copied()
+    }
+
+    /// An easing token as CSS's `cubic-bezier(x1, y1, x2, y2)` control points, such as
+    /// `motion-ease`.
+    pub fn easing(&self, key: &str) -> Option<[f32; 4]> {
+        self.easings.get(key).copied()
     }
 
     /// A plain number token, such as `mono-x-height`.

@@ -1,6 +1,7 @@
 //! The primitives, each drawn from the tokens alone, after sokkel-ui's components of the same name.
 
 mod activity;
+mod alert_ticker;
 mod api_link;
 mod arrange;
 mod board;
@@ -38,6 +39,7 @@ mod file_preview;
 mod filters;
 mod form_fields;
 mod frame;
+mod freshness;
 mod info;
 mod inline_code;
 mod inline_edit;
@@ -112,6 +114,10 @@ mod week;
 mod windowed_pane;
 
 pub use activity::{ActivityItem, ActivityList, ActivityResponse, ActivityTone, ActivityWords, BarList, BarListItem};
+pub use alert_ticker::{
+    AlertTicker, AlertTickerItem, AlertTickerResponse, AlertTickerWords, AlertTone, alert_ticker_next,
+    alert_ticker_shown,
+};
 pub use api_link::{ApiLink, ApiLinkWords};
 pub use arrange::{
     ALL_SPANS, ArrangeItem, DashboardArrange, DashboardArrangeResponse, DashboardArrangeWords, DashboardEdit,
@@ -198,6 +204,10 @@ pub use form_fields::{
 pub use frame::{
     AppBar, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords, Shell,
     ShellPart, ShellWords, StatusLine, StatusTone, TopBar, desktop_viewport, is_phone,
+};
+pub use freshness::{
+    Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
+    freshness_time,
 };
 pub use info::info_tip;
 pub use inline_code::{InlineCode, InlineCodeTone};
@@ -452,6 +462,25 @@ pub const PAINTS_READ: &[&str] = &[
     "detail-pane.base.rest.term",
     "side-panel.base.rest.section",
     "side-panel.base.rest.heading",
+    "freshness.base.rest.words",
+    "freshness.base.live.words",
+    "freshness.base.stale.words",
+    "freshness.base.lost.words",
+    "freshness.base.rest.dot",
+    "freshness.base.live.dot",
+    "freshness.base.stale.dot",
+    "freshness.base.lost.dot",
+    "alert-ticker.base.rest.container",
+    "alert-ticker.base.hover.item",
+    "alert-ticker.base.focus.item",
+    "alert-ticker.base.rest.dot",
+    "alert-ticker.base.critical.dot",
+    "alert-ticker.base.warning.dot",
+    "alert-ticker.base.good.dot",
+    "alert-ticker.base.quiet.dot",
+    "alert-ticker.base.rest.when",
+    "alert-ticker.base.rest.position",
+    "alert-ticker.base.rest.empty",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

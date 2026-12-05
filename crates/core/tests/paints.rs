@@ -80,3 +80,13 @@ fn a_chip_paint_reads_its_washes_and_the_remove_buttons_opacity() {
     assert_eq!(hover.opacity, Some(1.0));
     assert!(hover.ground.is_some());
 }
+
+#[test]
+fn a_paint_reads_its_mark_and_the_tokens_their_easing() {
+    let tokens = Tokens::resolve(&Appearance::default(), false);
+    let critical = tokens
+        .paint("alert-ticker.base.critical.dot")
+        .expect("a critical alert's dot");
+    assert_eq!(critical.mark, Some(tokens.color("critical")));
+    assert_eq!(tokens.easing("motion-ease"), Some([0.0, 0.0, 0.2, 1.0]));
+}
