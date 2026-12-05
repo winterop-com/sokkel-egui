@@ -1870,9 +1870,7 @@ fn palette_keys_button(ui: &mut Ui, word: &str, keys: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width + 16.0 + 2.0, t.density("control")), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, word));
     let hot = response.hovered();
-    let edge = if response.has_focus() {
-        t.color("ring")
-    } else if hot {
+    let edge = if hot {
         t.color("border-strong")
     } else {
         t.color("border")
@@ -1902,6 +1900,8 @@ fn palette_keys_button(ui: &mut Ui, word: &str, keys: &str) -> Response {
         x += glyph;
     }
     painter.galley(pos2(x, rect.center().y - text.size().y / 2.0), text, ink);
+    // the frame's one keyboard focus look, the button's: a press does not focus it
+    super::focus_ring(painter, &t, rect, t.radius("control"), &response);
     response.on_hover_text(word)
 }
 
@@ -1932,11 +1932,8 @@ fn search_button(ui: &mut Ui, word: &str, keys: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(224.0, t.density("control")), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, word));
     let hot = response.hovered();
-    let focused = response.has_focus();
     let painter = ui.painter();
-    let edge = if focused {
-        t.color("ring")
-    } else if hot {
+    let edge = if hot {
         t.color("border-strong")
     } else {
         t.color("border")
@@ -1978,15 +1975,8 @@ fn search_button(ui: &mut Ui, word: &str, keys: &str) -> Response {
         cap_text,
         t.color("muted-foreground"),
     );
-    // keyboard focus: the edge in the ring's color and a 1px ring around it
-    if focused {
-        painter.rect_stroke(
-            rect,
-            t.radius("control"),
-            Stroke::new(1.0, t.color("ring")),
-            egui::StrokeKind::Outside,
-        );
-    }
+    // the frame's one keyboard focus look, the button's: a press does not focus it
+    super::focus_ring(painter, &t, rect, t.radius("control"), &response);
     response
 }
 
