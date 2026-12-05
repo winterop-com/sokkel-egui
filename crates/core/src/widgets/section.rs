@@ -516,6 +516,8 @@ pub struct DescriptionList<'a> {
     small: bool,
     /// The terms in the mono face, as terms that are names in code.
     mono: bool,
+    /// The terms' ink, when a part that holds the list paints them (`detail-pane`'s term).
+    term_ink: Option<egui::Color32>,
 }
 
 impl<'a> Default for DescriptionList<'a> {
@@ -533,7 +535,19 @@ impl<'a> DescriptionList<'a> {
             two: false,
             small: false,
             mono: false,
+            term_ink: None,
         }
+    }
+
+    /// Whether the list holds no pair.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// The terms in `ink`, for a part that holds the list and paints its terms itself.
+    pub(crate) fn term_ink(mut self, ink: egui::Color32) -> Self {
+        self.term_ink = Some(ink);
+        self
     }
 
     /// How the pairs are set: side by side (the default), stacked, or in a row that wraps.
@@ -722,7 +736,7 @@ impl<'a> DescriptionList<'a> {
         let width = ui.available_width();
         let row_gap = if small { 4.0 } else { 8.0 };
         let two = self.two && !super::is_phone(ui.ctx());
-        let term_ink = t.color("muted-foreground");
+        let term_ink = self.term_ink.unwrap_or_else(|| t.color("muted-foreground"));
         let reaches = self.layout != DescriptionLayout::Row;
         // draw a value at `at`, `room` wide; returns its height
         let draw_value = |ui: &mut Ui, value: FactValue<'_>, at: egui::Pos2, room: f32| -> f32 {

@@ -390,36 +390,86 @@ impl<'a> SidePanel<'a> {
 /// A titled block inside a side panel, after sokkel-ui's `PanelSection`: a quiet capital heading
 /// over its content, 8 apart, 16 in and 12 over and under, a rule under it.
 pub fn panel_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
-    panel_section_actions(ui, title, |_| {}, body);
+    section_drawn(ui, title, None::<fn(&mut Ui)>, true, side_panel_section_paint(ui), body);
 }
 
 /// A [`panel_section`] with controls at its heading's end, as the web's `PanelSection` `actions`:
-/// a small button such as Clear.
+/// a small button such as Clear. The heading's row is at least 28 tall with them, reaching 4 into
+/// the padding over and under it, so the section is as tall as one without.
 pub fn panel_section_actions(ui: &mut Ui, title: &str, actions: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) {
+    let look = side_panel_section_paint(ui);
+    section_drawn(ui, title, Some(actions), true, look, body);
+}
+
+/// A side panel's section paints, `side-panel.base.rest.section` and `.heading`.
+fn side_panel_section_paint(ui: &Ui) -> PanelSectionPaint {
+    PanelSectionPaint::of(&tokens(ui.ctx()), "side-panel")
+}
+
+/// The paints a panel section draws: its rule and its heading's ink.
+#[derive(Clone, Copy)]
+pub(crate) struct PanelSectionPaint {
+    pub rule: egui::Color32,
+    pub heading: egui::Color32,
+}
+
+impl PanelSectionPaint {
+    /// `part`'s section rule and heading ink, at rest: `<part>.base.rest.section` and `.heading`.
+    pub fn of(t: &crate::Tokens, part: &str) -> Self {
+        let paint = |piece: &str| t.paint(&format!("{part}.base.rest.{piece}"));
+        Self {
+            rule: paint("section")
+                .and_then(|p| p.rule)
+                .unwrap_or_else(|| t.color("border")),
+            heading: paint("heading").and_then(|p| p.ink).unwrap_or_else(|| t.color("faint")),
+        }
+    }
+}
+
+/// A panel section: 16 in and 12 over and under, its pieces 8 apart, the heading in a row 20 tall
+/// (with `actions`, 28 tall reaching 4 into the padding each way, the actions at its end 4 apart),
+/// and, with `rule`, a 1 wide rule under it.
+pub(crate) fn section_drawn<A: FnOnce(&mut Ui)>(
+    ui: &mut Ui,
+    title: &str,
+    actions: Option<A>,
+    rule: bool,
+    look: PanelSectionPaint,
+    body: impl FnOnce(&mut Ui),
+) {
     let t = tokens(ui.ctx());
     let drawn = egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
-            // the heading's row is 20 tall, its words in the middle
+            // the heading's row is 20 tall in the flow, its words in the middle
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+            let row = if actions.is_some() {
+                row.expand2(vec2(0.0, 4.0))
+            } else {
+                row
+            };
             let mut head = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(row)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
-            group_label(&mut head, title);
-            head.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions);
+            head.add(egui::Label::new(group_label_text(&t, title).color(look.heading)).truncate());
+            if let Some(actions) = actions {
+                head.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    actions(ui);
+                });
+            }
             body(ui);
         })
         .response
         .rect;
-    ui.painter().hline(
-        drawn.x_range(),
-        drawn.bottom() - 0.5,
-        Stroke::new(1.0, t.color("border")),
-    );
+    if rule {
+        ui.painter()
+            .hline(drawn.x_range(), drawn.bottom() - 0.5, Stroke::new(1.0, look.rule));
+    }
 }
 
 /// A quiet capital heading, after sokkel-ui's `GroupLabel`: the small words at medium weight in

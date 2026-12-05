@@ -468,6 +468,11 @@ pub const STORIES: &[Story] = &[
         show: parts::description_list,
     },
     Story {
+        path: "Patterns/Detail pane",
+        doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
+        show: frame::detail_pane_story,
+    },
+    Story {
         path: "Patterns/Download button",
         doc: "A button that downloads something for keeping: idle, n of m or a share with a cancel and a pause, paused, and kept; a kept copy removed in two presses, a failed try's reason on hover, and the icon alone when compact.",
         show: media::download_button,

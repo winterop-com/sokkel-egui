@@ -107,6 +107,8 @@ pub struct Paint {
     pub ground: Option<Color32>,
     pub edge: Option<Color32>,
     pub ink: Option<Color32>,
+    /// A rule the piece draws, such as the line under a panel's section.
+    pub rule: Option<Color32>,
     /// The focus outline: its color, width and offset (negative drawn inside the part).
     pub outline: Option<(Color32, f32, f32)>,
     /// The invalid ring: its color and width.
@@ -141,6 +143,7 @@ impl Paint {
             ground: color("ground"),
             edge: color("edge"),
             ink: color("ink"),
+            rule: color("rule"),
             outline,
             ring,
             opacity: value.get("opacity").and_then(|v| v.as_f64()).map(|v| v as f32),

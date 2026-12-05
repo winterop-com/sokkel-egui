@@ -1,7 +1,8 @@
 use eframe::egui::{Id, Sense, Stroke, Ui, UiBuilder, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Chip, ChipTone, Icon, Rail, RailEntry, RailGroup, Shell, ShellPart, SidePanel,
-    StatusLine, StatusTone, TextRole, TopBar, panel_section, tokens,
+    Button, ButtonSize, ButtonVariant, Chip, ChipTone, DescriptionList, DetailPane, DetailSection, DiffView, Icon,
+    IconButton, Rail, RailEntry, RailGroup, Shell, ShellPart, SidePanel, StatusLine, StatusTone, TextRole, Timeline,
+    TimelineEvent, TopBar, panel_section, tokens,
 };
 
 use super::{State, section};
@@ -163,4 +164,146 @@ pub fn shell(state: &mut State, ui: &mut Ui) {
     frame(state, ui, vec2(width, 440.0), false);
     section(ui, "The rail collapsed");
     frame(state, ui, vec2(width, 360.0), true);
+}
+
+/// A side panel `width` by `height` on the sidebar's ground, its one tab `tab` holding `pane`.
+fn detail_panel(ui: &mut Ui, id: &str, width: f32, height: f32, tab: &str, pane: impl FnOnce(&mut Ui)) {
+    let t = tokens(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, t.color("sidebar"));
+    ui.painter().rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0, t.color("border-strong")),
+        eframe::egui::StrokeKind::Inside,
+    );
+    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+    inner.set_clip_rect(rect);
+    let tabs = [tab];
+    let mut active = 0;
+    let mut pane = Some(pane);
+    SidePanel::new(("story-detail-pane", id), &tabs, &mut active).show(&mut inner, |_, ui| {
+        if let Some(pane) = pane.take() {
+            pane(ui);
+        }
+    });
+}
+
+/// A run's facts, as the web's `Facts` and `Sections` stories give them.
+fn run_facts<'a>() -> DescriptionList<'a> {
+    DescriptionList::new()
+        .code("Job", "nightly-export")
+        .item("State", |ui| {
+            ui.add(Chip::new("failed").tone(ChipTone::Critical));
+        })
+        .text("Started by", "scheduler")
+        .text("Started", "Today, 02:00")
+}
+
+/// The run's steps, as the web's `Sections` story lists them.
+fn run_steps(t: &sokkel_egui::Tokens) -> Vec<TimelineEvent> {
+    let step = |title: &str, at: &str, detail: Option<&str>, status: &str| TimelineEvent {
+        title: title.into(),
+        at: at.into(),
+        detail: detail.map(Into::into),
+        tone: Some(t.color(&format!("status-{status}"))),
+        ..Default::default()
+    };
+    vec![
+        step("fetch", "02:00:05", None, "succeeded"),
+        step("transform", "02:00:06", None, "succeeded"),
+        step("validate", "02:00:08", Some("37 rows rejected"), "failed"),
+        step("upload", "", Some("skipped"), "skipped"),
+    ]
+}
+
+pub fn detail_pane_story(_: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    // three columns 16 apart in the canvas's width
+    let width = ((ui.available_width() - 32.0) / 3.0).floor();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            section(ui, "Facts");
+            detail_panel(ui, "facts", width, 236.0, "Details", |ui| {
+                DetailPane::new()
+                    .section(DetailSection::new("run", "Run").facts(run_facts().numeric("Duration", "8s")))
+                    .show(ui);
+            });
+            section(ui, "Section actions, a set term column");
+            detail_panel(ui, "actions", width, 288.0, "Details", |ui| {
+                DetailPane::new()
+                    .term_width(64.0)
+                    .section(
+                        DetailSection::new("schedule", "Schedule")
+                            .actions(|ui| {
+                                ui.add(IconButton::new(Icon::Pencil, "Edit the schedule").xs());
+                            })
+                            .facts(
+                                DescriptionList::new()
+                                    .code("Cron", "0 2 * * *")
+                                    .text("Zone", "UTC")
+                                    .maybe("Next", None::<String>),
+                            ),
+                    )
+                    .section(
+                        DetailSection::new("owner", "Owner")
+                            .facts(DescriptionList::new().text("Person", "ada").text("Project", "harbor")),
+                    )
+                    .show(ui);
+            });
+        });
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            section(ui, "Sections, then the verbs");
+            detail_panel(ui, "sections", width, 520.0, "Details", |ui| {
+                let steps = run_steps(&t);
+                DetailPane::new()
+                    .section(DetailSection::new("run", "Run").facts(run_facts()))
+                    .section(DetailSection::new("steps", "Steps").content(move |ui| {
+                        Timeline::new(steps).show(ui);
+                    }))
+                    .actions(|ui| {
+                        ui.add(Button::new("Run again").size(ButtonSize::Sm));
+                        ui.add(
+                            Button::new("Edit the job")
+                                .icon(Icon::Pencil)
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Sm),
+                        );
+                    })
+                    .show(ui);
+            });
+        });
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            section(ui, "A sentence over the facts");
+            detail_panel(ui, "summary", width, 440.0, "Event", |ui| {
+                DetailPane::new()
+                    .section(
+                        DetailSection::new("event", "Event")
+                            .summary("grace changed the schedule of nightly-export")
+                            .facts(
+                                DescriptionList::new()
+                                    .code("Action", "job.update")
+                                    .code("Object", "nightly-export")
+                                    .text("When", "Today, 09:12 UTC")
+                                    .code("From", "192.0.2.14"),
+                            ),
+                    )
+                    .section(DetailSection::new("change", "Change").content(|ui| {
+                        DiffView::new(
+                            "story-detail-diff",
+                            "schedule: \"0 2 * * *\"\n",
+                            "schedule: \"0 3 * * *\"\n",
+                        )
+                        .title("nightly-export")
+                        .small(true)
+                        .show(ui);
+                    }))
+                    .show(ui);
+            });
+        });
+    });
 }

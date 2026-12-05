@@ -21,6 +21,7 @@ mod consequences;
 mod contents;
 mod dashboard;
 mod datetime;
+mod detail_pane;
 mod detection_gallery;
 mod detection_overlay;
 mod detection_timeline;
@@ -161,6 +162,7 @@ pub use dashboard::{
     DashboardGrid, DashboardPanel, GridCells, PanelSpan, body_room, cell_height, report_natural_height, took_room,
 };
 pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
+pub use detail_pane::{DetailPane, DetailSection};
 pub use detection_gallery::{DetectionGallery, DetectionGalleryMin, DetectionGalleryWords, Sighting, SightingFrame};
 pub use detection_overlay::{DetectionLook, DetectionOverlay, DetectionOverlayResponse, DetectionOverlayWords};
 pub use detection_timeline::{DetectionTimeline, DetectionTimelineWords, TimelineSpan};
@@ -445,6 +447,11 @@ pub const PAINTS_READ: &[&str] = &[
     "chip.base.focus.face",
     "chip.base.rest.remove",
     "chip.base.hover.remove",
+    "detail-pane.base.rest.section",
+    "detail-pane.base.rest.heading",
+    "detail-pane.base.rest.term",
+    "side-panel.base.rest.section",
+    "side-panel.base.rest.heading",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's
