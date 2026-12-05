@@ -173,7 +173,10 @@ pub use download_button::{
     download_share, format_percent,
 };
 pub use edit_preview::{EditPreview, EditPreviewView};
-pub use emoji_picker::{EmojiPicker, EmojiPickerResponse, EmojiPickerWords};
+pub use emoji_picker::{
+    EmojiPicker, EmojiPickerPopover, EmojiPickerPopoverResponse, EmojiPickerResponse, EmojiPickerWords, PopoverAlign,
+    PopoverSide,
+};
 pub use empty::Empty;
 pub(crate) use fields::search_field;
 pub use fields::{

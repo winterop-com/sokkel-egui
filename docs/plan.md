@@ -70,8 +70,8 @@ Every screen the tests record is kept as a snapshot and published in the site's 
 2. Keep `renderers.sokkel-egui` true: each part's state is reported to sokkel-design as it is built,
    with what egui draws differently. The emoji picker and the reaction bar are the first such: egui
    lays text out a character at a time and shapes no emoji sequences, so the picker offers no skin
-   tones or country flags, and its headings do not stay put as the grid scrolls.
-3. Sticky headings in the emoji picker's grid, and the popover form of the picker
-   (`EmojiPickerPopover`) for composers that open it from a toolbar.
-4. Follow sokkel-ui past 0.37.7 as its contract moves: the video player's `live` (a camera's view
+   tones or country flags. Its headings stick at the grid's top as it scrolls, and
+   `EmojiPickerPopover` holds it in a popover from a trigger (the message composer's emoji button
+   and the reaction bar's more button open it).
+3. Follow sokkel-ui past 0.37.7 as its contract moves: the video player's `live` (a camera's view
    with no seek, skips, speed or pause) lands with the next contract.

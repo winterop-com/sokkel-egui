@@ -928,6 +928,11 @@ pub const STORIES: &[Story] = &[
         show: reactions::emoji_picker,
     },
     Story {
+        path: "Patterns/Emoji picker popover",
+        doc: "The emoji picker in a popover opened from a toolbar's button, after sokkel-ui's EmojiPickerPopover: on the popup's look, beside its trigger on the side asked for (turned over where there is no room) and kept 8 from the window's edges; a pick goes to the app and closes it, Escape clears the search and then closes it with the focus back on the trigger, and a press outside closes it.",
+        show: reactions::emoji_picker_popover,
+    },
+    Story {
         path: "Patterns/Reaction bar",
         doc: "The short list of reactions, after sokkel-ui's ReactionBar: round buttons with the emoji large, those given drawn pressed, and a more button at the end that opens the full emoji picker, its choice going the same way; small and unframed in a toolbar.",
         show: reactions::reaction_bar,

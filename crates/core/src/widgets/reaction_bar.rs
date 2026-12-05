@@ -1,9 +1,9 @@
 //! A row of quick reactions, after sokkel-ui's `ReactionBar`: each emoji in a circle, and a more
 //! button that opens the full list of emoji above it.
 
-use egui::{Align2, Area, CursorIcon, Id, Key, Modifiers, Order, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, CursorIcon, Id, Key, Modifiers, Sense, Stroke, Ui, WidgetInfo, vec2};
 
-use super::{EmojiPicker, EmojiPickerWords, QUICK_REACTIONS};
+use super::{EmojiPickerPopover, EmojiPickerWords, PopoverAlign, PopoverSide, QUICK_REACTIONS};
 use crate::{Icon, icons, tokens};
 
 /// How big a bar's reactions are: circles 36 across with the emoji at `text.emoji`, or 28 at
@@ -124,15 +124,21 @@ impl<'a> ReactionBar<'a> {
     fn row(&self, ui: &mut Ui) -> Option<(String, String)> {
         let t = tokens(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
-        let open_id = id.with("open");
-        let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
+        // the full list above the more button, its end at the button's end
+        let popover = EmojiPickerPopover::new(id.with("full"))
+            .recent(self.recent)
+            .side(PopoverSide::Top)
+            .align(PopoverAlign::End)
+            .side_offset(8.0)
+            .words(self.words.picker.clone());
+        let open = popover.is_open(ui.ctx());
         let (side, text) = match self.size {
             ReactionBarSize::Md => (36.0, t.text("emoji").size),
             ReactionBarSize::Sm => (28.0, t.text("base").size),
         };
         let mut given = None;
         let mut buttons: Vec<egui::Response> = Vec::new();
-        let mut more_rect = None;
+        let mut more = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let focus = t.length("focus-ring-width");
@@ -193,10 +199,7 @@ impl<'a> ReactionBar<'a> {
                         Stroke::new(focus, t.color("ring")),
                     );
                 }
-                if press.clicked() {
-                    open = !open;
-                }
-                more_rect = Some(rect);
+                more = Some(press.clone());
                 buttons.push(press.on_hover_text(&self.words.more));
             }
         });
@@ -227,38 +230,11 @@ impl<'a> ReactionBar<'a> {
             }
         }
 
-        // the full list above the more button, its end at the button's end
-        if open && let Some(anchor) = more_rect {
-            let area = Area::new(id.with("picker"))
-                .order(Order::Foreground)
-                .pivot(Align2::RIGHT_BOTTOM)
-                .fixed_pos(pos2(anchor.right(), anchor.top() - 8.0))
-                .show(ui.ctx(), |ui| {
-                    super::popup_frame(&t)
-                        .show(ui, |ui| {
-                            EmojiPicker::new(id.with("full"))
-                                .recent(self.recent)
-                                .words(self.words.picker.clone())
-                                .show(ui)
-                        })
-                        .inner
-                });
-            let asked = area.inner;
-            if let Some(picked) = asked.picked {
-                given = Some(picked);
-                open = false;
-            }
-            // Escape, or a press away from the list and its button, closes it
-            let away = ui.input(|i| i.pointer.any_pressed())
-                && ui
-                    .ctx()
-                    .pointer_interact_pos()
-                    .is_some_and(|at| !area.response.rect.contains(at) && !anchor.contains(at));
-            if asked.close || away {
-                open = false;
-            }
+        if let Some(trigger) = more
+            && let Some(picked) = popover.show(ui, &trigger).picked
+        {
+            given = Some(picked);
         }
-        ui.data_mut(|d| d.insert_temp(open_id, open));
         given
     }
 }

@@ -1,8 +1,11 @@
-//! Reacting: the full list of emoji, with its search and its groups, and the short bar of quick
-//! reactions that opens it.
+//! Reacting: the full list of emoji, with its search and its groups, inline and in a popover from a
+//! toolbar, and the short bar of quick reactions that opens it.
 
-use eframe::egui::{Ui, vec2};
-use sokkel_egui::{Card, EmojiPicker, ReactionBar, ReactionBarSize, TextRole, tokens};
+use eframe::egui::{self, Stroke, Ui, vec2};
+use sokkel_egui::{
+    Card, EmojiPicker, EmojiPickerPopover, Icon, PopoverSide, ReactionBar, ReactionBarSize, TextRole, composer_action,
+    tokens,
+};
 
 use super::{State, section};
 
@@ -93,4 +96,43 @@ pub fn reaction_bar(state: &mut State, ui: &mut Ui) {
         .framed(false)
         .more(false)
         .show(ui);
+}
+
+pub fn emoji_picker_popover(state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let recent: Vec<String> = RECENT.iter().map(|emoji| (*emoji).to_owned()).collect();
+    section(
+        ui,
+        "A toolbar's emoji button opens the picker under it, lined up at its start; a pick goes in and closes it, Escape closes it with the focus back on the button",
+    );
+    ui.add_space(8.0);
+    let popover = EmojiPickerPopover::new("story-popover")
+        .recent(&recent)
+        .side(PopoverSide::Bottom)
+        .default_open(true);
+    let open = popover.is_open(ui.ctx());
+    let trigger = egui::Frame::new()
+        .stroke(Stroke::new(1.0, t.color("border")))
+        .corner_radius(t.radius("md"))
+        .inner_margin(4)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let _ = composer_action(ui, Icon::Bold, "Bold", false, true);
+                let _ = composer_action(ui, Icon::Italic, "Italic", false, true);
+                let _ = composer_action(ui, Icon::Link, "Link", false, true);
+                composer_action(ui, Icon::Smile, "Emoji", open, true)
+            })
+            .inner
+        })
+        .inner;
+    if let Some((emoji, name)) = popover.show(ui, &trigger).picked {
+        state.emoji_picked = Some(format!("{emoji} {name}"));
+    }
+    ui.add_space(8.0);
+    let said = state
+        .emoji_picked
+        .as_ref()
+        .map_or_else(|| "Nothing picked yet".to_owned(), |picked| format!("Picked {picked}"));
+    ui.label(TextRole::Body.rich(&t, said).color(t.color("muted-foreground")));
 }

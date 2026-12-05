@@ -9,7 +9,7 @@ use egui::{
 };
 
 use super::chat::{ComposerAttachment, ComposerWords, file_chip};
-use super::{Checkbox, DropdownMenu, EmojiPicker, Markdown, MenuItem, Segmented};
+use super::{Checkbox, DropdownMenu, EmojiPickerPopover, Markdown, MenuItem, Segmented};
 use crate::mentions::MentionPerson;
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
@@ -245,7 +245,6 @@ struct Held {
     mode: MessageComposerMode,
     /// The selection, by characters, kept for a toolbar press or the emoji picked.
     selection: Option<(usize, usize)>,
-    emoji: bool,
     /// The mention being typed: where its `@` stands, and the person chosen among the matches.
     mention: Option<(usize, usize)>,
     /// The text's height as last drawn, so a preview is at least as tall.
@@ -1044,18 +1043,15 @@ impl<'a> MessageComposer<'a> {
                         held.formatting = Some(!formatting);
                     }
                     if self.emoji_picker {
-                        let trigger = composer_action(
-                            ui,
-                            Icon::Smile,
-                            &self.words.emoji,
-                            held.emoji,
-                            !self.disabled && !previewing,
-                        );
-                        if trigger.clicked() {
-                            held.emoji = !held.emoji;
+                        let popover = EmojiPickerPopover::new(self.id.with("emoji"));
+                        let enabled = !self.disabled && !previewing;
+                        if !enabled && popover.is_open(ui.ctx()) {
+                            popover.set_open(ui.ctx(), false);
                         }
-                        if held.emoji {
-                            self.emoji_popup(ui, t, &trigger, held, field_id, out);
+                        let open = popover.is_open(ui.ctx());
+                        let trigger = composer_action(ui, Icon::Smile, &self.words.emoji, open, enabled);
+                        if let Some((emoji, _)) = popover.show(ui, &trigger).picked {
+                            self.insert_emoji(ui, &emoji, held, field_id, out);
                         }
                     } else if self.on_emoji
                         && composer_action(ui, Icon::Smile, &self.words.emoji, false, true).clicked()
@@ -1139,45 +1135,19 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// The emoji picker over the composer, its pick going in at the caret as it was.
-    fn emoji_popup(
-        &mut self,
-        ui: &Ui,
-        t: &Tokens,
-        trigger: &Response,
-        held: &mut Held,
-        field_id: Id,
-        out: &mut MessageComposerResponse,
-    ) {
-        let _ = t;
-        let area = egui::Area::new(self.id.with("emoji"))
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::LEFT_BOTTOM)
-            .fixed_pos(trigger.rect.left_top() - vec2(0.0, 4.0))
-            .show(ui.ctx(), |ui| {
-                super::popup_frame(&tokens(ui.ctx())).show(ui, |ui| EmojiPicker::new(self.id.with("picker")).show(ui))
-            });
-        let picked = area.inner.inner;
-        if let Some((emoji, _)) = picked.picked {
-            let (start, end) = held.selection.unwrap_or((char_len(self.text), char_len(self.text)));
-            *self.text = format!(
-                "{}{}{}",
-                char_slice(self.text, 0, start),
-                emoji,
-                char_slice(self.text, end, usize::MAX)
-            );
-            let at = start + emoji.chars().count();
-            held.selection = Some((at, at));
-            held.emoji = false;
-            set_selection(ui, field_id, at, at);
-            out.changed = true;
-        }
-        let pressed_outside = ui.input(|i| i.pointer.any_pressed())
-            && ui
-                .input(|i| i.pointer.interact_pos())
-                .is_some_and(|at| !area.response.rect.contains(at) && !trigger.rect.contains(at));
-        if picked.close || pressed_outside {
-            held.emoji = false;
-        }
+    /// The emoji picked goes in at the caret kept, over the selection kept, the caret after it.
+    fn insert_emoji(&mut self, ui: &Ui, emoji: &str, held: &mut Held, field_id: Id, out: &mut MessageComposerResponse) {
+        let (start, end) = held.selection.unwrap_or((char_len(self.text), char_len(self.text)));
+        *self.text = format!(
+            "{}{}{}",
+            char_slice(self.text, 0, start),
+            emoji,
+            char_slice(self.text, end, usize::MAX)
+        );
+        let at = start + emoji.chars().count();
+        held.selection = Some((at, at));
+        set_selection(ui, field_id, at, at);
+        out.changed = true;
     }
 }
 

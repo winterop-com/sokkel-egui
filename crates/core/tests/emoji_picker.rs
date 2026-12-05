@@ -4,7 +4,7 @@
 
 use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable};
-use sokkel_egui::{Appearance, EmojiPicker, install, tokens};
+use sokkel_egui::{Appearance, EmojiPicker, EmojiPickerPopover, install, tokens};
 
 #[derive(Default)]
 struct Pick {
@@ -117,4 +117,117 @@ fn a_heading_sticks_while_its_section_scrolls_and_the_next_pushes_it_up() {
         .top();
     scroll(&mut harness, over, people - grid_top - 10.0);
     harness.snapshot("emoji_picker_sticky_pushed");
+}
+
+#[derive(Default)]
+struct Popover {
+    picked: Vec<String>,
+    open: bool,
+    keep_open: bool,
+}
+
+fn popover(keep_open: bool) -> Harness<'static, Popover> {
+    let appearance = Appearance::default();
+    let mut harness = Harness::builder().with_size([480.0, 520.0]).build_ui_state(
+        move |ui, state: &mut Popover| {
+            install(ui.ctx(), &appearance);
+            egui::Frame::NONE.inner_margin(24).show(ui, |ui| {
+                ui.add_space(440.0);
+                let trigger = ui.button("Add emoji");
+                let asked = EmojiPickerPopover::new("popover")
+                    .close_on_pick(!state.keep_open)
+                    .show(ui, &trigger);
+                if let Some((emoji, _)) = asked.picked {
+                    state.picked.push(emoji);
+                }
+                state.open = asked.open;
+            });
+        },
+        Popover {
+            keep_open,
+            ..Popover::default()
+        },
+    );
+    harness.run_steps(3);
+    harness
+}
+
+fn open_from_keyboard(harness: &mut Harness<'static, Popover>) {
+    harness.get_by_label("Add emoji").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_popover_opens_over_its_trigger_with_the_search_focused() {
+    let mut harness = popover(false);
+    assert!(harness.query_by_role(Role::TextInput).is_none());
+    open_from_keyboard(&mut harness);
+    assert!(harness.state().open);
+    let search = harness.get_by_role(Role::TextInput);
+    assert!(search.is_focused());
+    let trigger = harness.get_by_label("Add emoji").rect();
+    let dialog = harness.get_by_role(Role::Dialog).rect();
+    assert!(
+        dialog.bottom() <= trigger.top(),
+        "above its trigger, the side by default"
+    );
+    assert!((dialog.left() - trigger.left()).abs() < 1.0, "lined up at its start");
+    harness.snapshot("emoji_picker_popover");
+}
+
+#[test]
+fn escape_clears_then_closes_and_gives_the_focus_back() {
+    let mut harness = popover(false);
+    open_from_keyboard(&mut harness);
+    harness.get_by_role(Role::TextInput).type_text("cat");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.state().open, "the first Escape clears the search");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!harness.state().open);
+    assert!(harness.get_by_label("Add emoji").is_focused());
+}
+
+#[test]
+fn a_pick_closes_it_unless_it_is_kept_open() {
+    for keep_open in [false, true] {
+        let mut harness = popover(keep_open);
+        open_from_keyboard(&mut harness);
+        harness.get_by_role(Role::TextInput).type_text("rocket");
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(harness.state().picked, ["\u{1f680}"]);
+        assert_eq!(harness.state().open, keep_open);
+        if !keep_open {
+            assert!(
+                harness.get_by_label("Add emoji").is_focused(),
+                "picked from the keyboard"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_press_outside_closes_it() {
+    let mut harness = popover(false);
+    harness.get_by_label("Add emoji").click();
+    harness.run_steps(3);
+    assert!(harness.state().open);
+    let away = egui::pos2(460.0, 20.0);
+    harness.hover_at(away);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: away,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+    assert!(!harness.state().open);
 }

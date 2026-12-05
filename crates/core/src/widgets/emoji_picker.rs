@@ -550,3 +550,283 @@ fn row_step(sections: &[Section], (section, index): (usize, usize), by: i32) -> 
     let index = (to_row * COLUMNS + column).min(length - 1);
     Some(start(to_section) + index)
 }
+
+/// The side of its trigger a popover opens on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopoverSide {
+    #[default]
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// How a popover lines up along the side of its trigger it opens on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopoverAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// What happened to the popover this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EmojiPickerPopoverResponse {
+    /// An emoji was picked: the emoji and its name.
+    pub picked: Option<(String, String)>,
+    /// Whether it is open after this frame.
+    pub open: bool,
+    /// It opened this frame.
+    pub opened: bool,
+    /// It closed this frame.
+    pub closed: bool,
+}
+
+/// Whether the popover is open, and which opening it is: each opening draws a fresh picker, its
+/// search empty and focused, as the web's popover mounts its picker anew.
+#[derive(Clone, Copy, Debug, Default)]
+struct Opening {
+    open: bool,
+    count: u64,
+}
+
+/// How far the popover keeps from the window's edges (`layout.popoverEdge`).
+const POPOVER_EDGE: f32 = 8.0;
+
+/// The emoji picker in a popover opened by a trigger, after sokkel-ui's `EmojiPickerPopover`: on
+/// the popup's look (the popover's ground, a `border-strong` edge, `radius-surface`,
+/// `elevation-pop`) with no pad of its own, `side_offset` (4) from the trigger on `side` (top),
+/// lined up by `align` (start), turned to the other side where there is no room and kept 8 from the
+/// window's edges. A press on the trigger opens and closes it; a pick goes to
+/// [`EmojiPickerPopoverResponse::picked`] and closes it (unless `close_on_pick` is off); Escape
+/// clears the search first, then closes it with the focus back on the trigger; a press outside it
+/// closes it.
+pub struct EmojiPickerPopover<'a> {
+    id: Id,
+    recent: &'a [String],
+    side: PopoverSide,
+    align: PopoverAlign,
+    side_offset: f32,
+    close_on_pick: bool,
+    default_open: bool,
+    words: EmojiPickerWords,
+}
+
+impl<'a> EmojiPickerPopover<'a> {
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id: Id::unique(id_salt),
+            recent: &[],
+            side: PopoverSide::Top,
+            align: PopoverAlign::Start,
+            side_offset: 4.0,
+            close_on_pick: true,
+            default_open: false,
+            words: EmojiPickerWords::default(),
+        }
+    }
+
+    /// The emoji picked lately, newest first, heading the list.
+    pub fn recent(mut self, recent: &'a [String]) -> Self {
+        self.recent = recent;
+        self
+    }
+
+    /// The side of the trigger it opens on (top by default).
+    pub fn side(mut self, side: PopoverSide) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// How it lines up along that side (start by default).
+    pub fn align(mut self, align: PopoverAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// How far it stands from the trigger (4 by default).
+    pub fn side_offset(mut self, offset: f32) -> Self {
+        self.side_offset = offset;
+        self
+    }
+
+    /// Closes once an emoji is picked (on by default); off to pick several in a row.
+    pub fn close_on_pick(mut self, on: bool) -> Self {
+        self.close_on_pick = on;
+        self
+    }
+
+    /// Open the first time it is drawn.
+    pub fn default_open(mut self, open: bool) -> Self {
+        self.default_open = open;
+        self
+    }
+
+    pub fn words(mut self, words: EmojiPickerWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    fn opening(&self, ctx: &egui::Context) -> Opening {
+        ctx.data(|d| d.get_temp(self.id.with("opening"))).unwrap_or(Opening {
+            open: self.default_open,
+            count: 0,
+        })
+    }
+
+    /// Whether it is open, to draw the trigger pressed.
+    pub fn is_open(&self, ctx: &egui::Context) -> bool {
+        self.opening(ctx).open
+    }
+
+    /// Opens or closes it from outside.
+    pub fn set_open(&self, ctx: &egui::Context, open: bool) {
+        let mut opening = self.opening(ctx);
+        if open && !opening.open {
+            opening.count += 1;
+        }
+        opening.open = open;
+        ctx.data_mut(|d| d.insert_temp(self.id.with("opening"), opening));
+    }
+
+    /// Draws the popover beside `trigger`, the button that opens it, drawn just before.
+    pub fn show(self, ui: &Ui, trigger: &egui::Response) -> EmojiPickerPopoverResponse {
+        let ctx = ui.ctx().clone();
+        let was = self.opening(&ctx);
+        let mut out = EmojiPickerPopoverResponse::default();
+        let mut open = was.open;
+        if trigger.clicked() {
+            open = !open;
+        }
+        if open && was.open && trigger.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            open = false;
+        }
+        let mut give_back = false;
+        if open {
+            let t = tokens(&ctx);
+            let area_id = self.id.with("popover");
+            let window = ctx.content_rect();
+            let size = ctx
+                .memory(|m| m.area_rect(area_id))
+                .map_or(vec2(320.0 + 2.0, 384.0), |rect| rect.size());
+            let at = place(trigger.rect, size, window, self.side, self.align, self.side_offset);
+            let count = was.count + u64::from(!was.open);
+            let words = self.words;
+            let recent = self.recent;
+            let area = egui::Area::new(area_id)
+                .order(egui::Order::Foreground)
+                .fixed_pos(at)
+                .show(&ctx, |ui| {
+                    super::popup_frame(&t)
+                        .show(ui, |ui| {
+                            EmojiPicker::new(self.id.with(("picker", count)))
+                                .recent(recent)
+                                .words(words.clone())
+                                .show(ui)
+                        })
+                        .inner
+                });
+            area.response
+                .widget_info(|| WidgetInfo::labeled(egui::Role::Dialog, true, &words.label));
+            let asked = area.inner;
+            if let Some(picked) = asked.picked {
+                out.picked = Some(picked);
+                if self.close_on_pick {
+                    open = false;
+                    // picked from the keyboard, the focus goes back to the trigger
+                    give_back = !ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released());
+                }
+            }
+            if asked.close {
+                open = false;
+                give_back = true;
+            }
+            // a press away from the popover and its trigger closes it
+            let away = ui.input(|i| i.pointer.any_pressed())
+                && ctx
+                    .pointer_interact_pos()
+                    .is_some_and(|at| !area.response.rect.contains(at) && !trigger.rect.contains(at));
+            if away {
+                open = false;
+            }
+        }
+        if give_back {
+            trigger.request_focus();
+        }
+        out.open = open;
+        out.opened = open && !was.open;
+        out.closed = !open && was.open;
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                self.id.with("opening"),
+                Opening {
+                    open,
+                    count: was.count + u64::from(out.opened),
+                },
+            );
+        });
+        if out.opened || out.closed {
+            ctx.request_repaint();
+        }
+        out
+    }
+}
+
+/// Where a popover of `size` stands beside `trigger`: on `side`, turned to the other side where
+/// that one has no room and the other more, lined up by `align`, and kept inside `window` less the
+/// edge.
+fn place(
+    trigger: Rect,
+    size: egui::Vec2,
+    window: Rect,
+    side: PopoverSide,
+    align: PopoverAlign,
+    offset: f32,
+) -> egui::Pos2 {
+    let inner = window.shrink(POPOVER_EDGE);
+    let line_up = |start: f32, end: f32, length: f32| match align {
+        PopoverAlign::Start => start,
+        PopoverAlign::Center => (start + end - length) / 2.0,
+        PopoverAlign::End => end - length,
+    };
+    // the wanted side where it fits, or where it has more room than the other
+    let pick = |wanted: f32, room_wanted: f32, other: f32, room_other: f32| {
+        if room_wanted >= 0.0 || room_wanted >= room_other {
+            wanted
+        } else {
+            other
+        }
+    };
+    let keep = |at: f32, length: f32, low: f32, high: f32| at.min(high - length).max(low);
+    let (x, y) = match side {
+        PopoverSide::Top | PopoverSide::Bottom => {
+            let above = trigger.top() - offset - size.y;
+            let below = trigger.bottom() + offset;
+            let room_above = above - inner.top();
+            let room_below = inner.bottom() - (below + size.y);
+            let y = if side == PopoverSide::Top {
+                pick(above, room_above, below, room_below)
+            } else {
+                pick(below, room_below, above, room_above)
+            };
+            (line_up(trigger.left(), trigger.right(), size.x), y)
+        }
+        PopoverSide::Left | PopoverSide::Right => {
+            let before = trigger.left() - offset - size.x;
+            let after = trigger.right() + offset;
+            let room_before = before - inner.left();
+            let room_after = inner.right() - (after + size.x);
+            let x = if side == PopoverSide::Left {
+                pick(before, room_before, after, room_after)
+            } else {
+                pick(after, room_after, before, room_before)
+            };
+            (x, line_up(trigger.top(), trigger.bottom(), size.y))
+        }
+    };
+    pos2(
+        keep(x, size.x, inner.left(), inner.right()),
+        keep(y, size.y, inner.top(), inner.bottom()),
+    )
+}
