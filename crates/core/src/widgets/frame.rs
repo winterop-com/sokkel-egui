@@ -1707,6 +1707,7 @@ impl<'a> TopBar<'a> {
     }
 
     /// Something before the trail, 12 before it, as the web's top bar `search`: a search field.
+    /// Below 768 it is not drawn: it gives way to the palette's button ([`TopBar::search`]).
     pub fn start(mut self, start: impl FnOnce(&mut Ui) + 'a) -> Self {
         self.start = Some(Box::new(start));
         self
@@ -1746,10 +1747,12 @@ impl<'a> TopBar<'a> {
         );
         let mut searched = false;
         let mut crumb_pressed = None;
-        // on a phone the last crumb alone, and the palette's button an icon
+        // on a phone the last crumb alone, and the palette's button an icon; the search field at
+        // the start gives way to it
         let phone = is_phone(ui.ctx());
         let first = if phone { self.trail.len().saturating_sub(1) } else { 0 };
-        let field = self.start.is_some();
+        let start = self.start.filter(|_| !phone);
+        let field = start.is_some();
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(inner)
@@ -1761,7 +1764,7 @@ impl<'a> TopBar<'a> {
                     paint_mark(ui, ui.painter(), &t, tile, Some(svg), "", 16.0);
                     ui.add_space(12.0 - ui.spacing().item_spacing.x);
                 }
-                if let Some(start) = self.start {
+                if let Some(start) = start {
                     start(ui);
                     ui.add_space(12.0 - ui.spacing().item_spacing.x);
                 }
@@ -2163,8 +2166,8 @@ impl Widget for StatusLine {
 pub const SCROLL_GUTTER: f32 = 11.0;
 
 /// The window is a phone's or a folded foldable's: narrower than 768, sokkel-ui's `md`. Below it
-/// the rail is a drawer, the top bar keeps its last crumb and its palette button is an icon, and
-/// rows are a finger tall.
+/// the rail is a drawer, the top bar keeps its last crumb, its search field gives way and its
+/// palette button is an icon, and rows are a finger tall.
 pub fn is_phone(ctx: &egui::Context) -> bool {
     ctx.content_rect().width() < 768.0
 }

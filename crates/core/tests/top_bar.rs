@@ -1,5 +1,6 @@
 //! The top bar's palette button wears the frame's focus outline from the keyboard alone, never
-//! after a press.
+//! after a press; below 768 the search field at the bar's start gives way to the palette's button,
+//! a magnifier on a finger square.
 
 use egui::accesskit::Role;
 use egui::{Rect, UiBuilder, pos2, vec2};
@@ -59,6 +60,10 @@ fn palette_focused(harness: &Harness<'_, Bar>) -> bool {
         .is_focused()
 }
 
+fn text_inputs(harness: &Harness<'_, Bar>) -> usize {
+    harness.query_all_by_role(Role::TextInput).count()
+}
+
 fn pressed(field: bool, name: &str) {
     let mut harness = bar(1024.0, field);
     harness.get_by_role_and_label(Role::Button, WORD).click();
@@ -99,4 +104,19 @@ fn beside_a_field_tab_reaches_the_field_then_the_palette_keys() {
     harness.run_steps(2);
     assert!(palette_focused(&harness));
     harness.snapshot("top_bar_keyboard_focus_beside_field");
+}
+
+#[test]
+fn below_768_the_search_field_gives_way_to_the_palette_button() {
+    let wide = bar(768.0, true);
+    assert_eq!(text_inputs(&wide), 1);
+
+    let mut harness = bar(767.0, true);
+    assert_eq!(text_inputs(&harness), 0, "the search field is drawn below 768");
+    harness.get_by_role_and_label(Role::Button, WORD).click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().searched, 1);
+    harness.remove_cursor();
+    harness.run_steps(2);
+    harness.snapshot("top_bar_phone_field");
 }
