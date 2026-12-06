@@ -22,6 +22,7 @@ mod consequences;
 mod contents;
 mod dashboard;
 mod datetime;
+mod departure_board;
 mod detail_pane;
 mod detection_gallery;
 mod detection_overlay;
@@ -170,6 +171,9 @@ pub use dashboard::{
     DashboardGrid, DashboardPanel, GridCells, PanelSpan, body_room, cell_height, report_natural_height, took_room,
 };
 pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
+pub use departure_board::{
+    DEPARTURE_BOARD_WIDE, Departure, DepartureBoard, DepartureBoardSize, DepartureBoardWords, DepartureStatus,
+};
 pub use detail_pane::{DetailPane, DetailSection};
 pub use detection_gallery::{DetectionGallery, DetectionGalleryMin, DetectionGalleryWords, Sighting, SightingFrame};
 pub use detection_overlay::{DetectionLook, DetectionOverlay, DetectionOverlayResponse, DetectionOverlayWords};
@@ -520,6 +524,13 @@ pub const PAINTS_READ: &[&str] = &[
     "service-notice.base.rest.times",
     "service-notice.base.rest.head",
     "service-notice.base.rest.link",
+    "departure-board.base.rest.container",
+    "departure-board.base.rest.head",
+    "departure-board.base.rest.row",
+    "departure-board.base.rest.status",
+    "departure-board.base.rest.mark",
+    "departure-board.base.rest.via",
+    "departure-board.base.rest.empty",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

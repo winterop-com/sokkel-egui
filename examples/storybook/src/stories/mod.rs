@@ -489,6 +489,11 @@ pub const STORIES: &[Story] = &[
         show: wall::service_notice,
     },
     Story {
+        path: "Patterns/Departure board",
+        doc: "A station's departures as its board shows them: the time, the line, where it goes, how it runs, the track and where it calls, under a head with the clock. A cancelled, late, replaced or moved departure is said in the warning color with its mark, and what it means takes the place of its stops. Narrow, each row's stops or note go under where it goes; empty, the board says so; large, for a wall.",
+        show: wall::departure_board,
+    },
+    Story {
         path: "Patterns/Detail pane",
         doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
         show: frame::detail_pane_story,

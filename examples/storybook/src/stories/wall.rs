@@ -3,9 +3,9 @@
 
 use eframe::egui::{Id, Ui};
 use sokkel_egui::{
-    AlertTicker, AlertTickerItem, AlertTone, ChipHue, DescriptionList, Freshness, FreshnessThresholds, Icon,
-    ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TextRole,
-    WALL_STATUSES, WallStatus, WallTile, tokens,
+    AlertTicker, AlertTickerItem, AlertTone, ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureStatus,
+    DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine,
+    ServiceNoticeLink, StatusTile, StatusWall, TextRole, WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -428,4 +428,90 @@ pub fn service_notice(_: &mut State, ui: &mut Ui) {
             .stations(["Harbor"])
             .show(ui);
     });
+}
+
+/// A station's next departures at five to twelve, as sokkel-ui's stories show them: two on time,
+/// one cancelled past juniper, one late, one replaced by a bus, one moved to another track.
+fn departures() -> Vec<Departure> {
+    vec![
+        Departure::new("d1", "11:59", "Larkspur")
+            .line(line("H1"))
+            .track("3")
+            .via(["North quay", "Old town", "Hillcrest"]),
+        Departure::new("d2", "12:00", "Riverside")
+            .line(line("R10"))
+            .track("1")
+            .via(["Juniper", "Mill bridge"]),
+        Departure::new("d3", "12:05", "Airport")
+            .line(line("H2"))
+            .track("5")
+            .status(DepartureStatus::Cancelled)
+            .note("Cancelled between Juniper and the airport"),
+        Departure::new("d4", "12:09", "Old town")
+            .expected("12:16")
+            .line(line("J4"))
+            .track("4")
+            .via(["Juniper", "Market"]),
+        Departure::new("d5", "12:10", "Hillcrest")
+            .line(line("H1"))
+            .track("1")
+            .status(DepartureStatus::Replaced)
+            .note("A bus runs in its place from the station square"),
+        Departure::new("d6", "12:12", "Airport")
+            .line(line("X1"))
+            .track("2")
+            .status(DepartureStatus::Changed)
+            .note("Leaves from track 2"),
+        Departure::new("d7", "12:16", "Larkspur")
+            .line(line("R10"))
+            .track("5")
+            .via(["Mill bridge"]),
+        Departure::new("d8", "12:18", "Juniper")
+            .line(line("J4"))
+            .track("6")
+            .via(["North quay", "Old town"]),
+    ]
+}
+
+/// A morning's board in two languages, the same board narrow and empty, and large for a wall.
+pub fn departure_board(_: &mut State, ui: &mut Ui) {
+    let all = departures();
+    section(
+        ui,
+        "A morning's board: each trouble in the warning color with its mark, its note in place of the stops",
+    );
+    DepartureBoard::new("board-wide", &all)
+        .subtitle("Avganger")
+        .clock("11:55")
+        .show(ui);
+    section(
+        ui,
+        "Narrow, at 390: the stops or note under the destination, the status said only to a screen reader",
+    );
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 24.0;
+        ui.allocate_ui(eframe::egui::vec2(390.0, 0.0), |ui| {
+            ui.set_width(390.0);
+            DepartureBoard::new("board-narrow", &all[..6]).clock("11:55").show(ui);
+        });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 16.0;
+            DepartureBoard::new("board-empty", &[]).clock("11:55").show(ui);
+            let on_time: Vec<Departure> = all
+                .iter()
+                .filter(|one| one.status == DepartureStatus::OnTime)
+                .cloned()
+                .collect();
+            DepartureBoard::new("board-no-via", &on_time)
+                .clock("11:55")
+                .show_via(false)
+                .show(ui);
+        });
+    });
+    section(ui, "Large, for a screen on a wall read from across a hall");
+    DepartureBoard::new("board-wall", &all[2..6])
+        .subtitle("Avganger")
+        .clock("11:55")
+        .size(DepartureBoardSize::Lg)
+        .show(ui);
 }
