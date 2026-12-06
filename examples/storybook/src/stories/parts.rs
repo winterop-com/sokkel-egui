@@ -6,8 +6,9 @@ use sokkel_egui::{
     ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange, DashboardEditActions,
     DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day, DescriptionList, FileKind,
     FilePreview, Gap, Icon, IconButton, KpiRow, LogLevel, LogLine, LogView, Markdown, Moment, PanelSpan, PersonRow,
-    SearchField, Section, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole, Threshold,
-    Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
+    RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SplitPane, Stack, Stat, StatPanel, Switch,
+    TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid,
+    form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -1026,4 +1027,44 @@ pub fn notification_inbox(state: &mut State, ui: &mut Ui) {
         });
     });
     ui.add_space(560.0);
+}
+
+/// A repeat field holding its rule between frames, 448 wide (the web's `max-w-md`): the event's
+/// first start on Thursday 3 December 2026, today the 1st.
+fn repeat_field(ui: &mut Ui, key: &str, start: Option<RepeatRule>) {
+    let id = egui::Id::unique(("repeat-story", key));
+    let mut rule: Option<RepeatRule> = ui.data(|d| d.get_temp(id)).unwrap_or(start);
+    let first = Day::parse("2026-12-03").expect("a day");
+    ui.allocate_ui(vec2(448.0, 0.0), |ui| {
+        ui.set_width(448.0);
+        RepeatField::new(("repeat", key), &mut rule, first)
+            .today(Day::parse("2026-12-01").expect("a day"))
+            .show(ui);
+    });
+    ui.data_mut(|d| d.insert_temp(id, rule));
+}
+
+pub fn repeat_never(_: &mut State, ui: &mut Ui) {
+    repeat_field(ui, "never", None);
+}
+
+pub fn repeat_weekly(_: &mut State, ui: &mut Ui) {
+    repeat_field(ui, "weekly", Some(RepeatRule::new(RepeatFrequency::Weekly)));
+}
+
+pub fn repeat_until(_: &mut State, ui: &mut Ui) {
+    let until = Day::parse("2027-06-30").expect("a day");
+    repeat_field(
+        ui,
+        "until",
+        Some(RepeatRule::new(RepeatFrequency::Monthly).until(until)),
+    );
+}
+
+pub fn repeat_custom(_: &mut State, ui: &mut Ui) {
+    let rule = RepeatRule::new(RepeatFrequency::Weekly)
+        .interval(2)
+        .weekdays([1, 4])
+        .count(10);
+    repeat_field(ui, "custom", Some(rule));
 }

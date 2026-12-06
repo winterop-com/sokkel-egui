@@ -1,8 +1,9 @@
 //! A number typed in with its unit after it, after sokkel-ui's `NumberField`.
 
-use egui::{Id, Key, Modifiers, Response, Ui, Widget};
+use egui::{Id, Key, Modifiers, Rect, Response, Sense, Ui, Widget, pos2, vec2};
 
 use super::Input;
+use crate::{Icon, icons, tokens};
 
 /// The words a number field says.
 #[derive(Clone, Debug)]
@@ -11,6 +12,14 @@ pub struct NumberFieldWords {
     pub unreadable: String,
     /// Said when a whole number is wanted and what is typed has a fraction.
     pub whole: String,
+    /// Said of a number under `min`; `{}` the least, as the field writes it.
+    pub under: String,
+    /// Said of a number over `max`; `{}` the most, as the field writes it.
+    pub over: String,
+    /// The stepper's button that steps the value up.
+    pub increase: String,
+    /// The stepper's button that steps the value down.
+    pub decrease: String,
 }
 
 impl Default for NumberFieldWords {
@@ -18,6 +27,10 @@ impl Default for NumberFieldWords {
         Self {
             unreadable: "Enter a number".into(),
             whole: "Enter a whole number".into(),
+            under: "Enter {} or more".into(),
+            over: "Enter {} or less".into(),
+            increase: "Increase".into(),
+            decrease: "Decrease".into(),
         }
     }
 }
@@ -42,7 +55,9 @@ pub fn read_number(text: &str) -> Option<f64> {
 
 /// A labeled field of one number, its unit after it as a `suffix`, as sokkel-ui's `NumberField`:
 /// what is typed is read once the field is left and written again plainly; text that is not a
-/// number keeps the value and says so. Up and Down step it by `step`, ten steps with Shift.
+/// number, or a number outside `min` and `max`, keeps the value and says so. Up and Down step it
+/// by `step`, ten steps with Shift, kept within the bounds; `stepper` adds buttons at the input's
+/// end that do the same.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct NumberField<'a> {
     id: Id,
@@ -63,6 +78,9 @@ pub struct NumberField<'a> {
     parse: Option<Read<'a>>,
     mono: bool,
     bare: bool,
+    min: Option<f64>,
+    max: Option<f64>,
+    stepper: bool,
 }
 
 /// How a number field writes its value, as the web's `format`.
@@ -126,7 +144,29 @@ impl<'a> NumberField<'a> {
             parse: None,
             mono: false,
             bare: false,
+            min: None,
+            max: None,
+            stepper: false,
         }
+    }
+
+    /// The least number it takes: one under it is kept in the field and said, never given.
+    pub fn min(mut self, min: f64) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    /// The most it takes: one over it is kept in the field and said, never given.
+    pub fn max(mut self, max: f64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    /// Buttons at the input's end that step the value down and up, as the web's `stepper`: each
+    /// `control-xs` square, 4 apart and 4 from the end, off at a bound, never taking the focus.
+    pub fn stepper(mut self, stepper: bool) -> Self {
+        self.stepper = stepper;
+        self
     }
 
     /// How the value is written in the field, as the web's `format`, such as a time as a timecode;
@@ -241,27 +281,100 @@ impl Widget for NumberField<'_> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let mut changed = false;
         let whole = |v: f64| !self.integer || v.fract() == 0.0;
+        let (min, max, step) = (self.min, self.max, self.step);
+        let within = |v: f64| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m);
+        // a step from `from` on the grid from `min` (or 0), kept within the bounds
+        let stepped = move |from: Option<f64>, by: f64| {
+            let clamp = |v: f64| {
+                let v = min.map_or(v, |m| v.max(m));
+                max.map_or(v, |m| v.min(m))
+            };
+            let Some(from) = from else { return clamp(0.0) };
+            let origin = min.unwrap_or(0.0);
+            let at = (from - origin) / step;
+            let near = at.round();
+            let steps = if (at - near).abs() < 1e-9 {
+                near + by
+            } else if by > 0.0 {
+                at.floor() + by
+            } else {
+                at.ceil() + by
+            };
+            clamp(origin + steps * step)
+        };
+        let typed = read(&typing.text);
         let issue = if typing.unreadable {
             Some(self.words.unreadable.clone())
-        } else if read(&typing.text).is_some_and(|v| !whole(v)) {
+        } else if typed.is_some_and(|v| !whole(v)) {
             Some(self.words.whole.clone())
+        } else if let Some(m) = min.filter(|m| typed.is_some_and(|v| v < *m)) {
+            Some(self.words.under.replace("{}", &write(m)))
+        } else if let Some(m) = max.filter(|m| typed.is_some_and(|v| v > *m)) {
+            Some(self.words.over.replace("{}", &write(m)))
         } else {
             self.error.clone()
         };
+        let stepper = self.stepper;
+        let words = self.words.clone();
         let input = |ui: &mut Ui, typing: &mut Typing, value: &mut Held<'_>, changed: &mut bool| {
             let mut text = typing.text.clone();
-            let mut response = ui
-                .push_id(self.id, |ui| {
-                    ui.add(
-                        Input::new(&mut text)
-                            .name(&self.label)
-                            .width(width)
-                            .mono(self.mono)
-                            .suffix(self.suffix.trim()),
-                    )
-                })
-                .inner;
+            let side = tokens(ui.ctx()).density("control-xs");
+            let scoped = ui.push_id(self.id, |ui| {
+                ui.add(
+                    Input::new(&mut text)
+                        .name(&self.label)
+                        .width(width)
+                        .mono(self.mono)
+                        .suffix(self.suffix.trim())
+                        .end_room(if stepper { 2.0 * side + 4.0 } else { 0.0 }),
+                )
+            });
+            let frame = scoped.response.rect;
+            let mut response = scoped.inner;
             typing.text = text;
+            if stepper {
+                let t = tokens(ui.ctx());
+                let right = frame.right() - 4.0;
+                let y = frame.center().y;
+                let held = read(&typing.text).or(value.get());
+                for (index, by, icon, word, stop) in [
+                    (
+                        1,
+                        -1.0,
+                        Icon::Minus,
+                        &words.decrease,
+                        min.is_some_and(|m| held.is_some_and(|v| v <= m)),
+                    ),
+                    (
+                        0,
+                        1.0,
+                        Icon::Plus,
+                        &words.increase,
+                        max.is_some_and(|m| held.is_some_and(|v| v >= m)),
+                    ),
+                ] {
+                    let place = Rect::from_min_size(
+                        pos2(right - side - index as f32 * (side + 4.0), y - side / 2.0),
+                        vec2(side, side),
+                    );
+                    let enabled = ui.is_enabled() && !stop;
+                    let hit = ui.interact(place, self.id.with(("step", index)), Sense::CLICK);
+                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, word));
+                    let lit = enabled && hit.hovered();
+                    if lit {
+                        ui.painter().rect_filled(place, t.radius("sm"), t.color("hover"));
+                    }
+                    let ink = t.color(if lit { "foreground" } else { "muted-foreground" });
+                    icons::paint(ui.painter(), place.center(), icon, 14.0, super::dim(ink, enabled));
+                    if enabled && hit.clicked() {
+                        let next = stepped(held, by);
+                        value.set(Some(next));
+                        typing.text = write(next);
+                        typing.unreadable = false;
+                        *changed = true;
+                    }
+                }
+            }
             if response.has_focus() {
                 // the arrows step the value, ten steps with Shift
                 let steps = ui.input_mut(|i| {
@@ -277,8 +390,7 @@ impl Widget for NumberField<'_> {
                     steps
                 });
                 if steps != 0.0 {
-                    let from = read(&typing.text).or(shown).unwrap_or(0.0);
-                    let next = ((from / self.step).round() + steps) * self.step;
+                    let next = stepped(read(&typing.text).or(shown), steps);
                     value.set(Some(next));
                     typing.text = write(next);
                     typing.unreadable = false;
@@ -288,6 +400,8 @@ impl Widget for NumberField<'_> {
             if response.lost_focus() || response.changed() {
                 let empty = typing.text.trim().is_empty();
                 match read(&typing.text) {
+                    // a number past a bound is kept in the field and said, the value as it was
+                    Some(next) if !within(next) => typing.unreadable = false,
                     Some(next) => {
                         if Some(next) != value.get() {
                             value.set(Some(next));
@@ -328,7 +442,8 @@ impl Widget for NumberField<'_> {
             field.show(ui, |ui| input(ui, &mut typing, &mut self.value, &mut changed))
         };
         // away from the field it shows the value as given, so a value set elsewhere shows
-        if response.has_focus() || typing.unreadable {
+        let past = read(&typing.text).is_some_and(|v| !within(v));
+        if response.has_focus() || typing.unreadable || past {
             ui.data_mut(|d| d.insert_temp(key, typing));
         } else {
             ui.data_mut(|d| d.remove::<Typing>(key));

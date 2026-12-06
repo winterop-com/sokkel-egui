@@ -63,6 +63,7 @@ pub struct Calendar<'a> {
     week_start: WeekStart,
     words: CalendarWords,
     focused: Option<Day>,
+    min: Option<Day>,
 }
 
 impl<'a> Calendar<'a> {
@@ -74,11 +75,19 @@ impl<'a> Calendar<'a> {
             week_start: WeekStart::Monday,
             words: CalendarWords::default(),
             focused: None,
+            min: None,
         }
     }
 
     pub fn week_start(mut self, week_start: WeekStart) -> Self {
         self.week_start = week_start;
+        self
+    }
+
+    /// The first day that can be picked, as the web's `min`: the days before it are drawn faded
+    /// and take no press.
+    pub fn min(mut self, min: Option<Day>) -> Self {
+        self.min = min;
         self
     }
 
@@ -198,22 +207,25 @@ impl Widget for Calendar<'_> {
                     pos2(left + c as f32 * CELL, weeks + week as f32 * WEEK),
                     vec2(CELL, CELL),
                 );
-                let hit = ui.interact(place, self.id.with(("day", day.0)), Sense::click());
+                let shut = self.min.is_some_and(|min| day < min);
+                let sense = if shut { Sense::hover() } else { Sense::click() };
+                let hit = ui.interact(place, self.id.with(("day", day.0)), sense);
                 let chosen = *self.chosen == Some(day);
-                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, day.to_string()));
+                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, !shut, chosen, day.to_string()));
                 let radius = t.radius("control");
                 let ink = if chosen {
                     painter.rect_filled(place, radius, t.color("primary"));
                     t.color("primary-foreground")
                 } else {
-                    if day == self.today || hit.hovered() {
+                    if day == self.today || (hit.hovered() && !shut) {
                         painter.rect_filled(place, radius, t.color("muted"));
                     }
-                    if day_month == month {
+                    let ink = if day_month == month {
                         t.color("popover-foreground")
                     } else {
                         t.color("muted-foreground")
-                    }
+                    };
+                    super::dim(ink, !shut)
                 };
                 let galley = WidgetText::from(TextRole::Body.rich(&t, number.to_string())).into_galley(
                     ui,

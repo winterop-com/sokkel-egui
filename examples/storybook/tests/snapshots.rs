@@ -107,7 +107,7 @@ fn the_emoji_pickers_headings_stick() {
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
 
-/// The wall's parts and the track cards in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts, the track cards and the repeat field in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -122,6 +122,10 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Track roster",
         "Patterns/Track roster/Selected",
         "Patterns/Track roster/Filtered",
+        "Patterns/Repeat field",
+        "Patterns/Repeat field/Weekly",
+        "Patterns/Repeat field/Until",
+        "Patterns/Repeat field/Custom",
     ] {
         if !chosen(path) {
             continue;

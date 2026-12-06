@@ -116,6 +116,8 @@ pub struct Input<'a> {
     read_only: bool,
     /// The text in the code face, as a code is typed.
     mono: bool,
+    /// Room kept at the input's end for buttons drawn over it, 4 from its edge.
+    end_room: f32,
 }
 
 impl<'a> Input<'a> {
@@ -131,7 +133,16 @@ impl<'a> Input<'a> {
             suffix: None,
             name: None,
             mono: false,
+            end_room: 0.0,
         }
+    }
+
+    /// Room kept at the input's end, `room` wide and 4 from its edge, for buttons the caller draws
+    /// over it, such as a number field's stepper: the edge's padding is then 4 (`pr-1`) and the
+    /// unit, if any, stands 4 before the buttons.
+    pub fn end_room(mut self, room: f32) -> Self {
+        self.end_room = room.max(0.0);
+        self
     }
 
     /// The text in the code face, as a code is typed (`mono`).
@@ -220,7 +231,13 @@ impl Widget for Input<'_> {
                 body.font(&t),
             )
         });
-        let room = suffix.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+        // the buttons' room past the padding the text keeps from the edge: 4 to them, 4 between
+        let buttons = if self.end_room > 0.0 {
+            self.end_room + 4.0 + 4.0 - 10.0
+        } else {
+            0.0
+        };
+        let room = suffix.as_ref().map_or(0.0, |g| g.size().x + 8.0) + buttons;
         let face = if self.mono {
             crate::mono_font(ui.ctx(), crate::mono_size(&t, body.font(&t).size), 400.0)
         } else {
@@ -300,13 +317,13 @@ impl Widget for Input<'_> {
             });
         prepared.frame.stroke = Stroke::new(1.0, edge);
         if room > 0.0 {
-            // the unit's room at the end, the frame as wide as without it
-            prepared.content_ui.set_min_width(width - 20.0);
+            // the unit's room at the end, the frame as wide as without it: its padding and its edge
+            prepared.content_ui.set_min_width(width - 22.0);
         }
         let outer = prepared.end(ui);
         if let Some(suffix) = suffix {
             let at = egui::pos2(
-                outer.rect.right() - 10.0 - suffix.size().x,
+                outer.rect.right() - 10.0 - buttons - suffix.size().x,
                 outer.rect.center().y - suffix.size().y / 2.0,
             );
             ui.painter().galley(at, suffix, t.color("muted-foreground"));

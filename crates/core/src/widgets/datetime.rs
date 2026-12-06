@@ -2,7 +2,7 @@
 
 use egui::{Id, Rect, Response, Sense, Ui, vec2};
 
-use crate::{Calendar, Day, Icon, Input, TextRole, icons, tokens};
+use crate::{Calendar, Day, Icon, Input, TextRole, WeekStart, icons, tokens};
 
 /// A moment on the wall clock with no zone: a day and the minutes into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -304,6 +304,8 @@ pub struct DateFieldWords {
     /// `{}` a day written as the field writes it.
     pub example: String,
     pub pick: String,
+    /// Said of a day before `min`; `{}` the first day it takes, as the field writes it.
+    pub under: String,
 }
 
 impl Default for DateFieldWords {
@@ -312,6 +314,7 @@ impl Default for DateFieldWords {
             unreadable: "Enter a date".into(),
             example: "As in {}.".into(),
             pick: "Choose a date".into(),
+            under: "Enter {} or later".into(),
         }
     }
 }
@@ -329,6 +332,8 @@ pub struct DateField<'a> {
     description: Option<String>,
     help: Option<String>,
     words: DateFieldWords,
+    min: Option<Day>,
+    week_start: WeekStart,
 }
 
 #[derive(Clone, Default)]
@@ -350,7 +355,22 @@ impl<'a> DateField<'a> {
             description: None,
             help: None,
             words: DateFieldWords::default(),
+            min: None,
+            week_start: WeekStart::Monday,
         }
+    }
+
+    /// The first day it takes, as the web's `min`: one before it is kept and said, never given,
+    /// and the calendar fades the days before it.
+    pub fn min(mut self, min: Option<Day>) -> Self {
+        self.min = min;
+        self
+    }
+
+    /// The weekday the calendar's weeks start on, as the web's `weekStartsOn`.
+    pub fn week_start(mut self, week_start: WeekStart) -> Self {
+        self.week_start = week_start;
+        self
     }
 
     /// A star after the label, as a `Field`'s.
@@ -392,8 +412,12 @@ impl<'a> DateField<'a> {
         }
         let mut changed = false;
         let width = ui.available_width();
-        let unreadable = !held.text.trim().is_empty() && Day::parse(held.text.trim()).is_none();
-        let issue = if unreadable {
+        let typed = Day::parse(held.text.trim());
+        let unreadable = !held.text.trim().is_empty() && typed.is_none();
+        let early = self.min.filter(|min| typed.is_some_and(|day| day < *min));
+        let issue = if let Some(min) = early {
+            Some(self.words.under.replace("{}", &min.to_string()))
+        } else if unreadable {
             Some(format!(
                 "{} {}",
                 self.words.unreadable,
@@ -440,6 +464,7 @@ impl<'a> DateField<'a> {
             }
             if held.text != typed_before
                 && let Some(day) = Day::parse(held.text.trim())
+                && self.min.is_none_or(|min| day >= min)
             {
                 *self.value = Some(day);
                 held.from = Some(day);
@@ -452,7 +477,11 @@ impl<'a> DateField<'a> {
                     .fixed_pos(egui::pos2(field.rect.left(), field.rect.bottom() + 4.0))
                     .show(ui.ctx(), |ui| {
                         super::popup_frame(&t).show(ui, |ui| {
-                            ui.add(Calendar::new(self.id.with("calendar"), &mut day, self.today));
+                            ui.add(
+                                Calendar::new(self.id.with("calendar"), &mut day, self.today)
+                                    .week_start(self.week_start)
+                                    .min(self.min),
+                            );
                         });
                     });
                 if day != *self.value

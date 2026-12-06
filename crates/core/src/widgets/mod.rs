@@ -76,6 +76,7 @@ mod progress;
 mod prompt;
 mod rating;
 mod reaction_bar;
+mod repeat_field;
 mod run_timeline;
 pub(crate) mod schema_form;
 mod search;
@@ -277,6 +278,10 @@ pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_st
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
+pub use repeat_field::{
+    RepeatField, RepeatFieldWords, RepeatFrequency, RepeatRule, WORKING_DAYS, describe_repeat, is_working_days,
+    ordinal, repeat_days, repeat_line, weekday_of, weekdays_of,
+};
 pub use run_timeline::{RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift};
 pub use schema_form::{
     IssueSaid, IssueTone, MapEntry, MapRow, SchemaForm, SchemaFormResponse, SchemaFormWords, SchemaIssue,
@@ -421,6 +426,9 @@ pub(crate) fn ink(tokens: &Tokens, key: &str, or: &str) -> Color32 {
 
 /// The paint keys egui's parts read, for the paint check.
 pub const PAINTS_READ: &[&str] = &[
+    "repeat-field.base.rest.weekdays",
+    "repeat-field.base.pressed.weekdays",
+    "repeat-field.base.rest.summary",
     "dropdown-menu.base.rest.popup",
     "dropdown-menu.base.highlighted.item",
     "dialog.base.rest.box",

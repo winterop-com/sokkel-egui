@@ -399,6 +399,26 @@ pub const STORIES: &[Story] = &[
         show: parts::week_grid,
     },
     Story {
+        path: "Patterns/Repeat field",
+        doc: "An event that does not repeat: the choice alone, its ready rules named from Thursday 3 December.",
+        show: parts::repeat_never,
+    },
+    Story {
+        path: "Patterns/Repeat field/Weekly",
+        doc: "Every week on Thursday, with no end: how it ends beside nothing, and the rule said in a line under it.",
+        show: parts::repeat_weekly,
+    },
+    Story {
+        path: "Patterns/Repeat field/Until",
+        doc: "Every month on the 3rd, until a last day: the date field beside how it ends.",
+        show: parts::repeat_until,
+    },
+    Story {
+        path: "Patterns/Repeat field/Custom",
+        doc: "A custom rule: every two weeks on Monday and Thursday, ten times. The weekdays are toggled, and the period and how many of it are chosen beside each other.",
+        show: parts::repeat_custom,
+    },
+    Story {
         path: "Patterns/Chip",
         doc: "Every tone, the chart palette's hues and the kind colors, the code face and icons, a long value cut short, and the control size.",
         show: primitives::chip,
