@@ -107,7 +107,7 @@ fn the_emoji_pickers_headings_stick() {
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
 
-/// The wall's parts and the track glyphs in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts and the track cards in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -115,7 +115,10 @@ fn the_wall_parts_in_dark_held_still() {
     for path in [
         "Patterns/Freshness",
         "Patterns/Alert ticker",
+        "Patterns/Track card",
         "Patterns/Track card/Glyphs",
+        "Patterns/Track card/Several",
+        "Patterns/Track card/Change affiliation",
     ] {
         if !chosen(path) {
             continue;
@@ -182,5 +185,28 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
             };
             results.add(harness.try_snapshot(name));
         }
+    }
+}
+
+/// The pending track's card under the keyboard: Tab rings it with the focus outline, the next Tab
+/// reaches its affiliation chip and ArrowDown opens the menu of the five, each with its dot; in
+/// tidevann light and dark.
+#[test]
+fn the_track_cards_focus_and_its_affiliation_menu() {
+    let path = "Patterns/Track card/Change affiliation";
+    if !chosen(path) {
+        return;
+    }
+    let mut results = SnapshotResults::new();
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus{suffix}", slug(path))));
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(1);
+        harness.key_press(eframe::egui::Key::ArrowDown);
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_menu{suffix}", slug(path))));
     }
 }

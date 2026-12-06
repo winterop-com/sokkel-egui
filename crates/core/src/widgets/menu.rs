@@ -58,6 +58,9 @@ pub enum MenuItem {
         disabled: bool,
         /// The icon's own color, as a board column's state icon; the muted ink when `None`.
         tint: Option<egui::Color32>,
+        /// A dot 8 across in a color in the icon's place, as a track card's affiliations each
+        /// lead with theirs.
+        dot: Option<egui::Color32>,
         /// What the app knows the command by, for a palette built from parts of its own.
         id: Option<String>,
         /// Quiet words: after the label in the palette, at the row's end in a menu, such as "in use".
@@ -107,6 +110,7 @@ impl MenuItem {
             destructive: false,
             disabled: false,
             tint: None,
+            dot: None,
             id: None,
             hint: None,
             code: None,
@@ -280,6 +284,15 @@ impl MenuItem {
         self
     }
 
+    /// A dot 8 across in `color` before the label, 6 apart, in the icon's place, as sokkel-ui's
+    /// menu items lead with a `Dot`; an icon given too is drawn in its stead.
+    pub fn dot(mut self, color: egui::Color32) -> Self {
+        if let MenuItem::Action { dot, .. } = &mut self {
+            *dot = Some(color);
+        }
+        self
+    }
+
     pub fn icon(mut self, glyph: Icon) -> Self {
         if let MenuItem::Action { icon, .. } = &mut self {
             *icon = Some(glyph);
@@ -370,6 +383,7 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         destructive,
         disabled,
         tint,
+        dot,
         hint,
         reason,
         mono,
@@ -427,6 +441,10 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         );
         // the icon, then 8 to the label
         x += 16.0 + 8.0;
+    } else if let Some(color) = dot {
+        // the dot 8 across, then 6 to the label, as the web's item spaces its children
+        painter.circle_filled(pos2(x + 4.0, row.center().y), 4.0, super::dim(*color, !*disabled));
+        x += 8.0 + 6.0;
     }
     let quiet = super::dim(
         if accent_ink {
@@ -597,7 +615,7 @@ fn one_line_height(ctx: &Context, t: &Tokens) -> f32 {
 
 /// Rounds a picture's tile: the painter clips to rectangles only, so each corner outside its arc
 /// is filled in the row's grounds, a fan from the corner.
-fn round_corners(painter: &egui::Painter, tile: egui::Rect, radius: f32, grounds: &[egui::Color32]) {
+pub(crate) fn round_corners(painter: &egui::Painter, tile: egui::Rect, radius: f32, grounds: &[egui::Color32]) {
     let inner = tile.shrink(radius);
     for ground in grounds {
         let mut mesh = egui::Mesh::default();
@@ -1069,10 +1087,20 @@ impl<'a> DropdownMenu<'a> {
             .iter()
             .map(|item| match item {
                 MenuItem::Action {
-                    label, icon, shortcut, ..
+                    label,
+                    icon,
+                    dot,
+                    shortcut,
+                    ..
                 } => {
                     16.0 + measure(label, TextRole::Body)
-                        + if icon.is_some() { 24.0 } else { 0.0 }
+                        + if icon.is_some() {
+                            24.0
+                        } else if dot.is_some() {
+                            14.0
+                        } else {
+                            0.0
+                        }
                         + shortcut
                             .as_deref()
                             // "⌘" is drawn as an icon about as wide as a capital, which the text faces stand in for

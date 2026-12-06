@@ -499,9 +499,24 @@ pub const STORIES: &[Story] = &[
         show: wall::task_card,
     },
     Story {
+        path: "Patterns/Track card",
+        doc: "One tracked thing, densely: its glyph in its affiliation's color turned to its heading, its name and id, its freshness at the head's end, and under them its affiliation as a chip with a dot in its color, the states it is in as chips and a quiet line of its speed and heading. Then the card chosen, edged and ringed in primary, and cards unframed as a list's rows.",
+        show: wall::track_card_story,
+    },
+    Story {
         path: "Patterns/Track card/Glyphs",
         doc: "What a track is, as the map draws it: its kind's shape (a hull, an arrowhead, a box with a point, a ring round a dot for a sensor, a body between two panels for a satellite, a triangle for anything else) filled in its affiliation's color and turned to its heading. Every kind in every affiliation, the three sizes, a glyph turned through a circle, and glyphs in the ink around them.",
         show: wall::track_glyphs,
+    },
+    Story {
+        path: "Patterns/Track card/Several",
+        doc: "Cards of a few tracks in two columns: a sensor led by its picture, a ferry gone quiet (stale), a contact lost for minutes, and a simulated aircraft.",
+        show: wall::track_cards_several,
+    },
+    Story {
+        path: "Patterns/Track card/Change affiliation",
+        doc: "A pending track whose affiliation chip is a menu of the five affiliations, each with its dot: choosing one judges it, and the glyph and chip follow. The whole card is one control: Tab reaches it, then the chip, and pressing it picks it.",
+        show: wall::track_card_judge,
     },
     Story {
         path: "Patterns/Detail pane",

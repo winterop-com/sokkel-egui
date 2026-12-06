@@ -1,12 +1,13 @@
 //! The parts a wall of readings and alerts is made of: how fresh each reading is, and the latest
 //! alerts one at a time in a strip, with Tidevann's jobs.
 
-use eframe::egui::{Id, Ui};
+use eframe::egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use sokkel_egui::{
-    AlertTicker, AlertTickerItem, AlertTone, ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureStatus,
-    DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine,
-    ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole,
-    TrackAffiliation, TrackGlyph, TrackGlyphSize, TrackKind, WALL_STATUSES, WallStatus, WallTile, tokens,
+    AlertTicker, AlertTickerItem, AlertTone, ChipHue, ChipTone, Departure, DepartureBoard, DepartureBoardSize,
+    DepartureStatus, DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind,
+    ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd,
+    TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize, TrackKind, TrackState, WALL_STATUSES,
+    WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -755,6 +756,369 @@ pub fn track_glyphs(_: &mut State, ui: &mut Ui) {
             ui.add(TrackGlyph::new(kind));
             ui.label(TextRole::Body.rich(&t, name));
             ui.add_space(18.0);
+        }
+    });
+}
+
+/// One track of the harbor watch as a card shows it, as sokkel-ui's `WATCH_TRACKS`.
+struct WatchTrack {
+    id: &'static str,
+    name: &'static str,
+    kind: TrackKind,
+    affiliation: TrackAffiliation,
+    heading: Option<f32>,
+    /// Knots.
+    speed: Option<f32>,
+    /// How long before the watch's now it was last heard from.
+    lag: i64,
+    states: &'static [(&'static str, Option<ChipTone>)],
+    thumbnail: Option<fn(&Painter, Rect)>,
+}
+
+/// A track a task is on.
+const TASKED: (&str, Option<ChipTone>) = ("Tasked", Some(ChipTone::Info));
+
+const WATCH_TRACKS: [WatchTrack; 6] = [
+    WatchTrack {
+        id: "contact-14",
+        name: "Contact 14",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Hostile,
+        heading: Some(110.0),
+        speed: Some(16.0),
+        lag: 4 * SECOND,
+        states: &[TASKED],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "radar-harbor",
+        name: "Harbor radar",
+        kind: TrackKind::Sensor,
+        affiliation: TrackAffiliation::Friend,
+        heading: None,
+        speed: None,
+        lag: SECOND / 2,
+        states: &[],
+        thumbnail: Some(lighthouse),
+    },
+    WatchTrack {
+        id: "ferry-juniper",
+        name: "Ferry Juniper",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Neutral,
+        heading: Some(200.0),
+        speed: Some(20.0),
+        lag: 30 * SECOND,
+        states: &[],
+        thumbnail: Some(harbor_dusk),
+    },
+    WatchTrack {
+        id: "contact-9",
+        name: "Contact 9",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Unknown,
+        heading: Some(140.0),
+        speed: Some(10.0),
+        lag: 9 * MINUTE,
+        states: &[],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "survey-1",
+        name: "Survey 1",
+        kind: TrackKind::Aircraft,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(0.0),
+        speed: Some(180.0),
+        lag: 3 * SECOND,
+        states: &[("Simulated", None)],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "new-33",
+        name: "New 33",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Pending,
+        heading: Some(330.0),
+        speed: Some(9.0),
+        lag: 6 * SECOND,
+        states: &[],
+        thumbnail: None,
+    },
+];
+
+fn watch_track(id: &str) -> &'static WatchTrack {
+    WATCH_TRACKS
+        .iter()
+        .find(|track| track.id == id)
+        .expect("a track of the watch")
+}
+
+/// A track's speed and heading as one quiet line, as sokkel-ui's `motionOf`: "16 kn · 110°".
+fn motion_of(speed: Option<f32>, heading: Option<f32>) -> Option<String> {
+    let speed = speed.filter(|speed| *speed != 0.0)?;
+    let way = heading.map_or(String::new(), |heading| format!(" · {:03}°", heading.round() as i64));
+    Some(format!("{} kn{way}", speed.round() as i64))
+}
+
+/// A watch track's card, the app's words for it filled in.
+fn track_card(track: &WatchTrack, salt: &str) -> TrackCard<'static> {
+    let mut card = TrackCard::new(
+        ("track-card", track.id, salt),
+        track.name,
+        track.kind,
+        track.affiliation,
+    )
+    .code(track.id)
+    .states(track.states.iter().map(|(label, tone)| {
+        let state = TrackState::new(*label);
+        match tone {
+            Some(tone) => state.tone(*tone),
+            None => state,
+        }
+    }))
+    .updated_at(WALL_NOW - track.lag)
+    .now(WALL_NOW);
+    if let Some(heading) = track.heading {
+        card = card.heading(heading);
+    }
+    if let Some(detail) = motion_of(track.speed, track.heading) {
+        card = card.detail(detail);
+    }
+    if let Some(paint) = track.thumbnail {
+        card = card.thumbnail(paint);
+    }
+    card
+}
+
+/// A picture's 400 by 300 scene covering `rect`, as an image's `object-cover` crops it.
+struct Scene {
+    origin: Pos2,
+    scale: f32,
+}
+
+impl Scene {
+    fn cover(rect: Rect) -> Self {
+        let scale = (rect.width() / 400.0).max(rect.height() / 300.0);
+        let origin = rect.center() - vec2(200.0, 150.0) * scale;
+        Self { origin, scale }
+    }
+
+    fn at(&self, x: f32, y: f32) -> Pos2 {
+        self.origin + vec2(x, y) * self.scale
+    }
+
+    fn sky(&self, painter: &Painter, top: Color32, bottom: Color32) {
+        let mut mesh = Mesh::default();
+        for (x, y, color) in [
+            (0.0, 0.0, top),
+            (400.0, 0.0, top),
+            (400.0, 300.0, bottom),
+            (0.0, 300.0, bottom),
+        ] {
+            mesh.colored_vertex(self.at(x, y), color);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(mesh);
+    }
+
+    fn shape(&self, painter: &Painter, points: &[(f32, f32)], color: Color32) {
+        let points = points.iter().map(|(x, y)| self.at(*x, *y)).collect();
+        painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    }
+
+    /// Land whose top runs through `ridge`, down to the scene's foot, drawn a strip at a time.
+    fn land(&self, painter: &Painter, ridge: &[(f32, f32)], color: Color32) {
+        for pair in ridge.windows(2) {
+            let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+            self.shape(painter, &[(x0, y0), (x1, y1), (x1, 300.0), (x0, 300.0)], color);
+        }
+    }
+
+    fn circle(&self, painter: &Painter, x: f32, y: f32, r: f32, color: Color32) {
+        painter.circle_filled(self.at(x, y), r * self.scale, color);
+    }
+
+    fn line(&self, painter: &Painter, from: (f32, f32), to: (f32, f32), color: Color32) {
+        painter.line_segment(
+            [self.at(from.0, from.1), self.at(to.0, to.1)],
+            Stroke::new(2.0 * self.scale, color),
+        );
+    }
+}
+
+/// A coastline by day: cliffs, a lighthouse, and a calm sea, as sokkel-ui's `LIGHTHOUSE`.
+fn lighthouse(painter: &Painter, rect: Rect) {
+    let s = Scene::cover(rect);
+    let hex = |h: &str| Color32::from_hex(h).unwrap_or_default();
+    s.sky(painter, hex("#8ecae6"), hex("#d6eef7"));
+    s.shape(
+        painter,
+        &[(0.0, 180.0), (400.0, 180.0), (400.0, 300.0), (0.0, 300.0)],
+        hex("#219ebc"),
+    );
+    s.land(
+        painter,
+        &[
+            (0.0, 150.0),
+            (60.0, 130.0),
+            (110.0, 140.0),
+            (150.0, 110.0),
+            (200.0, 150.0),
+        ],
+        hex("#5b7553"),
+    );
+    s.land(
+        painter,
+        &[(0.0, 190.0), (70.0, 180.0), (130.0, 194.0), (200.0, 190.0)],
+        hex("#3d5a40"),
+    );
+    s.shape(
+        painter,
+        &[(118.0, 70.0), (136.0, 70.0), (136.0, 130.0), (118.0, 130.0)],
+        hex("#f1f1f1"),
+    );
+    for top in [85.0, 105.0] {
+        s.shape(
+            painter,
+            &[(118.0, top), (136.0, top), (136.0, top + 10.0), (118.0, top + 10.0)],
+            hex("#d1495b"),
+        );
+    }
+    s.shape(painter, &[(114.0, 70.0), (127.0, 56.0), (140.0, 70.0)], hex("#d1495b"));
+    s.circle(painter, 127.0, 62.0, 4.0, hex("#ffd166"));
+    let wave = hex("#e0f4fb").gamma_multiply(0.6);
+    for (from, to, y) in [(220.0, 380.0, 230.0), (250.0, 370.0, 250.0), (230.0, 380.0, 270.0)] {
+        s.line(painter, (from, y), (to, y), wave);
+    }
+    s.circle(painter, 330.0, 60.0, 20.0, hex("#fff8e1"));
+}
+
+/// A harbor at dusk: a low sun, a breakwater and two boats on the water, as sokkel-ui's
+/// `HARBOR_DUSK`.
+fn harbor_dusk(painter: &Painter, rect: Rect) {
+    let s = Scene::cover(rect);
+    let hex = |h: &str| Color32::from_hex(h).unwrap_or_default();
+    s.sky(painter, hex("#f7b267"), hex("#f4845f"));
+    s.circle(painter, 290.0, 150.0, 38.0, hex("#fde4a6"));
+    s.shape(
+        painter,
+        &[(0.0, 168.0), (400.0, 168.0), (400.0, 300.0), (0.0, 300.0)],
+        hex("#355070"),
+    );
+    s.shape(
+        painter,
+        &[(0.0, 168.0), (400.0, 168.0), (400.0, 174.0), (0.0, 174.0)],
+        hex("#6d597a").gamma_multiply(0.6),
+    );
+    s.shape(
+        painter,
+        &[(170.0, 196.0), (188.0, 186.0), (228.0, 186.0), (228.0, 196.0)],
+        hex("#2a3d55"),
+    );
+    for (x, y) in [(60.0, 230.0), (250.0, 250.0)] {
+        let wide = if x < 100.0 { 60.0 } else { 70.0 };
+        s.shape(
+            painter,
+            &[(x, y), (x + wide, y), (x + wide - 10.0, y + 12.0), (x + 10.0, y + 12.0)],
+            hex("#1d2b3d"),
+        );
+    }
+    s.shape(painter, &[(88.0, 230.0), (88.0, 196.0), (110.0, 226.0)], hex("#e8e1d5"));
+    s.shape(
+        painter,
+        &[(282.0, 250.0), (282.0, 220.0), (300.0, 246.0)],
+        hex("#e8e1d5"),
+    );
+    let glint = hex("#fde4a6").gamma_multiply(0.45);
+    for (from, to, y) in [(180.0, 400.0, 205.0), (120.0, 240.0, 222.0), (240.0, 390.0, 270.0)] {
+        s.line(painter, (from, y), (to, y), glint);
+    }
+}
+
+/// One contact: its glyph turned to its heading in the hostile color, its name and id, live, its
+/// affiliation and how it moves; then the card chosen, and the watch's tracks as a list's rows.
+pub fn track_card_story(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "A hostile contact, tasked, live, its speed and heading under its chips",
+    );
+    ui.scope(|ui| {
+        ui.set_max_width(384.0);
+        track_card(watch_track("contact-14"), "card").show(ui);
+    });
+    section(ui, "The card chosen: edged and ringed in primary");
+    ui.scope(|ui| {
+        ui.set_max_width(384.0);
+        track_card(watch_track("survey-1"), "chosen")
+            .selectable(true)
+            .selected(true)
+            .show(ui);
+    });
+    section(ui, "Unframed, as a list's rows: no edge, ground or padding of its own");
+    ui.scope(|ui| {
+        ui.set_max_width(384.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
+        for id in ["contact-14", "radar-harbor", "contact-9"] {
+            track_card(watch_track(id), "row").framed(false).show(ui);
+        }
+    });
+}
+
+/// Cards of a few tracks: a sensor with a picture, a ferry gone quiet (stale), a contact lost for
+/// minutes, and a simulated aircraft, in two columns.
+pub fn track_cards_several(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "A sensor with its picture, a ferry gone stale, a contact lost for minutes, a simulated aircraft",
+    );
+    let ids = ["radar-harbor", "ferry-juniper", "contact-9", "survey-1"];
+    for pair in ids.chunks(2) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for id in pair {
+                ui.vertical(|ui| {
+                    ui.set_width(380.0);
+                    track_card(watch_track(id), "several").show(ui);
+                });
+            }
+        });
+        ui.add_space(8.0);
+    }
+}
+
+/// A pending track whose affiliation chip is a menu: choosing one judges it, and the glyph and
+/// chip follow. Pressing the card picks it.
+pub fn track_card_judge(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Pending: its affiliation chip a menu of the five; pressing the card picks it",
+    );
+    let pending = watch_track("new-33");
+    let affiliation = held(ui, "track-judge-affiliation", || pending.affiliation);
+    let selected = held(ui, "track-judge-selected", || false);
+    ui.scope(|ui| {
+        ui.set_max_width(384.0);
+        let mut card = TrackCard::new("track-judge", pending.name, pending.kind, affiliation)
+            .code(pending.id)
+            .updated_at(WALL_NOW - pending.lag)
+            .now(WALL_NOW)
+            .affiliation_menu(true)
+            .selectable(true)
+            .selected(selected);
+        if let Some(heading) = pending.heading {
+            card = card.heading(heading);
+        }
+        if let Some(detail) = motion_of(pending.speed, pending.heading) {
+            card = card.detail(detail);
+        }
+        let shown = card.show(ui);
+        if let Some(chosen) = shown.affiliation {
+            hold(ui, "track-judge-affiliation", chosen);
+        }
+        if shown.pressed {
+            hold(ui, "track-judge-selected", !selected);
         }
     });
 }
