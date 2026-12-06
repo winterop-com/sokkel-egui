@@ -6,6 +6,7 @@ mod alert_ticker;
 mod api_link;
 mod arrange;
 mod board;
+mod board_item_panel;
 mod button;
 mod calendar;
 mod camera_control;
@@ -139,6 +140,10 @@ pub use arrange::{
     arranged_index, move_item, panel_tools,
 };
 pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResponse};
+pub use board_item_panel::{
+    BoardChecklist, BoardChecklistWords, BoardItemPanel, BoardItemPanelResponse, BoardItemPanelWords, ChecklistChange,
+    ChecklistStep, SayCount,
+};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
 pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
 pub use camera_control::{CameraControl, CameraControlResponse, CameraControlWords, CameraMove, CameraPreset};
@@ -265,7 +270,7 @@ pub use overlay::{
     tooltip_shown, unsaved_changes,
 };
 pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateTone, PageStateWords};
-pub use pane_header::{PaneHeader, PaneHeaderVariant, PaneTitle, section_title_weight};
+pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SubNav, group_label, group_label_galley, group_label_text, inspector_section,

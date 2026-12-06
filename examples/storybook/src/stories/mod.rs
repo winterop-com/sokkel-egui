@@ -59,6 +59,8 @@ pub struct State {
     pub opened_line: usize,
     /// The thread story's letters that are open, by id.
     pub letters_open: Vec<&'static str>,
+    /// The board item panel stories' checklist, ticked in place.
+    pub checklist: Vec<sokkel_egui::ChecklistStep>,
     pub map: sokkel_egui_maps::MapView,
     pub place: String,
     pub runs: sokkel_egui::TableState,
@@ -143,6 +145,7 @@ impl Default for State {
             period: 1,
             opened_line: 1,
             letters_open: vec!["second"],
+            checklist: frame::checklist_steps(),
             map: sokkel_egui_maps::MapView::new(60.4, 11.5, 5.0),
             place: "runs".into(),
             runs: sokkel_egui::TableState::sorted(5, false),
@@ -511,6 +514,21 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Bar list",
         doc: "Labeled bars of shares, the chosen one in the primary color, each value as a percent and the counts behind it.",
         show: parts::bar_list,
+    },
+    Story {
+        path: "Patterns/Board item panel",
+        doc: "HRB-142 in full: the head with its column and labels, the description, fields, checklist and activity; each box ticks its step.",
+        show: frame::board_item_panel_story,
+    },
+    Story {
+        path: "Patterns/Board item panel/Checklist",
+        doc: "The checklist alone: two of four steps done, the bar half full; each box ticks its step.",
+        show: frame::board_checklist_story,
+    },
+    Story {
+        path: "Patterns/Board item panel/Read only",
+        doc: "A checklist no one can tick: the steps at the disabled opacity, out of the keyboard's reach.",
+        show: frame::board_checklist_read_only_story,
     },
     Story {
         path: "Patterns/Banner",

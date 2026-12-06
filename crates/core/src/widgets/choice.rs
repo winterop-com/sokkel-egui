@@ -18,6 +18,7 @@ pub struct Checkbox<'a> {
     indeterminate: bool,
     enabled: bool,
     field: bool,
+    quiet_checked: bool,
     mark: Option<CheckboxMark<'a>>,
 }
 
@@ -34,8 +35,16 @@ impl<'a> Checkbox<'a> {
             indeterminate: false,
             enabled: true,
             field: false,
+            quiet_checked: false,
             mark: None,
         }
+    }
+
+    /// While ticked, the label in `muted-foreground` and struck through, as sokkel-ui's
+    /// `CheckboxField` `quiet="checked"` sets a checklist's step that is done.
+    pub fn quiet_checked(mut self, quiet: bool) -> Self {
+        self.quiet_checked = quiet;
+        self
     }
 
     /// A mark painted into a 16 square between the box and the label, 8 from each, as an option
@@ -84,8 +93,18 @@ impl Widget for Checkbox<'_> {
             0.0
         };
         let room = (ui.available_width() - inset.x * 2.0 - 16.0 - gap - mark_room).max(48.0);
+        let hushed = self.quiet_checked && *self.checked;
+        let label_ink = dim(
+            t.color(if hushed { "muted-foreground" } else { "foreground" }),
+            self.enabled,
+        );
         let galley = self.show_label.then(|| {
             let text = TextRole::Body.rich(&t, &self.label);
+            let text = if hushed {
+                text.color(label_ink).strikethrough()
+            } else {
+                text
+            };
             // a field's label lines are 20 tall, as the web's `leading-5`
             let text = if self.field { text.line_height(Some(20.0)) } else { text };
             WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Wrap), room, TextRole::Body.font(&t))
@@ -114,8 +133,12 @@ impl Widget for Checkbox<'_> {
             return response;
         }
         let painter = ui.painter();
-        if self.field && response.hovered() && self.enabled {
-            painter.rect_filled(outer, t.radius("control"), t.color("hover"));
+        if self.field && response.hovered() {
+            if self.enabled {
+                painter.rect_filled(outer, t.radius("control"), t.color("hover"));
+            } else {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+            }
         }
         // the box beside the label's first line
         let middle = if height > first_row + 1.0 {
@@ -151,7 +174,7 @@ impl Widget for Checkbox<'_> {
         }
         focus_ring(painter, &t, mark, radius, &response);
         if let Some(galley) = galley {
-            let ink = dim(t.color("foreground"), self.enabled);
+            let ink = label_ink;
             if let Some(paint) = &self.mark {
                 paint(
                     painter,

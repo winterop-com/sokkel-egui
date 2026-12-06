@@ -21,6 +21,7 @@ pub struct Progress {
     small: bool,
     value: Option<String>,
     show_value: bool,
+    name: Option<String>,
 }
 
 impl Progress {
@@ -37,7 +38,15 @@ impl Progress {
             small: false,
             value: None,
             show_value: true,
+            name: None,
         }
+    }
+
+    /// What the bar is called for assistive technology, as the web's `aria-label`: said with its
+    /// share in percent, as a progress indicator.
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -87,7 +96,7 @@ impl Widget for Progress {
         };
         let said = self.value.clone().unwrap_or_else(|| format_percent(self.share));
         let value = self.show_value.then(|| {
-            WidgetText::from(role.rich(&t, said).color(t.color("muted-foreground"))).into_galley(
+            WidgetText::from(role.rich(&t, &said).color(t.color("muted-foreground"))).into_galley(
                 ui,
                 Some(TextWrapMode::Extend),
                 f32::INFINITY,
@@ -111,6 +120,15 @@ impl Widget for Progress {
         let gap = if line > 0.0 { 12.0 } else { 0.0 };
         let track = 4.0;
         let (rect, response) = ui.allocate_exact_size(vec2(width, line + gap + track), Sense::hover());
+        if let Some(name) = &self.name {
+            // its name, its share as a number and as the words that say it
+            response.widget_info(|| {
+                let mut info = egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, name);
+                info.value = Some(f64::from(self.share) * 100.0);
+                info.current_text_value = Some(said.clone());
+                info
+            });
+        }
         let painter = ui.painter();
         if let Some(label) = label {
             let y = rect.top() + (line - label.size().y) / 2.0;

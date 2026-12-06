@@ -1,8 +1,8 @@
 use eframe::egui::{Id, Sense, Stroke, Ui, UiBuilder, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Chip, ChipTone, DescriptionList, DetailPane, DetailSection, DiffView, Icon,
-    IconButton, Rail, RailEntry, RailGroup, Shell, ShellPart, SidePanel, StatusLine, StatusTone, TextRole, Timeline,
-    TimelineEvent, TopBar, panel_section, tokens,
+    Badge, BoardChecklist, BoardItemPanel, Button, ButtonSize, ButtonVariant, ChecklistStep, Chip, ChipTone,
+    DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, Rail, RailEntry, RailGroup, Shell,
+    ShellPart, SidePanel, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar, panel_section, tokens,
 };
 
 use super::{State, section};
@@ -305,5 +305,78 @@ pub fn detail_pane_story(_: &mut State, ui: &mut Ui) {
                     .show(ui);
             });
         });
+    });
+}
+
+/// The checklist of HRB-142, as the web's stories give it.
+pub fn checklist_steps() -> Vec<ChecklistStep> {
+    vec![
+        ChecklistStep::new("Reproduce with the 1 November feed", true),
+        ChecklistStep::new("Guard transform against an empty feed", true),
+        ChecklistStep::new("Add a validate rule for zero rows", false),
+        ChecklistStep::new("Run nightly-export by hand", false),
+    ]
+}
+
+/// The step ticked or unticked written back into the story's checklist.
+fn keep(state: &mut State, change: Option<sokkel_egui::ChecklistChange>) {
+    if let Some(change) = change
+        && let Some(step) = state.checklist.get_mut(change.index)
+    {
+        step.done = change.done;
+    }
+}
+
+pub fn board_item_panel_story(state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let steps = state.checklist.clone();
+    let mut change = None;
+    detail_panel(ui, "board-item", 384.0, 800.0, "Item", |ui| {
+        let event = |title: &str, at: &str, tone: Option<&str>| TimelineEvent {
+            title: title.into(),
+            at: at.into(),
+            tone: tone.map(|status| t.color(&format!("status-{status}"))),
+            ..Default::default()
+        };
+        change = BoardItemPanel::new("nightly-export fails when the orders feed is empty")
+            .code("HRB-142")
+            .state("In progress", Some(Icon::CircleDot))
+            .labels(|ui| {
+                ui.add(Badge::new("bug").kind("pink"));
+                ui.add(Badge::new("export").kind("teal"));
+            })
+            .description("With no orders in a day's feed, transform divides by zero and the run fails at validate.")
+            .fields(
+                DescriptionList::new()
+                    .code("Project", "harbor")
+                    .text("Assignee", "ada")
+                    .text("Reporter", "margaret")
+                    .text("Created", "28 October"),
+            )
+            .checklist(steps)
+            .on_checklist_change(true)
+            .activity([
+                event("margaret opened it", "28 Oct", None),
+                event("grace assigned it to ada", "30 Oct", None),
+                event("nightly-export failed at validate", "04:00", Some("failed")),
+            ])
+            .show(ui)
+            .checklist_change;
+    });
+    keep(state, change);
+}
+
+pub fn board_checklist_story(state: &mut State, ui: &mut Ui) {
+    let steps = state.checklist.clone();
+    let mut change = None;
+    detail_panel(ui, "board-checklist", 320.0, 240.0, "Checklist", |ui| {
+        change = BoardChecklist::new(steps).on_step_change(true).show(ui);
+    });
+    keep(state, change);
+}
+
+pub fn board_checklist_read_only_story(_: &mut State, ui: &mut Ui) {
+    detail_panel(ui, "board-checklist-read-only", 320.0, 240.0, "Checklist", |ui| {
+        BoardChecklist::new(checklist_steps()).show(ui);
     });
 }

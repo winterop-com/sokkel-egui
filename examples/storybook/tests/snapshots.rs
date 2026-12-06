@@ -138,7 +138,7 @@ fn the_agendas_heads_stick() {
     }
 }
 
-/// The wall's parts, the track cards, the repeat field, the series scope dialog, the agenda and the letters in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts, the track cards, the repeat field, the series scope dialog, the agenda, the letters and the board checklist in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -166,6 +166,8 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Letter",
         "Patterns/Letter/Open",
         "Patterns/Letter/Thread",
+        "Patterns/Board item panel/Checklist",
+        "Patterns/Board item panel/Read only",
     ] {
         if !chosen(path) {
             continue;
@@ -186,7 +188,7 @@ fn the_wall_parts_in_dark_held_still() {
     }
 }
 
-/// The status wall, the departure board and the task cards whole, taller than a story's canvas, in
+/// The status wall, the departure board, the task cards and the board item panel whole, taller than a story's canvas, in
 /// tidevann light, and all with the service notice in dark, with motion off: the down tile's dot and glow held
 /// still at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
@@ -197,6 +199,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
         "Patterns/Service notice",
         "Patterns/Departure board",
         "Patterns/Task card",
+        "Patterns/Board item panel",
     ] {
         if !chosen(path) {
             continue;
@@ -220,6 +223,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
                     match path {
                         "Patterns/Departure board" => 1380.0,
                         "Patterns/Task card" => 1260.0,
+                        "Patterns/Board item panel" => 1000.0,
                         _ => 1320.0,
                     },
                 ])
