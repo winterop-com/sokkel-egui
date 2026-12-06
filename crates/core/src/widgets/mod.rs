@@ -83,6 +83,7 @@ mod search;
 mod search_results;
 mod secret_field;
 mod section;
+mod series_scope_dialog;
 mod server_menu;
 mod service_notice;
 mod settings;
@@ -152,7 +153,8 @@ pub use chat::{
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};
 pub use choice::{
-    Checkbox, Choice, ChoiceList, Segmented, SegmentedVariant, SwatchGroup, Tabs, TabsVariant, checkbox_list,
+    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedVariant, SwatchGroup, Tabs, TabsVariant,
+    checkbox_list,
 };
 pub use clip_timeline::{
     CLIP_TIMELINE_FIT_PPS, CLIP_TIMELINE_FIT_ROOM, CLIP_TIMELINE_ZOOM_MAX, CLIP_TIMELINE_ZOOM_MIN, ClipChange,
@@ -295,6 +297,9 @@ pub use search_results::{
 };
 pub use secret_field::{SecretField, SecretFieldWords};
 pub use section::{DescriptionLayout, DescriptionList, PersonRow, Section, Timeline, TimelineEvent};
+pub use series_scope_dialog::{
+    SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SeriesScopeDialogWords,
+};
 pub use server_menu::{ServerCheck, ServerMenu, ServerMenuResponse, ServerMenuWords, ServerOwnState, ServerState};
 pub use service_notice::{
     ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, ServiceNoticeResponse, ServiceNoticeWords,

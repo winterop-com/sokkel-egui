@@ -6,9 +6,9 @@ use sokkel_egui::{
     ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange, DashboardEditActions,
     DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day, DescriptionList, FileKind,
     FilePreview, Gap, Icon, IconButton, KpiRow, LogLevel, LogLine, LogView, Markdown, Moment, PanelSpan, PersonRow,
-    RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SplitPane, Stack, Stat, StatPanel, Switch,
-    TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid,
-    form_bar, tokens,
+    RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer,
+    SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline,
+    TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -1067,4 +1067,44 @@ pub fn repeat_custom(_: &mut State, ui: &mut Ui) {
         .weekdays([1, 4])
         .count(10);
     repeat_field(ui, "custom", Some(rule));
+}
+
+/// The series scope question about Planning, open with the story; its answer said on the button
+/// that asks again, as sokkel-ui's story says it.
+fn series_scope(ui: &mut Ui, key: &str, action: SeriesAction, scopes: &[SeriesScope]) {
+    let id = egui::Id::unique(("series-story", key));
+    let (mut open, mut chosen): (bool, Option<SeriesScope>) = ui.data(|d| d.get_temp(id)).unwrap_or((true, None));
+    let words = match chosen {
+        Some(scope) => format!("Chose {}", scope.key()),
+        None => "Ask again".to_owned(),
+    };
+    if ui.add(Button::new(words).variant(ButtonVariant::Outline)).clicked() {
+        open = true;
+    }
+    if open {
+        let answer = SeriesScopeDialog::new(("series", key), action, "Planning")
+            .scopes(scopes.iter().copied())
+            .show(ui.ctx());
+        match answer {
+            Some(SeriesScopeAnswer::Choose(scope)) => {
+                chosen = Some(scope);
+                open = false;
+            }
+            Some(SeriesScopeAnswer::Cancel) => open = false,
+            None => {}
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, (open, chosen)));
+}
+
+pub fn series_change(_: &mut State, ui: &mut Ui) {
+    series_scope(ui, "change", SeriesAction::Change, &SeriesScope::ALL);
+}
+
+pub fn series_delete(_: &mut State, ui: &mut Ui) {
+    series_scope(ui, "delete", SeriesAction::Delete, &SeriesScope::ALL);
+}
+
+pub fn series_two_scopes(_: &mut State, ui: &mut Ui) {
+    series_scope(ui, "two", SeriesAction::Change, &[SeriesScope::This, SeriesScope::All]);
 }

@@ -560,6 +560,18 @@ pub struct ChoiceList<'a> {
     label: &'a str,
     choices: &'a [Choice<'a>],
     swatches: Option<Vec<Option<crate::Swatch>>>,
+    focus: bool,
+}
+
+/// What a choice list heard this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChoiceListResponse {
+    /// Another choice was made.
+    pub changed: bool,
+    /// Enter was pressed on a choice: it chooses nothing, and a dialog may take it as its confirm.
+    pub entered: bool,
+    /// A choice has the focus.
+    pub focused: bool,
 }
 
 impl<'a> ChoiceList<'a> {
@@ -569,7 +581,14 @@ impl<'a> ChoiceList<'a> {
             label,
             choices,
             swatches: None,
+            focus: false,
         }
+    }
+
+    /// Takes the focus to its Tab stop (the chosen choice) this frame, as a dialog opening on it.
+    pub fn focus(mut self, focus: bool) -> Self {
+        self.focus = focus;
+        self
     }
 
     /// A theme's sample before each choice's words, 8 before them, as a theme list draws its
@@ -585,6 +604,11 @@ impl<'a> ChoiceList<'a> {
     /// The list is one Tab stop, at the chosen choice (the first when none is): the arrows move to
     /// the next or the one before and choose it, wrapping, and Space chooses the focused one.
     pub fn show(self, ui: &mut egui::Ui, value: &mut String) -> bool {
+        self.answer(ui, value).changed
+    }
+
+    /// Draws the list, as `show`, and says too whether Enter was pressed on a choice.
+    pub fn answer(self, ui: &mut egui::Ui, value: &mut String) -> ChoiceListResponse {
         let t = crate::tokens(ui.ctx());
         let width = ui.available_width();
         let mut changed = false;
@@ -593,7 +617,13 @@ impl<'a> ChoiceList<'a> {
         let ids: Vec<egui::Id> = (0..self.choices.len()).map(|i| list_id.with(i)).collect();
         // the one Tab stop: the chosen choice, or the first
         let stop = self.choices.iter().position(|c| c.value == value.as_str()).unwrap_or(0);
+        if self.focus
+            && let Some(id) = ids.get(stop)
+        {
+            ui.memory_mut(|m| m.request_focus(*id));
+        }
         let focused = ids.iter().position(|id| ui.memory(|m| m.has_focus(*id)));
+        let entered = focused.is_some() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         // arrows move and choose, wrapping; Space chooses the focused choice
         if let Some(at) = focused
             && !self.choices.is_empty()
@@ -747,7 +777,12 @@ impl<'a> ChoiceList<'a> {
         })
         .response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioGroup, true, self.label));
-        changed
+        let focused = ids.iter().any(|id| ui.memory(|m| m.has_focus(*id)));
+        ChoiceListResponse {
+            changed,
+            entered,
+            focused,
+        }
     }
 }
 

@@ -419,6 +419,21 @@ pub const STORIES: &[Story] = &[
         show: parts::repeat_custom,
     },
     Story {
+        path: "Patterns/Series scope dialog",
+        doc: "Planning moved to another time: this event is chosen, Save makes the change.",
+        show: parts::series_change,
+    },
+    Story {
+        path: "Patterns/Series scope dialog/Delete",
+        doc: "Planning deleted: the same question, its verb Delete in the critical tone.",
+        show: parts::series_delete,
+    },
+    Story {
+        path: "Patterns/Series scope dialog/Two scopes",
+        doc: "Two scopes only, for an app that cannot split a series: this event or all of them.",
+        show: parts::series_two_scopes,
+    },
+    Story {
         path: "Patterns/Chip",
         doc: "Every tone, the chart palette's hues and the kind colors, the code face and icons, a long value cut short, and the control size.",
         show: primitives::chip,

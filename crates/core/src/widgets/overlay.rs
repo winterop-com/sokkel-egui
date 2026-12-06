@@ -748,6 +748,13 @@ impl DialogShell {
         self
     }
 
+    /// A box sized to its content on a phone too, as the web's `phone="fit"` keeps a short dialog;
+    /// a full-screen sheet there by default.
+    pub fn fit_on_phone(mut self, fit: bool) -> Self {
+        self.dialog.sheet = !fit;
+        self
+    }
+
     /// Why the confirm cannot go yet; none lets it go.
     pub fn why(mut self, why: Option<impl Into<String>>) -> Self {
         self.why = why.map(Into::into);

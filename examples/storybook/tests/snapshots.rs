@@ -107,7 +107,7 @@ fn the_emoji_pickers_headings_stick() {
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
 
-/// The wall's parts, the track cards and the repeat field in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts, the track cards, the repeat field and the series scope dialog in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -126,6 +126,9 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Repeat field/Weekly",
         "Patterns/Repeat field/Until",
         "Patterns/Repeat field/Custom",
+        "Patterns/Series scope dialog",
+        "Patterns/Series scope dialog/Delete",
+        "Patterns/Series scope dialog/Two scopes",
     ] {
         if !chosen(path) {
             continue;
