@@ -5,7 +5,8 @@ use eframe::egui::{Id, Ui};
 use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTone, ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureStatus,
     DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine,
-    ServiceNoticeLink, StatusTile, StatusWall, TextRole, WALL_STATUSES, WallStatus, WallTile, tokens,
+    ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole,
+    WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -514,4 +515,171 @@ pub fn departure_board(_: &mut State, ui: &mut Ui) {
         .clock("11:55")
         .size(DepartureBoardSize::Lg)
         .show(ui);
+}
+
+/// One task of the harbor watch, as sokkel-ui's stories hold them: its id, what it is, its state,
+/// who does it and what to, minutes since it started and how long it ran, its priority and who set
+/// it.
+struct WatchTask {
+    id: &'static str,
+    title: &'static str,
+    state: TaskState,
+    from: &'static str,
+    to: &'static str,
+    started: Option<i64>,
+    ran: Option<i64>,
+    priority: &'static str,
+    by: &'static str,
+}
+
+const WATCH_TASKS: [WatchTask; 5] = [
+    WatchTask {
+        id: "task-41",
+        title: "Follow",
+        state: TaskState::Executing,
+        from: "patrol-7",
+        to: "contact-14",
+        started: Some(18),
+        ran: None,
+        priority: "High",
+        by: "ada",
+    },
+    WatchTask {
+        id: "task-42",
+        title: "Investigate",
+        state: TaskState::Pending,
+        from: "survey-1",
+        to: "track-21",
+        started: None,
+        ran: None,
+        priority: "Normal",
+        by: "grace",
+    },
+    WatchTask {
+        id: "task-39",
+        title: "Report",
+        state: TaskState::Paused,
+        from: "radar-harbor",
+        to: "new-33",
+        started: Some(42),
+        ran: None,
+        priority: "Normal",
+        by: "linus",
+    },
+    WatchTask {
+        id: "task-36",
+        title: "Investigate",
+        state: TaskState::Done,
+        from: "pilot-2",
+        to: "contact-9",
+        started: Some(95),
+        ran: Some(34),
+        priority: "Low",
+        by: "margaret",
+    },
+    WatchTask {
+        id: "task-35",
+        title: "Follow",
+        state: TaskState::Failed,
+        from: "tug-ada",
+        to: "cargo-larkspur",
+        started: Some(130),
+        ran: Some(12),
+        priority: "Normal",
+        by: "ada",
+    },
+];
+
+/// A track of the watch as one end of a task's line: its name, and a glyph for its kind in its
+/// affiliation's color.
+fn track_end(ui: &Ui, id: &str) -> TaskEnd {
+    let t = tokens(ui.ctx());
+    let (name, glyph, affiliation) = match id {
+        "patrol-7" => ("Patrol 7", Icon::Ship, "friend"),
+        "contact-14" => ("Contact 14", Icon::Ship, "hostile"),
+        "survey-1" => ("Survey 1", Icon::Plane, "friend"),
+        "track-21" => ("Track 21", Icon::Plane, "unknown"),
+        "radar-harbor" => ("Harbor radar", Icon::Radar, "friend"),
+        "new-33" => ("New 33", Icon::Ship, "pending"),
+        "pilot-2" => ("Pilot 2", Icon::Ship, "friend"),
+        "contact-9" => ("Contact 9", Icon::Ship, "unknown"),
+        "tug-ada" => ("Tug Ada", Icon::Ship, "friend"),
+        _ => ("Cargo Larkspur", Icon::Ship, "neutral"),
+    };
+    TaskEnd::new(name).glyph(glyph, Some(t.color(&format!("track-{affiliation}"))))
+}
+
+/// One task's card: its actions while it is open, Complete marking it done and Cancel, after its
+/// question, marking it failed.
+fn task(ui: &mut Ui, task: &WatchTask, selected: bool) {
+    let key = format!("task-{}-{selected}", task.id);
+    let state = held(ui, &key, || task.state);
+    let open = matches!(state, TaskState::Pending | TaskState::Executing | TaskState::Paused);
+    let mut card = TaskCard::new(("task-card", task.id, selected), task.title, state)
+        .code(task.id)
+        .now(WALL_NOW)
+        .from(track_end(ui, task.from))
+        .to(track_end(ui, task.to))
+        .facts(
+            DescriptionList::new()
+                .text("Priority", task.priority)
+                .text("Set by", task.by),
+        )
+        .selected(selected);
+    if let Some(started) = task.started {
+        card = card.started_at(WALL_NOW - started * MINUTE);
+        if let Some(ran) = task.ran {
+            card = card.ended_at(WALL_NOW - (started - ran) * MINUTE);
+        }
+    }
+    if open {
+        card = card.actions([
+            TaskAction::new("Edit").icon(Icon::Pencil),
+            TaskAction::new("Complete").icon(Icon::Check).primary(true),
+            TaskAction::new("Cancel").icon(Icon::X).destructive(true).confirm(
+                TaskActionConfirm::new(format!("Cancel {} {}?", task.title, task.id))
+                    .detail("The task stops and is marked failed."),
+            ),
+        ]);
+    }
+    match card.show(ui).chosen {
+        Some(1) => hold(ui, &key, TaskState::Done),
+        Some(2) => hold(ui, &key, TaskState::Failed),
+        _ => {}
+    }
+}
+
+/// A task under way with its actions, every state in its tone, and the task chosen.
+pub fn task_card(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Executing: following a contact for eighteen minutes, its actions at its foot; Cancel asks first",
+    );
+    ui.scope(|ui| {
+        ui.set_max_width(448.0);
+        task(ui, &WATCH_TASKS[0], false);
+    });
+    section(
+        ui,
+        "Every state in its tone; the ended ones with the time they ran and no actions",
+    );
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 24.0;
+        ui.vertical(|ui| {
+            ui.set_width(448.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            for one in &WATCH_TASKS {
+                task(ui, one, false);
+            }
+        });
+        ui.vertical(|ui| {
+            ui.set_width(448.0);
+            ui.label(
+                TextRole::Help
+                    .rich(&tokens(ui.ctx()), "The task chosen: edged and ringed in primary")
+                    .color(tokens(ui.ctx()).color("muted-foreground")),
+            );
+            task(ui, &WATCH_TASKS[2], true);
+        });
+    });
 }

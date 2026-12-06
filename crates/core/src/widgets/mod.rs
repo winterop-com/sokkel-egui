@@ -101,6 +101,7 @@ mod switch;
 mod table;
 mod table_edit;
 mod tags_field;
+mod task_card;
 mod text_field;
 mod time;
 mod time_range;
@@ -313,6 +314,9 @@ pub use table::{
 };
 pub use table_edit::{EditWords, Editor};
 pub use tags_field::{TagsField, TagsFieldWords};
+pub use task_card::{
+    TaskAction, TaskActionConfirm, TaskCard, TaskCardResponse, TaskCardWords, TaskEnd, TaskState, format_elapsed,
+};
 pub use text_field::{Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
@@ -531,6 +535,9 @@ pub const PAINTS_READ: &[&str] = &[
     "departure-board.base.rest.mark",
     "departure-board.base.rest.via",
     "departure-board.base.rest.empty",
+    "task-card.base.rest.container",
+    "task-card.base.selected.container",
+    "task-card.base.rest.elapsed",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

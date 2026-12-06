@@ -5,6 +5,9 @@ use egui::{
 
 use crate::{DropdownMenu, Icon, MenuItem, TextRole, Tokens, icons, tokens};
 
+/// A status dot's width, sokkel-ui's `Dot` at `md`.
+const DOT: f32 = 8.0;
+
 /// How a chip says what it says, as sokkel-ui's `Chip` `tone`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChipTone {
@@ -169,6 +172,7 @@ pub struct Chip {
     size: ChipSize,
     mono: bool,
     icon: Option<Icon>,
+    dot: Option<(Color32, bool)>,
     title: Option<String>,
     select_label: Option<String>,
     selected: bool,
@@ -188,6 +192,7 @@ impl Chip {
             size: ChipSize::Default,
             mono: false,
             icon: None,
+            dot: None,
             title: None,
             select_label: None,
             selected: false,
@@ -224,6 +229,14 @@ impl Chip {
     /// Drawn before the words, at the chip's icon size (12, or 14 at `Control`).
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A status dot 8 across before the words, 4 apart, in `color`, as sokkel-ui's `StatusChip`
+    /// with `dot`; a `live` one breathes with the shared live pulse, held still while motion is
+    /// off.
+    pub fn dot(mut self, color: Color32, live: bool) -> Self {
+        self.dot = Some((color, live));
         self
     }
 
@@ -313,7 +326,8 @@ impl Chip {
             Face::Menu { .. } | Face::Link { external: true, .. } => 4.0 + icon_size,
             _ => 0.0,
         };
-        let lead = if self.icon.is_some() { icon_size + 4.0 } else { 0.0 };
+        let lead =
+            if self.icon.is_some() { icon_size + 4.0 } else { 0.0 } + if self.dot.is_some() { DOT + 4.0 } else { 0.0 };
         // the remove button: its icon padded 2 all round, 2 in from the chip's end on each side
         let remove_w = if self.removable {
             2.0 + icon_size + 4.0 + 2.0
@@ -451,6 +465,15 @@ impl Chip {
                 painter.rect_stroke(rect, radius, Stroke::new(1.0, look.edge), StrokeKind::Inside);
             }
             let mut x = rect.left() + pad;
+            if let Some((color, live)) = self.dot {
+                let breath = if live { super::freshness::live_pulse(ui) } else { 1.0 };
+                painter.circle_filled(
+                    pos2(x + DOT / 2.0, rect.center().y),
+                    DOT / 2.0,
+                    color.gamma_multiply(breath),
+                );
+                x += DOT + 4.0;
+            }
             if let Some(icon) = self.icon {
                 icons::paint(
                     painter,

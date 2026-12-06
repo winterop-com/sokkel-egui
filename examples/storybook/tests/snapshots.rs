@@ -132,8 +132,8 @@ fn the_wall_parts_in_dark_held_still() {
     }
 }
 
-/// The status wall and the departure board whole, taller than a story's canvas, in tidevann light,
-/// and both with the service notice in dark, with motion off: the down tile's dot and glow held
+/// The status wall, the departure board and the task cards whole, taller than a story's canvas, in
+/// tidevann light, and all with the service notice in dark, with motion off: the down tile's dot and glow held
 /// still at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_and_the_notices_whole_in_light_and_dark() {
@@ -142,6 +142,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
         "Patterns/Status wall",
         "Patterns/Service notice",
         "Patterns/Departure board",
+        "Patterns/Task card",
     ] {
         if !chosen(path) {
             continue;
@@ -162,10 +163,10 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
             let mut harness = Harness::builder()
                 .with_size([
                     1040.0,
-                    if path == "Patterns/Departure board" {
-                        1380.0
-                    } else {
-                        1320.0
+                    match path {
+                        "Patterns/Departure board" => 1380.0,
+                        "Patterns/Task card" => 1260.0,
+                        _ => 1320.0,
                     },
                 ])
                 .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);

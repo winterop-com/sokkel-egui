@@ -494,6 +494,11 @@ pub const STORIES: &[Story] = &[
         show: wall::departure_board,
     },
     Story {
+        path: "Patterns/Task card",
+        doc: "One task on a board: what it is and its id, its state as a chip in its tone, how long it has run at the head's end, a line from who does it to what it is done to with their glyphs, its facts and a row of actions. Cancel asks first, in a dialog whose Cancel says Keep. Then every state, and the task chosen.",
+        show: wall::task_card,
+    },
+    Story {
         path: "Patterns/Detail pane",
         doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
         show: frame::detail_pane_story,
