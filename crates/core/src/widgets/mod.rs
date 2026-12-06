@@ -50,6 +50,7 @@ mod item_card;
 mod json_schema;
 mod json_tree;
 mod layout;
+mod letter;
 mod line_badge;
 mod list_row;
 mod log_view;
@@ -234,6 +235,7 @@ pub use item_card::{CardFact, ItemCard, ItemCardWords, SortableGrid, SortableHan
 pub use json_schema::json_schema_2020_12;
 pub use json_tree::{JsonTree, JsonTreeWords};
 pub use layout::{AsideWidth, Columns, Gap, Split, SplitPane, Stack};
+pub use letter::{Letter, LetterResponse, LetterSender, LetterWords};
 pub use line_badge::{LineBadge, LineBadgeSize};
 pub use list_row::{ListRow, ListRows, RowAside, RowMark};
 pub use log_view::{LogLevel, LogLine, LogView, LogViewWords};

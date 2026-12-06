@@ -5,14 +5,15 @@ use sokkel_egui::{
     ActivityItem, ActivityList, ActivityTone, Agenda, AppBar, Banner, BannerTone, BarList, BarListItem, Button,
     ButtonSize, ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange,
     DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day,
-    DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow, LogLevel, LogLine,
-    LogView, Markdown, Moment, PanelSpan, PersonRow, RepeatField, RepeatFrequency, RepeatRule, SearchField, Section,
-    SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch,
-    TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid,
-    form_bar, tokens,
+    DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow, Letter, LetterSender,
+    LogLevel, LogLine, LogView, Markdown, Moment, PanelSpan, PersonRow, RepeatField, RepeatFrequency, RepeatRule,
+    SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat,
+    StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar,
+    UptimeDay, WeekGrid, form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
+use super::portraits::picture_of;
 use super::{State, TIDEVANN_MARK, section};
 
 /// The day the stories are set on, so they draw the same every time.
@@ -1208,4 +1209,85 @@ pub fn agenda_days(_: &mut State, ui: &mut Ui) {
 
 pub fn agenda_empty_days(_: &mut State, ui: &mut Ui) {
     agenda(ui, "empty", EmptyDays::Show);
+}
+
+fn sender(name: &str) -> LetterSender {
+    let mut sender = LetterSender::new(name).address(format!("{name}@example.org"));
+    sender.image = picture_of(name);
+    sender
+}
+
+/// The plan a letter in the thread carries.
+const PLAN: &str = "The plan for Saturday:
+
+1. **06:00** stop the scheduler and run `sync-inventory` once by hand
+2. **08:00** switch the api to `harbor.example.org`
+3. **09:00** start the scheduler again
+
+I have attached the checklist and the cutover plan.";
+
+/// A paragraph of a letter's body, in `text.sm`.
+fn letter_text(ui: &mut Ui, text: &str) {
+    let t = tokens(ui.ctx());
+    ui.label(TextRole::Body.rich(&t, text).color(t.color("foreground")));
+}
+
+pub fn letter_folded(_: &mut State, ui: &mut Ui) {
+    let linus = sender("linus");
+    let words = "The cutover window looks right to me, but the scheduler needs to stop first.";
+    Letter::new("story-letter-folded", &linus, "Yesterday, 17:05")
+        .snippet(words)
+        .show(ui, |ui| letter_text(ui, words));
+}
+
+pub fn letter_open(_: &mut State, ui: &mut Ui) {
+    let grace = sender("grace");
+    Letter::new("story-letter-open", &grace, "Today, 09:42")
+        .to(["me", "linus", "margaret"])
+        .attached(true)
+        .default_open(true)
+        .show(ui, |ui| {
+            Markdown::new(PLAN).show(ui);
+        });
+}
+
+pub fn letter_thread(state: &mut State, ui: &mut Ui) {
+    let linus = sender("linus");
+    let grace = sender("grace");
+    for (id, from, to, time, words) in [
+        (
+            "first",
+            &linus,
+            ["grace", "me"],
+            "Yesterday, 17:05",
+            "Saturday works. The scheduler has to stop before sync-inventory runs.",
+        ),
+        (
+            "second",
+            &grace,
+            ["linus", "me"],
+            "Today, 08:10",
+            "Agreed. I will write the plan up this morning.",
+        ),
+    ] {
+        let mut open = state.letters_open.contains(&id);
+        let response = Letter::new(("story-letter-thread", id), from, time)
+            .to(to)
+            .snippet(words)
+            .open(&mut open)
+            .show(ui, |ui| letter_text(ui, words));
+        if response.toggled {
+            state.letters_open.retain(|each| *each != id);
+            if open {
+                state.letters_open.push(id);
+            }
+        }
+    }
+    Letter::new(("story-letter-thread", "third"), &grace, "Today, 09:42")
+        .to(["me", "linus", "margaret"])
+        .attached(true)
+        .foldable(false)
+        .show(ui, |ui| {
+            Markdown::new(PLAN).show(ui);
+        });
 }

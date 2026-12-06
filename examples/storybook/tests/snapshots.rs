@@ -138,7 +138,7 @@ fn the_agendas_heads_stick() {
     }
 }
 
-/// The wall's parts, the track cards, the repeat field, the series scope dialog and the agenda in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts, the track cards, the repeat field, the series scope dialog, the agenda and the letters in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -163,6 +163,9 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Calendar/Day agenda",
         "Patterns/Calendar/Agenda",
         "Patterns/Calendar/Agenda empty days",
+        "Patterns/Letter",
+        "Patterns/Letter/Open",
+        "Patterns/Letter/Thread",
     ] {
         if !chosen(path) {
             continue;

@@ -57,13 +57,14 @@ impl AvatarSize {
 }
 
 /// A person's avatar: their initials on their kind color's wash, or on the primary color for the
-/// account it is.
+/// account it is, and their picture over the initials, cut round, once it has loaded.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct PersonAvatar {
     name: String,
     size: AvatarSize,
     primary: bool,
     color: Option<String>,
+    image: Option<egui::ImageSource<'static>>,
 }
 
 impl PersonAvatar {
@@ -73,7 +74,14 @@ impl PersonAvatar {
             size: AvatarSize::Sm,
             primary: false,
             color: None,
+            image: None,
         }
+    }
+
+    /// The person's picture, drawn over the initials once it has loaded, as the web's `image`.
+    pub fn image(mut self, image: impl Into<egui::ImageSource<'static>>) -> Self {
+        self.image = Some(image.into());
+        self
     }
 
     /// The kind color it wears, such as `teal`, in place of the one its name picks.
@@ -122,6 +130,17 @@ fn paint_avatar_in(ui: &Ui, t: &Tokens, rect: Rect, name: &str, size: AvatarSize
     painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
 }
 
+/// A person's picture over their initials in `rect`, cut round; nothing until it has loaded, and
+/// nothing when it cannot be, so the initials stay.
+pub(crate) fn paint_picture(ui: &Ui, rect: Rect, image: &egui::ImageSource<'static>) {
+    let picture = egui::Image::new(image.clone())
+        .corner_radius(rect.width() / 2.0)
+        .show_loading_spinner(false);
+    if let Ok(egui::load::TexturePoll::Ready { .. }) = picture.load_for_size(ui.ctx(), rect.size()) {
+        picture.paint_at(ui, rect);
+    }
+}
+
 impl Widget for PersonAvatar {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
@@ -131,6 +150,9 @@ impl Widget for PersonAvatar {
         if ui.is_rect_visible(rect) {
             let kind = self.color.as_deref().unwrap_or_else(|| kind_of(&self.name));
             paint_avatar_in(ui, &t, rect, &self.name, self.size, self.primary, kind);
+            if let Some(image) = &self.image {
+                paint_picture(ui, rect, image);
+            }
         }
         response
     }

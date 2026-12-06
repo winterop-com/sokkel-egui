@@ -25,6 +25,7 @@ mod overlays;
 mod page;
 mod parts;
 mod players;
+mod portraits;
 mod primitives;
 mod reactions;
 mod runner;
@@ -56,6 +57,8 @@ pub struct State {
     pub period: usize,
     /// Which of the checked lines the markdown at a line is opened at.
     pub opened_line: usize,
+    /// The thread story's letters that are open, by id.
+    pub letters_open: Vec<&'static str>,
     pub map: sokkel_egui_maps::MapView,
     pub place: String,
     pub runs: sokkel_egui::TableState,
@@ -139,6 +142,7 @@ impl Default for State {
             tab: 0,
             period: 1,
             opened_line: 1,
+            letters_open: vec!["second"],
             map: sokkel_egui_maps::MapView::new(60.4, 11.5, 5.0),
             place: "runs".into(),
             runs: sokkel_egui::TableState::sorted(5, false),
@@ -1007,6 +1011,21 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Message composer/Thread reply",
         doc: "A thread reply that also goes to its channel, more actions after the mention and the times Send can wait for; and people suggested at the caret as an @ is typed.",
         show: chat::message_composer_reply,
+    },
+    Story {
+        path: "Patterns/Letter",
+        doc: "A letter folded: the sender, the time and its first words on one line; a press opens it.",
+        show: parts::letter_folded,
+    },
+    Story {
+        path: "Patterns/Letter/Open",
+        doc: "A letter open: the address beside the name, the recipients under it, the body under the head.",
+        show: parts::letter_open,
+    },
+    Story {
+        path: "Patterns/Letter/Thread",
+        doc: "A thread of three: the first two fold and unfold from their heads, held by the thread, and the latest stays open with a head that is no button.",
+        show: parts::letter_thread,
     },
     Story {
         path: "Patterns/Line badge",
