@@ -6,6 +6,9 @@ use egui::{
 use super::{dim, focus_ring};
 use crate::{Icon, TextRole, icons, tokens};
 
+/// A dot before a button's words, as the web's small `Dot`.
+const DOT: f32 = 6.0;
+
 /// How a button looks, as sokkel-ui's `Button` `variant`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -74,6 +77,8 @@ pub struct Button {
     pub(crate) spinning: bool,
     /// Drawn over a picture: light on dark in either scheme, as a player's own controls are.
     on_picture: bool,
+    /// A small dot before the words, and whether it breathes with the live pulse.
+    dot: Option<(Color32, bool)>,
 }
 
 impl Button {
@@ -98,7 +103,15 @@ impl Button {
             unseen_label: false,
             spinning: false,
             on_picture: false,
+            dot: None,
         }
+    }
+
+    /// A 6 dot in `color` before the words, as the web's `<Dot size="sm" />` as a button's first
+    /// child; a `live` one breathes with the shared live pulse, held still while motion is off.
+    pub fn dot(mut self, color: Color32, live: bool) -> Self {
+        self.dot = Some((color, live));
+        self
     }
 
     /// A ghost button drawn over a picture, as a video's controls and what stands over them: its
@@ -200,6 +213,8 @@ impl Widget for Button {
         };
         let lead = if self.busy || self.spinning || self.icon.is_some() || self.ring.is_some() {
             if self.unseen_label { glyph } else { glyph + gap }
+        } else if self.dot.is_some() {
+            DOT + gap
         } else {
             0.0
         };
@@ -213,7 +228,12 @@ impl Widget for Button {
         });
         let tail =
             if self.trailing.is_some() { gap + glyph } else { 0.0 } + note.as_ref().map_or(0.0, |n| gap + n.size().x);
-        let pad = if lead > 0.0 || tail > 0.0 { pad - 2.0 } else { pad };
+        // an icon draws the padding in, as `has-[>svg]:px-2`; a dot is no icon and keeps it
+        let pad = if (lead > 0.0 && self.dot.is_none()) || tail > 0.0 {
+            pad - 2.0
+        } else {
+            pad
+        };
         let radius = CornerRadius::same(control.min(cap).floor() as u8);
         let shown = if self.unseen_label { "" } else { self.label.as_str() };
         let galley = WidgetText::from(role.rich(&t, shown)).into_galley(
@@ -358,6 +378,13 @@ impl Widget for Button {
                 Icon::Square if self.filled_icon => super::speak_button::paint_square(painter, at, glyph, icon_ink),
                 _ => icons::paint(painter, at, icon, glyph, icon_ink),
             }
+        } else if let Some((color, live)) = self.dot {
+            let breath = if live { super::freshness::live_pulse(ui) } else { 1.0 };
+            painter.circle_filled(
+                pos2(x + DOT / 2.0, rect.center().y),
+                DOT / 2.0,
+                dim(color, enabled).gamma_multiply(breath),
+            );
         }
         x += lead;
         let pos = pos2(x, rect.center().y - galley.size().y / 2.0);

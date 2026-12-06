@@ -3,31 +3,9 @@
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
-use crate::{Day, Icon, TextRole, icons, tokens};
+use crate::{Icon, TextRole, icons, tokens};
 
-const MINUTE: i64 = 60_000;
-const HOUR: i64 = 60 * MINUTE;
-const DAY: i64 = 24 * HOUR;
-
-/// The steps ticks are placed at, from the finest.
-const STEPS: [i64; 12] = [
-    15 * MINUTE,
-    30 * MINUTE,
-    HOUR,
-    2 * HOUR,
-    3 * HOUR,
-    6 * HOUR,
-    12 * HOUR,
-    DAY,
-    2 * DAY,
-    3 * DAY,
-    7 * DAY,
-    14 * DAY,
-];
-/// How far a tick's label stays from the current time's, so the two never overlap.
-const NOW_ROOM: f32 = 40.0;
-/// The least room a tick's label takes.
-const TICK_ROOM: f32 = 64.0;
+use super::time_axis::{Axis, MINUTE, paint_time_grid, paint_time_ticks, timeline_ticks};
 
 /// One run on a lane: where it starts and, when it has one, where it ends, in milliseconds; its
 /// state's name and color, or `None` for a run still to come, drawn hollow.
@@ -95,25 +73,6 @@ pub fn format_shift(ms: i64) -> String {
         .map(|(n, unit)| format!("{n}{unit}"))
         .collect();
     format!("{sign}{}", if parts.is_empty() { "0m".into() } else { parts.join(" ") })
-}
-
-/// The ticks along an axis from `from` to `to` that fit `width`: the step and each tick's time,
-/// on a clock `offset` ahead of UTC.
-pub fn timeline_ticks(from: i64, to: i64, width: f32, offset: i64) -> (i64, Vec<i64>) {
-    let span = (to - from).max(1);
-    let most = ((width / TICK_ROOM).floor() as i64).max(2);
-    let step = STEPS
-        .iter()
-        .copied()
-        .find(|candidate| span as f64 / *candidate as f64 <= most as f64)
-        .unwrap_or(STEPS[STEPS.len() - 1]);
-    let mut ticks = Vec::new();
-    let mut at = ((from + offset) as f64 / step as f64).ceil() as i64 * step - offset;
-    while at <= to {
-        ticks.push(at);
-        at += step;
-    }
-    (step, ticks)
 }
 
 /// Jobs and their runs along one time axis, after sokkel-ui's `RunTimeline`: a box on the card, a
@@ -187,7 +146,6 @@ impl<'a> RunTimeline<'a> {
         let narrow = width < 640.0;
         let name_width = if narrow { 112.0 } else { 192.0 };
         let help = TextRole::Help;
-        let tiny = egui::FontId::proportional(t.text("2xs").size);
         let muted = t.color("muted-foreground");
         let border = t.color("border");
         let drag_id = self.id.with("drag");
@@ -279,45 +237,21 @@ impl<'a> RunTimeline<'a> {
         };
         let axis = Rect::from_min_size(pos2(left, y), vec2(width, 32.0));
         let (step, ticks) = timeline_ticks(self.from, self.to, track_width, self.offset);
-        let now_x = x_of(self.now);
-        let now_in = self.now >= self.from && self.now <= self.to;
-        for tick in &ticks {
-            let x = x_of(*tick);
-            let share = (x - track_left) / track_width;
-            if !(0.02..=0.98).contains(&share) || (now_in && (x - now_x).abs() < NOW_ROOM) {
-                continue;
-            }
-            let wall = tick + self.offset;
-            let label = if wall.rem_euclid(DAY) == 0 || step >= DAY {
-                Day(wall.div_euclid(DAY) as i32).short()
-            } else {
-                let minutes = wall.rem_euclid(DAY) / MINUTE;
-                format!("{:02}:{:02}", minutes / 60, minutes % 60)
-            };
-            ui.painter().text(
-                pos2(x, axis.center().y),
-                egui::Align2::CENTER_CENTER,
-                label,
-                tiny.clone(),
-                muted,
-            );
-        }
-        if now_in {
-            let words = self.words.now.to_uppercase();
-            let galley = WidgetText::from(egui::RichText::new(words).font(tiny.clone()).strong()).into_galley(
-                ui,
-                Some(TextWrapMode::Extend),
-                f32::INFINITY,
-                tiny.clone(),
-            );
-            let tab = Rect::from_center_size(pos2(now_x, axis.center().y), vec2(galley.size().x + 8.0, 16.0));
-            ui.painter().rect_filled(tab, t.radius("mini"), t.color("primary"));
-            ui.painter().galley(
-                pos2(tab.left() + 4.0, tab.center().y - galley.size().y / 2.0),
-                galley,
-                t.color("primary-foreground"),
-            );
-        }
+        let track_axis = Axis {
+            from: self.from,
+            to: self.to,
+            x: egui::Rangef::new(track_left, track_left + track_width),
+        };
+        paint_time_ticks(
+            ui,
+            &t,
+            track_axis,
+            axis.y_range(),
+            &ticks,
+            step,
+            self.offset,
+            Some((self.now, &self.words.now)),
+        );
         y = axis.bottom();
         ui.painter()
             .hline(left..=left + width, y - 0.5, Stroke::new(1.0, border));
@@ -378,11 +312,7 @@ impl<'a> RunTimeline<'a> {
                     .galley(pos2(left + 12.0, text_top + name_height), detail, muted);
             }
             // the grid lines and the runs
-            for tick in &ticks {
-                let x = x_of(*tick);
-                ui.painter()
-                    .vline(x.round() + 0.5, row.y_range(), Stroke::new(1.0, border));
-            }
+            paint_time_grid(ui.painter(), &t, track_axis, row.y_range(), &ticks, None);
             let middle = row.center().y;
             let carried = if chosen && can_shift { dragged } else { None };
             for run in &lane.runs {
@@ -506,10 +436,14 @@ impl<'a> RunTimeline<'a> {
         // the names' column's rule, and the current time's line over the lanes
         ui.painter()
             .vline(track_left - 0.5, axis.top()..=y, Stroke::new(1.0, border));
-        if now_in {
-            ui.painter()
-                .vline(now_x, lanes_top..=y, Stroke::new(1.0, t.color("primary")));
-        }
+        paint_time_grid(
+            ui.painter(),
+            &t,
+            track_axis,
+            egui::Rangef::new(lanes_top, y),
+            &[],
+            Some(self.now),
+        );
         let rect = Rect::from_min_max(pos2(left, top), pos2(left + width, y));
         ui.painter().set(
             ground,
@@ -524,6 +458,7 @@ impl<'a> RunTimeline<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::time_axis::{DAY, HOUR};
     use super::*;
 
     #[test]

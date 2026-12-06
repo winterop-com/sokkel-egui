@@ -534,6 +534,21 @@ pub const STORIES: &[Story] = &[
         show: wall::track_roster_filtered,
     },
     Story {
+        path: "Patterns/Playback timeline",
+        doc: "Live: the playhead at the live edge over six hours of the harbor watch's activity; drag back, step, or press the axis to look back. With the playhead focused, the arrows move a minute (with Shift a tick), Page Up and Page Down ten, Home to the start and End back to live.",
+        show: wall::playback_live,
+    },
+    Story {
+        path: "Patterns/Playback timeline/Playing back",
+        doc: "Played back to two hours ago: the time it shows in the readout, the activity before it in the primary color, Live to return.",
+        show: wall::playback_back,
+    },
+    Story {
+        path: "Patterns/Playback timeline/Days",
+        doc: "Two days with no activity strip: the ticks name the day at midnight and the hours between.",
+        show: wall::playback_days,
+    },
+    Story {
         path: "Patterns/Detail pane",
         doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
         show: frame::detail_pane_story,

@@ -239,3 +239,39 @@ fn the_track_rosters_filters_and_sort_menu() {
         results.add(harness.try_snapshot(format!("{}_sort{suffix}", slug(path))));
     }
 }
+
+/// The playback timeline in tidevann dark, and under the keyboard in light and dark: Tab reaches
+/// the playhead and rings it with the focus outline, Shift with ArrowLeft moves it back a tick.
+#[test]
+fn the_playback_timeline_in_dark_and_under_the_keyboard() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut results = SnapshotResults::new();
+    for path in [
+        "Patterns/Playback timeline",
+        "Patterns/Playback timeline/Playing back",
+        "Patterns/Playback timeline/Days",
+    ] {
+        if !chosen(path) {
+            continue;
+        }
+        let mut harness = render("tidevann", Scheme::Dark, path);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+    let path = "Patterns/Playback timeline/Playing back";
+    if !chosen(path) {
+        return;
+    }
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        for _ in 0..8 {
+            harness.key_press(eframe::egui::Key::Tab);
+            harness.run_steps(1);
+            if harness.get_by_label("Harbor watch").accesskit_node().is_focused() {
+                break;
+            }
+        }
+        harness.key_press_modifiers(eframe::egui::Modifiers::SHIFT, eframe::egui::Key::ArrowLeft);
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_keys{suffix}", slug(path))));
+    }
+}

@@ -4,10 +4,10 @@
 use eframe::egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTone, ChipHue, ChipTone, Departure, DepartureBoard, DepartureBoardSize,
-    DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon, ServiceNotice,
-    ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm,
-    TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize, TrackKind,
-    TrackRoster, TrackRosterItem, TrackRosterState, TrackState, WALL_STATUSES, WallStatus, WallTile, tokens,
+    DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon, PlaybackTimeline,
+    ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction,
+    TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize,
+    TrackKind, TrackRoster, TrackRosterItem, TrackRosterState, TrackState, WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -1285,4 +1285,43 @@ pub fn track_roster_filtered(_: &mut State, ui: &mut Ui) {
             ["hostile", "unknown"],
         )],
     );
+}
+
+/// The harbor watch's activity over six hours, in 36 bins, as sokkel-ui's `WATCH_ACTIVITY`.
+fn watch_activity() -> Vec<f64> {
+    (0..36)
+        .map(|index| {
+            let i = index as f64;
+            (14.0 + 9.0 * (i / 3.2).sin() + 6.0 * (i / 1.3 + 1.0).sin() + if index > 28 { 8.0 } else { 0.0 }).round()
+        })
+        .collect()
+}
+
+const HOUR: i64 = 60 * MINUTE;
+
+/// A playback timeline over the watch ending at the wall's now, holding its own time from `start`,
+/// as sokkel-ui's `Timeline` story.
+fn playback(ui: &mut Ui, key: &str, start: Option<i64>, activity: bool, span: i64) {
+    let value_key = format!("{key}-value");
+    let value: Option<i64> = held(ui, &value_key, || start);
+    let counts = if activity { watch_activity() } else { Vec::new() };
+    let shown = PlaybackTimeline::new(("playback", key), (WALL_NOW - span * HOUR, WALL_NOW), value)
+        .label("Harbor watch")
+        .activity(&counts)
+        .show(ui);
+    if let Some(next) = shown.value {
+        hold(ui, &value_key, next);
+    }
+}
+
+pub fn playback_live(_: &mut State, ui: &mut Ui) {
+    playback(ui, "live", None, true, 6);
+}
+
+pub fn playback_back(_: &mut State, ui: &mut Ui) {
+    playback(ui, "back", Some(WALL_NOW - 2 * HOUR), true, 6);
+}
+
+pub fn playback_days(_: &mut State, ui: &mut Ui) {
+    playback(ui, "days", Some(WALL_NOW - 30 * HOUR), false, 48);
 }

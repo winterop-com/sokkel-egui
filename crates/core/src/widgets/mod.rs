@@ -70,6 +70,7 @@ mod panel_menu;
 mod panes;
 mod person;
 mod picture_zones;
+mod playback_timeline;
 mod problem;
 mod progress;
 mod prompt;
@@ -104,6 +105,7 @@ mod tags_field;
 mod task_card;
 mod text_field;
 mod time;
+mod time_axis;
 mod time_range;
 mod toast;
 mod tour;
@@ -266,14 +268,16 @@ pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAva
 pub use picture_zones::{
     PicturePoint, PictureZone, PictureZones, PictureZonesResponse, PictureZonesWords, ZoneKind, ZoneTone,
 };
+pub use playback_timeline::{
+    LIVE_SNAP, PlaybackTimeline, PlaybackTimelineResponse, PlaybackTimelineWords, playback_readout, scrub_time,
+    step_time,
+};
 pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
-pub use run_timeline::{
-    RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift, timeline_ticks,
-};
+pub use run_timeline::{RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift};
 pub use schema_form::{
     IssueSaid, IssueTone, MapEntry, MapRow, SchemaForm, SchemaFormResponse, SchemaFormWords, SchemaIssue,
     SchemaIssueKind, SchemaPath, ServerIssue, ShownIssue, blank_item, initial_value, object_of, pointer, read_scalar,
@@ -322,6 +326,7 @@ pub use task_card::{
 };
 pub use text_field::{Input, TextField};
 pub use time::{relative_time, relative_time_short};
+pub use time_axis::timeline_ticks;
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
 pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
 pub use track_card::{TrackCard, TrackCardResponse, TrackCardWords, TrackState};
