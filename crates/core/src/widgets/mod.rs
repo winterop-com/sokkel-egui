@@ -1,6 +1,7 @@
 //! The primitives, each drawn from the tokens alone, after sokkel-ui's components of the same name.
 
 mod activity;
+mod agenda;
 mod alert_ticker;
 mod api_link;
 mod arrange;
@@ -125,6 +126,7 @@ mod week;
 mod windowed_pane;
 
 pub use activity::{ActivityItem, ActivityList, ActivityResponse, ActivityTone, ActivityWords, BarList, BarListItem};
+pub use agenda::{Agenda, AgendaResponse, AgendaWords, CalendarViewWords, DayAgenda, EmptyDays, events_on};
 pub use alert_ticker::{
     AlertTicker, AlertTickerItem, AlertTickerResponse, AlertTickerWords, AlertTone, alert_ticker_next,
     alert_ticker_shown,

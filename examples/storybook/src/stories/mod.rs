@@ -399,6 +399,21 @@ pub const STORIES: &[Story] = &[
         show: parts::week_grid,
     },
     Story {
+        path: "Patterns/Calendar/Day agenda",
+        doc: "A day's events as a list, as a phone shows a day: all day first, then each with its times, its calendar's color, its title and its detail, the line at now between the past and the rest.",
+        show: parts::day_agenda,
+    },
+    Story {
+        path: "Patterns/Calendar/Agenda",
+        doc: "Two weeks from 2 November as one list: each day with something on it under its own head, which stays at the top while its events scroll under it, Today and Tomorrow said beside their dates.",
+        show: parts::agenda_days,
+    },
+    Story {
+        path: "Patterns/Calendar/Agenda empty days",
+        doc: "The same two weeks with the empty days listed too, each saying so.",
+        show: parts::agenda_empty_days,
+    },
+    Story {
         path: "Patterns/Repeat field",
         doc: "An event that does not repeat: the choice alone, its ready rules named from Thursday 3 December.",
         show: parts::repeat_never,

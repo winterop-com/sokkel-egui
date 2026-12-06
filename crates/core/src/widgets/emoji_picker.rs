@@ -710,7 +710,15 @@ impl<'a> EmojiPickerPopover<'a> {
             let size = ctx
                 .memory(|m| m.area_rect(area_id))
                 .map_or(vec2(320.0 + 2.0, 384.0), |rect| rect.size());
-            let at = place(trigger.rect, size, window, self.side, self.align, self.side_offset);
+            let at = place(
+                trigger.rect,
+                size,
+                window,
+                self.side,
+                self.align,
+                self.side_offset,
+                POPOVER_EDGE,
+            );
             let count = was.count + u64::from(!was.open);
             let words = self.words;
             let recent = self.recent;
@@ -775,16 +783,17 @@ impl<'a> EmojiPickerPopover<'a> {
 
 /// Where a popover of `size` stands beside `trigger`: on `side`, turned to the other side where
 /// that one has no room and the other more, lined up by `align`, and kept inside `window` less the
-/// edge.
-fn place(
+/// edge (8 for the emoji picker's, the overlay inset for an event's details).
+pub(super) fn place(
     trigger: Rect,
     size: egui::Vec2,
     window: Rect,
     side: PopoverSide,
     align: PopoverAlign,
     offset: f32,
+    edge: f32,
 ) -> egui::Pos2 {
-    let inner = window.shrink(POPOVER_EDGE);
+    let inner = window.shrink(edge);
     let line_up = |start: f32, end: f32, length: f32| match align {
         PopoverAlign::Start => start,
         PopoverAlign::Center => (start + end - length) / 2.0,

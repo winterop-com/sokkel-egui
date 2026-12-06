@@ -4,14 +4,17 @@ use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, TextWrapMode,
 
 use crate::{Day, Moment, TextRole, tokens};
 
-/// One thing on a calendar, as sokkel-ui's `CalendarEvent`: a job's run, a window. It runs from
-/// `start` to `end`.
+/// One thing on a calendar, as sokkel-ui's `CalendarEvent`: a job's run, a window, a day away. A
+/// timed event runs from `start` to `end`; an all-day one covers the days from `start`'s to `end`'s,
+/// both included.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalendarEvent {
     pub id: String,
     pub title: String,
     pub start: Moment,
     pub end: Moment,
+    /// Whether it covers whole days rather than running between two times.
+    pub all_day: bool,
     /// The calendar it belongs to, as a kind color: blue, green, jade, pink, teal or violet.
     pub color: &'static str,
     /// A short line under the title.
@@ -31,7 +34,7 @@ pub struct PlacedEvent {
     pub columns: usize,
 }
 
-/// The events that touch `day`, laid out to split the width where they overlap, as sokkel-ui's
+/// The timed events that touch `day`, laid out to split the width where they overlap, as sokkel-ui's
 /// `layoutDay`: overlapping events (directly or through others) form a cluster, each takes the
 /// first column free at its start, and the cluster's events share its column count; an event
 /// shorter than `min_minutes` is laid out as if it lasted that long, as it is drawn.
@@ -40,7 +43,7 @@ pub fn layout_day(events: &[CalendarEvent], day: Day, min_minutes: u32) -> Vec<P
     let mut touching: Vec<(usize, u32, u32, u32)> = events
         .iter()
         .enumerate()
-        .filter(|(_, e)| at(e.start) < 1440 && at(e.end) > 0)
+        .filter(|(_, e)| !e.all_day && at(e.start) < 1440 && at(e.end) > 0)
         .map(|(i, e)| {
             let from = at(e.start).max(0) as u32;
             let to = at(e.end).min(1440) as u32;

@@ -107,7 +107,38 @@ fn the_emoji_pickers_headings_stick() {
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
 
-/// The wall's parts, the track cards, the repeat field and the series scope dialog in tidevann dark too, with motion off: the live and critical dots held still
+/// The agenda's stories scrolled: Wednesday's head stays at the top over its events scrolling
+/// under it, and further down the empty days say so under their heads.
+#[test]
+fn the_agendas_heads_stick() {
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    for (path, delta) in [
+        ("Patterns/Calendar/Agenda", 330.0),
+        ("Patterns/Calendar/Agenda empty days", 900.0),
+    ] {
+        if !chosen(path) {
+            continue;
+        }
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let mut harness = render("tidevann", scheme, path);
+            let over = harness.get_by_label("09:15 09:30 Standup").rect().center();
+            harness.hover_at(over);
+            harness.event(eframe::egui::Event::MouseWheel {
+                unit: eframe::egui::MouseWheelUnit::Point,
+                delta: eframe::egui::vec2(0.0, -delta),
+                phase: eframe::egui::TouchPhase::Move,
+                source: eframe::egui::MouseWheelSource::Unknown,
+                modifiers: eframe::egui::Modifiers::NONE,
+            });
+            harness.run();
+            let dark = if scheme == Scheme::Dark { "_dark" } else { "" };
+            results.add(harness.try_snapshot(format!("{}_scrolled{dark}", slug(path))));
+        }
+    }
+}
+
+/// The wall's parts, the track cards, the repeat field, the series scope dialog and the agenda in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
@@ -129,6 +160,9 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Series scope dialog",
         "Patterns/Series scope dialog/Delete",
         "Patterns/Series scope dialog/Two scopes",
+        "Patterns/Calendar/Day agenda",
+        "Patterns/Calendar/Agenda",
+        "Patterns/Calendar/Agenda empty days",
     ] {
         if !chosen(path) {
             continue;

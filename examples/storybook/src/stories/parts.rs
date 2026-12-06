@@ -2,13 +2,14 @@
 
 use eframe::egui::{self, Ui, vec2};
 use sokkel_egui::{
-    ActivityItem, ActivityList, ActivityTone, AppBar, Banner, BannerTone, BarList, BarListItem, Button, ButtonSize,
-    ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange, DashboardEditActions,
-    DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day, DescriptionList, FileKind,
-    FilePreview, Gap, Icon, IconButton, KpiRow, LogLevel, LogLine, LogView, Markdown, Moment, PanelSpan, PersonRow,
-    RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer,
-    SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline,
-    TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
+    ActivityItem, ActivityList, ActivityTone, Agenda, AppBar, Banner, BannerTone, BarList, BarListItem, Button,
+    ButtonSize, ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange,
+    DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day,
+    DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow, LogLevel, LogLine,
+    LogView, Markdown, Moment, PanelSpan, PersonRow, RepeatField, RepeatFrequency, RepeatRule, SearchField, Section,
+    SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch,
+    TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid,
+    form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -465,6 +466,7 @@ pub fn week_grid(_: &mut State, ui: &mut Ui) {
         title: title.into(),
         start: Moment::new(today().plus(day), from.0, from.1),
         end: Moment::new(today().plus(day), to.0, to.1),
+        all_day: false,
         color,
         detail: None,
         muted: false,
@@ -1107,4 +1109,103 @@ pub fn series_delete(_: &mut State, ui: &mut Ui) {
 
 pub fn series_two_scopes(_: &mut State, ui: &mut Ui) {
     series_scope(ui, "two", SeriesAction::Change, &[SeriesScope::This, SeriesScope::All]);
+}
+
+/// The day the calendar's stories are set on, Thursday 5 November 2026, and its time, 09:30.
+fn calendar_now() -> Moment {
+    Moment::new(Day::parse("2026-11-05").expect("a day"), 9, 30)
+}
+
+/// Tidevann's November as sokkel-ui's calendar stories have it: someone on call, a change freeze
+/// and a day away all day, the runs, the meetings and the deploys between.
+fn calendar_events() -> Vec<CalendarEvent> {
+    let on = |date: u32| Day::from_ymd(2026, 11, date);
+    let event = |id: &str, title: &str, start: Moment, end: Moment, color: &'static str| CalendarEvent {
+        id: id.into(),
+        title: title.into(),
+        start,
+        end,
+        all_day: false,
+        color,
+        detail: None,
+        muted: false,
+    };
+    let at = |date: u32, hour: u32, minute: u32| Moment::new(on(date), hour, minute);
+    let all_day = |id: &str, title: &str, from: u32, to: u32, color: &'static str| CalendarEvent {
+        all_day: true,
+        ..event(id, title, at(from, 0, 0), at(to, 0, 0), color)
+    };
+    let with = |event: CalendarEvent, detail: &str| CalendarEvent {
+        detail: Some(detail.into()),
+        ..event
+    };
+    vec![
+        all_day("oncall", "On call: linus", 2, 4, "pink"),
+        all_day("freeze", "harbor change freeze", 5, 5, "violet"),
+        with(
+            event("planning", "Planning", at(2, 10, 0), at(2, 11, 0), "green"),
+            "Room Fjord",
+        ),
+        event("export-3", "nightly-export", at(3, 8, 0), at(3, 8, 20), "blue"),
+        event("standup", "Standup", at(5, 9, 15), at(5, 9, 30), "green"),
+        with(
+            event("review", "Board review", at(5, 13, 0), at(5, 14, 0), "green"),
+            "Room Fjord",
+        ),
+        event("one-on-one", "1:1 ada and grace", at(5, 13, 0), at(5, 13, 45), "green"),
+        with(
+            event("deploy", "Deploy juniper 2.1.0", at(5, 13, 30), at(5, 14, 15), "violet"),
+            "api.example.org",
+        ),
+        CalendarEvent {
+            muted: true,
+            ..event("sync", "sync-inventory", at(4, 14, 0), at(4, 14, 45), "blue")
+        },
+        event("retro", "Retro", at(5, 16, 0), at(5, 17, 0), "green"),
+        event("focus", "Focus: export formats", at(6, 10, 0), at(6, 12, 0), "teal"),
+        event("rebuild", "rebuild-index", at(8, 3, 0), at(8, 4, 30), "blue"),
+        all_day("away", "ada away", 23, 27, "jade"),
+        event(
+            "deploy-2",
+            "Deploy harbor 1.4.1",
+            at(12, 11, 0),
+            at(12, 11, 30),
+            "violet",
+        ),
+    ]
+}
+
+/// Thursday 5 November's events as a list, 384 wide (the web's `w-96`), the line at now between
+/// the past and the rest.
+pub fn day_agenda(_: &mut State, ui: &mut Ui) {
+    let events = calendar_events();
+    ui.allocate_ui(vec2(384.0, 0.0), |ui| {
+        ui.set_width(384.0);
+        DayAgenda::new("story-day-agenda", calendar_now().day, &events)
+            .now(calendar_now())
+            .show(ui);
+    });
+}
+
+/// Two weeks from 2 November as one list, scrolled by the story's canvas.
+fn agenda(ui: &mut Ui, key: &str, empty_days: EmptyDays) {
+    let events = calendar_events();
+    let days: Vec<Day> = (0..14).map(|d| Day::from_ymd(2026, 11, 2).plus(d)).collect();
+    egui::ScrollArea::vertical()
+        .id_salt(("story-agenda-scroll", key))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            Agenda::new(("story-agenda", key), &days, &events)
+                .now(calendar_now())
+                .empty_days(empty_days)
+                .show(ui);
+        });
+}
+
+pub fn agenda_days(_: &mut State, ui: &mut Ui) {
+    agenda(ui, "days", EmptyDays::Hide);
+}
+
+pub fn agenda_empty_days(_: &mut State, ui: &mut Ui) {
+    agenda(ui, "empty", EmptyDays::Show);
 }

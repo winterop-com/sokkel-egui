@@ -211,6 +211,7 @@ impl PlannerApp {
                         title: job.id.into(),
                         start: r.start,
                         end: r.end,
+                        all_day: false,
                         color: job.color,
                         detail: Some(r.state.word().into()),
                         muted: r.state == RunState::Skipped,
