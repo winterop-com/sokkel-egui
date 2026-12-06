@@ -109,6 +109,7 @@ mod toast;
 mod tour;
 mod track_card;
 mod track_glyph;
+mod track_roster;
 mod tree;
 mod tree_select;
 mod uptime;
@@ -311,8 +312,8 @@ pub use status_wall::{
 };
 pub use switch::Switch;
 pub use table::{
-    Aggregate, Cell, CellEdit, CellFocus, CellRun, Column, DataTable, ReadOutcome, RowActions, RowCard, StackLayout,
-    StackPlace, TableOutput, TableState, TableVariant, TableWords, Validate, sum_aggregate,
+    Aggregate, Cell, CellEdit, CellFocus, CellRun, Column, DataTable, GroupLabel, ReadOutcome, RowActions, RowCard,
+    StackLayout, StackPlace, TableOutput, TableState, TableVariant, TableWords, Validate, sum_aggregate,
 };
 pub use table_edit::{EditWords, Editor};
 pub use tags_field::{TagsField, TagsFieldWords};
@@ -325,6 +326,10 @@ pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acte
 pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
 pub use track_card::{TrackCard, TrackCardResponse, TrackCardWords, TrackState};
 pub use track_glyph::{TrackGlyph, TrackGlyphSize, TrackKind, TrackNameWords};
+pub use track_roster::{
+    TrackRoster, TrackRosterItem, TrackRosterResponse, TrackRosterSort, TrackRosterState, TrackRosterWords,
+    TrackThumbnail, track_filter_fields,
+};
 pub use tree::{
     CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeResponse, TreeRow, TreeWords, drop_part,
     move_tree_node, tree_ancestors, tree_matches, tree_node, visible_rows,

@@ -18,7 +18,11 @@ pub struct Checkbox<'a> {
     indeterminate: bool,
     enabled: bool,
     field: bool,
+    mark: Option<CheckboxMark<'a>>,
 }
+
+/// What a checkbox paints into the 16 square before its label.
+type CheckboxMark<'a> = Box<dyn Fn(&egui::Painter, Rect) + 'a>;
 
 impl<'a> Checkbox<'a> {
     /// A checkbox with its label beside it.
@@ -30,7 +34,15 @@ impl<'a> Checkbox<'a> {
             indeterminate: false,
             enabled: true,
             field: false,
+            mark: None,
         }
+    }
+
+    /// A mark painted into a 16 square between the box and the label, 8 from each, as an option
+    /// list's icon before an option's label: a status dot, a track's glyph.
+    pub fn mark(mut self, paint: impl Fn(&egui::Painter, Rect) + 'a) -> Self {
+        self.mark = Some(Box::new(paint));
+        self
     }
 
     /// As sokkel-ui's `CheckboxField`: the whole row is the label, as wide as its room, 8 in and
@@ -66,7 +78,12 @@ impl Widget for Checkbox<'_> {
             (vec2(0.0, 0.0), 8.0)
         };
         // the label wraps in the room it is given, so a long one never pushes past its column
-        let room = (ui.available_width() - inset.x * 2.0 - 16.0 - gap).max(48.0);
+        let mark_room = if self.mark.is_some() && self.show_label {
+            16.0 + 8.0
+        } else {
+            0.0
+        };
+        let room = (ui.available_width() - inset.x * 2.0 - 16.0 - gap - mark_room).max(48.0);
         let galley = self.show_label.then(|| {
             let text = TextRole::Body.rich(&t, &self.label);
             // a field's label lines are 20 tall, as the web's `leading-5`
@@ -77,7 +94,7 @@ impl Widget for Checkbox<'_> {
             .as_ref()
             .and_then(|g| g.rows.first().map(|r| r.height()))
             .unwrap_or(16.0);
-        let text_width = galley.as_ref().map_or(0.0, |g| g.size().x + gap);
+        let text_width = galley.as_ref().map_or(0.0, |g| g.size().x + gap + mark_room);
         let height = galley.as_ref().map_or(16.0, |g| g.size().y.max(16.0));
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
         let width = if self.field {
@@ -135,8 +152,14 @@ impl Widget for Checkbox<'_> {
         focus_ring(painter, &t, mark, radius, &response);
         if let Some(galley) = galley {
             let ink = dim(t.color("foreground"), self.enabled);
+            if let Some(paint) = &self.mark {
+                paint(
+                    painter,
+                    Rect::from_min_size(pos2(mark.right() + gap, rect.center().y - 8.0), vec2(16.0, 16.0)),
+                );
+            }
             painter.galley(
-                pos2(mark.right() + gap, rect.center().y - galley.size().y / 2.0),
+                pos2(mark.right() + gap + mark_room, rect.center().y - galley.size().y / 2.0),
                 galley,
                 ink,
             );

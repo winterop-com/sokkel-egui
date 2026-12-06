@@ -37,6 +37,8 @@ pub struct Column {
     pub band: Option<String>,
     /// What a group's head says in this column for the group's rows, as the web's `aggregate`.
     pub aggregate: Option<Aggregate>,
+    /// Offered in the bar's Columns menu to hide; on by default, as the web's `hideable`.
+    pub hideable: bool,
 }
 
 /// What a group head says in a column for its rows: given the rows given and the indexes of the
@@ -97,7 +99,15 @@ impl Column {
             stack: StackPlace::Line,
             band: None,
             aggregate: None,
+            hideable: true,
         }
+    }
+
+    /// `false` keeps the column out of the bar's Columns menu, as the web's `hideable={false}`: a
+    /// column the app shows or hides itself, such as one only the sort reads.
+    pub fn hideable(mut self, hideable: bool) -> Self {
+        self.hideable = hideable;
+        self
     }
 
     /// The band the column sits under, such as one option of a cut whose other options are the
@@ -468,6 +478,16 @@ pub struct TableState {
     /// The active row was moved by a key last, not by a press: it is marked, as the web marks it
     /// only under keyboard focus.
     keyed: bool,
+    /// A row of a table with `row_keys` held the keyboard focus as the rows were last drawn.
+    row_focus: bool,
+    /// The keys moved the active row while a row held the focus: the focus follows it as the
+    /// rows next draw.
+    refocus: bool,
+    /// A row revealed among rows that each measure, kept until their heights settle, so it
+    /// scrolls to where it finally stands.
+    revealing: Option<usize>,
+    /// A slot's height changed as the rows were last drawn: they settle on the next frame.
+    measuring: bool,
     /// How far the columns are scrolled sideways, where they run past a table's room.
     pub scroll_x: f32,
 }
@@ -769,6 +789,32 @@ struct Editing<'k> {
 /// What a table draws in place of its rows when it has none.
 pub type EmptyContent<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
+/// What a group's head says for its key, as the web's `groupLabel`: its words, and a dot in a
+/// color before them, 8 across and 8 apart, such as an affiliation's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupLabel {
+    pub text: String,
+    pub dot: Option<egui::Color32>,
+}
+
+impl GroupLabel {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            dot: None,
+        }
+    }
+
+    /// A dot 8 across in `color` before the words.
+    pub fn dot(mut self, color: egui::Color32) -> Self {
+        self.dot = Some(color);
+        self
+    }
+}
+
+/// A group's head's label for its key.
+type GroupLabeler<'a> = Box<dyn Fn(&str) -> GroupLabel + 'a>;
+
 /// The menu of actions a row offers, built for each row.
 pub type RowActions<'a> = Box<dyn Fn(usize) -> Vec<MenuItem> + 'a>;
 
@@ -806,7 +852,10 @@ pub struct DataTable<'a> {
     detail: Option<RowDetail<'a>>,
     groups: Option<Vec<String>>,
     group_order: Vec<String>,
+    group_label: Option<GroupLabeler<'a>>,
     opened: Option<usize>,
+    row_keys: bool,
+    reveal: Option<usize>,
     fits: bool,
     cards: Option<Cards<'a>>,
     actions_hover: bool,
@@ -992,7 +1041,10 @@ impl<'a> DataTable<'a> {
             detail: None,
             groups: None,
             group_order: Vec::new(),
+            group_label: None,
             opened: None,
+            row_keys: false,
+            reveal: None,
             fits: false,
             cards: None,
             actions_hover: false,
@@ -1184,6 +1236,30 @@ impl<'a> DataTable<'a> {
     /// follow in the order their keys first come.
     pub fn group_order<S: Into<String>>(mut self, keys: impl IntoIterator<Item = S>) -> Self {
         self.group_order = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The keys of the web's grid on rows that are not a tree: once a row is pressed the table
+    /// holds the focus, ArrowUp and ArrowDown move the active row (marked with a bar in `ring` at
+    /// its start) past the group heads and the folded rows, and Enter or Space opens it
+    /// (`TableState::opened`).
+    pub fn row_keys(mut self, keys: bool) -> Self {
+        self.row_keys = keys;
+        self
+    }
+
+    /// Bring the row at `row` (its index in the rows given) into view this frame, as the web's
+    /// `reveal` with `focus: false`: its group unfolds and the rows scroll the least way to show
+    /// it, the focus staying where it was. Give it once, on the frame it is asked for.
+    pub fn reveal(mut self, row: Option<usize>) -> Self {
+        self.reveal = row;
+        self
+    }
+
+    /// What each group's head says for its key in place of the key, as the web's `groupLabel`:
+    /// words, with a dot before them.
+    pub fn group_label(mut self, label: impl Fn(&str) -> GroupLabel + 'a) -> Self {
+        self.group_label = Some(Box::new(label));
         self
     }
 
@@ -1609,9 +1685,10 @@ impl<'a> DataTable<'a> {
     }
 
     /// The bar over the rows: the search, 256 wide, then at the end the rows' count in the code
-    /// face and, over columns, the Columns menu that hides every column but the first; over
-    /// stacked rows the sort, a ghost button naming the column it sorts by, its menu the columns
-    /// that sort. 8 over and under a control, 12 across, a rule under it.
+    /// face and, over columns, the Columns menu that hides the hideable columns after the first;
+    /// over stacked rows, cards or rows without heads the sort, a ghost button naming the column it
+    /// sorts by, its menu the columns that sort, hidden ones too. 8 over and under a control, 12
+    /// across, a rule under it.
     fn draw_bar(&mut self, ui: &mut Ui, t: &crate::Tokens, stacked: bool) {
         // a control tall with its search or its toolbar, a small control without
         let toolbar = self.toolbar.take();
@@ -1677,7 +1754,9 @@ impl<'a> DataTable<'a> {
         child.spacing_mut().item_spacing.x = 16.0;
         // from the end: the columns' menu, then the view's toggle, then the sort, as the web's bar
         let gridded = self.gridded();
-        if !stacked && !gridded && self.columns.len() > 1 {
+        // the columns after the first that may be hidden, as the web's `hideable`
+        let hideable: Vec<usize> = (1..self.columns.len()).filter(|c| self.columns[*c].hideable).collect();
+        if !stacked && !gridded && !hideable.is_empty() {
             let trigger = child.add(super::IconButton::new(Icon::Columns3, &self.words.columns));
             egui::Popup::menu(&trigger)
                 .id(self.id.with("columns"))
@@ -1700,7 +1779,7 @@ impl<'a> DataTable<'a> {
                         );
                     });
                     ui.add_space(4.0);
-                    for c in 1..self.columns.len() {
+                    for &c in &hideable {
                         let place = ui.allocate_space(vec2(248.0, 32.0)).1;
                         if ui.rect_contains_pointer(place) {
                             ui.painter().rect_filled(place, t.radius("control"), t.color("hover"));
@@ -1728,7 +1807,8 @@ impl<'a> DataTable<'a> {
             self.view_toggle(&mut child, t);
         }
         let sortable: Vec<usize> = (0..self.columns.len())
-            .filter(|c| self.columns[*c].sortable && (stacked || gridded))
+            // stacked rows, cards and rows without heads sort from a menu, having no heads to sort from
+            .filter(|c| self.columns[*c].sortable && (stacked || gridded || !self.heads))
             .collect();
         if let Some(&first) = sortable.first() {
             // the column it sorts by, or "Sort" while the rows stand in their own order
@@ -2098,8 +2178,12 @@ impl<'a> DataTable<'a> {
                     if last_group != Some(key) {
                         last_group = Some(key);
                         let shut = self.state.folded.contains(key);
+                        let label = self
+                            .group_label
+                            .as_ref()
+                            .map_or_else(|| GroupLabel::new(key.as_str()), |label| label(key));
                         let head = GroupHead {
-                            key,
+                            label: &label,
                             held: order.iter().filter(|i| groups[**i] == *key).count(),
                             shut,
                             start: side,
@@ -2964,6 +3048,16 @@ impl<'a> DataTable<'a> {
         {
             open_cell(self.state, self.rows, &keys, at);
         }
+        // a row revealed unfolds its group
+        if let Some(row) = self.reveal
+            && let Some(key) = self
+                .groups
+                .as_ref()
+                .filter(|g| g.len() == self.rows.len())
+                .map(|g| &g[row.min(g.len().saturating_sub(1))])
+        {
+            self.state.folded.remove(key);
+        }
         let order = self.order();
         // a tree's open branches whose children are not given yet ask for them, each once while it
         // waits; one closed, or whose children came, is forgotten
@@ -3001,7 +3095,7 @@ impl<'a> DataTable<'a> {
                 None => 0.0,
             }
         };
-        let tree_keys = shape.is_some() && !self.columns.iter().any(|c| c.edit.is_some());
+        let tree_keys = (shape.is_some() || self.row_keys) && !self.columns.iter().any(|c| c.edit.is_some());
         // a paged table draws its page of the rows in their order; a tree's pages count its
         // top-level rows, each with the open rows under it, so a page never parts a row from its
         // children
@@ -3425,6 +3519,13 @@ impl<'a> DataTable<'a> {
                                 .filter(|(c, _)| !self.state.hidden.contains(c))
                                 .map(|(c, _)| {
                                     let room = places[c].1 - if c == 0 { lead_of(index) } else { 0.0 };
+                                    if matches!(self.rows[index][c], Cell::Slot { .. }) && self.slot.is_some() {
+                                        // what the app drew there last frame, as the web measures a row
+                                        return ui
+                                            .ctx()
+                                            .data(|d| d.get_temp::<f32>(self.id.with(("slot-height", keys[index], c))))
+                                            .unwrap_or(0.0);
+                                    }
                                     cell_height(ui, &t, &self.rows[index][c], room.max(1.0))
                                 })
                                 .fold(0.0, f32::max);
@@ -3476,14 +3577,24 @@ impl<'a> DataTable<'a> {
                     // as tall as asked, even inside a page that scrolls itself
                     area = area.min_scrolled_height(tall);
                 }
-                // a row the keys moved to scrolls into view, the least way, as the web's `moveTo`
-                if std::mem::take(&mut self.state.reveal)
-                    && !free
+                // a row the keys moved to, or one revealed, scrolls into view, the least way, as the
+                // web's `moveTo`
+                let keyed_reveal = std::mem::take(&mut self.state.reveal);
+                if self.reveal.is_some() {
+                    self.state.revealing = self.reveal;
+                }
+                let reveal_row = self
+                    .state
+                    .revealing
+                    .or_else(|| keyed_reveal.then(|| self.state.active.map(|(row, _)| row)).flatten());
+                // a reveal is done once the rows' heights have settled
+                let measured = std::mem::take(&mut self.state.measuring);
+                if self.reveal.is_none() && (!measured || !free) {
+                    self.state.revealing = None;
+                }
+                if !free
                     && taller.is_none()
-                    && let Some(at) = self
-                        .state
-                        .active
-                        .and_then(|(row, _)| order.iter().position(|r| *r == row))
+                    && let Some(at) = reveal_row.and_then(|row| order.iter().position(|r| *r == row))
                 {
                     let scrolled =
                         egui::scroll_area::State::load(ui.ctx(), ui.make_persistent_id(self.id.with("rows")))
@@ -3499,6 +3610,7 @@ impl<'a> DataTable<'a> {
                 }
                 let count = order.len();
                 let mut last_group: Option<String> = None;
+                self.state.row_focus = false;
                 let mut body = |ui: &mut Ui, range: std::ops::Range<usize>| {
                     for position in range {
                         if position >= count {
@@ -3543,8 +3655,12 @@ impl<'a> DataTable<'a> {
                                         })
                                         .collect()
                                 };
+                                let label = self
+                                    .group_label
+                                    .as_ref()
+                                    .map_or_else(|| GroupLabel::new(key.as_str()), |label| label(key));
                                 let head = GroupHead {
-                                    key,
+                                    label: &label,
                                     held,
                                     shut,
                                     start: pad + select_width,
@@ -3583,15 +3699,27 @@ impl<'a> DataTable<'a> {
                         let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
                         let expanded = self.detail.is_some() && self.state.expanded.contains(&index);
                         row_rects.push(rect);
-                        // a screen reader reads and presses the row by its cells' words, as a row reads
+                        // rows that each measure are all drawn: the one revealed asks its scroll to show it
+                        if free && reveal_row == Some(index) {
+                            ui.scroll_to_rect(rect, None);
+                        }
+                        // a screen reader reads and presses the row by its shown cells' words, as a row
+                        // reads; in a table that opens a row, the one opened says it is selected
                         row.widget_info(|| {
                             let name = self.rows[index]
                                 .iter()
-                                .map(Cell::draft)
+                                .enumerate()
+                                .filter(|(c, _)| !self.state.hidden.contains(c))
+                                .map(|(_, cell)| cell.draft())
                                 .filter(|d| !d.is_empty())
                                 .collect::<Vec<_>>()
                                 .join(", ");
-                            egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+                            match self.opened {
+                                Some(opened) => {
+                                    egui::WidgetInfo::selected(egui::Role::Button, true, opened == index, name)
+                                }
+                                None => egui::WidgetInfo::labeled(egui::Role::Button, true, name),
+                            }
                         });
                         // a press with Shift, Cmd or Ctrl selects, and opens nothing
                         let picked = row.clicked()
@@ -3617,8 +3745,36 @@ impl<'a> DataTable<'a> {
                             // a press makes the row the active one, the table taking the keys
                             self.state.active = Some((index, 0));
                             self.state.focused = true;
-                            self.state.keyed = false;
+                            self.state.keyed =
+                                self.row_keys && row.has_focus() && !ui.input(|i| i.pointer.any_released());
                             self.state.head = None;
+                        }
+                        if self.row_keys && tree_keys {
+                            // a row reached by Tab takes the keys, as the grid's focus does; while it
+                            // holds the focus the arrows are the table's, not the focus's
+                            if row.gained_focus() {
+                                self.state.active = Some((index, 0));
+                                self.state.focused = true;
+                                self.state.keyed = true;
+                                self.state.head = None;
+                            }
+                            if row.has_focus() {
+                                self.state.row_focus = true;
+                                ui.memory_mut(|m| {
+                                    m.set_focus_lock_filter(
+                                        row.id,
+                                        egui::EventFilter {
+                                            vertical_arrows: true,
+                                            horizontal_arrows: true,
+                                            ..Default::default()
+                                        },
+                                    );
+                                });
+                            }
+                            if self.state.refocus && self.state.active.map(|a| a.0) == Some(index) {
+                                self.state.refocus = false;
+                                row.request_focus();
+                            }
                         }
                         let selected = self.state.selected.contains(&index);
                         let opened = self.opened == Some(index);
@@ -3890,14 +4046,37 @@ impl<'a> DataTable<'a> {
                                     }
                                 }
                             } else if let (Cell::Slot { .. }, Some(slot)) = (&self.rows[index][c], &self.slot) {
+                                // rows as tall as their cells hold the slot 8 under the row's top and 8
+                                // over its rule, as they hold their words
+                                let room = if self.auto {
+                                    Rect::from_min_max(
+                                        pos2(cell.left(), cell.top() + 8.0),
+                                        pos2(cell.right(), cell.bottom() - 9.0),
+                                    )
+                                } else {
+                                    cell
+                                };
                                 let mut child = ui.new_child(
                                     egui::UiBuilder::new()
-                                        .max_rect(cell)
+                                        .max_rect(room)
                                         .id_salt(("slot", index, c))
                                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                                 );
                                 child.set_clip_rect(cell.intersect(ui.clip_rect()));
+                                // the row's ground, laid over the card's, as the ground the slot stands on
+                                child.visuals_mut().panel_fill = t.color("card").blend(ground);
                                 slot(&mut child, index, c);
+                                if self.auto {
+                                    // rows as tall as their cells: what the slot drew is measured for the next frame
+                                    let drawn = child.min_rect().height();
+                                    let id = self.id.with(("slot-height", keys[index], c));
+                                    let was = ui.ctx().data(|d| d.get_temp::<f32>(id));
+                                    if was.is_none_or(|was| (was - drawn).abs() > 0.5) {
+                                        self.state.measuring = true;
+                                        ui.ctx().data_mut(|d| d.insert_temp(id, drawn));
+                                        ui.ctx().request_repaint();
+                                    }
+                                }
                             } else if let Some(toggled) = paint_cell(
                                 ui,
                                 &t,
@@ -4242,7 +4421,7 @@ impl<'a> DataTable<'a> {
             .response;
         // on the head row, the keys sort: Left and Right choose a column, Enter or Space cycles its
         // sort, Down goes back to the rows
-        let sorts = !stacked && self.columns.iter().any(|c| c.sortable);
+        let sorts = !stacked && self.heads && self.columns.iter().any(|c| c.sortable);
         if self.state.focused
             && self.state.open.is_none()
             && let Some(column) = self.state.head.filter(|_| sorts)
@@ -4275,6 +4454,15 @@ impl<'a> DataTable<'a> {
             && self.state.open.is_none()
             && let Some((row, column)) = self.state.active
         {
+            // the keys pass over the rows of folded groups, as they pass over the heads
+            let order: Vec<usize> = match self.groups.as_ref().filter(|g| g.len() == self.rows.len()) {
+                Some(groups) => order
+                    .iter()
+                    .copied()
+                    .filter(|i| !self.state.folded.contains(&groups[*i]))
+                    .collect(),
+                None => order.clone(),
+            };
             let position = order.iter().position(|r| *r == row).unwrap_or(0);
             let (enter, left, right, up, down) = ui.input_mut(|i| {
                 let none = egui::Modifiers::NONE;
@@ -4401,6 +4589,10 @@ impl<'a> DataTable<'a> {
                 self.state.active = Some((order[(position + 1).min(order.len().saturating_sub(1))], column));
                 self.state.reveal = true;
             }
+        }
+        // the keys moved the active row while a row held the focus: the focus follows it
+        if self.row_keys && self.state.reveal && self.state.row_focus {
+            self.state.refocus = true;
         }
         // a press outside the table takes its focus away
         if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !response.rect.contains(p)))
@@ -4913,7 +5105,7 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
 /// where its control starts, where its label must end (before the first column that aggregates),
 /// and each aggregating column's start, width, alignment and words.
 struct GroupHead<'h> {
-    key: &'h str,
+    label: &'h GroupLabel,
     held: usize,
     shut: bool,
     start: f32,
@@ -4925,7 +5117,7 @@ struct GroupHead<'h> {
 
 fn group_head(ui: &mut Ui, t: &crate::Tokens, head: &GroupHead<'_>, words: &TableWords) -> bool {
     let GroupHead {
-        key,
+        label: said_label,
         held,
         shut,
         start,
@@ -4935,6 +5127,7 @@ fn group_head(ui: &mut Ui, t: &crate::Tokens, head: &GroupHead<'_>, words: &Tabl
     } = *head;
     let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let said = if shut { &words.show_group } else { &words.hide_group };
+    let key = said_label.text.as_str();
     row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{said}: {key}")));
     if row.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4954,7 +5147,12 @@ fn group_head(ui: &mut Ui, t: &crate::Tokens, head: &GroupHead<'_>, words: &Tabl
         14.0,
         t.color("muted-foreground"),
     );
-    let x = control.right() + 4.0;
+    let mut x = control.right() + 4.0;
+    // a dot 8 across before the words, 8 apart, as a `Dot` of size md
+    if let Some(dot) = said_label.dot {
+        ui.painter().circle_filled(pos2(x + 4.0, rect.center().y), 4.0, dot);
+        x += 8.0 + 8.0;
+    }
     let label_room = label_end.unwrap_or(rect.right()) - x - 48.0;
     let label = WidgetText::from(TextRole::ColumnHead.rich(t, key)).into_galley(
         ui,

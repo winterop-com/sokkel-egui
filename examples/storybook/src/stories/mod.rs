@@ -519,6 +519,21 @@ pub const STORIES: &[Story] = &[
         show: wall::track_card_judge,
     },
     Story {
+        path: "Patterns/Track roster",
+        doc: "The harbor watch's tracks as one list: unframed track cards under their affiliations' heads, friend first, each head a dot in its color, its name and its count, a press folding its group. The bar holds a search over the names and ids (reached by /), the count and a sort menu (Name, Affiliation, Kind, Last heard), and under them filters on the affiliation, the kind and the states. A press picks a track; each card's affiliation is a menu of the five.",
+        show: wall::track_roster_list,
+    },
+    Story {
+        path: "Patterns/Track roster/Selected",
+        doc: "A contact picked, as a press on the map picks it: its row drawn as the table's chosen row.",
+        show: wall::track_roster_selected,
+    },
+    Story {
+        path: "Patterns/Track roster/Filtered",
+        doc: "Filtered to the hostile and unknown tracks, the count saying how many are shown.",
+        show: wall::track_roster_filtered,
+    },
+    Story {
         path: "Patterns/Detail pane",
         doc: "One thing's detail in a side panel's tab: titled sections of a sentence, the facts and whatever else the thing shows, then its verbs. Each section's terms share one column, as wide as its longest term or as set; a rule under every section but the last.",
         show: frame::detail_pane_story,

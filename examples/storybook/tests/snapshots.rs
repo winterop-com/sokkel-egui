@@ -119,6 +119,9 @@ fn the_wall_parts_in_dark_held_still() {
         "Patterns/Track card/Glyphs",
         "Patterns/Track card/Several",
         "Patterns/Track card/Change affiliation",
+        "Patterns/Track roster",
+        "Patterns/Track roster/Selected",
+        "Patterns/Track roster/Filtered",
     ] {
         if !chosen(path) {
             continue;
@@ -208,5 +211,31 @@ fn the_track_cards_focus_and_its_affiliation_menu() {
         harness.key_press(eframe::egui::Key::ArrowDown);
         harness.run_steps(3);
         results.add(harness.try_snapshot(format!("{}_menu{suffix}", slug(path))));
+    }
+}
+
+/// The track roster's bar opened: the filter on the kind with each kind's glyph before its name,
+/// then the affiliation's with each one's dot; and the sort menu with the columns only it reads;
+/// in tidevann light and dark.
+#[test]
+fn the_track_rosters_filters_and_sort_menu() {
+    let path = "Patterns/Track roster";
+    if !chosen(path) {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        harness.get_by_label("Filter").click();
+        harness.run_steps(2);
+        harness.get_by_label("Kind").click();
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_kind_filter{suffix}", slug(path))));
+        harness.key_press(eframe::egui::Key::Escape);
+        harness.run_steps(2);
+        harness.get_by_label("Name").click();
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_sort{suffix}", slug(path))));
     }
 }

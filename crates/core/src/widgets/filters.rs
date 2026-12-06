@@ -202,7 +202,12 @@ pub struct FilterField<'a, T> {
     pub format: Option<SaidValue<'a>>,
     /// The field's value in a row.
     pub value: Box<dyn Fn(&T) -> FilterValue + 'a>,
+    /// Paints a set's option's mark before its label in the editor, given the option's value.
+    pub option_mark: Option<OptionMark<'a>>,
 }
+
+/// Paints a set's option's mark into a 16 square, given the option's value.
+pub type OptionMark<'a> = Box<dyn Fn(&egui::Painter, egui::Rect, &str) + 'a>;
 
 impl<'a, T> FilterField<'a, T> {
     pub fn new(id: &str, label: &str, kind: FilterType, value: impl Fn(&T) -> FilterValue + 'a) -> Self {
@@ -215,6 +220,7 @@ impl<'a, T> FilterField<'a, T> {
             icon: None,
             format: None,
             value: Box::new(value),
+            option_mark: None,
         }
     }
 
@@ -230,6 +236,13 @@ impl<'a, T> FilterField<'a, T> {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A mark before each of a set's options in its editor, as the web's option `icon`: a dot in
+    /// the option's color, a glyph of its kind; painted into a 16 square for the option's value.
+    pub fn option_mark(mut self, paint: impl Fn(&egui::Painter, egui::Rect, &str) + 'a) -> Self {
+        self.option_mark = Some(Box::new(paint));
         self
     }
 
@@ -687,6 +700,7 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for field in self.fields {
                         let (row, response) = ui.allocate_exact_size(vec2(248.0, 32.0), Sense::click());
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &field.label));
                         if response.hovered() {
                             ui.painter().rect_filled(row, t.radius("control"), t.color("hover"));
                         }
@@ -766,7 +780,11 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
                             .max_rect(row.shrink2(vec2(6.0, 0.0)))
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
-                    if child.add(Checkbox::new(&mut on, label)).changed() {
+                    let mut checkbox = Checkbox::new(&mut on, label);
+                    if let Some(paint) = &field.option_mark {
+                        checkbox = checkbox.mark(move |painter, rect| paint(painter, rect, value));
+                    }
+                    if child.add(checkbox).changed() {
                         if on {
                             filter.values.push(value.clone());
                         } else {

@@ -4,10 +4,10 @@
 use eframe::egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTone, ChipHue, ChipTone, Departure, DepartureBoard, DepartureBoardSize,
-    DepartureStatus, DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind,
-    ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd,
-    TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize, TrackKind, TrackState, WALL_STATUSES,
-    WallStatus, WallTile, tokens,
+    DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon, ServiceNotice,
+    ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm,
+    TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize, TrackKind,
+    TrackRoster, TrackRosterItem, TrackRosterState, TrackState, WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -778,16 +778,62 @@ struct WatchTrack {
 /// A track a task is on.
 const TASKED: (&str, Option<ChipTone>) = ("Tasked", Some(ChipTone::Info));
 
-const WATCH_TRACKS: [WatchTrack; 6] = [
+/// The harbor watch's tracks, as sokkel-ui's `WATCH_TRACKS`: harbor, juniper and larkspur's own,
+/// the traffic between them, and what is not known yet.
+const WATCH_TRACKS: [WatchTrack; 13] = [
     WatchTrack {
-        id: "contact-14",
-        name: "Contact 14",
+        id: "pilot-2",
+        name: "Pilot 2",
         kind: TrackKind::Vessel,
-        affiliation: TrackAffiliation::Hostile,
-        heading: Some(110.0),
-        speed: Some(16.0),
-        lag: 4 * SECOND,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(250.0),
+        speed: Some(14.0),
+        lag: SECOND,
+        states: &[],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "patrol-7",
+        name: "Patrol 7",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(20.0),
+        speed: Some(22.0),
+        lag: 2 * SECOND,
         states: &[TASKED],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "tug-ada",
+        name: "Tug Ada",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(300.0),
+        speed: Some(8.0),
+        lag: 12 * SECOND,
+        states: &[],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "survey-1",
+        name: "Survey 1",
+        kind: TrackKind::Aircraft,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(0.0),
+        speed: Some(180.0),
+        lag: 3 * SECOND,
+        states: &[("Simulated", None)],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "shore-3",
+        name: "Shore unit 3",
+        kind: TrackKind::Vehicle,
+        affiliation: TrackAffiliation::Friend,
+        heading: Some(80.0),
+        speed: Some(30.0),
+        lag: 45 * SECOND,
+        states: &[],
         thumbnail: None,
     },
     WatchTrack {
@@ -802,6 +848,17 @@ const WATCH_TRACKS: [WatchTrack; 6] = [
         thumbnail: Some(lighthouse),
     },
     WatchTrack {
+        id: "contact-14",
+        name: "Contact 14",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Hostile,
+        heading: Some(110.0),
+        speed: Some(16.0),
+        lag: 4 * SECOND,
+        states: &[TASKED],
+        thumbnail: None,
+    },
+    WatchTrack {
         id: "ferry-juniper",
         name: "Ferry Juniper",
         kind: TrackKind::Vessel,
@@ -811,6 +868,28 @@ const WATCH_TRACKS: [WatchTrack; 6] = [
         lag: 30 * SECOND,
         states: &[],
         thumbnail: Some(harbor_dusk),
+    },
+    WatchTrack {
+        id: "cargo-larkspur",
+        name: "Cargo Larkspur",
+        kind: TrackKind::Vessel,
+        affiliation: TrackAffiliation::Neutral,
+        heading: Some(290.0),
+        speed: Some(12.0),
+        lag: 3 * MINUTE,
+        states: &[],
+        thumbnail: None,
+    },
+    WatchTrack {
+        id: "flight-312",
+        name: "Flight 312",
+        kind: TrackKind::Aircraft,
+        affiliation: TrackAffiliation::Neutral,
+        heading: Some(15.0),
+        speed: Some(420.0),
+        lag: 2 * SECOND,
+        states: &[],
+        thumbnail: None,
     },
     WatchTrack {
         id: "contact-9",
@@ -824,13 +903,13 @@ const WATCH_TRACKS: [WatchTrack; 6] = [
         thumbnail: None,
     },
     WatchTrack {
-        id: "survey-1",
-        name: "Survey 1",
+        id: "track-21",
+        name: "Track 21",
         kind: TrackKind::Aircraft,
-        affiliation: TrackAffiliation::Friend,
-        heading: Some(0.0),
-        speed: Some(180.0),
-        lag: 3 * SECOND,
+        affiliation: TrackAffiliation::Unknown,
+        heading: Some(60.0),
+        speed: Some(260.0),
+        lag: 20 * SECOND,
         states: &[("Simulated", None)],
         thumbnail: None,
     },
@@ -1121,4 +1200,89 @@ pub fn track_card_judge(_: &mut State, ui: &mut Ui) {
             hold(ui, "track-judge-selected", !selected);
         }
     });
+}
+
+/// The watch's tracks as a roster lists them at the wall's now, each with the affiliation the
+/// story judged it to, as sokkel-ui's `watchRoster`.
+fn watch_roster(judged: &[(String, TrackAffiliation)]) -> Vec<TrackRosterItem> {
+    WATCH_TRACKS
+        .iter()
+        .map(|track| {
+            let affiliation = judged
+                .iter()
+                .rev()
+                .find(|(id, _)| id == track.id)
+                .map_or(track.affiliation, |(_, a)| *a);
+            let mut item = TrackRosterItem::new(track.id, track.name, track.kind, affiliation)
+                .states(track.states.iter().map(|(label, tone)| {
+                    let state = TrackState::new(*label);
+                    match tone {
+                        Some(tone) => state.tone(*tone),
+                        None => state,
+                    }
+                }))
+                .updated_at(WALL_NOW - track.lag);
+            if let Some(heading) = track.heading {
+                item = item.heading(heading);
+            }
+            if let Some(detail) = motion_of(track.speed, track.heading) {
+                item = item.detail(detail);
+            }
+            if let Some(paint) = track.thumbnail {
+                item = item.thumbnail(paint);
+            }
+            item
+        })
+        .collect()
+}
+
+/// A roster of the watch filling the canvas: a press picks a track, a card's affiliation menu
+/// judges it, as sokkel-ui's `Roster` story.
+fn roster(ui: &mut Ui, key: &str, selected: Option<&str>, filters: Vec<Filter>) {
+    let state_key = format!("{key}-state");
+    let picked_key = format!("{key}-picked");
+    let judged_key = format!("{key}-judged");
+    let mut state = held(ui, &state_key, || TrackRosterState::default().filtered(filters));
+    let picked: Option<String> = held(ui, &picked_key, || selected.map(str::to_owned));
+    let mut judged: Vec<(String, TrackAffiliation)> = held(ui, &judged_key, Vec::new);
+    let tracks = watch_roster(&judged);
+    let shown = TrackRoster::new(("track-roster", key), &tracks, &mut state)
+        .selected(picked.as_deref())
+        .affiliation_menu(true)
+        .now(WALL_NOW)
+        .stretch(true)
+        .show(ui);
+    if let Some(id) = shown.selected {
+        hold(ui, &picked_key, Some(id));
+    }
+    if let Some(change) = shown.affiliation {
+        judged.push(change);
+        hold(ui, &judged_key, judged);
+    }
+    hold(ui, &state_key, state);
+}
+
+/// The harbor watch's tracks under their affiliations, friend first, each head with its count
+/// and folding its group; a search, filters and a sort menu in the bar.
+pub fn track_roster_list(_: &mut State, ui: &mut Ui) {
+    roster(ui, "list", None, Vec::new());
+}
+
+/// A contact picked, as a press on the map picks it: its row drawn as chosen.
+pub fn track_roster_selected(_: &mut State, ui: &mut Ui) {
+    roster(ui, "selected", Some("contact-14"), Vec::new());
+}
+
+/// Filtered to the hostile and unknown tracks, the count saying how many are shown.
+pub fn track_roster_filtered(_: &mut State, ui: &mut Ui) {
+    roster(
+        ui,
+        "filtered",
+        None,
+        vec![Filter::new(
+            "affiliation",
+            FilterOperator::OneOf,
+            ["hostile", "unknown"],
+        )],
+    );
 }

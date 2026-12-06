@@ -369,7 +369,8 @@ impl<'a> TrackCard<'a> {
                 .and_then(|p| p.ground)
                 .unwrap_or_else(|| t.color("card"))
         } else {
-            t.color("background")
+            // unframed, it stands on what its parent says is beneath: the page, or a row's ground
+            ui.visuals().panel_fill
         };
         let mut grounds = vec![under];
         let hovered = self.selectable
