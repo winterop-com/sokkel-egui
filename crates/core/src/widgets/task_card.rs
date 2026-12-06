@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use egui::{Color32, Galley, Id, Margin, Rect, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
-use super::{Button, ButtonSize, ButtonVariant, Chip, ChipTone, ConfirmAnswer, ConfirmDialog, DescriptionLayout};
+use super::{
+    Button, ButtonSize, ButtonVariant, Chip, ChipTone, ConfirmAnswer, ConfirmDialog, DescriptionLayout, TrackGlyph,
+};
 use crate::{DescriptionList, Icon, TextRole, icons, tokens};
 
 /// Where a task stands, as sokkel-ui's `TaskState`: waiting to start, under way, held, finished,
@@ -80,11 +82,29 @@ impl TaskCardWords {
     }
 }
 
+/// What an end of a task's line draws before its name.
+#[derive(Clone, Debug)]
+enum EndGlyph {
+    /// A Lucide icon 14 across in a color, or the card's ink.
+    Icon(Icon, Option<Color32>),
+    /// A track's glyph at its own size, in its affiliation's color and turned to its heading.
+    Track(Box<TrackGlyph>),
+}
+
+impl EndGlyph {
+    fn side(&self) -> f32 {
+        match self {
+            Self::Icon(..) => 14.0,
+            Self::Track(glyph) => glyph.side(),
+        }
+    }
+}
+
 /// One end of a task's line: what it is called, and a glyph saying what it is.
 #[derive(Clone, Debug)]
 pub struct TaskEnd {
     pub name: String,
-    glyph: Option<(Icon, Option<Color32>)>,
+    glyph: Option<EndGlyph>,
 }
 
 impl TaskEnd {
@@ -98,7 +118,15 @@ impl TaskEnd {
     /// Drawn 14 across before the name, 6 apart, in `color` (a track's affiliation, say), or the
     /// card's ink without one.
     pub fn glyph(mut self, icon: Icon, color: Option<Color32>) -> Self {
-        self.glyph = Some((icon, color));
+        self.glyph = Some(EndGlyph::Icon(icon, color));
+        self
+    }
+
+    /// A track's glyph before the name, 6 apart, at its own size (16 by default, as sokkel-ui's
+    /// story draws one): its kind's shape in its affiliation's color, turned to its heading. It is
+    /// decoration here, the line being said by its names.
+    pub fn track(mut self, glyph: TrackGlyph) -> Self {
+        self.glyph = Some(EndGlyph::Track(Box::new(glyph)));
         self
     }
 }
@@ -617,7 +645,7 @@ impl<'a> TaskCard<'a> {
             };
             WidgetText::from(TextRole::Body.rich(&t, name)).into_galley(ui, Some(wrap), room.max(1.0), font.clone())
         };
-        let lead = |end: &TaskEnd| if end.glyph.is_some() { icon + 6.0 } else { 0.0 };
+        let lead = |end: &TaskEnd| end.glyph.as_ref().map_or(0.0, |g| g.side() + 6.0);
         let fixed: f32 = ends.iter().map(|e| lead(e)).sum::<f32>() + if both { 8.0 + icon + 8.0 } else { 0.0 };
         let naturals: Vec<f32> = ends.iter().map(|e| lay(f32::INFINITY, &e.name).size().x).collect();
         let total: f32 = naturals.iter().sum();
@@ -650,9 +678,17 @@ impl<'a> TaskCard<'a> {
                 icons::paint(painter, pos2(x + icon / 2.0, y), Icon::ArrowRight, icon, muted);
                 x += icon + 8.0;
             }
-            if let Some((glyph, color)) = end.glyph {
-                icons::paint(painter, pos2(x + icon / 2.0, y), glyph, icon, color.unwrap_or(ink));
-                x += icon + 6.0;
+            match &end.glyph {
+                Some(EndGlyph::Icon(glyph, color)) => {
+                    icons::paint(painter, pos2(x + icon / 2.0, y), *glyph, icon, color.unwrap_or(ink));
+                    x += icon + 6.0;
+                }
+                Some(EndGlyph::Track(glyph)) => {
+                    let side = glyph.side();
+                    glyph.paint(painter, pos2(x + side / 2.0, y), ink);
+                    x += side + 6.0;
+                }
+                None => {}
             }
             let w = galley.size().x;
             painter.galley(pos2(x, y - galley.size().y / 2.0), galley, ink);

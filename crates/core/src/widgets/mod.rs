@@ -107,6 +107,7 @@ mod time;
 mod time_range;
 mod toast;
 mod tour;
+mod track_glyph;
 mod tree;
 mod tree_select;
 mod uptime;
@@ -321,6 +322,7 @@ pub use text_field::{Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
 pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
+pub use track_glyph::{TrackGlyph, TrackGlyphSize, TrackKind, TrackNameWords};
 pub use tree::{
     CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeResponse, TreeRow, TreeWords, drop_part,
     move_tree_node, tree_ancestors, tree_matches, tree_node, visible_rows,
@@ -538,6 +540,7 @@ pub const PAINTS_READ: &[&str] = &[
     "task-card.base.rest.container",
     "task-card.base.selected.container",
     "task-card.base.rest.elapsed",
+    "track-glyph.base.rest.shape",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

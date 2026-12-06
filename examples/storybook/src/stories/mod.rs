@@ -495,8 +495,13 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Task card",
-        doc: "One task on a board: what it is and its id, its state as a chip in its tone, how long it has run at the head's end, a line from who does it to what it is done to with their glyphs, its facts and a row of actions. Cancel asks first, in a dialog whose Cancel says Keep. Then every state, and the task chosen.",
+        doc: "One task on a board: what it is and its id, its state as a chip in its tone, how long it has run at the head's end, a line from who does it to what it is done to with their track glyphs, its facts and a row of actions. Cancel asks first, in a dialog whose Cancel says Keep. Then every state, and the task chosen.",
         show: wall::task_card,
+    },
+    Story {
+        path: "Patterns/Track card/Glyphs",
+        doc: "What a track is, as the map draws it: its kind's shape (a hull, an arrowhead, a box with a point, a ring round a dot for a sensor, a body between two panels for a satellite, a triangle for anything else) filled in its affiliation's color and turned to its heading. Every kind in every affiliation, the three sizes, a glyph turned through a circle, and glyphs in the ink around them.",
+        show: wall::track_glyphs,
     },
     Story {
         path: "Patterns/Detail pane",

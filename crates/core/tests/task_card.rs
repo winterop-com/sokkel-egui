@@ -1,15 +1,15 @@
 //! The task card: an article under its title, the head's pieces 8 apart with the elapsed time at
 //! its end, the line read from one end to the other, Tab reaching each action and Enter running
 //! it, a confirm that asks first and keeps the task on Keep, an action with a reason that does not
-//! run, the clock's format, and the words.
+//! run, the clock's format, the words, and track glyphs at the line's ends as decoration.
 
 use egui::Key;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{
-    DescriptionList, Icon, TaskAction, TaskActionConfirm, TaskCard, TaskCardWords, TaskEnd, TaskState, format_elapsed,
-    install,
+    DescriptionList, Icon, TaskAction, TaskActionConfirm, TaskCard, TaskCardWords, TaskEnd, TaskState,
+    TrackAffiliation, TrackGlyph, TrackKind, format_elapsed, install,
 };
 
 const NOW: i64 = 1_795_185_000_000;
@@ -194,5 +194,37 @@ fn the_words_are_the_apps_to_give() {
     assert_eq!(
         TaskState::ALL.map(|state| words.state(state).to_owned()),
         ["pending", "executing", "paused", "done", "failed"]
+    );
+}
+
+#[test]
+fn track_glyphs_at_the_ends_are_decoration_beside_the_names() {
+    let mut harness = Harness::builder().with_size([480.0, 200.0]).build_ui(|ui| {
+        install(ui.ctx(), &Default::default());
+        TaskCard::new("task", "Follow", TaskState::Pending)
+            .from(
+                TaskEnd::new("Patrol 7").track(
+                    TrackGlyph::new(TrackKind::Vessel)
+                        .affiliation(TrackAffiliation::Friend)
+                        .heading(20.0)
+                        .named(),
+                ),
+            )
+            .to(TaskEnd::new("Contact 14").track(
+                TrackGlyph::new(TrackKind::Vessel)
+                    .affiliation(TrackAffiliation::Hostile)
+                    .heading(110.0),
+            ))
+            .show(ui);
+    });
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Label, "Patrol 7 to Contact 14")
+            .is_some()
+    );
+    assert!(
+        harness.query_all_by_role(Role::Image).next().is_none(),
+        "the line's names say what the glyphs show"
     );
 }

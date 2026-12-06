@@ -107,12 +107,16 @@ fn the_emoji_pickers_headings_stick() {
     harness.snapshot("patterns_emoji_picker_scrolled");
 }
 
-/// The wall's parts in tidevann dark too, with motion off: the live and critical dots held still
+/// The wall's parts and the track glyphs in tidevann dark too, with motion off: the live and critical dots held still
 /// at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
 fn the_wall_parts_in_dark_held_still() {
     let mut results = SnapshotResults::new();
-    for path in ["Patterns/Freshness", "Patterns/Alert ticker"] {
+    for path in [
+        "Patterns/Freshness",
+        "Patterns/Alert ticker",
+        "Patterns/Track card/Glyphs",
+    ] {
         if !chosen(path) {
             continue;
         }

@@ -17,6 +17,9 @@ pub enum TrackAffiliation {
 }
 
 impl TrackAffiliation {
+    /// Every affiliation, in the order a list groups them and a menu offers them.
+    pub const ALL: [Self; 5] = [Self::Friend, Self::Hostile, Self::Neutral, Self::Unknown, Self::Pending];
+
     /// The color token it is drawn in.
     pub fn token(self) -> &'static str {
         match self {

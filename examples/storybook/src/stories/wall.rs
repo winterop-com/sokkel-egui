@@ -6,7 +6,7 @@ use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTone, ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureStatus,
     DescriptionList, Freshness, FreshnessThresholds, Icon, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine,
     ServiceNoticeLink, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole,
-    WALL_STATUSES, WallStatus, WallTile, tokens,
+    TrackAffiliation, TrackGlyph, TrackGlyphSize, TrackKind, WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -590,23 +590,28 @@ const WATCH_TASKS: [WatchTask; 5] = [
     },
 ];
 
-/// A track of the watch as one end of a task's line: its name, and a glyph for its kind in its
-/// affiliation's color.
-fn track_end(ui: &Ui, id: &str) -> TaskEnd {
-    let t = tokens(ui.ctx());
-    let (name, glyph, affiliation) = match id {
-        "patrol-7" => ("Patrol 7", Icon::Ship, "friend"),
-        "contact-14" => ("Contact 14", Icon::Ship, "hostile"),
-        "survey-1" => ("Survey 1", Icon::Plane, "friend"),
-        "track-21" => ("Track 21", Icon::Plane, "unknown"),
-        "radar-harbor" => ("Harbor radar", Icon::Radar, "friend"),
-        "new-33" => ("New 33", Icon::Ship, "pending"),
-        "pilot-2" => ("Pilot 2", Icon::Ship, "friend"),
-        "contact-9" => ("Contact 9", Icon::Ship, "unknown"),
-        "tug-ada" => ("Tug Ada", Icon::Ship, "friend"),
-        _ => ("Cargo Larkspur", Icon::Ship, "neutral"),
+/// A track of the watch as one end of a task's line: its name, and its glyph turned to its heading
+/// in its affiliation's color, as sokkel-ui's story draws it.
+fn track_end(id: &str) -> TaskEnd {
+    use TrackAffiliation::{Friend, Hostile, Neutral, Pending, Unknown};
+    use TrackKind::{Aircraft, Sensor, Vessel};
+    let (name, kind, affiliation, heading) = match id {
+        "patrol-7" => ("Patrol 7", Vessel, Friend, Some(20.0)),
+        "contact-14" => ("Contact 14", Vessel, Hostile, Some(110.0)),
+        "survey-1" => ("Survey 1", Aircraft, Friend, Some(0.0)),
+        "track-21" => ("Track 21", Aircraft, Unknown, Some(60.0)),
+        "radar-harbor" => ("Harbor radar", Sensor, Friend, None),
+        "new-33" => ("New 33", Vessel, Pending, Some(330.0)),
+        "pilot-2" => ("Pilot 2", Vessel, Friend, Some(250.0)),
+        "contact-9" => ("Contact 9", Vessel, Unknown, Some(140.0)),
+        "tug-ada" => ("Tug Ada", Vessel, Friend, Some(300.0)),
+        _ => ("Cargo Larkspur", Vessel, Neutral, Some(290.0)),
     };
-    TaskEnd::new(name).glyph(glyph, Some(t.color(&format!("track-{affiliation}"))))
+    let mut glyph = TrackGlyph::new(kind).affiliation(affiliation);
+    if let Some(heading) = heading {
+        glyph = glyph.heading(heading);
+    }
+    TaskEnd::new(name).track(glyph)
 }
 
 /// One task's card: its actions while it is open, Complete marking it done and Cancel, after its
@@ -618,8 +623,8 @@ fn task(ui: &mut Ui, task: &WatchTask, selected: bool) {
     let mut card = TaskCard::new(("task-card", task.id, selected), task.title, state)
         .code(task.id)
         .now(WALL_NOW)
-        .from(track_end(ui, task.from))
-        .to(track_end(ui, task.to))
+        .from(track_end(task.from))
+        .to(track_end(task.to))
         .facts(
             DescriptionList::new()
                 .text("Priority", task.priority)
@@ -681,5 +686,75 @@ pub fn task_card(_: &mut State, ui: &mut Ui) {
             );
             task(ui, &WATCH_TASKS[2], true);
         });
+    });
+}
+
+/// Every kind's glyph in every affiliation's color, as the map draws them; then the sizes, a
+/// glyph turned through a full circle, and glyphs with no affiliation in the ink around them.
+pub fn track_glyphs(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Every kind in every affiliation's color, large, the aircraft turned to 45",
+    );
+    for affiliation in TrackAffiliation::ALL {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            for kind in TrackKind::ALL {
+                let mut glyph = TrackGlyph::new(kind)
+                    .affiliation(affiliation)
+                    .size(TrackGlyphSize::Lg)
+                    .named();
+                if kind == TrackKind::Aircraft {
+                    glyph = glyph.heading(45.0);
+                }
+                ui.add(glyph);
+            }
+        });
+        ui.add_space(4.0);
+    }
+    section(ui, "Small, medium and large: 14, 16 and 20 square");
+    for size in [TrackGlyphSize::Sm, TrackGlyphSize::Md, TrackGlyphSize::Lg] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            for kind in TrackKind::ALL {
+                ui.add(TrackGlyph::new(kind).affiliation(TrackAffiliation::Friend).size(size));
+            }
+        });
+    }
+    section(
+        ui,
+        "A hostile vessel and a neutral aircraft turned every 45 degrees from north; an unknown sensor, which never turns",
+    );
+    for (kind, affiliation) in [
+        (TrackKind::Vessel, TrackAffiliation::Hostile),
+        (TrackKind::Aircraft, TrackAffiliation::Neutral),
+        (TrackKind::Sensor, TrackAffiliation::Unknown),
+    ] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            for step in 0..8 {
+                ui.add(
+                    TrackGlyph::new(kind)
+                        .affiliation(affiliation)
+                        .heading(step as f32 * 45.0)
+                        .size(TrackGlyphSize::Lg),
+                );
+            }
+        });
+        ui.add_space(4.0);
+    }
+    section(ui, "No affiliation: the ink around it, beside the names that say it");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let t = tokens(ui.ctx());
+        for (kind, name) in [
+            (TrackKind::Vessel, "Ferry Juniper"),
+            (TrackKind::Vehicle, "Shore unit 3"),
+            (TrackKind::Satellite, "Harbor relay"),
+        ] {
+            ui.add(TrackGlyph::new(kind));
+            ui.label(TextRole::Body.rich(&t, name));
+            ui.add_space(18.0);
+        }
     });
 }
