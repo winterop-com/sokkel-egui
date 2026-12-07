@@ -2,6 +2,7 @@
 
 use egui::{Color32, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use super::take_key;
 use crate::{Tokens, tokens};
 
 /// Where media controls sit: on the app's own surface, or over a picture, light on dark in either
@@ -152,18 +153,18 @@ impl<'a> MediaSlider<'a> {
             }
             if response.has_focus() {
                 let now = self.value.clamp(0.0, top);
-                let next = ui.input(|i| {
+                let next = ui.input_mut(|i| {
                     if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp) {
                         Some(now + self.step)
                     } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown) {
                         Some(now - self.step)
-                    } else if i.key_pressed(Key::PageUp) {
+                    } else if take_key(i, Key::PageUp) {
                         Some(now + self.large_step)
-                    } else if i.key_pressed(Key::PageDown) {
+                    } else if take_key(i, Key::PageDown) {
                         Some(now - self.large_step)
-                    } else if i.key_pressed(Key::Home) {
+                    } else if take_key(i, Key::Home) {
                         Some(0.0)
-                    } else if i.key_pressed(Key::End) {
+                    } else if take_key(i, Key::End) {
                         Some(top)
                     } else {
                         None

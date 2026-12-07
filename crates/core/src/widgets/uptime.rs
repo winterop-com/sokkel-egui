@@ -4,7 +4,7 @@ use egui::{Align2, Color32, Id, Key, Rect, Sense, TextWrapMode, Ui, WidgetText, 
 
 use crate::{Day, TextRole, Tokens, tokens};
 
-use super::focus_ring;
+use super::{focus_ring, take_key};
 
 /// One day of a thing's record.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,14 +136,14 @@ impl<'a> UptimeBar<'a> {
         if response.has_focus() {
             let last = shown.len().saturating_sub(1);
             let from = active.unwrap_or(last);
-            ui.input(|i| {
+            ui.input_mut(|i| {
                 if i.key_pressed(Key::ArrowLeft) {
                     active = Some(from.saturating_sub(1));
                 } else if i.key_pressed(Key::ArrowRight) {
                     active = Some((from + 1).min(last));
-                } else if i.key_pressed(Key::Home) {
+                } else if take_key(i, Key::Home) {
                     active = Some(0);
-                } else if i.key_pressed(Key::End) {
+                } else if take_key(i, Key::End) {
                     active = Some(last);
                 }
             });

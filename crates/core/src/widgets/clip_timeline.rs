@@ -1301,6 +1301,7 @@ impl<'a> ClipTimeline<'a> {
                         }
                     }
                     Key::Home | Key::End if !command && !mods.alt => {
+                        ui.input_mut(|i| super::take_key(i, key));
                         by_key(if key == Key::Home { 0.0 } else { total }, &mut out);
                         ui.data_mut(|d| d.insert_temp(follow_key, true));
                     }

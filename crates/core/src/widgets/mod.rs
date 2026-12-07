@@ -387,6 +387,18 @@ use crate::Tokens;
 /// How much a disabled control keeps, as `opacity-50` does.
 pub(crate) const DISABLED: f32 = 0.5;
 
+/// Whether `key` was pressed this frame, as `InputState::key_pressed` reads it (any modifiers,
+/// key repeats too), taking its presses out of the queue when it was: a focused control that acts
+/// on a key keeps it from a container that also answers it (a scroll area on Page Up and Page
+/// Down, Home and End). Called only in the branch that acts, so a key the control leaves stays.
+pub(crate) fn take_key(input: &mut egui::InputState, key: egui::Key) -> bool {
+    let before = input.events.len();
+    input
+        .events
+        .retain(|event| !matches!(event, egui::Event::Key { key: k, pressed: true, .. } if *k == key));
+    input.events.len() != before
+}
+
 /// The keyboard focus outline: 2px in `ring`, 2px off the control, as `focus-visible:outline-2
 /// outline-offset-2` draws it.
 pub(crate) fn focus_ring(painter: &Painter, tokens: &Tokens, rect: Rect, radius: CornerRadius, response: &Response) {

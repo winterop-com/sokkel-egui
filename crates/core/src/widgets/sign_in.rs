@@ -7,7 +7,7 @@ use egui::{
 use std::sync::Arc;
 
 use super::sign_in_art::{css_ease, still};
-use super::{Checkbox, DesktopWindow, Field, IconButton, dim, focus_ring};
+use super::{Checkbox, DesktopWindow, Field, IconButton, dim, focus_ring, take_key};
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
 /// What a person typed to sign in; the fields the form does not ask for stay empty.
@@ -573,14 +573,14 @@ impl<'a> SignIn<'a> {
             next = Some(None);
         }
         if response.has_focus() {
-            ui.input(|i| {
+            ui.input_mut(|i| {
                 if i.key_pressed(Key::ArrowRight) {
                     next = Some(Some((width + 16.0).clamp(BRAND_MIN, max)));
                 } else if i.key_pressed(Key::ArrowLeft) {
                     next = Some(Some((width - 16.0).clamp(BRAND_MIN, max)));
-                } else if i.key_pressed(Key::Home) {
+                } else if take_key(i, Key::Home) {
                     next = Some(Some(BRAND_MIN));
-                } else if i.key_pressed(Key::End) {
+                } else if take_key(i, Key::End) {
                     next = Some(Some(max));
                 } else if i.key_pressed(Key::Enter) {
                     next = Some(None);

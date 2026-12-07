@@ -396,14 +396,14 @@ impl<'a> Rail<'a> {
                 next = Some(None);
             }
             if response.has_focus() {
-                ui.input(|i| {
+                ui.input_mut(|i| {
                     if i.key_pressed(egui::Key::ArrowRight) {
                         next = Some(Some((width + 16.0).clamp(RAIL_MIN, RAIL_MAX)));
                     } else if i.key_pressed(egui::Key::ArrowLeft) {
                         next = Some(Some((width - 16.0).clamp(RAIL_MIN, RAIL_MAX)));
-                    } else if i.key_pressed(egui::Key::Home) {
+                    } else if super::take_key(i, egui::Key::Home) {
                         next = Some(Some(RAIL_MIN));
-                    } else if i.key_pressed(egui::Key::End) {
+                    } else if super::take_key(i, egui::Key::End) {
                         next = Some(Some(RAIL_MAX));
                     } else if i.key_pressed(egui::Key::Enter) {
                         next = Some(None);

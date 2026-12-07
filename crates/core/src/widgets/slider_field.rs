@@ -3,6 +3,7 @@
 use egui::{Key, Response, Sense, TextWrapMode, Ui, Widget, WidgetText, pos2, vec2};
 
 use super::media_slider::{SliderPaint, paint_slider};
+use super::take_key;
 use crate::{TextRole, mono_font, mono_size, tokens};
 
 /// A horizontal slider over a number, after sokkel-ui's `primitives/slider`: a 4 tall round track on
@@ -83,18 +84,18 @@ impl Widget for Slider<'_> {
             if response.has_focus() {
                 let now = *self.value;
                 let step = self.step.max(f64::EPSILON);
-                let next = ui.input(|i| {
+                let next = ui.input_mut(|i| {
                     if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp) {
                         Some(now + step)
                     } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown) {
                         Some(now - step)
-                    } else if i.key_pressed(Key::PageUp) {
+                    } else if take_key(i, Key::PageUp) {
                         Some(now + step * 10.0)
-                    } else if i.key_pressed(Key::PageDown) {
+                    } else if take_key(i, Key::PageDown) {
                         Some(now - step * 10.0)
-                    } else if i.key_pressed(Key::Home) {
+                    } else if take_key(i, Key::Home) {
                         Some(self.min)
-                    } else if i.key_pressed(Key::End) {
+                    } else if take_key(i, Key::End) {
                         Some(self.max)
                     } else {
                         None

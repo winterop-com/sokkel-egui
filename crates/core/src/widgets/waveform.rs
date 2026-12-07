@@ -3,6 +3,7 @@
 
 use egui::{Color32, CornerRadius, Key, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Widget, pos2, vec2};
 
+use super::take_key;
 use crate::tokens;
 
 /// Bars drawn from levels between 0 and 1, centered down their room: a bar `bar_width` wide every
@@ -305,19 +306,19 @@ impl<'a> AudioScrubber<'a> {
             if response.has_focus() {
                 let time = clamp(self.current);
                 let (by, large) = (self.step, self.large_step);
-                let next = ui.input(|i| {
+                let next = ui.input_mut(|i| {
                     let by = if i.modifiers.shift { large } else { by };
                     if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp) {
                         Some(time + by)
                     } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown) {
                         Some(time - by)
-                    } else if i.key_pressed(Key::PageUp) {
+                    } else if take_key(i, Key::PageUp) {
                         Some(time + large)
-                    } else if i.key_pressed(Key::PageDown) {
+                    } else if take_key(i, Key::PageDown) {
                         Some(time - large)
-                    } else if i.key_pressed(Key::Home) {
+                    } else if take_key(i, Key::Home) {
                         Some(0.0)
-                    } else if i.key_pressed(Key::End) {
+                    } else if take_key(i, Key::End) {
                         Some(self.duration)
                     } else {
                         None
