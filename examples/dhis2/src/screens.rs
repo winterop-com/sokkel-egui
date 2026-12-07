@@ -219,8 +219,14 @@ fn indicators_page(ui: &mut Ui, app: &WorkbenchApp, views: &mut Views, acts: &mu
             .search(&mut view.query)
             .search_placeholder("Search")
             .toolbar(|ui| {
-                FilterChip::new("indicators-type", "Type", &type_options, first).show(ui);
-                FilterChip::new("indicators-check", "Check", &check_options, second).show(ui);
+                FilterChip::new("indicators-type", "Type")
+                    .options(&type_options, first)
+                    .multiple(true)
+                    .show(ui);
+                FilterChip::new("indicators-check", "Check")
+                    .options(&check_options, second)
+                    .multiple(true)
+                    .show(ui);
             })
             .chevron(true)
             .stretch(true)
@@ -702,8 +708,14 @@ fn functions_page(ui: &mut Ui, app: &WorkbenchApp, views: &mut Views) {
             .search(&mut view.query)
             .search_placeholder("Search")
             .toolbar(|ui| {
-                FilterChip::new("functions-kind", "Kind", &kinds, first).show(ui);
-                FilterChip::new("functions-known", &on, &known, second).show(ui);
+                FilterChip::new("functions-kind", "Kind")
+                    .options(&kinds, first)
+                    .multiple(true)
+                    .show(ui);
+                FilterChip::new("functions-known", &on)
+                    .options(&known, second)
+                    .multiple(true)
+                    .show(ui);
             })
             .stretch(true)
             .footer(false)

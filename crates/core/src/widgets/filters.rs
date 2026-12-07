@@ -3,10 +3,13 @@
 //! against it, the bar of chips that sets them, and the menu of the listing's saved setups.
 
 use egui::{
-    Id, Popup, PopupCloseBehavior, RectAlign, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetText, pos2, vec2,
+    Id, Popup, PopupCloseBehavior, RectAlign, Response, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetText, pos2,
+    vec2,
 };
 
-use super::{Button, ButtonSize, ButtonVariant, Checkbox, Input, Segmented, popup_frame};
+use super::filter_chip::{ListRow, Marks, OptionList, SEARCH_PAST};
+use super::{Button, ButtonSize, ButtonVariant, FilterChip, Input, Segmented, popup_frame};
+use crate::words::{Catalog, say};
 use crate::{Icon, TextRole, icons, tokens};
 
 /// What a field holds, which decides the operators it offers and the editor it opens.
@@ -198,6 +201,8 @@ pub struct FilterField<'a, T> {
     /// The operators offered, the first the one a new filter starts with; the type's own when empty.
     pub operators: Vec<FilterOperator>,
     pub icon: Option<Icon>,
+    /// A number's unit, said after it on the chip and at its field's end: `s`, `rows`.
+    pub unit: Option<String>,
     /// Says one of the field's values on the chip, such as a number in its own format.
     pub format: Option<SaidValue<'a>>,
     /// The field's value in a row.
@@ -218,6 +223,7 @@ impl<'a, T> FilterField<'a, T> {
             options: Vec::new(),
             operators: Vec::new(),
             icon: None,
+            unit: None,
             format: None,
             value: Box::new(value),
             option_mark: None,
@@ -236,6 +242,12 @@ impl<'a, T> FilterField<'a, T> {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A number's unit, said after it on the chip and at the end of its field: `s`, `rows`.
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
         self
     }
 
@@ -370,21 +382,98 @@ mod view_sort {
     }
 }
 
-/// The words a filter bar says.
+/// How each operator is said, in the editor and on the chip, each looked up by its id
+/// (`filterBar.operators.atLeast`) in the app's [`Catalog`].
+#[derive(Clone, Debug)]
+pub struct FilterOperatorWords {
+    pub is: String,
+    pub is_not: String,
+    pub contains: String,
+    pub one_of: String,
+    pub none_of: String,
+    pub between: String,
+    pub at_least: String,
+    pub at_most: String,
+    pub after: String,
+    pub before: String,
+}
+
+impl Default for FilterOperatorWords {
+    fn default() -> Self {
+        use FilterOperator::*;
+        Self {
+            is: operator_word(Is).into(),
+            is_not: operator_word(IsNot).into(),
+            contains: operator_word(Contains).into(),
+            one_of: operator_word(OneOf).into(),
+            none_of: operator_word(NoneOf).into(),
+            between: operator_word(Between).into(),
+            at_least: operator_word(AtLeast).into(),
+            at_most: operator_word(AtMost).into(),
+            after: operator_word(After).into(),
+            before: operator_word(Before).into(),
+        }
+    }
+}
+
+impl FilterOperatorWords {
+    /// How `operator` is said.
+    pub fn say(&self, operator: FilterOperator) -> &str {
+        use FilterOperator::*;
+        match operator {
+            Is => &self.is,
+            IsNot => &self.is_not,
+            Contains => &self.contains,
+            OneOf => &self.one_of,
+            NoneOf => &self.none_of,
+            Between => &self.between,
+            AtLeast => &self.at_least,
+            AtMost => &self.at_most,
+            After => &self.after,
+            Before => &self.before,
+        }
+    }
+}
+
+/// The words a filter bar says, each looked up by its id (`filterBar.add`) in the app's
+/// [`Catalog`]; a phrase names its arguments in braces.
 #[derive(Clone, Debug)]
 pub struct FilterBarWords {
+    /// The button that adds the first filter (`filterBar.add`).
     pub add: String,
+    /// The same button once filters are set, drawn as an icon (`filterBar.addMore`).
     pub add_more: String,
+    /// The search over the menu of fields (`filterBar.fields`).
     pub fields: String,
+    /// Said when the search matches no field (`filterBar.noField`).
     pub no_field: String,
+    /// Removes every filter (`filterBar.clear`).
     pub clear: String,
-    pub search: String,
-    pub empty: String,
+    /// A chip's remove button, with the field (`filterBar.remove`): "Remove {field}".
+    pub remove: String,
+    /// The bar's name for a screen reader (`filterBar.label`).
+    pub label: String,
+    /// How each operator is said (`filterBar.operators.*`).
+    pub operators: FilterOperatorWords,
+    /// The editor's operator choice, for a screen reader (`filterBar.operator`).
+    pub operator: String,
+    /// The value's field, for a screen reader (`filterBar.value`).
+    pub value: String,
+    /// A range's two fields (`filterBar.from`, `filterBar.to`).
     pub from: String,
     pub to: String,
-    pub value: String,
+    /// A date range open at its end or its start, said on the chip: `from Nov 2`, `until Nov 8`
+    /// (`filterBar.since`, `filterBar.until`).
     pub since: String,
     pub until: String,
+    /// The search over a set's values (`filterBar.search`).
+    pub search: String,
+    /// Said when the search matches no value (`filterBar.empty`).
+    pub empty: String,
+    /// Said after the first value when more than two are chosen (`filterBar.more`): "+{count}".
+    pub more: String,
+    /// A range's two ends said on the chip (`filterBar.range`): "{from} – {to}".
+    pub range: String,
 }
 
 impl Default for FilterBarWords {
@@ -395,18 +484,70 @@ impl Default for FilterBarWords {
             fields: "Filter by".into(),
             no_field: "No field matches.".into(),
             clear: "Clear all".into(),
-            search: "Search".into(),
-            empty: "Nothing matches.".into(),
+            remove: "Remove {field}".into(),
+            label: "Filters".into(),
+            operators: FilterOperatorWords::default(),
+            operator: "Compare".into(),
+            value: "Value".into(),
             from: "From".into(),
             to: "To".into(),
-            value: "Value".into(),
             since: "from".into(),
             until: "until".into(),
+            search: "Search".into(),
+            empty: "Nothing matches.".into(),
+            more: "+{count}".into(),
+            range: "{from} – {to}".into(),
         }
     }
 }
 
-/// How an operator is said, in the editor and on the chip.
+impl FilterBarWords {
+    /// The words as `catalog` holds them under `filterBar.*`, English where it lacks one.
+    pub fn from_catalog(catalog: &Catalog) -> Self {
+        let english = Self::default();
+        let word = |key: &str, english: &str| catalog.word(&format!("filterBar.{key}"), english);
+        let o = &english.operators;
+        let operator = |key: &str, english: &str| word(&format!("operators.{key}"), english);
+        Self {
+            add: word("add", &english.add),
+            add_more: word("addMore", &english.add_more),
+            fields: word("fields", &english.fields),
+            no_field: word("noField", &english.no_field),
+            clear: word("clear", &english.clear),
+            remove: word("remove", &english.remove),
+            label: word("label", &english.label),
+            operators: FilterOperatorWords {
+                is: operator("is", &o.is),
+                is_not: operator("isNot", &o.is_not),
+                contains: operator("contains", &o.contains),
+                one_of: operator("oneOf", &o.one_of),
+                none_of: operator("noneOf", &o.none_of),
+                between: operator("between", &o.between),
+                at_least: operator("atLeast", &o.at_least),
+                at_most: operator("atMost", &o.at_most),
+                after: operator("after", &o.after),
+                before: operator("before", &o.before),
+            },
+            operator: word("operator", &english.operator),
+            value: word("value", &english.value),
+            from: word("from", &english.from),
+            to: word("to", &english.to),
+            since: word("since", &english.since),
+            until: word("until", &english.until),
+            search: word("search", &english.search),
+            empty: word("empty", &english.empty),
+            more: word("more", &english.more),
+            range: word("range", &english.range),
+        }
+    }
+
+    /// A chip's remove button's name for `field`.
+    pub fn remove_for(&self, field: &str) -> String {
+        say(&self.remove, &[("field", field)])
+    }
+}
+
+/// How an operator is said in English, in the editor and on the chip.
 pub fn operator_word(operator: FilterOperator) -> &'static str {
     use FilterOperator::*;
     match operator {
@@ -435,33 +576,40 @@ fn short_day(value: &str) -> String {
     }
 }
 
+/// A number typed as text said as `en-US` writes it, with its unit; text that is not a number as it is.
+fn say_number(value: &str, unit: Option<&str>) -> String {
+    let said = value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && !value.trim().is_empty())
+        .map_or_else(|| value.to_owned(), crate::numbers::locale_number);
+    match unit {
+        Some(unit) => format!("{said} {unit}"),
+        None => said,
+    }
+}
+
 /// How a filter is said on its chip, as the web's `saidFilter`: the operator, then its value.
-fn said<T>(filter: &Filter, field: &FilterField<'_, T>, words: &FilterBarWords) -> (String, String) {
+pub fn said_filter<T>(filter: &Filter, field: &FilterField<'_, T>, words: &FilterBarWords) -> (String, String) {
     let one = |value: &str| match &field.format {
         Some(format) => format(value),
         None => match field.kind {
             FilterType::Date => short_day(value),
-            FilterType::Number => value
-                .parse::<f64>()
-                .map_or_else(|_| value.to_owned(), |n| super::format_value(n, None)),
+            FilterType::Number => say_number(value, field.unit.as_deref()),
             _ => value.to_owned(),
         },
     };
-    let chosen: Vec<&String> = filter.values.iter().filter(|v| !v.is_empty()).collect();
+    let chosen: Vec<String> = filter.values.iter().filter(|v| !v.is_empty()).cloned().collect();
     use FilterOperator::*;
     match filter.operator {
         OneOf | NoneOf => {
-            let labels: Vec<String> = field
-                .options
-                .iter()
-                .filter(|(v, _)| chosen.contains(&v))
-                .map(|(_, l)| l.clone())
-                .collect();
-            let value = match labels.len() {
-                0 => String::new(),
-                1 | 2 => labels.join(", "),
-                n => format!("{} +{}", labels[0], n - 1),
+            let options: Vec<(String, String)> = if field.options.is_empty() {
+                chosen.iter().map(|v| (v.clone(), v.clone())).collect()
+            } else {
+                field.options.clone()
             };
+            let value = super::said_options(&options, &chosen, &words.more).unwrap_or_default();
             let single = chosen.len() == 1;
             let operator = match (filter.operator, single) {
                 (OneOf, true) => Is,
@@ -469,20 +617,26 @@ fn said<T>(filter: &Filter, field: &FilterField<'_, T>, words: &FilterBarWords) 
                 (_, true) => IsNot,
                 _ => NoneOf,
             };
-            (operator_word(operator).into(), value)
+            (words.operators.say(operator).into(), value)
         }
         Between => {
             let from = filter.values.first().map_or("", |v| v.trim());
             let to = filter.values.get(1).map_or("", |v| v.trim());
             let date = field.kind == FilterType::Date;
             if !from.is_empty() && !to.is_empty() {
-                (String::new(), format!("{} – {}", one(from), one(to)))
+                // a number range says its unit once, at its end
+                let start = if field.kind == FilterType::Number && field.format.is_none() {
+                    say_number(from, None)
+                } else {
+                    one(from)
+                };
+                (String::new(), say(&words.range, &[("from", &start), ("to", &one(to))]))
             } else if !from.is_empty() {
                 (
                     if date {
                         words.since.clone()
                     } else {
-                        operator_word(AtLeast).into()
+                        words.operators.at_least.clone()
                     },
                     one(from),
                 )
@@ -491,29 +645,33 @@ fn said<T>(filter: &Filter, field: &FilterField<'_, T>, words: &FilterBarWords) 
                     if date {
                         words.until.clone()
                     } else {
-                        operator_word(AtMost).into()
+                        words.operators.at_most.clone()
                     },
-                    one(to),
+                    if to.is_empty() { String::new() } else { one(to) },
                 )
             }
         }
         _ => (
-            operator_word(filter.operator).into(),
+            words.operators.say(filter.operator).into(),
             chosen.first().map_or(String::new(), |v| one(v)),
         ),
     }
 }
 
-/// Filters on a listing, as sokkel-ui's `FilterBar`: each a chip that says what it keeps (the
-/// field, how it compares and the value) with a button that takes it away. Filter adds one from a
-/// menu of the fields; choosing a field adds its filter and opens its editor at once. The editor
-/// offers the field's operators over its value, which applies as it is changed; closing it with
-/// nothing filled in takes its filter away. Clear all removes every filter.
+/// Filters on a listing, as sokkel-ui's `FilterBar`: each a [`FilterChip`] that says what it keeps
+/// (the field, how it compares and the value) with a button that takes it away. Filter adds one
+/// from a menu of the fields (with a search over more than eight); choosing a field adds its
+/// filter and opens its editor at once. The editor offers the field's operators over its value,
+/// which applies as it is changed; Enter in a value's field closes it, and closing it with nothing
+/// filled in takes its filter away. Clear all removes every filter. Add and Clear all wrap
+/// together after the last chip.
 pub struct FilterBar<'a, 'f, T> {
     id: Id,
     fields: &'a [FilterField<'f, T>],
     filters: &'a mut Vec<Filter>,
-    words: FilterBarWords,
+    words: Option<FilterBarWords>,
+    default_menu_open: bool,
+    default_editing: Option<String>,
 }
 
 impl<'a, 'f, T> FilterBar<'a, 'f, T> {
@@ -522,244 +680,308 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
             id: Id::unique(id),
             fields,
             filters,
-            words: FilterBarWords::default(),
+            words: None,
+            default_menu_open: false,
+            default_editing: None,
         }
     }
 
+    /// The bar's words, over the catalog's.
     pub fn words(mut self, words: FilterBarWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
+        self
+    }
+
+    /// Opens the menu of fields at first.
+    pub fn default_menu_open(mut self, open: bool) -> Self {
+        self.default_menu_open = open;
+        self
+    }
+
+    /// The field whose filter's editor is open at first.
+    pub fn default_editing(mut self, field: impl Into<String>) -> Self {
+        self.default_editing = Some(field.into());
         self
     }
 
     /// Draws the bar; true when the filters changed.
     pub fn show(self, ui: &mut Ui) -> bool {
-        let t = tokens(ui.ctx());
+        let ctx = ui.ctx().clone();
+        let t = tokens(&ctx);
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| FilterBarWords::from_catalog(&Catalog::of(&ctx)));
         let before = self.filters.clone();
         let editing_id = self.id.with("editing");
-        let mut editing: Option<String> = ui.data(|d| d.get_temp(editing_id)).flatten();
-        let control = t.density("control");
-        ui.horizontal_wrapped(|ui| {
+        let fields_popup = self.id.with("fields");
+        let seen_id = self.id.with("seen");
+        let first = !ctx.data(|d| d.get_temp::<bool>(seen_id).unwrap_or(false));
+        ctx.data_mut(|d| d.insert_temp(seen_id, true));
+        let mut editing: Option<String> = if first {
+            self.default_editing.clone()
+        } else {
+            ctx.data(|d| d.get_temp(editing_id)).flatten()
+        };
+        if first && self.default_menu_open {
+            Popup::open_id(&ctx, fields_popup);
+        }
+        let control = super::finger_tall(&ctx, &t, t.density("control"));
+        let shown = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let mut remove = None;
+            let mut focus_add = false;
             for index in 0..self.filters.len() {
                 let Some(field) = self.fields.iter().find(|f| f.id == self.filters[index].field) else {
                     continue;
                 };
-                let filter = self.filters[index].clone();
-                let (operator, value) = if filter.complete() {
-                    said(&filter, field, &self.words)
+                let (operator, value) = if self.filters[index].complete() {
+                    said_filter(&self.filters[index], field, &words)
                 } else {
                     (String::new(), String::new())
                 };
-                let set = !value.is_empty();
-                // the chip's face: its icon, the field, the operator and the value, 10 in, 6 apart
-                let font = TextRole::Body.font(&t);
-                let galley = |ui: &Ui, text: &str, weight: f32| {
-                    WidgetText::from(TextRole::Body.rich(&t, text).variation("wght", weight)).into_galley(
-                        ui,
-                        Some(TextWrapMode::Truncate),
-                        192.0,
-                        font.clone(),
-                    )
-                };
-                let facet = galley(ui, &field.label, 400.0);
-                let said_operator = (set && !operator.is_empty()).then(|| galley(ui, &operator, 400.0));
-                let said_value = set.then(|| galley(ui, &value, t.weight(crate::Weight::Medium)));
-                let icon_room = if field.icon.is_some() { 16.0 + 6.0 } else { 0.0 };
-                let mut face_width = 10.0 + icon_room + facet.size().x + 10.0;
-                if let Some(g) = &said_operator {
-                    face_width += 6.0 + g.size().x;
-                }
-                if let Some(g) = &said_value {
-                    face_width += 6.0 + g.size().x;
-                }
-                if !set {
-                    face_width += 6.0 + 14.0;
-                }
-                let clear_width = if set { 1.0 + 6.0 + 14.0 + 6.0 } else { 0.0 };
-                let (chip, _) = ui.allocate_exact_size(vec2(face_width + clear_width, control), Sense::hover());
-                let face_rect = egui::Rect::from_min_size(chip.min, vec2(face_width, control));
-                let face = ui.interact(face_rect, self.id.with(("chip", &field.id)), Sense::click());
-                let radius = t.radius("control");
-                let painter = ui.painter().clone();
-                let (fill, edge) = if set {
-                    (t.color("accent"), t.color_at("primary", 0.4))
-                } else {
-                    (t.color("field"), t.color("input"))
-                };
-                painter.rect_filled(chip, radius, fill);
-                if face.hovered() {
-                    painter.rect_filled(face_rect, radius, t.color("hover"));
-                }
-                let mut x = chip.left() + 10.0;
-                let muted = t.color("muted-foreground");
+                let chip_id = self.id.with(("chip", &field.id));
+                let mut open = editing.as_deref() == Some(field.id.as_str());
+                let mut done = false;
+                let filter = &mut self.filters[index];
+                let words = &words;
+                let mut chip = FilterChip::new(chip_id, &field.label)
+                    .operator(operator)
+                    .value(value)
+                    .removable(true)
+                    .remove_label(words.remove_for(&field.label))
+                    .editor_label(&field.label)
+                    .open(&mut open)
+                    .editor(|ui| done = editor(ui, field, filter, words, chip_id));
                 if let Some(icon) = field.icon {
-                    icons::paint(&painter, pos2(x + 8.0, chip.center().y), icon, 16.0, muted);
-                    x += icon_room;
+                    chip = chip.icon(icon);
                 }
-                let place = |g: std::sync::Arc<egui::Galley>, x: f32, ink| {
-                    let w = g.size().x;
-                    painter.galley(pos2(x, chip.center().y - g.size().y / 2.0), g, ink);
-                    x + w
-                };
-                x = place(facet, x, if set { muted } else { t.color("foreground") });
-                if let Some(g) = said_operator {
-                    x = place(g, x + 6.0, muted);
+                let chip = chip.show(ui);
+                if !chip.open {
+                    ctx.data_mut(|d| d.insert_temp(chip_id.with("editor-shown"), false));
                 }
-                if let Some(g) = said_value {
-                    place(g, x + 6.0, t.color("foreground"));
-                } else {
-                    icons::paint(
-                        &painter,
-                        pos2(x + 6.0 + 7.0, chip.center().y),
-                        Icon::ChevronDown,
-                        14.0,
-                        muted,
-                    );
+                if chip.cleared {
+                    remove = Some(index);
+                    focus_add = chip.remove.as_ref().is_some_and(Response::has_focus);
                 }
-                if set {
-                    let clear_rect = egui::Rect::from_min_max(pos2(face_rect.right(), chip.top()), chip.max);
-                    let clear = ui.interact(clear_rect, self.id.with(("clear", &field.id)), Sense::click());
-                    if clear.hovered() {
-                        painter.rect_filled(clear_rect.shrink(1.0), 0.0, t.color("hover"));
-                    }
-                    painter.vline(
-                        clear_rect.left() + 0.5,
-                        chip.y_range(),
-                        Stroke::new(1.0, t.color_at("primary", 0.3)),
-                    );
-                    icons::paint(
-                        &painter,
-                        clear_rect.center(),
-                        Icon::X,
-                        14.0,
-                        if clear.hovered() { t.color("foreground") } else { muted },
-                    );
-                    if clear.clicked() {
-                        remove = Some(index);
-                    }
-                }
-                painter.rect_stroke(chip, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
-                // the editor: the field's operators over its value
-                let popup_id = self.id.with(("editor", &field.id));
-                if editing.as_deref() == Some(field.id.as_str()) && !Popup::is_id_open(ui.ctx(), popup_id) {
-                    if ui.data(|d| d.get_temp::<bool>(popup_id.with("shown"))).unwrap_or(false) {
-                        // it closed: an editor left empty takes its filter away
-                        editing = None;
-                        if !self.filters[index].complete() {
-                            remove = Some(index);
-                        }
-                        ui.data_mut(|d| d.insert_temp(popup_id.with("shown"), false));
-                    } else {
-                        Popup::open_id(ui.ctx(), popup_id);
-                    }
-                }
-                if face.clicked() {
+                let mine = editing.as_deref() == Some(field.id.as_str());
+                if chip.open && !mine && !done {
                     editing = Some(field.id.clone());
-                }
-                let shown = Popup::menu(&face)
-                    .id(popup_id)
-                    .align(RectAlign::BOTTOM_START)
-                    .frame(popup_frame(&t).inner_margin(egui::Margin::ZERO))
-                    .gap(4.0)
-                    .width(320.0)
-                    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                    .show(|ui| {
-                        ui.set_width(320.0);
-                        editor(ui, field, &mut self.filters[index], &self.words, popup_id);
-                    });
-                if shown.is_some() {
-                    ui.data_mut(|d| d.insert_temp(popup_id.with("shown"), true));
+                } else if mine && (done || chip.closed || !chip.open) {
+                    // it closed: an editor left with nothing filled in takes its filter away
+                    if done {
+                        Popup::close_id(&ctx, FilterChip::popup_id(chip_id));
+                    }
+                    editing = None;
+                    if !self.filters[index].complete() {
+                        remove = Some(index);
+                        focus_add = focus_add || chip.face.has_focus();
+                    }
                 }
             }
             if let Some(index) = remove {
                 self.filters.remove(index);
             }
-            // Filter, or the icon that adds another once some are set
+
+            // Filter, or plus once some are set, and Clear all: one piece that wraps together
             let empty = self.filters.is_empty();
-            let add = if empty {
-                ui.add(
-                    Button::new(&self.words.add)
-                        .icon(Icon::ListFilter)
-                        .variant(ButtonVariant::Ghost)
-                        .muted(true),
+            let lay = |ui: &Ui, text: &str| {
+                WidgetText::from(TextRole::Action.rich(&t, text)).into_galley(
+                    ui,
+                    Some(TextWrapMode::Extend),
+                    f32::INFINITY,
+                    TextRole::Action.font(&t),
                 )
-            } else {
-                ui.add(super::IconButton::new(Icon::Plus, &self.words.add_more))
             };
+            let add_words = empty.then(|| lay(ui, &words.add));
+            let add_width = match &add_words {
+                Some(g) => 8.0 + 16.0 + 6.0 + g.size().x + 8.0,
+                None => control,
+            };
+            let clear_words = (!empty).then(|| lay(ui, &words.clear));
+            let clear_width = clear_words.as_ref().map(|g| 10.0 + g.size().x + 10.0);
+            let (group, _) = ui.allocate_exact_size(
+                vec2(add_width + clear_width.map_or(0.0, |w| 8.0 + w), control),
+                Sense::hover(),
+            );
+            let add_rect = egui::Rect::from_min_size(group.min, vec2(add_width, control));
+            let add = ui.interact(add_rect, self.id.with("add"), Sense::click());
+            let add_name = if empty { &words.add } else { &words.add_more };
+            add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, add_name));
+            let add = if empty { add } else { add.on_hover_text(&words.add_more) };
+            let was_open = Popup::is_id_open(&ctx, fields_popup);
+            if add.clicked() {
+                Popup::toggle_id(&ctx, fields_popup);
+            }
+            if add.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
+                Popup::open_id(&ctx, fields_popup);
+            }
+            let menu_open = Popup::is_id_open(&ctx, fields_popup);
+            bar_button(
+                ui,
+                &t,
+                add_rect,
+                &add,
+                "add",
+                menu_open,
+                Some(if empty { Icon::ListFilter } else { Icon::Plus }),
+                add_words,
+            );
+            if let (Some(galley), Some(width)) = (clear_words, clear_width) {
+                let rect = egui::Rect::from_min_size(pos2(add_rect.right() + 8.0, group.top()), vec2(width, control));
+                let clear = ui.interact(rect, self.id.with("clear"), Sense::click());
+                clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.clear));
+                bar_button(ui, &t, rect, &clear, "clear", false, None, Some(galley));
+                if clear.clicked() {
+                    focus_add = focus_add || clear.has_focus();
+                    self.filters.clear();
+                    editing = None;
+                }
+            }
+            // the menu of fields under Filter, a search over more than eight
+            let fresh = menu_open && !was_open;
             let mut picked = None;
-            Popup::menu(&add)
-                .id(self.id.with("fields"))
+            Popup::new(fields_popup, ctx.clone(), add_rect, ui.layer_id())
+                .open_memory(None)
                 .align(RectAlign::BOTTOM_START)
-                .frame(popup_frame(&t).inner_margin(egui::Margin::same(4)))
+                .frame(popup_frame(&t).inner_margin(0))
                 .gap(4.0)
                 .width(256.0)
+                .accessible_name(words.add_more.clone())
                 .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| {
-                    ui.set_width(248.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for field in self.fields {
-                        let (row, response) = ui.allocate_exact_size(vec2(248.0, 32.0), Sense::click());
-                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &field.label));
-                        if response.hovered() {
-                            ui.painter().rect_filled(row, t.radius("control"), t.color("hover"));
-                        }
-                        let mut x = row.left() + 8.0;
-                        if let Some(icon) = field.icon {
-                            icons::paint(
-                                ui.painter(),
-                                pos2(x + 8.0, row.center().y),
-                                icon,
-                                16.0,
-                                t.color("muted-foreground"),
-                            );
-                            x += 24.0;
-                        }
-                        ui.painter().text(
-                            pos2(x, row.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            &field.label,
-                            TextRole::Body.font(&t),
-                            t.color("popover-foreground"),
-                        );
-                        if response.clicked() {
-                            picked = Some(field);
-                        }
+                    ui.set_width(256.0);
+                    let rows: Vec<ListRow<'_>> = self
+                        .fields
+                        .iter()
+                        .map(|field| ListRow {
+                            value: &field.id,
+                            label: &field.label,
+                            icon: field.icon,
+                            mark: None,
+                        })
+                        .collect();
+                    picked = OptionList {
+                        id: fields_popup.with("list"),
+                        rows: &rows,
+                        chosen: &[],
+                        marks: Marks::None,
+                        search: (self.fields.len() > SEARCH_PAST).then_some((&words.fields, &words.no_field)),
+                        width: 256.0,
+                        fresh,
                     }
+                    .show(ui);
                 });
-            if let Some(field) = picked {
-                Popup::close_id(ui.ctx(), self.id.with("fields"));
+            if let Some(id) = picked
+                && let Some(field) = self.fields.iter().find(|f| f.id == id)
+            {
+                Popup::close_id(&ctx, fields_popup);
                 if !self.filters.iter().any(|f| f.field == field.id) {
                     let operator = field.offered()[0];
                     self.filters
                         .push(Filter::new(field.id.clone(), operator, Vec::<String>::new()));
                 }
                 editing = Some(field.id.clone());
-            }
-            if !empty
-                && ui
-                    .add(Button::new(&self.words.clear).variant(ButtonVariant::Ghost).muted(true))
-                    .clicked()
+            } else if was_open
+                && !Popup::is_id_open(&ctx, fields_popup)
+                && ui.input(|i| i.key_pressed(egui::Key::Escape))
             {
-                self.filters.clear();
-                editing = None;
+                focus_add = true;
+            }
+            if focus_add {
+                add.request_focus();
             }
         });
-        ui.data_mut(|d| d.insert_temp(editing_id, editing));
+        shown
+            .response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, &words.label));
+        ctx.data_mut(|d| d.insert_temp(editing_id, editing));
         *self.filters != before
     }
 }
 
-/// A filter's editor: its operators over its value, which applies as it is changed.
-fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words: &FilterBarWords, id: Id) {
+/// Add or Clear all: a ghost button in the bar's quiet ink, `filter-bar.base.<state>.<piece>`
+/// painting it, its words (and Add's icon) centered.
+#[allow(clippy::too_many_arguments)]
+fn bar_button(
+    ui: &Ui,
+    t: &crate::Tokens,
+    rect: egui::Rect,
+    response: &Response,
+    piece: &str,
+    open: bool,
+    icon: Option<Icon>,
+    galley: Option<std::sync::Arc<egui::Galley>>,
+) {
+    let state = if open {
+        "open"
+    } else if response.hovered() {
+        "hover"
+    } else {
+        "rest"
+    };
+    let paint = t.paint(&format!("filter-bar.base.{state}.{piece}"));
+    let rest = state == "rest";
+    let fill = paint.and_then(|p| p.ground).unwrap_or_else(|| {
+        if rest {
+            egui::Color32::TRANSPARENT
+        } else {
+            t.color("hover")
+        }
+    });
+    let color = paint
+        .and_then(|p| p.ink)
+        .unwrap_or_else(|| t.color(if rest { "muted-foreground" } else { "foreground" }));
+    let radius = t.radius("control");
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, fill);
+    let lead = if icon.is_some() && galley.is_some() {
+        16.0 + 6.0
+    } else {
+        0.0
+    };
+    let width = lead
+        + galley
+            .as_ref()
+            .map_or(if icon.is_some() { 16.0 } else { 0.0 }, |g| g.size().x);
+    let x = rect.center().x - width / 2.0;
+    if let Some(icon) = icon {
+        let at = if galley.is_some() { x + 8.0 } else { rect.center().x };
+        icons::paint(painter, pos2(at, rect.center().y), icon, 16.0, color);
+    }
+    if let Some(galley) = galley {
+        painter.galley(pos2(x + lead, rect.center().y - galley.size().y / 2.0), galley, color);
+    }
+    if response.has_focus() {
+        let (ring, width, offset) = t
+            .paint(&format!("filter-bar.base.focus.{piece}"))
+            .and_then(|p| p.outline)
+            .unwrap_or((t.color("ring"), 2.0, 2.0));
+        painter.rect_stroke(
+            rect.expand(offset),
+            egui::CornerRadius::from(radius.nw.saturating_add(offset as u8)),
+            Stroke::new(width, ring),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// A filter's editor: its operators over its value, which applies as it is changed. True when
+/// Enter in a value's field asks it to close.
+fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words: &FilterBarWords, id: Id) -> bool {
     let t = tokens(ui.ctx());
+    let shown_id = id.with("editor-shown");
+    let fresh = !ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
+    ui.data_mut(|d| d.insert_temp(shown_id, true));
     let operators = field.offered();
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     if operators.len() > 1 {
         let mut at = operators.iter().position(|o| *o == filter.operator).unwrap_or(0);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
-            let labels: Vec<&str> = operators.iter().map(|o| operator_word(*o)).collect();
-            if ui.add(Segmented::new(&mut at, labels).fill(true)).changed() {
+            let labels: Vec<&str> = operators.iter().map(|o| words.operators.say(*o)).collect();
+            let choice = ui.add(Segmented::new(&mut at, labels).fill(true));
+            choice.widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioGroup, true, &words.operator));
+            if choice.changed() {
                 *filter = filter.with_operator(operators[at]);
             }
         });
@@ -767,59 +989,114 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
         ui.painter()
             .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, t.color("border")));
     }
-    egui::Frame::new().inner_margin(8).show(ui, |ui| {
-        ui.set_width(304.0);
-        match field.kind {
-            FilterType::Set => {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (value, label) in &field.options {
-                    let mut on = filter.values.contains(value);
-                    let (row, _) = ui.allocate_exact_size(vec2(304.0, 32.0), Sense::hover());
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(row.shrink2(vec2(6.0, 0.0)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    let mut checkbox = Checkbox::new(&mut on, label);
-                    if let Some(paint) = &field.option_mark {
-                        checkbox = checkbox.mark(move |painter, rect| paint(painter, rect, value));
-                    }
-                    if child.add(checkbox).changed() {
-                        if on {
-                            filter.values.push(value.clone());
-                        } else {
-                            filter.values.retain(|v| v != value);
-                        }
-                    }
-                }
-                if field.options.is_empty() {
-                    ui.label(TextRole::Body.rich(&t, &words.empty).color(t.color("muted-foreground")));
-                }
-            }
-            _ if filter.operator == FilterOperator::Between => {
-                while filter.values.len() < 2 {
-                    filter.values.push(String::new());
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (from, to) = filter.values.split_at_mut(1);
-                    ui.push_id(id.with("from"), |ui| {
-                        ui.add(Input::new(&mut from[0]).placeholder(&words.from).width(136.0))
+    let number = field.kind == FilterType::Number;
+    let invalid = |value: &str| number && !value.trim().is_empty() && value.trim().parse::<f64>().is_err();
+    let unit = if number { field.unit.clone() } else { None };
+    let mut done = false;
+    match field.kind {
+        FilterType::Set => {
+            let mark = field.option_mark.as_deref();
+            let rows: Vec<ListRow<'_>> = field
+                .options
+                .iter()
+                .map(|(value, label)| ListRow {
+                    value,
+                    label,
+                    icon: None,
+                    mark,
+                })
+                .collect();
+            if rows.is_empty() {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.label(TextRole::Body.rich(&t, &words.empty).color(t.color("muted-foreground")));
                     });
-                    ui.label(TextRole::Body.rich(&t, "–").color(t.color("muted-foreground")));
-                    ui.push_id(id.with("to"), |ui| {
-                        ui.add(Input::new(&mut to[0]).placeholder(&words.to).width(136.0))
-                    });
-                });
             }
-            _ => {
-                if filter.values.is_empty() {
-                    filter.values.push(String::new());
+            let picked = OptionList {
+                id: id.with("values"),
+                rows: &rows,
+                chosen: &filter.values,
+                marks: Marks::Tick,
+                search: (rows.len() > SEARCH_PAST).then_some((&words.search, &words.empty)),
+                width: 320.0,
+                fresh,
+            }
+            .show(ui);
+            if let Some(value) = picked {
+                let mut chosen: Vec<String> = filter.values.iter().filter(|v| !v.is_empty()).cloned().collect();
+                if chosen.contains(&value) {
+                    chosen.retain(|v| *v != value);
+                } else {
+                    chosen = field
+                        .options
+                        .iter()
+                        .map(|(v, _)| v.clone())
+                        .filter(|v| *v == value || chosen.contains(v))
+                        .collect();
                 }
-                ui.add(Input::new(&mut filter.values[0]).placeholder(&words.value).width(304.0));
+                filter.values = chosen;
             }
         }
-    });
+        _ if filter.operator == FilterOperator::Between => {
+            while filter.values.len() < 2 {
+                filter.values.push(String::new());
+            }
+            egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                ui.set_width(304.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let dash = WidgetText::from(TextRole::Body.rich(&t, "–")).into_galley(
+                        ui,
+                        Some(TextWrapMode::Extend),
+                        f32::INFINITY,
+                        TextRole::Body.font(&t),
+                    );
+                    let each = ((304.0 - 16.0 - dash.size().x) / 2.0).floor();
+                    let (from, to) = filter.values.split_at_mut(1);
+                    let field_for = |ui: &mut Ui, value: &mut String, word: &str, salt: &str| {
+                        let bad = invalid(value);
+                        let mut input = Input::new(value).placeholder(word).name(word).width(each).invalid(bad);
+                        if let Some(unit) = &unit {
+                            input = input.suffix(unit);
+                        }
+                        ui.push_id(id.with(salt), |ui| ui.add(input)).inner
+                    };
+                    let first = field_for(ui, &mut from[0], &words.from, "from");
+                    ui.label(TextRole::Body.rich(&t, "–").color(t.color("muted-foreground")));
+                    let second = field_for(ui, &mut to[0], &words.to, "to");
+                    if fresh {
+                        first.request_focus();
+                    }
+                    done = [first, second]
+                        .iter()
+                        .any(|r| r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                });
+            });
+        }
+        _ => {
+            if filter.values.is_empty() {
+                filter.values.push(String::new());
+            }
+            egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                ui.set_width(304.0);
+                let bad = invalid(&filter.values[0]);
+                let mut input = Input::new(&mut filter.values[0])
+                    .name(&words.value)
+                    .width(304.0)
+                    .invalid(bad);
+                if let Some(unit) = &unit {
+                    input = input.suffix(unit);
+                }
+                let response = ui.add(input);
+                if fresh {
+                    response.request_focus();
+                }
+                done = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            });
+        }
+    }
+    done
 }
 
 /// A listing's setup kept under a name, as sokkel-ui's `SavedView`.
@@ -1083,198 +1360,6 @@ impl<'a> SavedViews<'a> {
             d.insert_temp(deleting_id, deleting);
         });
         asked
-    }
-}
-
-/// One facet chosen from its options on its own, after sokkel-ui's `FilterChip` with `options`
-/// and `multiple`: a control-tall chip naming the facet, opening a menu of the options to tick; once
-/// one is ticked it names them (two, or the first and how many more) on the accent ground with a
-/// button that clears them. Answers whether the choice changed.
-pub struct FilterChip<'a> {
-    id: egui::Id,
-    facet: String,
-    options: &'a [(String, String)],
-    selected: &'a mut Vec<String>,
-}
-
-impl<'a> FilterChip<'a> {
-    /// `options` are each a value and its label.
-    pub fn new(
-        id: impl egui::AsIdSalt,
-        facet: impl Into<String>,
-        options: &'a [(String, String)],
-        selected: &'a mut Vec<String>,
-    ) -> Self {
-        Self {
-            id: egui::Id::unique(id),
-            facet: facet.into(),
-            options,
-            selected,
-        }
-    }
-
-    pub fn show(self, ui: &mut Ui) -> bool {
-        let t = tokens(ui.ctx());
-        let labels: Vec<&str> = self
-            .options
-            .iter()
-            .filter(|(v, _)| self.selected.contains(v))
-            .map(|(_, l)| l.as_str())
-            .collect();
-        let said = match labels.len() {
-            0 => None,
-            1 | 2 => Some(labels.join(", ")),
-            n => Some(format!("{} +{}", labels[0], n - 1)),
-        };
-        let lay = |ui: &Ui, rich: egui::RichText| {
-            egui::WidgetText::from(rich).into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                TextRole::Body.font(&t),
-            )
-        };
-        let facet = lay(
-            ui,
-            TextRole::Body.rich(&t, &self.facet).color(if said.is_some() {
-                t.color("muted-foreground")
-            } else {
-                t.color("foreground")
-            }),
-        );
-        let value = said.as_ref().map(|s| {
-            lay(
-                ui,
-                TextRole::Body
-                    .rich(&t, s)
-                    .variation("wght", t.weight(crate::Weight::Medium))
-                    .color(t.color("foreground")),
-            )
-        });
-        let face_width =
-            10.0 + facet.size().x + value.as_ref().map_or(6.0 + 14.0, |v| 6.0 + v.size().x.min(192.0)) + 10.0;
-        let clear_width = if said.is_some() { 26.0 } else { 0.0 };
-        let height = t.density("control");
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(face_width + clear_width, height), egui::Sense::hover());
-        let face_rect = egui::Rect::from_min_size(rect.min, egui::vec2(face_width, height));
-        let face = ui.interact(face_rect, self.id.with("face"), egui::Sense::click());
-        face.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.facet));
-        let popup = self.id.with("menu");
-        let open = egui::Popup::is_id_open(ui.ctx(), popup);
-        let (ground, edge) = if said.is_some() {
-            (t.color("accent"), t.color_at("primary", 0.4))
-        } else {
-            (t.color("field"), t.color("input"))
-        };
-        let radius = t.radius("control");
-        ui.painter().rect(
-            rect,
-            radius,
-            ground,
-            egui::Stroke::new(1.0, edge),
-            egui::StrokeKind::Inside,
-        );
-        if face.hovered() || open {
-            ui.painter()
-                .rect_filled(face_rect.shrink(1.0), radius, t.color("hover"));
-        }
-        let mut x = rect.left() + 10.0;
-        let facet_width = facet.size().x;
-        ui.painter().galley(
-            pos2(x, rect.center().y - facet.size().y / 2.0),
-            facet,
-            t.color("foreground"),
-        );
-        x += facet_width + 6.0;
-        match value {
-            Some(value) => {
-                ui.painter().galley(
-                    pos2(x, rect.center().y - value.size().y / 2.0),
-                    value,
-                    t.color("foreground"),
-                );
-            }
-            None => icons::paint(
-                ui.painter(),
-                pos2(x + 7.0, rect.center().y),
-                Icon::ChevronDown,
-                14.0,
-                t.color("muted-foreground"),
-            ),
-        }
-        let mut changed = false;
-        if said.is_some() {
-            let clear_rect = egui::Rect::from_min_max(pos2(face_rect.right(), rect.top()), rect.max);
-            ui.painter().vline(
-                clear_rect.left(),
-                rect.y_range(),
-                egui::Stroke::new(1.0, t.color_at("primary", 0.3)),
-            );
-            let clear = ui.interact(clear_rect, self.id.with("clear"), egui::Sense::click());
-            let words = format!("Clear {}", self.facet);
-            clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
-            if clear.hovered() {
-                ui.painter()
-                    .rect_filled(clear_rect.shrink(1.0), radius, t.color("hover"));
-            }
-            icons::paint(
-                ui.painter(),
-                clear_rect.center(),
-                Icon::X,
-                14.0,
-                t.color("muted-foreground"),
-            );
-            if clear.clicked() {
-                self.selected.clear();
-                changed = true;
-            }
-        }
-        egui::Popup::menu(&face)
-            .id(popup)
-            .frame(super::popup_frame(&t).inner_margin(4.0))
-            .gap(4.0)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_min_width(rect.width().max(160.0));
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (value, label) in self.options {
-                    let mut on = self.selected.contains(value);
-                    let (row, hit) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width().max(200.0), t.density("control")),
-                        egui::Sense::click(),
-                    );
-                    hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
-                    if hit.hovered() {
-                        ui.painter().rect_filled(row, t.radius("md"), t.color("accent"));
-                    }
-                    if on {
-                        icons::paint(
-                            ui.painter(),
-                            pos2(row.left() + 8.0 + 7.0, row.center().y),
-                            Icon::Check,
-                            14.0,
-                            t.color("popover-foreground"),
-                        );
-                    }
-                    ui.painter().text(
-                        pos2(row.left() + 8.0 + 14.0 + 8.0, row.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        TextRole::Body.font(&t),
-                        t.color("popover-foreground"),
-                    );
-                    if hit.clicked() {
-                        on = !on;
-                        if on {
-                            self.selected.push(value.clone());
-                        } else {
-                            self.selected.retain(|v| v != value);
-                        }
-                        changed = true;
-                    }
-                }
-            });
-        changed
     }
 }
 

@@ -42,6 +42,7 @@ mod emoji_picker;
 mod empty;
 mod fields;
 mod file_preview;
+mod filter_chip;
 mod filters;
 mod form_fields;
 mod frame;
@@ -225,9 +226,11 @@ pub use fields::{
     SwitchField, due_state, field, form_bar, pane_toolbar, toolbar,
 };
 pub use file_preview::{FileKind, FilePreview, FilePreviewWords, format_size, parse_csv};
+pub use filter_chip::{FilterChip, FilterChipResponse, FilterChipWords, said_options};
 pub use filters::{
-    Filter, FilterBar, FilterBarWords, FilterChip, FilterField, FilterOperator, FilterType, FilterValue, ListViewState,
-    SavedView, SavedViews, SavedViewsAsked, SavedViewsWords, filter_rows, matches_filter, operator_word, same_filters,
+    Filter, FilterBar, FilterBarWords, FilterField, FilterOperator, FilterOperatorWords, FilterType, FilterValue,
+    ListViewState, OptionMark, SavedView, SavedViews, SavedViewsAsked, SavedViewsWords, filter_rows, matches_filter,
+    operator_word, said_filter, same_filters,
 };
 pub use form_fields::{
     ComputedField, ComputedFieldWords, IssueCount, IssueCountWords, IssueEntry, PeriodPicker, PeriodPickerWords,
@@ -621,6 +624,29 @@ pub const PAINTS_READ: &[&str] = &[
     "track-card.base.focus.container",
     "track-card.base.rest.code",
     "track-card.base.rest.detail",
+    "filter-chip.unset.rest.container",
+    "filter-chip.unset.rest.face",
+    "filter-chip.unset.hover.face",
+    "filter-chip.unset.open.face",
+    "filter-chip.set.rest.container",
+    "filter-chip.set.rest.face",
+    "filter-chip.set.hover.face",
+    "filter-chip.set.open.face",
+    "filter-chip.base.rest.facet",
+    "filter-chip.base.rest.operator",
+    "filter-chip.base.rest.value",
+    "filter-chip.base.rest.chevron",
+    "filter-chip.base.rest.remove",
+    "filter-chip.base.hover.remove",
+    "filter-bar.base.rest.add",
+    "filter-bar.base.hover.add",
+    "filter-bar.base.open.add",
+    "filter-bar.base.focus.add",
+    "filter-bar.base.rest.clear",
+    "filter-bar.base.hover.clear",
+    "dropdown-menu.base.rest.checkItem",
+    "dropdown-menu.base.highlighted.checkItem",
+    "dropdown-menu.base.rest.separator",
 ];
 
 /// A popup's surface (a select's list, a menu, a submenu, the account menu): the popover's

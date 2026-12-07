@@ -154,15 +154,18 @@ impl RecordsApp {
             .search(&mut view.query)
             .search_placeholder("Identifier")
             .toolbar(|ui| {
-                FilterChip::new("households-region", "Region", &region_options, &mut chosen_regions).show(ui);
-                FilterChip::new(
-                    "households-source",
-                    "Water source",
-                    &source_options,
-                    &mut chosen_sources,
-                )
-                .show(ui);
-                FilterChip::new("households-state", "State", &state_options, &mut chosen_states).show(ui);
+                FilterChip::new("households-region", "Region")
+                    .options(&region_options, &mut chosen_regions)
+                    .multiple(true)
+                    .show(ui);
+                FilterChip::new("households-source", "Water source")
+                    .options(&source_options, &mut chosen_sources)
+                    .multiple(true)
+                    .show(ui);
+                FilterChip::new("households-state", "State")
+                    .options(&state_options, &mut chosen_states)
+                    .multiple(true)
+                    .show(ui);
             })
             .chevron(true)
             .stretch(true)

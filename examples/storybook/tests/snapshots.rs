@@ -399,3 +399,30 @@ fn the_track_and_zone_layers_in_dark_held_still() {
         results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
     }
 }
+
+/// The filter chip's and the filter bar's stories in tidevann dark, and under the keyboard in
+/// light and dark: Tab rings the first chip's face, a second Tab its remove button inside the chip.
+#[test]
+fn the_filter_chips_and_bar_in_dark_and_under_the_keyboard() {
+    let mut results = SnapshotResults::new();
+    for story in STORIES
+        .iter()
+        .filter(|story| story.path.starts_with("Patterns/Filter ") && chosen(story.path))
+    {
+        let mut harness = render("tidevann", Scheme::Dark, story.path);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(story.path))));
+    }
+    let path = "Patterns/Filter bar/Set";
+    if !chosen(path) {
+        return;
+    }
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus{suffix}", slug(path))));
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_remove_focus{suffix}", slug(path))));
+    }
+}

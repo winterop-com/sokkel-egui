@@ -102,8 +102,8 @@ pub struct TrackRosterWords {
     pub card: TrackCardWords,
     /// The table's own words, such as its count.
     pub table: TableWords,
-    /// The filter bar's words.
-    pub filters: FilterBarWords,
+    /// The filter bar's words; the app's catalog's (`filterBar.*`) when `None`.
+    pub filters: Option<FilterBarWords>,
 }
 
 impl Default for TrackRosterWords {
@@ -118,7 +118,7 @@ impl Default for TrackRosterWords {
             empty: "No tracks.".into(),
             card: TrackCardWords::default(),
             table: TableWords::default(),
-            filters: FilterBarWords::default(),
+            filters: None,
         }
     }
 }
@@ -523,9 +523,11 @@ impl<'a> TrackRoster<'a> {
             .search(&mut self.state.search)
             .search_placeholder(&words.search)
             .toolbar(move |ui| {
-                *changed_ref = FilterBar::new(filter_id, fields_ref, filters)
-                    .words(filter_words)
-                    .show(ui);
+                let mut bar = FilterBar::new(filter_id, fields_ref, filters);
+                if let Some(words) = filter_words {
+                    bar = bar.words(words);
+                }
+                *changed_ref = bar.show(ui);
             })
             .groups(groups)
             .group_order(TrackAffiliation::ALL.map(affiliation_key))

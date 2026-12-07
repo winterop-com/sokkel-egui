@@ -260,7 +260,10 @@ impl RunsApp {
         let state = self.tables.entry("fires".into()).or_default();
         let out = DataTable::new("fires", &columns, &rows, state)
             .toolbar(|ui| {
-                FilterChip::new("fire-jobs", "Job", &options, &mut picked).show(ui);
+                FilterChip::new("fire-jobs", "Job")
+                    .options(&options, &mut picked)
+                    .multiple(true)
+                    .show(ui);
             })
             .bar(true)
             .groups(groups)

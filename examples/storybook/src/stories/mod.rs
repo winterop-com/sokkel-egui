@@ -14,6 +14,7 @@ mod chat;
 mod dhis2;
 mod display;
 mod fhir;
+mod filters;
 mod foundations;
 mod frame;
 mod icon_list;
@@ -630,6 +631,66 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Track roster/Filtered",
         doc: "Filtered to the hostile and unknown tracks, the count saying how many are shown.",
         show: wall::track_roster_filtered,
+    },
+    Story {
+        path: "Patterns/Filter chip",
+        doc: "Chips not yet set: each offers its facet with a chevron on the field's ground, and opens the facet's values: one to pick, headed by Any, or several to tick.",
+        show: filters::chip_unset,
+    },
+    Story {
+        path: "Patterns/Filter chip/Set",
+        doc: "Chips set to one value, to two, and to more than two, which says the first and how many more, on the accent's wash with a remove button; and one with an icon before its facet.",
+        show: filters::chip_set,
+    },
+    Story {
+        path: "Patterns/Filter chip/Open",
+        doc: "A single choice open: Any unsets the filter, and picking a state closes the menu.",
+        show: filters::chip_open,
+    },
+    Story {
+        path: "Patterns/Filter chip/Several",
+        doc: "Several choices open: each person is ticked or unticked, and the menu stays open.",
+        show: filters::chip_several,
+    },
+    Story {
+        path: "Patterns/Filter chip/Search",
+        doc: "A long list of values: past eight the menu holds a search over them, and the ticked ones lead it as it opens.",
+        show: filters::chip_search,
+    },
+    Story {
+        path: "Patterns/Filter bar",
+        doc: "Nothing set: the bar is the one button that adds a filter, Filter in the quiet ink.",
+        show: filters::bar_empty,
+    },
+    Story {
+        path: "Patterns/Filter bar/Set",
+        doc: "A filter of each kind set, each chip saying its field, how it compares and its value, with plus and Clear all after them.",
+        show: filters::bar_set,
+    },
+    Story {
+        path: "Patterns/Filter bar/Fields",
+        doc: "The menu of fields open; choosing one adds its filter and opens its editor. Past eight fields it holds a search.",
+        show: filters::bar_fields,
+    },
+    Story {
+        path: "Patterns/Filter bar/Editing",
+        doc: "A set's editor: any of or none of, over its values to tick.",
+        show: filters::bar_editing,
+    },
+    Story {
+        path: "Patterns/Filter bar/Range",
+        doc: "A date range's editor: between, after or before, with the two days of the range.",
+        show: filters::bar_range,
+    },
+    Story {
+        path: "Patterns/Filter bar/Bound",
+        doc: "A number's editor: at least, at most or between, its field saying the unit; Enter closes it.",
+        show: filters::bar_bound,
+    },
+    Story {
+        path: "Patterns/Filter bar/Long list",
+        doc: "A set too long to scan, its values narrowed by the search over them, the ticked ones leading.",
+        show: filters::bar_long_list,
     },
     Story {
         path: "Patterns/Playback timeline",

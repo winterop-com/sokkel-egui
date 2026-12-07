@@ -197,7 +197,10 @@ impl RecordsApp {
             .opened(open_row)
             .search(&mut view.query)
             .toolbar(|ui| {
-                FilterChip::new("responses-form", "Form", &options, &mut forms_chosen).show(ui);
+                FilterChip::new("responses-form", "Form")
+                    .options(&options, &mut forms_chosen)
+                    .multiple(true)
+                    .show(ui);
             })
             .actions(move |row| {
                 let mut items = vec![

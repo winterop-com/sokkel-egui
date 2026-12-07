@@ -134,7 +134,10 @@ impl RunsApp {
             .search(&mut query)
             .search_placeholder("Search")
             .toolbar(|ui| {
-                FilterChip::new("job-projects", "Project", &options, &mut projects).show(ui);
+                FilterChip::new("job-projects", "Project")
+                    .options(&options, &mut projects)
+                    .multiple(true)
+                    .show(ui);
             })
             .bar(true)
             .auto_rows()
