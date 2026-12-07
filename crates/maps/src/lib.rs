@@ -9,15 +9,25 @@
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText, pos2, vec2};
 use sokkel_egui::{Icon, TextRole, Tokens, icons, tokens};
 mod camera;
+mod coverage;
 mod follow;
+pub mod geodesy;
 mod go_to;
+mod layer;
+mod link;
 mod popup;
 mod scale;
+mod tone;
 pub use camera::MapCorner;
+pub use coverage::{CoverageLayer, CoverageSweep, RangeRings, SensorCone};
 pub use follow::{MapFollow, MapFollowWords};
+pub use geodesy::DistanceUnit;
 pub use go_to::{MapGoTo, MapGoToState, MapGoToWords, parse_coordinates};
+pub use layer::{LayerFrame, MapLayer, id_phase};
+pub use link::{ARC_HEIGHT, LinkLayer, LinkPath, LinkWords, MapLink, SayMeasured};
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
 pub use scale::{ClassWords, ScaleFormat, SequentialScale};
+pub use tone::{MapTone, ToneColors};
 
 use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Position, Projector, Style, StyleLayer, TileId, Tiles, lat_lon,
@@ -584,8 +594,22 @@ impl MapView {
     /// marker), and take it to full screen: over the whole window, its place in the page keeping
     /// its ground, until Exit full screen or Escape.
     pub fn show(&mut self, ui: &mut Ui, size: Vec2, markers: &[Marker], routes: &[Route]) -> Response {
+        self.show_with(ui, size, markers, routes, &mut [])
+    }
+
+    /// [`show`](Self::show) with `layers` drawn over its areas and under its routes and markers,
+    /// in order, each one's labels over the markers: a press on what a layer answers with makes it
+    /// the map's selection, after a marker under the press.
+    pub fn show_with(
+        &mut self,
+        ui: &mut Ui,
+        size: Vec2,
+        markers: &[Marker],
+        routes: &[Route],
+        layers: &mut [&mut dyn MapLayer],
+    ) -> Response {
         if !self.full {
-            return self.draw(ui, size, markers, routes);
+            return self.draw(ui, size, markers, routes, layers);
         }
         let t = tokens(ui.ctx());
         let (place, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -599,7 +623,7 @@ impl MapView {
         egui::Area::new(ui.scope_id().with("map-full"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
-            .show(ui.ctx(), |ui| self.draw(ui, screen.size(), markers, routes))
+            .show(ui.ctx(), |ui| self.draw(ui, screen.size(), markers, routes, layers))
             .inner
     }
 
@@ -614,7 +638,14 @@ impl MapView {
         self.dark_ground
     }
 
-    fn draw(&mut self, ui: &mut Ui, size: Vec2, markers: &[Marker], routes: &[Route]) -> Response {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        size: Vec2,
+        markers: &[Marker],
+        routes: &[Route],
+        layers: &mut [&mut dyn MapLayer],
+    ) -> Response {
         let t = tokens(ui.ctx());
         let dark = ui.visuals().dark_mode;
         let shown = self.shown(dark);
@@ -682,6 +713,8 @@ impl MapView {
         let mut anchors: Vec<(String, Pos2)> = Vec::new();
         let mut area_hit: Option<String> = None;
         let mut dragged = false;
+        let mut layer_hit: Option<String> = None;
+        let selected = self.selected.clone();
         let response = ui
             .allocate_ui(size, |ui| {
                 ui.set_min_size(size);
@@ -723,7 +756,24 @@ impl MapView {
                                 .find(|a| a.holds(at.x(), at.y()))
                                 .map(|a| a.id.clone());
                         }
+                        let frame = LayerFrame {
+                            ui,
+                            painter: &painter,
+                            tokens: &t,
+                            projector,
+                            pointer: response.hover_pos().filter(|_| !response.dragged()),
+                            selected: selected.as_deref(),
+                        };
+                        // the last layer drawn is the top one, which answers the pointer first
+                        for layer in layers.iter_mut() {
+                            if let Some(id) = layer.paint(&frame) {
+                                layer_hit = Some(id);
+                            }
+                        }
                         overlays(&painter, &t, projector, markers, routes);
+                        for layer in layers.iter_mut() {
+                            layer.paint_over(&frame);
+                        }
                         // where a popup stands for each area: the middle of its largest outline
                         anchors = self
                             .areas
@@ -756,15 +806,20 @@ impl MapView {
                 .min_by(|a, b| a.1.distance(pos).total_cmp(&b.1.distance(pos)))
                 .map(|(id, _, _)| id.clone())
         };
-        if response.hover_pos().and_then(near).is_some() {
+        if response.hover_pos().and_then(near).is_some() || layer_hit.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if response.clicked() {
-            self.selected = response.interact_pointer_pos().and_then(near).or(area_hit);
+            self.selected = response
+                .interact_pointer_pos()
+                .and_then(near)
+                .or(layer_hit)
+                .or(area_hit);
         }
         if let Some(chosen) = &self.selected
             && !points.iter().any(|(id, _, _)| id == chosen)
             && !self.areas.iter().any(|a| a.id == *chosen)
+            && !layers.iter().any(|layer| layer.holds(chosen))
         {
             self.selected = None;
         }

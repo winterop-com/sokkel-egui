@@ -336,3 +336,34 @@ fn the_map_follow_and_go_to_in_dark() {
         results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
     }
 }
+
+/// The coverage and link layers in tidevann dark too, with motion off: the radar's beam held three
+/// tenths of the way round, the links' light where it stands 1.2 seconds in.
+#[test]
+fn the_coverage_and_link_layers_in_dark_held_still() {
+    let mut results = SnapshotResults::new();
+    for path in [
+        "Maps/Tracks/Coverage",
+        "Maps/Tracks/Range rings",
+        "Maps/Tracks/Links",
+        "Maps/Effects/Radar sweep",
+        "Maps/Effects/Flowing links",
+    ] {
+        if !chosen(path) {
+            continue;
+        }
+        let appearance = Appearance {
+            theme: "tidevann".into(),
+            scheme: Scheme::Dark,
+            motion: sokkel_egui::Motion::Off,
+            ..Default::default()
+        };
+        let mut book = Storybook::with(appearance);
+        assert!(book.select(path), "no story {path}");
+        let mut harness = Harness::builder()
+            .with_size([1040.0, 900.0])
+            .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+}

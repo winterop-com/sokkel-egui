@@ -858,6 +858,31 @@ pub const STORIES: &[Story] = &[
         show: maps::map,
     },
     Story {
+        path: "Maps/Tracks/Coverage",
+        doc: "What sensors cover, under the tracks: each radar's cone a wedge from where it stands, turned to its bearing and opened to its width, fading out with distance to its range inside a faint edge. It answers no pointer.",
+        show: maps::coverage,
+    },
+    Story {
+        path: "Maps/Tracks/Range rings",
+        doc: "Dashed circles at given distances round harbor, each written with its distance where the label bearing meets it.",
+        show: maps::range_rings,
+    },
+    Story {
+        path: "Maps/Tracks/Links",
+        doc: "Lines between two positions in their tones over a casing: the radars along the great circle, each track to its objective straight and dashed, every one with its distance and bearing midway. The link under the pointer thickens; a press selects one, drawn in the selection color.",
+        show: maps::links,
+    },
+    Story {
+        path: "Maps/Effects/Radar sweep",
+        doc: "A radar's beam turning round each cone once every four seconds, a bright edge with a glow fading behind it; a sector's beam crosses it from one side to the other. It holds still where motion is reduced.",
+        show: maps::radar_sweep,
+    },
+    Story {
+        path: "Maps/Effects/Flowing links",
+        doc: "Two hundred links from home, each lifted into an arc, light running along each from its start to its end: more, faster and brighter the busier the link. It holds still where motion is reduced.",
+        show: maps::flowing_links,
+    },
+    Story {
         path: "Maps/Choropleth",
         doc: "The regions shaded by their figure on a sequential scale, two with no figure hatched; the legend with its breaks, captions and no-data swatch, and the chosen region's card.",
         show: chart_kinds::choropleth,
