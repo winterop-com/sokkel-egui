@@ -116,6 +116,8 @@ pub struct Input<'a> {
     read_only: bool,
     /// The text in the code face, as a code is typed.
     mono: bool,
+    /// Its figures all one width (`tabular-nums`), as numbers are typed.
+    tabular: bool,
     /// Room kept at the input's end for buttons drawn over it, 4 from its edge.
     end_room: f32,
 }
@@ -133,6 +135,7 @@ impl<'a> Input<'a> {
             suffix: None,
             name: None,
             mono: false,
+            tabular: false,
             end_room: 0.0,
         }
     }
@@ -148,6 +151,12 @@ impl<'a> Input<'a> {
     /// The text in the code face, as a code is typed (`mono`).
     pub fn mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self
+    }
+
+    /// Its figures all one width, as the web's `tabular-nums`: for numbers such as coordinates.
+    pub fn tabular(mut self, tabular: bool) -> Self {
+        self.tabular = tabular;
         self
     }
 
@@ -243,6 +252,12 @@ impl Widget for Input<'_> {
         } else {
             body.font(&t)
         };
+        let figures = egui::TextFormat::simple(face.clone(), ink);
+        let mut tabular = move |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+            let mut job = crate::tabular_job(ui.ctx(), text.as_str(), figures.clone());
+            job.wrap.max_width = wrap;
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
         let mut edit = edit
             .font(face)
             .text_color(ink)
@@ -250,6 +265,9 @@ impl Widget for Input<'_> {
             .desired_width(width - 20.0 - room)
             .interactive(!self.read_only)
             .margin(Margin::symmetric(0, 0));
+        if self.tabular {
+            edit = edit.layouter(&mut tabular);
+        }
         if let Some(placeholder) = &self.placeholder {
             edit = edit.hint_text(body.rich(&t, placeholder).color(t.color("muted-foreground")));
         }

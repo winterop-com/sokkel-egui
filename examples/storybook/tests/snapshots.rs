@@ -323,3 +323,16 @@ fn the_playback_timeline_in_dark_and_under_the_keyboard() {
         results.add(harness.try_snapshot(format!("{}_keys{suffix}", slug(path))));
     }
 }
+
+/// The map's follow banner and go-to field in tidevann dark too.
+#[test]
+fn the_map_follow_and_go_to_in_dark() {
+    let mut results = SnapshotResults::new();
+    for path in ["Maps/Tracks/Follow", "Maps/Tracks/Go to"] {
+        if !chosen(path) {
+            continue;
+        }
+        let mut harness = render("tidevann", Scheme::Dark, path);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+}

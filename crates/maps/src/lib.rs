@@ -8,8 +8,14 @@
 
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText, pos2, vec2};
 use sokkel_egui::{Icon, TextRole, Tokens, icons, tokens};
+mod camera;
+mod follow;
+mod go_to;
 mod popup;
 mod scale;
+pub use camera::MapCorner;
+pub use follow::{MapFollow, MapFollowWords};
+pub use go_to::{MapGoTo, MapGoToState, MapGoToWords, parse_coordinates};
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
 pub use scale::{ClassWords, ScaleFormat, SequentialScale};
 
@@ -431,6 +437,8 @@ pub struct MapView {
     pub areas: Vec<Area>,
     /// No basemap offered: the card's ground alone, and no switcher, as the web's `basemaps={[]}`.
     pub bare: bool,
+    /// The camera's moves and the corners' overlays.
+    camera: camera::Camera,
 }
 
 impl MapView {
@@ -461,6 +469,7 @@ impl MapView {
             switching: false,
             areas: Vec::new(),
             bare: false,
+            camera: camera::Camera::default(),
         }
     }
 
@@ -499,6 +508,7 @@ impl MapView {
         self.memory = MapMemory::default();
         let _ = self.memory.set_zoom(zoom);
         self.fitted = Some((size, self.memory.zoom()));
+        self.camera.land();
     }
 
     /// Draw OpenFreeMap's vector street map under the map, light or dark by the scheme, as
@@ -566,6 +576,7 @@ impl MapView {
         self.home = self.start;
         self.memory = MapMemory::default();
         let _ = self.memory.set_zoom(self.zoom);
+        self.camera.land();
     }
 
     /// Draw the map at `size`, with `routes` and then `markers` over it. Drag to pan, scroll or
@@ -620,6 +631,17 @@ impl MapView {
                 }
             }
         }
+        // a move of the camera under way, held where it lands
+        let reduced = ui.style().animation_time <= 0.0;
+        let now = ui.input(|i| i.time);
+        let center = self.memory.detached().unwrap_or(self.home);
+        if let Some((at, zoom)) = self.camera.step(now, center, self.memory.zoom(), reduced) {
+            self.memory.center_at(at);
+            if let Some(zoom) = zoom {
+                let _ = self.memory.set_zoom(zoom.clamp(0.0, 18.0));
+            }
+            ui.ctx().request_repaint();
+        }
         // never so far out that the world is narrower than the map: it is drawn once, not
         // repeated sideways, so the room either side of it would stand empty
         let least = least_zoom(size);
@@ -659,6 +681,7 @@ impl MapView {
         let mut points = Vec::new();
         let mut anchors: Vec<(String, Pos2)> = Vec::new();
         let mut area_hit: Option<String> = None;
+        let mut dragged = false;
         let response = ui
             .allocate_ui(size, |ui| {
                 ui.set_min_size(size);
@@ -674,6 +697,7 @@ impl MapView {
                     .zoom_with_ctrl(false)
                     .show(ui, |ui, response, projector, _| {
                         let painter = ui.painter_at(response.rect);
+                        dragged = response.drag_started();
                         if self.bare {
                             painter.rect_filled(response.rect, corners, t.color("card"));
                         } else if !has_tiles {
@@ -749,6 +773,11 @@ impl MapView {
         self.room = rect;
         self.layer = response.layer_id;
         self.dark_ground = dark_ground;
+        // dragging the map stops a move of the camera where it is
+        self.camera.dragged = dragged;
+        if dragged {
+            self.camera.land();
+        }
         // the tokens the map wears, for its legend, which knows the map by its response
         ui.ctx().data_mut(|d| d.insert_temp(worn_id(response.id), t.clone()));
         if self.framed && !self.full {
@@ -760,14 +789,16 @@ impl MapView {
             );
         }
         // the controls in the scheme the map wears, as its layers are
-        if dark_ground {
+        let controls_bottom = if dark_ground {
             let mut over = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             sokkel_egui::scope(&mut over, &t.theme, Some(true), |ui| {
                 self.controls(ui, &t, rect, markers, shown)
-            });
+            })
         } else {
-            self.controls(ui, &t, rect, markers, shown);
-        }
+            self.controls(ui, &t, rect, markers, shown)
+        };
+        let credits = has_tiles && shown.credits().is_some();
+        self.camera.corners(controls_bottom - rect.top(), credits);
         response
     }
 
@@ -787,8 +818,9 @@ impl MapView {
     }
 
     /// The control stack in the top right corner: zoom in, zoom out and fit as one group, then
-    /// full screen, each a 28 square in the popover's ground, as the web's map controls.
-    fn controls(&mut self, ui: &mut Ui, t: &Tokens, rect: Rect, markers: &[Marker], shown: Basemap) {
+    /// full screen, each a 28 square in the popover's ground, as the web's map controls. Where the
+    /// stack ends.
+    fn controls(&mut self, ui: &mut Ui, t: &Tokens, rect: Rect, markers: &[Marker], shown: Basemap) -> f32 {
         const SIZE: f32 = 28.0;
         let right = rect.right() - 10.0;
         let mut top = rect.top() + 10.0;
@@ -876,6 +908,7 @@ impl MapView {
         if self.switching && pressed != Some(basemap_words) {
             self.basemap_menu(ui, t, switcher, shown);
         }
+        top - 8.0
     }
 
     /// The basemap switcher's menu, to the left of its button: the label, then a row per basemap

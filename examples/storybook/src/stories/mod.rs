@@ -62,6 +62,7 @@ pub struct State {
     /// The board item panel stories' checklist, ticked in place.
     pub checklist: Vec<sokkel_egui::ChecklistStep>,
     pub map: sokkel_egui_maps::MapView,
+    pub map_tools: maps::MapTools,
     pub place: String,
     pub runs: sokkel_egui::TableState,
     pub jobs: sokkel_egui::TableState,
@@ -147,6 +148,7 @@ impl Default for State {
             letters_open: vec!["second"],
             checklist: frame::checklist_steps(),
             map: sokkel_egui_maps::MapView::new(60.4, 11.5, 5.0),
+            map_tools: Default::default(),
             place: "runs".into(),
             runs: sokkel_egui::TableState::sorted(5, false),
             jobs: sokkel_egui::TableState::default(),
@@ -859,6 +861,16 @@ pub const STORIES: &[Story] = &[
         path: "Maps/Choropleth",
         doc: "The regions shaded by their figure on a sequential scale, two with no figure hatched; the legend with its breaks, captions and no-data swatch, and the chosen region's card.",
         show: chart_kinds::choropleth,
+    },
+    Story {
+        path: "Maps/Tracks/Follow",
+        doc: "The map kept on a patrol as it moves, a step every two seconds: each step eased to, and a banner in its corner says what is followed, with a button that lets it go; dragging the map lets it go too. A narrow map's banner in the bottom right, its name cut short.",
+        show: maps::follow,
+    },
+    Story {
+        path: "Maps/Tracks/Go to",
+        doc: "A field over the map that flies to a position written as latitude, longitude on Enter: empty, holding what is no position (marked and said under it), and in the bottom left holding a position.",
+        show: maps::go_to,
     },
     Story {
         path: "Media/Track list",
