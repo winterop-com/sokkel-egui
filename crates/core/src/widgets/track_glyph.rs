@@ -270,8 +270,7 @@ impl TrackGlyph {
     /// line of a card draws it: `ink` is the color around it, used without an affiliation.
     pub fn paint(&self, painter: &Painter, center: Pos2, ink: Color32) {
         let color = self.color(painter.ctx(), ink);
-        let rect = Rect::from_center_size(center, vec2(self.side(), self.side()));
-        paint_shape(painter, rect, self.kind, self.heading, color);
+        self.kind.paint(painter, center, self.side(), self.heading, color, None);
     }
 }
 
@@ -290,34 +289,101 @@ impl Widget for TrackGlyph {
     }
 }
 
-/// The kind's shape in `rect`, its 48 square scaled to fit, turned `heading` degrees clockwise
-/// about its center (never a sensor), filled in `color`.
-fn paint_shape(painter: &Painter, rect: Rect, kind: TrackKind, heading: Option<f32>, color: Color32) {
+impl TrackKind {
+    /// Paint the kind's shape in the square `side` across centered on `center`, turned `heading`
+    /// degrees clockwise (never a sensor) and filled in `color`, as the glyph and a map's track
+    /// layer draw it; with `halo`, ringed that wide in its color first, as the map's symbols are.
+    pub fn paint(
+        self,
+        painter: &Painter,
+        center: Pos2,
+        side: f32,
+        heading: Option<f32>,
+        color: Color32,
+        halo: Option<Stroke>,
+    ) {
+        let hair = 0.6 / painter.ctx().pixels_per_point();
+        for shape in self.shapes(center, side, heading, color, halo, hair) {
+            painter.add(shape);
+        }
+    }
+
+    /// The shapes [`TrackKind::paint`] paints, for a painter of one's own: `hair` is the width of
+    /// the edge that smooths a polygon's fill, 0.6 of a pixel in points.
+    pub fn shapes(
+        self,
+        center: Pos2,
+        side: f32,
+        heading: Option<f32>,
+        color: Color32,
+        halo: Option<Stroke>,
+        hair: f32,
+    ) -> Vec<Shape> {
+        let rect = Rect::from_center_size(center, vec2(side, side));
+        let mut shapes = Vec::new();
+        if let Some(halo) = halo {
+            shape_halo(&mut shapes, rect, self, heading, halo, hair);
+        }
+        shape_of(&mut shapes, rect, self, heading, color, hair);
+        shapes
+    }
+}
+
+/// The kind's shape turned as `shape_of` turns it, as points on the screen.
+fn turned_outline(rect: Rect, kind: TrackKind, heading: Option<f32>) -> Vec<Pos2> {
     let scale = rect.width() / 48.0;
     let at = |x: f32, y: f32| pos2(rect.left() + x * scale, rect.top() + y * scale);
-    if kind == TrackKind::Sensor {
-        let center = at(24.0, 24.0);
-        painter.circle_stroke(center, 14.0 * scale, Stroke::new(5.0 * scale, color));
-        painter.circle_filled(center, 4.5 * scale, color);
-        return;
-    }
     let turn = heading.filter(|h| h.is_finite()).unwrap_or(0.0).to_radians();
     let (sin, cos) = turn.sin_cos();
-    let points: Vec<Pos2> = kind
-        .outline()
+    kind.outline()
         .iter()
         .map(|&[x, y]| {
             let (dx, dy) = (x - 24.0, y - 24.0);
             // with y down, this turns clockwise on the screen, as SVG's rotate does
             at(24.0 + dx * cos - dy * sin, 24.0 + dx * sin + dy * cos)
         })
-        .collect();
-    fill_polygon(painter, &points, color);
+        .collect()
+}
+
+/// A ring `halo.width` wide round the kind's shape, in the halo's color, under its fill.
+fn shape_halo(shapes: &mut Vec<Shape>, rect: Rect, kind: TrackKind, heading: Option<f32>, halo: Stroke, hair: f32) {
+    let scale = rect.width() / 48.0;
+    if kind == TrackKind::Sensor {
+        let center = rect.center();
+        shapes.push(Shape::circle_stroke(
+            center,
+            14.0 * scale,
+            Stroke::new(5.0 * scale + 2.0 * halo.width, halo.color),
+        ));
+        shapes.push(Shape::circle_filled(center, 4.5 * scale + halo.width, halo.color));
+        return;
+    }
+    let points = turned_outline(rect, kind, heading);
+    fill_polygon(shapes, &points, halo.color, hair);
+    shapes.push(Shape::closed_line(points, Stroke::new(2.0 * halo.width, halo.color)));
+}
+
+/// The kind's shape in `rect`, its 48 square scaled to fit, turned `heading` degrees clockwise
+/// about its center (never a sensor), filled in `color`.
+fn shape_of(shapes: &mut Vec<Shape>, rect: Rect, kind: TrackKind, heading: Option<f32>, color: Color32, hair: f32) {
+    let scale = rect.width() / 48.0;
+    if kind == TrackKind::Sensor {
+        let center = rect.center();
+        shapes.push(Shape::circle_stroke(
+            center,
+            14.0 * scale,
+            Stroke::new(5.0 * scale, color),
+        ));
+        shapes.push(Shape::circle_filled(center, 4.5 * scale, color));
+        return;
+    }
+    let points = turned_outline(rect, kind, heading);
+    fill_polygon(shapes, &points, color, hair);
 }
 
 /// Fill a simple polygon, convex or not: its triangles by ear clipping, its edge a hairline in the
 /// same color so egui's feathering smooths it as it does a convex shape's.
-fn fill_polygon(painter: &Painter, points: &[Pos2], color: Color32) {
+fn fill_polygon(shapes: &mut Vec<Shape>, points: &[Pos2], color: Color32, hair: f32) {
     let mut mesh = Mesh::default();
     for p in points {
         mesh.colored_vertex(*p, color);
@@ -325,9 +391,8 @@ fn fill_polygon(painter: &Painter, points: &[Pos2], color: Color32) {
     for [a, b, c] in triangulate(points) {
         mesh.add_triangle(a, b, c);
     }
-    painter.add(Shape::mesh(mesh));
-    let hair = 0.6 / painter.ctx().pixels_per_point();
-    painter.add(Shape::closed_line(points.to_vec(), Stroke::new(hair, color)));
+    shapes.push(Shape::mesh(mesh));
+    shapes.push(Shape::closed_line(points.to_vec(), Stroke::new(hair, color)));
 }
 
 /// A simple polygon's triangles by ear clipping, as indices into `points`.

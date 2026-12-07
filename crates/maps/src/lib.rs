@@ -18,6 +18,8 @@ mod link;
 mod popup;
 mod scale;
 mod tone;
+mod track;
+mod zone;
 pub use camera::MapCorner;
 pub use coverage::{CoverageLayer, CoverageSweep, RangeRings, SensorCone};
 pub use follow::{MapFollow, MapFollowWords};
@@ -28,6 +30,8 @@ pub use link::{ARC_HEIGHT, LinkLayer, LinkPath, LinkWords, MapLink, SayMeasured}
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
 pub use scale::{ClassWords, ScaleFormat, SequentialScale};
 pub use tone::{MapTone, ToneColors};
+pub use track::{Track, TrackCluster, TrackEffects, TrackLayer, TrackMotion, track_scale};
+pub use zone::{Zone, ZoneEdge, ZoneFill, ZoneLayer};
 
 use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Position, Projector, Style, StyleLayer, TileId, Tiles, lat_lon,
@@ -825,6 +829,10 @@ impl MapView {
         }
         self.points = points.into_iter().map(|(id, at, _)| (id, at)).collect();
         self.points.extend(anchors);
+        // where each layer drew what it can be chosen by, so a popup finds it
+        for layer in layers.iter() {
+            self.points.extend(layer.places());
+        }
         self.room = rect;
         self.layer = response.layer_id;
         self.dark_ground = dark_ground;
@@ -870,6 +878,19 @@ impl MapView {
     /// The map's room on the last frame.
     pub fn room(&self) -> Rect {
         self.room
+    }
+
+    /// Look at `bounds` (`[west, south, east, north]`) the next time the map is drawn, without
+    /// changing what Fit goes back to.
+    pub fn zoom_to(&mut self, bounds: [f64; 4]) {
+        self.pending = Some(Some(bounds));
+    }
+
+    /// The tokens the map answering `map` wore, which its legend draws in: the dark scheme over a
+    /// dark basemap.
+    pub fn worn(ctx: &egui::Context, map: &Response) -> std::sync::Arc<Tokens> {
+        ctx.data(|d| d.get_temp::<std::sync::Arc<Tokens>>(worn_id(map.id)))
+            .unwrap_or_else(|| tokens(ctx))
     }
 
     /// The control stack in the top right corner: zoom in, zoom out and fit as one group, then
@@ -1694,20 +1715,33 @@ fn no_data_hatch(t: &Tokens) -> Color32 {
 /// Lines up to the right `every` apart across, `width` wide, inside a simple polygon of screen
 /// points: each line cut where it crosses the polygon's edges, its pieces inside kept.
 fn hatch(painter: &egui::Painter, points: &[Pos2], color: Color32, every: f32, width: f32) {
-    if points.len() < 3 {
-        return;
+    let stroke = Stroke::new(width, color);
+    for line in hatch_lines(std::slice::from_ref(&points.to_vec()), every) {
+        painter.line_segment(line, stroke);
+    }
+}
+
+/// The pieces of the lines up to the right, `every` apart across, that lie inside `rings` of
+/// screen points, even-odd, so a ring inside another is a hole.
+pub(crate) fn hatch_lines(rings: &[Vec<Pos2>], every: f32) -> Vec<[Pos2; 2]> {
+    let edges: Vec<(Pos2, Pos2)> = rings
+        .iter()
+        .filter(|ring| ring.len() >= 3)
+        .flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
+        .collect();
+    if edges.is_empty() {
+        return Vec::new();
     }
     // the lines x + y = c, from the least c to the greatest the polygon reaches
     let reach = |p: &Pos2| p.x + p.y;
-    let low = points.iter().map(reach).fold(f32::INFINITY, f32::min);
-    let high = points.iter().map(reach).fold(f32::NEG_INFINITY, f32::max);
+    let low = edges.iter().map(|(a, _)| reach(a)).fold(f32::INFINITY, f32::min);
+    let high = edges.iter().map(|(a, _)| reach(a)).fold(f32::NEG_INFINITY, f32::max);
     let mut c = (low / every).ceil() * every;
-    let stroke = Stroke::new(width, color);
+    let mut lines = Vec::new();
     while c <= high {
         let mut crossings: Vec<f32> = Vec::new();
-        for i in 0..points.len() {
-            let (a, b) = (points[i], points[(i + 1) % points.len()]);
-            let (fa, fb) = (reach(&a) - c, reach(&b) - c);
+        for (a, b) in &edges {
+            let (fa, fb) = (reach(a) - c, reach(b) - c);
             if (fa < 0.0) != (fb < 0.0) {
                 let share = fa / (fa - fb);
                 crossings.push(a.x + (b.x - a.x) * share);
@@ -1715,10 +1749,11 @@ fn hatch(painter: &egui::Painter, points: &[Pos2], color: Color32, every: f32, w
         }
         crossings.sort_by(f32::total_cmp);
         for [from, to] in crossings.as_chunks::<2>().0 {
-            painter.line_segment([pos2(*from, c - from), pos2(*to, c - to)], stroke);
+            lines.push([pos2(*from, c - from), pos2(*to, c - to)]);
         }
         c += every;
     }
+    lines
 }
 
 /// A simple polygon cut into triangles by clipping its ears, on its Mercator outline, so the cut

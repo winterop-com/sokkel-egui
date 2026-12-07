@@ -70,6 +70,12 @@ pub trait MapLayer {
     fn holds(&self, _id: &str) -> bool {
         false
     }
+
+    /// Where the layer drew what can be chosen on the last frame, by id, so a popup finds it as it
+    /// finds a marker.
+    fn places(&self) -> Vec<(String, Pos2)> {
+        Vec::new()
+    }
 }
 
 /// Where in a turn something keyed by `id` starts, from 0 to 1, the same every time: FNV-1a over

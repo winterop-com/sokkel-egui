@@ -367,3 +367,35 @@ fn the_coverage_and_link_layers_in_dark_held_still() {
         results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
     }
 }
+
+/// The track and zone layers in tidevann dark too, with motion off: the selected track's halo at
+/// its smallest, no pulse.
+#[test]
+fn the_track_and_zone_layers_in_dark_held_still() {
+    let mut results = SnapshotResults::new();
+    for path in [
+        "Maps/Tracks/Tracks",
+        "Maps/Tracks/Trails",
+        "Maps/Tracks/Selected",
+        "Maps/Tracks/Dense",
+        "Maps/Tracks/Zones",
+        "Maps/Effects/Glowing zones",
+    ] {
+        if !chosen(path) {
+            continue;
+        }
+        let appearance = Appearance {
+            theme: "tidevann".into(),
+            scheme: Scheme::Dark,
+            motion: sokkel_egui::Motion::Off,
+            ..Default::default()
+        };
+        let mut book = Storybook::with(appearance);
+        assert!(book.select(path), "no story {path}");
+        let mut harness = Harness::builder()
+            .with_size([1040.0, 900.0])
+            .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+}

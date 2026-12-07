@@ -33,6 +33,7 @@ pub mod settings;
 mod spec;
 mod table;
 mod themes;
+mod tracks;
 mod video;
 mod wall;
 mod watching;
@@ -858,6 +859,31 @@ pub const STORIES: &[Story] = &[
         show: maps::map,
     },
     Story {
+        path: "Maps/Tracks/Tracks",
+        doc: "Tidevann's harbor watch: each track a symbol for its kind turned to its heading, in its affiliation's color over a soft glow, its label beside it where it is clear; the hostile contact pulses.",
+        show: tracks::tracks,
+    },
+    Story {
+        path: "Maps/Tracks/Trails",
+        doc: "Each track's trail behind it, fading from nothing at its oldest end to its color, and the line on to where the track is drawn.",
+        show: tracks::trails,
+    },
+    Story {
+        path: "Maps/Tracks/Selected",
+        doc: "One contact picked: ringed and filled in the selection color inside a halo that breathes, its label marked, its card beside it. Press another track to pick it.",
+        show: tracks::selected,
+    },
+    Story {
+        path: "Maps/Tracks/Dense",
+        doc: "240 tracks on a busy day gathered into counted clusters, ringed in the hostile color where one holds a hostile track; press a cluster to zoom to where it falls apart.",
+        show: tracks::dense,
+    },
+    Story {
+        path: "Maps/Tracks/Zones",
+        doc: "The areas the watch keeps, each in its tone: a wash, diagonal lines or nothing inside a solid or dashed edge, its label at its middle; the closed area picked, under the tracks.",
+        show: tracks::zoned,
+    },
+    Story {
         path: "Maps/Tracks/Coverage",
         doc: "What sensors cover, under the tracks: each radar's cone a wedge from where it stands, turned to its bearing and opened to its width, fading out with distance to its range inside a faint edge. It answers no pointer.",
         show: maps::coverage,
@@ -871,6 +897,11 @@ pub const STORIES: &[Story] = &[
         path: "Maps/Tracks/Links",
         doc: "Lines between two positions in their tones over a casing: the radars along the great circle, each track to its objective straight and dashed, every one with its distance and bearing midway. The link under the pointer thickens; a press selects one, drawn in the selection color.",
         show: maps::links,
+    },
+    Story {
+        path: "Maps/Effects/Glowing zones",
+        doc: "Watched areas on a coast, each with a soft glow in its tone just outside its edge.",
+        show: tracks::glowing_zones,
     },
     Story {
         path: "Maps/Effects/Radar sweep",
