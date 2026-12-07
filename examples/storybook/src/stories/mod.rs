@@ -18,6 +18,7 @@ mod frame;
 mod icon_list;
 mod inputs;
 mod listening;
+mod map_tools;
 mod maps;
 mod media;
 mod menus;
@@ -130,6 +131,8 @@ pub struct State {
     /// The reactions the bar's story has given, and what it gave last.
     pub reactions_given: Vec<String>,
     pub reaction_said: String,
+    /// The map tools' stories' maps and rulers.
+    pub tool_maps: map_tools::Maps,
 }
 
 impl Default for State {
@@ -214,6 +217,7 @@ impl Default for State {
             emoji_picked: None,
             reactions_given: vec!["\u{2764}\u{FE0F}".into(), "\u{1F389}".into()],
             reaction_said: "Nothing given yet".into(),
+            tool_maps: map_tools::Maps::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -927,6 +931,16 @@ pub const STORIES: &[Story] = &[
         path: "Maps/Tracks/Go to",
         doc: "A field over the map that flies to a position written as latitude, longitude on Enter: empty, holding what is no position (marked and said under it), and in the bottom left holding a position.",
         show: maps::go_to,
+    },
+    Story {
+        path: "Maps/Tracks/Ruler",
+        doc: "From harbor to a contact: the ruler on, measuring between the two along the great circle, its chip over the line's middle saying the distance and the bearing from harbor. A press sets a new first point, the line follows the pointer to the next press, and Escape clears it. The pointer's position and a scale bar in the bottom left.",
+        show: map_tools::ruler,
+    },
+    Story {
+        path: "Maps/Tracks/Tools",
+        doc: "The map's tools together: the ruler's button and the compass under the map's own buttons (the map draws north up, so the needle stays up), and the pointer's position in degrees, minutes and seconds with a scale bar in nautical miles.",
+        show: map_tools::tools,
     },
     Story {
         path: "Media/Track list",

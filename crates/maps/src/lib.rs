@@ -9,6 +9,7 @@
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText, pos2, vec2};
 use sokkel_egui::{Icon, TextRole, Tokens, icons, tokens};
 mod camera;
+mod coordinates;
 mod coverage;
 mod follow;
 pub mod geodesy;
@@ -18,9 +19,11 @@ mod link;
 mod popup;
 mod scale;
 mod tone;
+mod tools;
 mod track;
 mod zone;
 pub use camera::MapCorner;
+pub use coordinates::{CoordinateFormat, Hemispheres, format_coordinates, round_scale, scale_bar};
 pub use coverage::{CoverageLayer, CoverageSweep, RangeRings, SensorCone};
 pub use follow::{MapFollow, MapFollowWords};
 pub use geodesy::DistanceUnit;
@@ -30,6 +33,10 @@ pub use link::{ARC_HEIGHT, LinkLayer, LinkPath, LinkWords, MapLink, SayMeasured}
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
 pub use scale::{ClassWords, ScaleFormat, SequentialScale};
 pub use tone::{MapTone, ToneColors};
+pub use tools::{
+    MapCompass, MapCompassWords, MapCoordinates, MapCoordinatesWords, MapRuler, MapRulerResponse, MapRulerWords,
+    Measurement,
+};
 pub use track::{Track, TrackCluster, TrackEffects, TrackLayer, TrackMotion, track_scale};
 pub use zone::{Zone, ZoneEdge, ZoneFill, ZoneLayer};
 
@@ -453,6 +460,13 @@ pub struct MapView {
     pub bare: bool,
     /// The camera's moves and the corners' overlays.
     camera: camera::Camera,
+    /// Where the pointer is over the map on this frame, and where a press on it landed.
+    pointer: Option<Pos2>,
+    press: Option<Pos2>,
+    /// A tool (the ruler) takes the map's presses: they measure rather than choose, and Escape is
+    /// the tool's. `taking` is set by the tool as it draws, `taken` read from the frame before.
+    taking: bool,
+    taken: bool,
 }
 
 impl MapView {
@@ -484,6 +498,10 @@ impl MapView {
             areas: Vec::new(),
             bare: false,
             camera: camera::Camera::default(),
+            pointer: None,
+            press: None,
+            taking: false,
+            taken: false,
         }
     }
 
@@ -612,6 +630,7 @@ impl MapView {
         routes: &[Route],
         layers: &mut [&mut dyn MapLayer],
     ) -> Response {
+        self.taken = std::mem::take(&mut self.taking);
         if !self.full {
             return self.draw(ui, size, markers, routes, layers);
         }
@@ -619,7 +638,7 @@ impl MapView {
         let (place, _) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().rect_filled(place, CornerRadius::ZERO, t.color("card"));
         // Escape leaves full screen, unless a card is open to close first
-        if self.selected.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if self.selected.is_none() && !self.taken && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.full = false;
             ui.ctx().request_repaint();
         }
@@ -810,10 +829,16 @@ impl MapView {
                 .min_by(|a, b| a.1.distance(pos).total_cmp(&b.1.distance(pos)))
                 .map(|(id, _, _)| id.clone())
         };
-        if response.hover_pos().and_then(near).is_some() || layer_hit.is_some() {
+        if !self.taken && (response.hover_pos().and_then(near).is_some() || layer_hit.is_some()) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if response.clicked() {
+        self.pointer = response
+            .contains_pointer()
+            .then(|| ui.input(|i| i.pointer.hover_pos()))
+            .flatten()
+            .filter(|at| rect.contains(*at));
+        self.press = response.clicked().then(|| response.interact_pointer_pos()).flatten();
+        if response.clicked() && !self.taken {
             self.selected = response
                 .interact_pointer_pos()
                 .and_then(near)

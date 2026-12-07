@@ -267,7 +267,7 @@ pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbo
 pub use number_field::{NumberField, NumberFieldWords, read_number, write_number};
 pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, UnsavedChangesWords, tooltip,
-    tooltip_shown, unsaved_changes,
+    tooltip_aside, tooltip_shown, unsaved_changes,
 };
 pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateTone, PageStateWords};
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};

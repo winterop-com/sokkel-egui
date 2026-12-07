@@ -433,7 +433,14 @@ pub struct IconButton {
     on_picture: bool,
     pressed: Option<bool>,
     enabled: bool,
+    on_card: bool,
+    tip: Option<egui::RectAlign>,
+    /// Draws the glyph in place of the icon: at its center and size, in its ink.
+    painted: Option<GlyphPainter>,
 }
+
+/// What draws a button's glyph in place of its icon: the painter, its center, its size and its ink.
+type GlyphPainter = Box<dyn FnOnce(&egui::Painter, egui::Pos2, f32, Color32)>;
 
 impl IconButton {
     pub fn new(icon: crate::Icon, label: impl Into<String>) -> Self {
@@ -449,7 +456,33 @@ impl IconButton {
             on_picture: false,
             pressed: None,
             enabled: true,
+            on_card: false,
+            tip: None,
+            painted: None,
         }
+    }
+
+    /// Outlined over a map or a picture, as a map's own buttons: the `card` ground in either
+    /// scheme with the surface's elevation under it, the `hover` ground under the pointer, and
+    /// when pressed the `accent` ground and ink in a `primary` edge.
+    pub fn on_card(mut self) -> Self {
+        self.outline = true;
+        self.on_card = true;
+        self
+    }
+
+    /// Its name in the library's tooltip, opening to this side of it (away from the corner it
+    /// stands in), rather than at the pointer.
+    pub fn tip(mut self, align: egui::RectAlign) -> Self {
+        self.tip = Some(align);
+        self
+    }
+
+    /// The glyph drawn by the part in place of the icon, at the icon's center and size in its
+    /// ink, as a compass's needle turned to the map's bearing.
+    pub fn paint_glyph(mut self, paint: impl FnOnce(&egui::Painter, egui::Pos2, f32, Color32) + 'static) -> Self {
+        self.painted = Some(Box::new(paint));
+        self
     }
 
     /// On or off, for a button that toggles: on, the `muted` ground and the foreground ink, as the
@@ -551,10 +584,26 @@ impl egui::Widget for IconButton {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, &self.label));
         let hot = response.hovered() && self.enabled;
         let on = self.pressed == Some(true);
-        if on {
+        if self.on_card {
+            ui.painter().add(t.shadow("elevation-surface").as_shape(rect, radius));
+            let (ground, edge) = if on {
+                (t.color("accent"), t.color("primary"))
+            } else if hot {
+                (t.color("hover"), t.color(if t.dark { "input" } else { "border" }))
+            } else {
+                (t.color("card"), t.color(if t.dark { "input" } else { "border" }))
+            };
+            ui.painter().rect(
+                rect,
+                radius,
+                ground,
+                egui::Stroke::new(1.0, edge),
+                egui::StrokeKind::Inside,
+            );
+        } else if on {
             ui.painter().rect_filled(rect, radius, t.color("muted"));
         }
-        if self.outline {
+        if self.outline && !self.on_card {
             let (fill, border) = if t.dark {
                 (t.color_at("input", 0.3), t.color("input"))
             } else {
@@ -590,11 +639,12 @@ impl egui::Widget for IconButton {
                 .rect_filled(rect, radius, t.color_at("terminal-foreground", 0.15));
         } else if hot && self.destructive {
             ui.painter().rect_filled(rect, radius, t.color_at("critical", 0.10));
-        } else if hot {
+        } else if hot && !self.on_card {
             ui.painter().rect_filled(rect, radius, t.color("hover"));
         }
         let ink = match (hot, self.destructive) {
             _ if secondary.is_some() => secondary.map_or(Color32::TRANSPARENT, |(_, ink)| ink),
+            _ if self.on_card && on => t.color("accent-foreground"),
             (true, _) if self.on_picture => t.color("terminal-foreground"),
             _ if self.on_picture => t.color("terminal-muted"),
             (true, true) => t.color("critical-ink"),
@@ -604,9 +654,15 @@ impl egui::Widget for IconButton {
         };
         let ink = super::dim(ink, self.enabled);
         let glyph = self.glyph.unwrap_or(if self.xs { 12.0 } else { 16.0 });
-        crate::icons::paint(ui.painter(), rect.center(), self.icon, glyph, ink);
+        match self.painted {
+            Some(paint) => paint(ui.painter(), rect.center(), glyph, ink),
+            None => crate::icons::paint(ui.painter(), rect.center(), self.icon, glyph, ink),
+        }
         super::focus_ring(ui.painter(), &t, rect, radius, &response);
         let label = self.label;
-        response.on_hover_text(label)
+        match self.tip {
+            Some(align) => super::overlay::tooltip_aside(response, label, align),
+            None => response.on_hover_text(label),
+        }
     }
 }

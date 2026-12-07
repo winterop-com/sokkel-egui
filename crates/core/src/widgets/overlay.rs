@@ -23,6 +23,18 @@ pub fn tooltip_shown(response: Response, text: impl Into<String>) -> Response {
     show_tooltip(response, text.into(), true)
 }
 
+/// Say `text` in a tooltip as [`tooltip`] does, opening to the `align` side of the part, as a
+/// map's button in a corner opens it away from the corner.
+pub fn tooltip_aside(response: Response, text: impl Into<String>, align: RectAlign) -> Response {
+    let t = tokens(&response.ctx);
+    let text = text.into();
+    tooltip_with(&response, false, align, |ui| {
+        ui.set_max_width(320.0);
+        ui.label(TextRole::Help.rich(&t, &text).color(t.color("background")));
+    });
+    response
+}
+
 fn show_tooltip(response: Response, text: String, always: bool) -> Response {
     let t = tokens(&response.ctx);
     tooltip_with(&response, always, RectAlign::BOTTOM, |ui| {
@@ -75,22 +87,35 @@ pub(crate) fn tooltip_with(
     // the arrow, 10 wide, from the tooltip's side that faces the trigger toward it
     if let Some(shown) = shown {
         let tip = shown.response.rect;
-        let x = response.rect.center().x.clamp(tip.left() + 10.0, tip.right() - 10.0);
-        let (edge, toward) = if tip.center().y > response.rect.center().y {
-            (tip.top(), -1.0)
-        } else {
-            (tip.bottom(), 1.0)
-        };
         let painter = ctx.layer_painter(shown.response.layer_id);
-        painter.add(egui::Shape::convex_polygon(
+        // beside the trigger, the arrow from the side that faces it
+        let beside = tip.right() <= response.rect.left() || tip.left() >= response.rect.right();
+        let arrow = if beside {
+            let y = response.rect.center().y.clamp(tip.top() + 10.0, tip.bottom() - 10.0);
+            let (edge, toward) = if tip.center().x > response.rect.center().x {
+                (tip.left(), -1.0)
+            } else {
+                (tip.right(), 1.0)
+            };
+            vec![
+                pos2(edge - toward, y - 5.0),
+                pos2(edge - toward, y + 5.0),
+                pos2(edge + toward * 5.0, y),
+            ]
+        } else {
+            let x = response.rect.center().x.clamp(tip.left() + 10.0, tip.right() - 10.0);
+            let (edge, toward) = if tip.center().y > response.rect.center().y {
+                (tip.top(), -1.0)
+            } else {
+                (tip.bottom(), 1.0)
+            };
             vec![
                 pos2(x - 5.0, edge - toward),
                 pos2(x + 5.0, edge - toward),
                 pos2(x, edge + toward * 5.0),
-            ],
-            t.color("foreground"),
-            Stroke::NONE,
-        ));
+            ]
+        };
+        painter.add(egui::Shape::convex_polygon(arrow, t.color("foreground"), Stroke::NONE));
     }
     showing
 }
