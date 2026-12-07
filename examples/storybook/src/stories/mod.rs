@@ -7,6 +7,7 @@ use eframe::egui::{Stroke, Ui};
 pub(crate) const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 use sokkel_egui::{TextRole, tokens};
 
+mod call;
 mod chart_kinds;
 mod charts;
 mod chat;
@@ -133,6 +134,8 @@ pub struct State {
     pub reaction_said: String,
     /// The map tools' stories' maps and rulers.
     pub tool_maps: map_tools::Maps,
+    /// Each call bar story's call, as its bar has left it.
+    pub calls: std::collections::HashMap<&'static str, call::CallState>,
 }
 
 impl Default for State {
@@ -218,6 +221,7 @@ impl Default for State {
             reactions_given: vec!["\u{2764}\u{FE0F}".into(), "\u{1F389}".into()],
             reaction_said: "Nothing given yet".into(),
             tool_maps: map_tools::Maps::default(),
+            calls: std::collections::HashMap::new(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -1191,6 +1195,91 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Reaction bar",
         doc: "The short list of reactions, after sokkel-ui's ReactionBar: round buttons with the emoji large, those given drawn pressed, and a more button at the end that opens the full emoji picker, its choice going the same way; small and unframed in a toolbar.",
         show: reactions::reaction_bar,
+    },
+    Story {
+        path: "Patterns/Call bar",
+        doc: "The controls of a call, after sokkel-ui's CallBar: every control at rest, a press on any of them changing the call said under the bar.",
+        show: call::bar_plain,
+    },
+    Story {
+        path: "Patterns/Call bar/Muted and off",
+        doc: "The microphone muted and the camera turned off, drawn in the critical tone; the screen shared and a hand raised, drawn pressed.",
+        show: call::bar_off,
+    },
+    Story {
+        path: "Patterns/Call bar/Device menu",
+        doc: "The microphone's chevron pressed: its microphones and speakers, the ones in use checked.",
+        show: call::bar_devices,
+    },
+    Story {
+        path: "Patterns/Call bar/Reactions",
+        doc: "The reactions toggle pressed: the reaction bar opens in the bar's own surface, above its controls, and a reaction given is said under it.",
+        show: call::bar_reactions,
+    },
+    Story {
+        path: "Patterns/Call bar/More menu",
+        doc: "More pressed: the app's own rows, captions and the grid, each checked while on.",
+        show: call::bar_more,
+    },
+    Story {
+        path: "Patterns/Call bar/Narrow",
+        doc: "The bar in rooms under 576 and under 416: share and raise hand move into more, then the device lists follow as submenus and Leave keeps its icon alone.",
+        show: call::bar_narrow,
+    },
+    Story {
+        path: "Patterns/Call bar/Docked",
+        doc: "Docked across the foot of the call's picture rather than floating over it.",
+        show: call::bar_docked,
+    },
+    Story {
+        path: "Patterns/Call bar/Over a call",
+        doc: "The bar over a call's picture: the tiles follow the microphone, the camera, a raised hand, captions and the reactions given; Mod+D and Mod+E mute and turn the camera off.",
+        show: call::bar_over_a_call,
+    },
+    Story {
+        path: "Patterns/Call stage",
+        doc: "A call's picture, after sokkel-ui's CallStage: two on a call, their tiles on the call's dark ground in either scheme.",
+        show: call::stage_two,
+    },
+    Story {
+        path: "Patterns/Call stage/With bar",
+        doc: "Four on a call with the call bar floating over the stage's foot, room kept under the last row so the bar covers no name.",
+        show: call::stage_with_bar,
+    },
+    Story {
+        path: "Patterns/Call stage/Filled",
+        doc: "A stage filling its room, square, ten people in four columns scrolling under the bar, captions drawn over the tiles; Tab reaches the stage and the keys scroll it.",
+        show: call::stage_filled,
+    },
+    Story {
+        path: "Patterns/Call tile",
+        doc: "One person on a call, after sokkel-ui's CallTile: their picture centered and sized to the tile, their name at its foot on a dark chip.",
+        show: call::picture,
+    },
+    Story {
+        path: "Patterns/Call tile/Muted and hand raised",
+        doc: "A muted microphone and a raised hand, marked before the name; a person with no picture wears their initials.",
+        show: call::marks,
+    },
+    Story {
+        path: "Patterns/Call tile/Colors",
+        doc: "Each person's tile on a ground of their own color, the one their initials wear, so a tile reads as theirs at a glance.",
+        show: call::colors,
+    },
+    Story {
+        path: "Patterns/Call tile/Speaking",
+        doc: "A ring inside the edge of the tile of the person speaking, over their video too.",
+        show: call::speaking,
+    },
+    Story {
+        path: "Patterns/Call tile/Sizes",
+        doc: "The picture follows the tile: small tiles keep it at 64, a large one grows it toward 160.",
+        show: call::sizes,
+    },
+    Story {
+        path: "Patterns/Call tile/Video",
+        doc: "Video fills the tile in place of the picture, the name still at its foot.",
+        show: call::video,
     },
     Story {
         path: "Patterns/Detection overlay",

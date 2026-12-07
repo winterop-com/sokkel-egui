@@ -65,6 +65,7 @@ pub struct PersonAvatar {
     primary: bool,
     color: Option<String>,
     image: Option<egui::ImageSource<'static>>,
+    fit: Option<(f32, f32)>,
 }
 
 impl PersonAvatar {
@@ -75,7 +76,15 @@ impl PersonAvatar {
             primary: false,
             color: None,
             image: None,
+            fit: None,
         }
+    }
+
+    /// A size of its own in place of `size`'s: `side` across, its two letters at `letters`, as the
+    /// web sizes an avatar to its container by a class (a call tile's picture follows the tile).
+    pub fn fit(mut self, side: f32, letters: f32) -> Self {
+        self.fit = Some((side, letters));
+        self
     }
 
     /// The person's picture, drawn over the initials once it has loaded, as the web's `image`.
@@ -103,11 +112,20 @@ impl PersonAvatar {
 }
 
 pub(crate) fn paint_avatar(ui: &Ui, t: &Tokens, rect: Rect, name: &str, size: AvatarSize, primary: bool) {
-    paint_avatar_in(ui, t, rect, name, size, primary, kind_of(name));
+    let (_, letters, text) = size.box_and_letters();
+    paint_avatar_in(ui, t, rect, name, (letters, text), primary, kind_of(name));
 }
 
-fn paint_avatar_in(ui: &Ui, t: &Tokens, rect: Rect, name: &str, size: AvatarSize, primary: bool, kind: &str) {
-    let (_, letters, text) = size.box_and_letters();
+/// The initials, `letters` of them at the size `text`, on the kind's wash (or the primary) in `rect`.
+fn paint_avatar_in(
+    ui: &Ui,
+    t: &Tokens,
+    rect: Rect,
+    name: &str,
+    (letters, text): (usize, f32),
+    primary: bool,
+    kind: &str,
+) {
     let (ground, ink) = if primary {
         (t.color("primary"), t.color("primary-foreground"))
     } else {
@@ -144,12 +162,16 @@ pub(crate) fn paint_picture(ui: &Ui, rect: Rect, image: &egui::ImageSource<'stat
 impl Widget for PersonAvatar {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let (side, _, _) = self.size.box_and_letters();
+        let (side, letters, text) = self.size.box_and_letters();
+        let (side, letters, text) = match self.fit {
+            Some((side, text)) => (side, 2, text),
+            None => (side, letters, text),
+        };
         let (rect, response) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &self.name));
         if ui.is_rect_visible(rect) {
             let kind = self.color.as_deref().unwrap_or_else(|| kind_of(&self.name));
-            paint_avatar_in(ui, &t, rect, &self.name, self.size, self.primary, kind);
+            paint_avatar_in(ui, &t, rect, &self.name, (letters, text), self.primary, kind);
             if let Some(image) = &self.image {
                 paint_picture(ui, rect, image);
             }

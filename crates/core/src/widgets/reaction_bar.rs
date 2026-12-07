@@ -48,6 +48,8 @@ pub struct ReactionBar<'a> {
     recent: &'a [String],
     size: ReactionBarSize,
     framed: bool,
+    picker_offset: f32,
+    focus_first: bool,
     words: ReactionBarWords,
 }
 
@@ -64,6 +66,8 @@ impl<'a> ReactionBar<'a> {
             recent: &[],
             size: ReactionBarSize::Md,
             framed: true,
+            picker_offset: 8.0,
+            focus_first: false,
             words: ReactionBarWords::default(),
         }
     }
@@ -106,6 +110,19 @@ impl<'a> ReactionBar<'a> {
         self
     }
 
+    /// How far the full list stands above the more button (8 by default), as the web's
+    /// `pickerPopup.sideOffset`.
+    pub fn picker_offset(mut self, offset: f32) -> Self {
+        self.picker_offset = offset;
+        self
+    }
+
+    /// Give the first reaction the focus this frame, as a bar opened from the keyboard does.
+    pub fn focus_first(mut self, focus: bool) -> Self {
+        self.focus_first = focus;
+        self
+    }
+
     pub fn words(mut self, words: ReactionBarWords) -> Self {
         self.words = words;
         self
@@ -129,7 +146,7 @@ impl<'a> ReactionBar<'a> {
             .recent(self.recent)
             .side(PopoverSide::Top)
             .align(PopoverAlign::End)
-            .side_offset(8.0)
+            .side_offset(self.picker_offset)
             .words(self.words.picker.clone());
         let open = popover.is_open(ui.ctx());
         let (side, text) = match self.size {
@@ -204,6 +221,11 @@ impl<'a> ReactionBar<'a> {
             }
         });
 
+        if self.focus_first
+            && let Some(first) = buttons.first()
+        {
+            first.request_focus();
+        }
         // Left and Right between the buttons, stopping at the first and the last
         if let Some(at) = buttons.iter().position(egui::Response::has_focus) {
             ui.memory_mut(|m| {

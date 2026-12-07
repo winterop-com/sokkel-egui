@@ -1076,7 +1076,7 @@ fn lighthouse(painter: &Painter, rect: Rect) {
 
 /// A harbor at dusk: a low sun, a breakwater and two boats on the water, as sokkel-ui's
 /// `HARBOR_DUSK`.
-fn harbor_dusk(painter: &Painter, rect: Rect) {
+pub(super) fn harbor_dusk(painter: &Painter, rect: Rect) {
     let s = Scene::cover(rect);
     let hex = |h: &str| Color32::from_hex(h).unwrap_or_default();
     s.sky(painter, hex("#f7b267"), hex("#f4845f"));

@@ -9,6 +9,9 @@ mod board;
 mod board_item_panel;
 mod button;
 mod calendar;
+mod call_bar;
+mod call_stage;
+mod call_tile;
 mod camera_control;
 mod camera_wall;
 mod chat;
@@ -146,6 +149,12 @@ pub use board_item_panel::{
 };
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
 pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
+pub use call_bar::{
+    CALL_BAR_MID_ROOM, CALL_BAR_NARROW_ROOM, CALL_BAR_SHORTCUTS, CallBar, CallBarItem, CallBarMenu, CallBarPlacement,
+    CallBarResponse, CallBarShortcuts, CallBarWords, CallDevice, CallDeviceList, call_bar_keys,
+};
+pub use call_stage::{CALL_STAGE_COLUMN, CallStage, CallStageWords, call_stage_columns};
+pub use call_tile::{CallTile, CallTileWords, call_tile_height, call_tile_picture};
 pub use camera_control::{CameraControl, CameraControlResponse, CameraControlWords, CameraMove, CameraPreset};
 pub use camera_wall::{
     Camera, CameraFact, CameraState, CameraWall, CameraWallMin, CameraWallResponse, CameraWallWords,
@@ -440,6 +449,23 @@ pub(crate) fn ink(tokens: &Tokens, key: &str, or: &str) -> Color32 {
 
 /// The paint keys egui's parts read, for the paint check.
 pub const PAINTS_READ: &[&str] = &[
+    "call-stage.base.rest.container",
+    "call-stage.base.focus.container",
+    "call-bar.base.rest.frame",
+    "call-bar.base.rest.bar",
+    "call-bar.base.rest.control",
+    "call-bar.base.hover.control",
+    "call-bar.base.pressed.control",
+    "call-bar.base.open.control",
+    "call-bar.base.off.control",
+    "call-bar.base.off+hover.control",
+    "call-bar.base.rest.devices",
+    "call-bar.base.hover.devices",
+    "call-bar.base.open.devices",
+    "call-bar.base.off.devices",
+    "call-bar.base.off+hover.devices",
+    "call-bar.base.rest.leave",
+    "call-bar.base.hover.leave",
     "repeat-field.base.rest.weekdays",
     "repeat-field.base.pressed.weekdays",
     "repeat-field.base.rest.summary",
