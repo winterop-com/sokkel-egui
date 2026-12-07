@@ -567,6 +567,21 @@ pub const STORIES: &[Story] = &[
         show: wall::status_wall,
     },
     Story {
+        path: "Patterns/Kiosk",
+        doc: "The frame of a wall for a screen across a room, with nobody at a keyboard: no rail and no top bar, only a head with the mark, the title and a large clock over a stage that takes all the room left.",
+        show: wall::kiosk_frame,
+    },
+    Story {
+        path: "Patterns/Kiosk/Wall",
+        doc: "A whole wall: quiet actions before the clock, counters under the head as many to a row as fit, the stage with the sources' status wall beside it scrolling by itself, and the alert ticker along the bottom.",
+        show: wall::kiosk_whole,
+    },
+    Story {
+        path: "Patterns/Kiosk/Narrow",
+        doc: "The same wall in a phone's room: padding and gaps of 12, the clock smaller, the counters two to a row, the sources under the stage, and the frame scrolling down, never sideways.",
+        show: wall::kiosk_narrow,
+    },
+    Story {
         path: "Patterns/Service notice",
         doc: "A notice of trouble on a line, as a traffic page lists them: folded, its kind's mark, the stretch and its times; unfolded, what happens, the lines and the stations it may touch and the links out, each saying it opens another site. Then one of each kind: an incident with no end yet, work under way and planned work.",
         show: wall::service_notice,

@@ -3,11 +3,12 @@
 
 use eframe::egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use sokkel_egui::{
-    AlertTicker, AlertTickerItem, AlertTone, ChipHue, ChipTone, Departure, DepartureBoard, DepartureBoardSize,
-    DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon, PlaybackTimeline,
-    ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, StatusTile, StatusWall, TaskAction,
-    TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize,
-    TrackKind, TrackRoster, TrackRosterItem, TrackRosterState, TrackState, WALL_STATUSES, WallStatus, WallTile, tokens,
+    AlertTicker, AlertTickerItem, AlertTone, AsideWidth, ChipHue, ChipTone, Departure, DepartureBoard,
+    DepartureBoardSize, DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon,
+    IconButton, Kiosk, PlaybackTimeline, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, Stat,
+    StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation,
+    TrackCard, TrackGlyph, TrackGlyphSize, TrackKind, TrackRoster, TrackRosterItem, TrackRosterState, TrackState,
+    WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -1324,4 +1325,114 @@ pub fn playback_back(_: &mut State, ui: &mut Ui) {
 
 pub fn playback_days(_: &mut State, ui: &mut Ui) {
     playback(ui, "days", Some(WALL_NOW - 30 * HOUR), false, 48);
+}
+
+/// What stands on the stage in the kiosk's stories, where an app puts its map: a well on the
+/// panel's ground that fills the stage.
+fn kiosk_stage(ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let rect = ui.max_rect();
+    let radius = t.radius("surface");
+    ui.painter().rect_filled(rect, radius, t.color("panel-ground"));
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, t.color("border")),
+        eframe::egui::StrokeKind::Inside,
+    );
+    let words = "The stage: a map fills it";
+    let galley = eframe::egui::WidgetText::from(TextRole::Body.rich(&t, words)).into_galley(
+        ui,
+        Some(eframe::egui::TextWrapMode::Truncate),
+        (rect.width() - 48.0).max(1.0),
+        TextRole::Body.font(&t),
+    );
+    let at = rect.center() - galley.size() / 2.0;
+    let said = ui.interact(
+        Rect::from_min_size(at, galley.size()),
+        ui.unique_id().with("kiosk-stage-words"),
+        eframe::egui::Sense::hover(),
+    );
+    said.widget_info(|| eframe::egui::WidgetInfo::labeled(eframe::egui::Role::Label, true, words));
+    ui.painter().galley(at, galley, t.color("muted-foreground"));
+}
+
+/// Tidevann's mark, a drop over a wave, 24 across in the foreground ink.
+fn kiosk_mark(ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let white = super::TIDEVANN_MARK.replace("currentColor", "#ffffff");
+    ui.add(
+        eframe::egui::Image::from_bytes("bytes://kiosk-mark.svg", white.into_bytes())
+            .tint(t.color("foreground"))
+            .fit_to_exact_size(vec2(24.0, 24.0)),
+    );
+}
+
+/// A kiosk as wide as the story's canvas and as tall as is left of it, at least `least`.
+fn kiosk_room(ui: &mut Ui, width: f32, least: f32) -> Rect {
+    let height = ui.available_height().max(least);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), eframe::egui::Sense::hover());
+    rect
+}
+
+/// The frame alone: a mark, a title and a clock over a stage that takes all the room left.
+pub fn kiosk_frame(_: &mut State, ui: &mut Ui) {
+    let rect = kiosk_room(ui, ui.available_width(), 480.0);
+    Kiosk::new("kiosk-frame", "Tidevann")
+        .label("Wall")
+        .mark(kiosk_mark)
+        .clock("14:30")
+        .framed(true)
+        .show(ui, rect, kiosk_stage);
+}
+
+/// A whole wall in a room `width` wide: counters under the head, the stage with a status wall
+/// beside it, and the alert ticker along the bottom.
+fn kiosk_wall(ui: &mut Ui, id: &str, width: f32) {
+    let t = tokens(ui.ctx());
+    let count = |status: WallStatus| SOURCES.iter().filter(|s| s.status == status).count();
+    let figures = vec![
+        Stat::new("Sources up", count(WallStatus::Up)).dot(t.color("good")),
+        Stat::new("Degraded", count(WallStatus::Degraded)).dot(t.color("warning")),
+        Stat::new("Down", count(WallStatus::Down))
+            .dot(t.color("critical"))
+            .emphasis(true),
+        Stat::new("Vessels", "312").note("in view"),
+        Stat::new("Flights", "1,204").note("in the air"),
+        Stat::new("Alerts", alerts().len()).note("last hour"),
+    ];
+    let tiles: Vec<StatusTile> = SOURCES.iter().map(tile).collect();
+    let alerts = alerts();
+    let rect = kiosk_room(ui, width, 640.0);
+    Kiosk::new(id, "Tidevann operations")
+        .label("Operations wall")
+        .mark(kiosk_mark)
+        .clock("14:30:00")
+        .actions(|ui| {
+            ui.add(IconButton::new(Icon::Maximize2, "Full screen"));
+            ui.add(IconButton::new(Icon::X, "Leave the wall"));
+        })
+        .figures(figures)
+        .aside(|ui| {
+            StatusWall::new((id, "sources"), "Sources", &tiles)
+                .tile(WallTile::Sm)
+                .show(ui);
+        })
+        .aside_width(AsideWidth::Lg)
+        .foot(|ui| {
+            AlertTicker::new((id, "alerts"), "Alerts", &alerts)
+                .paused(true)
+                .show(ui);
+        })
+        .framed(true)
+        .show(ui, rect, kiosk_stage);
+}
+
+pub fn kiosk_whole(_: &mut State, ui: &mut Ui) {
+    kiosk_wall(ui, "kiosk-wall", ui.available_width());
+}
+
+/// The same wall in a phone's room: everything in one column, scrolling down.
+pub fn kiosk_narrow(_: &mut State, ui: &mut Ui) {
+    kiosk_wall(ui, "kiosk-narrow", 390.0);
 }
