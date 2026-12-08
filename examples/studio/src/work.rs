@@ -588,7 +588,7 @@ impl StudioApp {
                                 })
                                 .search(true)
                                 .show(ui);
-                            edited.set(edited.get() | out.changed);
+                            edited.set(edited.get() | out.value_change);
                             run.set(run.get() | out.run);
                             save.set(save.get() | out.saved);
                         },

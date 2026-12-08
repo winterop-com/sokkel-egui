@@ -141,7 +141,7 @@ impl Widget for SpeakButton {
                 response
             };
         }
-        // as an icon button: `icon-sm`, the glyph muted until the pointer is on it
+        // as an icon button: `square-sm`, the glyph muted until the pointer is on it
         let side = super::finger_tall(ui.ctx(), &t, t.density("control-sm"));
         let radius = CornerRadius::same(t.radius("control").nw.min(12));
         let (rect, response) = ui.allocate_exact_size(vec2(side, side), Sense::click());

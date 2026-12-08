@@ -31,7 +31,7 @@ pub fn star_button(_: &mut State, ui: &mut Ui) {
     ] {
         section(ui, title);
         ui.horizontal(|ui| {
-            for (size, label) in [("xs", "icon-xs"), ("sm", "icon-sm"), ("md", "icon")] {
+            for (size, label) in [("xs", "square-xs"), ("sm", "square-sm"), ("md", "square-md")] {
                 ui.vertical(|ui| {
                     caption(ui, label);
                     ui.horizontal(|ui| {
@@ -102,11 +102,7 @@ pub fn download_button(_: &mut State, ui: &mut Ui) {
     section(ui, "Sizes");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
-        for (size, label) in [
-            (ButtonSize::Sm, "sm"),
-            (ButtonSize::Default, "default"),
-            (ButtonSize::Lg, "lg"),
-        ] {
+        for (size, label) in [(ButtonSize::Sm, "sm"), (ButtonSize::Md, "md"), (ButtonSize::Lg, "lg")] {
             ui.vertical(|ui| {
                 caption(ui, label);
                 ui.horizontal(|ui| {

@@ -253,7 +253,7 @@ impl<'a> ReactionBar<'a> {
         }
 
         if let Some(trigger) = more
-            && let Some(picked) = popover.show(ui, &trigger).picked
+            && let Some(picked) = popover.show(ui, &trigger).select
         {
             given = Some(picked);
         }

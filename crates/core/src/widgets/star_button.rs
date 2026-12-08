@@ -28,7 +28,7 @@ impl Default for StarButtonWords {
 /// A favorite toggle on the icon button: an outlined star in the quiet ink that fills in the
 /// accent (`primary-ink`) once starred, the button pressed while it is. Its tooltip and accessible
 /// name say what a press does, so they change with it. A press flips `starred` and marks the
-/// response changed. It takes the icon button's sizes (`xs`, the default `icon-sm`, `md`) and its
+/// response changed. It takes the icon button's sizes (`xs`, the default `square-sm`, `md`) and its
 /// outline; a starred ghost star shows its fill alone, without the pressed ground, so a column of
 /// them down a list stays quiet, while an outlined one stands on the pressed (`muted`) ground.
 #[must_use = "add it with `ui.add(...)`"]
@@ -57,13 +57,13 @@ impl<'a> StarButton<'a> {
         self
     }
 
-    /// The smallest size, `icon-xs`: `control-xs` square, the star 12.
+    /// The smallest size, `square-xs`: `control-xs` square, the star 12.
     pub fn xs(mut self) -> Self {
         self.xs = true;
         self
     }
 
-    /// The control's size, `icon`: `control` square, beside controls of the default size.
+    /// The control's size, `square-md`: `control` square, beside controls of the default size.
     pub fn md(mut self) -> Self {
         self.md = true;
         self

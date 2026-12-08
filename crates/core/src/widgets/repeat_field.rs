@@ -242,19 +242,21 @@ pub fn ordinal(day: u32) -> String {
     format!("{day}{end}")
 }
 
-/// English names joined: `Monday`, `Monday and Thursday`, `Monday, Wednesday and Friday`.
+/// Names joined as en-US's conjunction list joins them: `Monday`, `Monday and Thursday`,
+/// `Monday, Wednesday, and Friday`.
 fn joined(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_string(),
-        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+        [a, b] => format!("{a} and {b}"),
+        [head @ .., last] => format!("{}, and {last}", head.join(", ")),
     }
 }
 
-/// `3 December`, as date-fns' `d MMMM`.
+/// `December 3`, as the catalog's `{date, date, ::MMMMd}` writes it in en-US.
 fn day_and_month(day: Day) -> String {
     let (_, month, date) = day.ymd();
-    format!("{date} {}", MONTH_NAMES[month as usize - 1])
+    format!("{} {date}", MONTH_NAMES[month as usize - 1])
 }
 
 /// A rule in English without its end, as sokkel-ui's `repeatLine`: `Every week on Monday and
@@ -290,7 +292,7 @@ pub fn repeat_line(rule: &RepeatRule, first: Day, week_start: WeekStart) -> Stri
 }
 
 /// A rule in English, as a line under the event, as sokkel-ui's `describeRepeat`: `Every week on
-/// Monday and Thursday, until 14 January 2027`, `Every 2 months on the 5th, 10 times`.
+/// Monday and Thursday, until January 14, 2027`, `Every 2 months on the 5th, 10 times`.
 pub fn describe_repeat(rule: &RepeatRule, first: Day, week_start: WeekStart) -> String {
     let words = RepeatFieldWords {
         describe: Arc::new(move |rule, first| repeat_line(rule, first, week_start)),
@@ -318,7 +320,7 @@ pub struct RepeatFieldWords {
     pub weekly: Say<Day>,
     /// The choice that repeats on the first day's date, given as its number: `Every month on the 3rd`.
     pub monthly: Say<u32>,
-    /// The choice that repeats on the first day: `Every year on 3 December`.
+    /// The choice that repeats on the first day: `Every year on December 3` (`repeatField.yearly`).
     pub yearly: Say<Day>,
     pub custom: String,
     pub every: String,
@@ -346,9 +348,9 @@ pub struct RepeatFieldWords {
     pub describe: Describe,
     /// An end after a number of times: `once`, `10 times`.
     pub ends_count: Say<u32>,
-    /// An end on a last day, by the day as `last_day` writes it: `until 3 March 2027`.
+    /// An end on a last day, by the day as `last_day` writes it: `until March 3, 2027`.
     pub ends_until: Arc<dyn Fn(&str) -> String + Send + Sync>,
-    /// A last day written out: `3 March 2027`.
+    /// A last day written out (`repeatField.lastDay`): `March 3, 2027`.
     pub last_day: Say<Day>,
     /// The rule's line with its end after it: `{line}, {end}`.
     pub with_end: WithEnd,
@@ -398,7 +400,7 @@ impl Default for RepeatFieldWords {
             ends_until: Arc::new(|day| format!("until {day}")),
             last_day: Arc::new(|day| {
                 let (year, _, _) = day.ymd();
-                format!("{} {year}", day_and_month(day))
+                format!("{}, {year}", day_and_month(day))
             }),
             with_end: Arc::new(|line, end| format!("{line}, {end}")),
             number: NumberFieldWords::default(),

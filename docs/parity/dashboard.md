@@ -49,7 +49,7 @@ UTC, so the shots are taken in UTC: shot in Oslo, the schedules' times stood an 
   the list's Holds column.
 - `DashboardEditActions::show_with`, the page's other actions before Edit as the web's
   `children`, and `IconButton::outline`, for the head's More.
-- `IconButton` is `icon-sm` unless asked otherwise, as the web's (`IconButton::md` for `icon`);
+- `IconButton` is `square-sm` unless asked otherwise, as the web's (`IconButton::md` for `square-md`);
   the top bar's New and Live, the toast's close and the planner's week buttons stand as the web's.
 - `Checkbox::field`, as sokkel-ui's `CheckboxField`: the row the label, 8 in and 6 down, the
   box 10 before a label of 20 tall lines, the hover ground; the to-do list's rows stand as the
@@ -72,7 +72,7 @@ UTC, so the shots are taken in UTC: shot in Oslo, the schedules' times stood an 
   move as the web's, over 500 ms on its `cubic-bezier(0.22, 1, 0.36, 1)`: a new one rises from
   150% of its height below, one closed or timed out sinks away, the rest close up and spread;
   dragged down or right past 40 (base-ui's swipe) one goes that way, let go sooner it springs
-  back. The close button is `icon-sm` at the content's right edge, as the web's `ToastClose`.
+  back. The close button is `square-sm` at the content's right edge, as the web's `ToastClose`.
   Story: Primitives/Overlays/Toast.
 - In the charts add-on, `Series::color`: a series drawn in its own token, as a web series'
   `color` (Runs in `chart-1`, Failures in `status-failed`), its legend swatch with it

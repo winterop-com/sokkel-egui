@@ -78,7 +78,7 @@ impl Default for PlayWords {
     }
 }
 
-/// The button's square and corners at a transport size: `icon-sm`, `icon` and `icon-lg` for the
+/// The button's square and corners at a transport size: `square-sm`, `square-md` and `square-lg` for the
 /// buttons beside play.
 fn square(t: &Tokens, ui: &Ui, size: TransportSize) -> (f32, CornerRadius) {
     let side = match size {
@@ -93,8 +93,8 @@ fn square(t: &Tokens, ui: &Ui, size: TransportSize) -> (f32, CornerRadius) {
     (super::finger_tall(ui.ctx(), t, side), radius)
 }
 
-/// The play button at the center of the transport, the one filled control: a primary button (`icon`
-/// at `Sm` and `Md`, `icon-lg` at `Lg`, which is 56 square on the surface's corners), its play or
+/// The play button at the center of the transport, the one filled control: a primary button (`square-md`
+/// at `Sm` and `Md`, `square-lg` at `Lg`, which is 56 square on the surface's corners), its play or
 /// pause glyph filled; over a picture, `terminal-foreground` with the `terminal` ink.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct PlayButton {
@@ -226,7 +226,7 @@ impl From<Icon> for TransportGlyph {
 }
 
 /// A transport button beside the play button (previous, next, a frame back, skip): a ghost square
-/// (`icon-sm`, `icon` or `icon-lg` by size) with its icon in the foreground, 16 (20 at `Lg`);
+/// (`square-sm`, `square-md` or `square-lg` by size) with its icon in the foreground, 16 (20 at `Lg`);
 /// `pressed` makes it a toggle, in `primary-ink` while on and the muted ink while off; over a
 /// picture the icon is `terminal-foreground` on a `terminal-foreground/15` hover.
 #[must_use = "add it with `ui.add(...)`"]
@@ -438,7 +438,7 @@ pub struct VolumeResponse {
     pub volume: Option<f32>,
 }
 
-/// Mute and the volume slider: a ghost `icon-sm` button whose glyph says loud, quiet or silent in the
+/// Mute and the volume slider: a ghost `square-sm` button whose glyph says loud, quiet or silent in the
 /// muted ink, and a 96 wide media slider from 0 to 100, hidden where `compact` says there is no room.
 /// Moving the slider off zero while muted asks to unmute.
 #[must_use = "show it with `.show(ui)`"]

@@ -855,7 +855,7 @@ fn lead_rect(track: &Track, shape: MediaShape, row: Rect, pad: f32) -> Rect {
     Rect::from_min_size(pos2(row.left() + pad, row.center().y - size.y / 2.0), size)
 }
 
-/// The grip at a row's end: a ghost `icon-sm` square holding Lucide's grip in the muted ink, which
+/// The grip at a row's end: a ghost `square-sm` square holding Lucide's grip in the muted ink, which
 /// drags.
 fn grip_button(ui: &mut Ui, t: &Tokens, row: Id, label: &str) -> Response {
     let side = t.density("control-sm");

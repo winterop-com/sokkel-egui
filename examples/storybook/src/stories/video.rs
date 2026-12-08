@@ -496,7 +496,7 @@ pub fn picture_zones(state: &mut State, ui: &mut Ui) {
     if let Some(select) = shown.select {
         state.zone = select;
     }
-    if let Some(changed) = shown.changed {
+    if let Some(changed) = shown.zones_change {
         state.zones = changed;
     }
     if let Some(points) = shown.drawn {

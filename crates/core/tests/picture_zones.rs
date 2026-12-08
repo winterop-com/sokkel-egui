@@ -57,7 +57,7 @@ fn watch(selected: Option<&str>, drawing: bool) -> Harness<'static, Watch> {
             if let Some(select) = shown.select {
                 watch.selected = select;
             }
-            if let Some(changed) = shown.changed {
+            if let Some(changed) = shown.zones_change {
                 watch.zones = changed;
             }
             if let Some(points) = shown.drawn {

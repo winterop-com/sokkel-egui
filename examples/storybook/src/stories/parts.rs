@@ -1089,7 +1089,7 @@ fn series_scope(ui: &mut Ui, key: &str, action: SeriesAction, scopes: &[SeriesSc
             .scopes(scopes.iter().copied())
             .show(ui.ctx());
         match answer {
-            Some(SeriesScopeAnswer::Choose(scope)) => {
+            Some(SeriesScopeAnswer::Select(scope)) => {
                 chosen = Some(scope);
                 open = false;
             }

@@ -48,13 +48,25 @@ pub fn button(_: &mut State, ui: &mut Ui) {
             for (size, label) in [
                 (ButtonSize::Xs, "Extra small"),
                 (ButtonSize::Sm, "Small"),
-                (ButtonSize::Default, "Default"),
+                (ButtonSize::Md, "Medium"),
                 (ButtonSize::Lg, "Large"),
             ] {
                 ui.add(Button::new(label).variant(variant).size(size));
             }
         });
     }
+    section(ui, "Square");
+    ui.horizontal(|ui| {
+        for size in [ButtonSize::Xs, ButtonSize::Sm, ButtonSize::Md, ButtonSize::Lg] {
+            ui.add(
+                Button::new("Refresh")
+                    .icon(Icon::RefreshCw)
+                    .variant(ButtonVariant::Outline)
+                    .size(size)
+                    .square(true),
+            );
+        }
+    });
     section(ui, "States");
     ui.horizontal(|ui| {
         ui.add(Button::new("Exporting").busy(true));
@@ -193,14 +205,14 @@ pub fn chip(_: &mut State, ui: &mut Ui) {
     row(ui, &mut |ui| {
         ui.add(
             Chip::new("api.example.org")
-                .size(ChipSize::Control)
+                .size(ChipSize::Md)
                 .mono(true)
                 .icon(Icon::Server)
                 .link("#/services/api", false),
         );
         ui.add(
             Chip::new("connected")
-                .size(ChipSize::Control)
+                .size(ChipSize::Md)
                 .tone(ChipTone::Good)
                 .icon(Icon::Radio),
         );
@@ -208,12 +220,7 @@ pub fn chip(_: &mut State, ui: &mut Ui) {
     ui.add_space(4.0);
     row(ui, &mut |ui| {
         for name in ["nightly", "hourly", "on demand"] {
-            ui.add(
-                Chip::new(name)
-                    .size(ChipSize::Control)
-                    .button()
-                    .selected(name == "nightly"),
-            );
+            ui.add(Chip::new(name).size(ChipSize::Md).button().selected(name == "nightly"));
         }
     });
 }

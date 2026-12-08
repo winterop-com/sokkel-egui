@@ -97,7 +97,7 @@ fn it_lists_the_days_with_something_on_them_saying_today_and_tomorrow() {
     let harness = harness(book(events()));
     assert_eq!(
         heads(&harness),
-        ["Monday 16 November", "Wednesday 18 November, Tomorrow"]
+        ["Monday, November 16", "Wednesday, November 18, Tomorrow"]
     );
     harness.get_by_label("08:00 09:00 send-digest");
 }
@@ -110,10 +110,10 @@ fn it_lists_the_empty_days_too_when_asked() {
     assert_eq!(
         heads(&harness),
         [
-            "Monday 16 November",
-            "Tuesday 17 November, Today",
-            "Wednesday 18 November, Tomorrow",
-            "Thursday 19 November",
+            "Monday, November 16",
+            "Tuesday, November 17, Today",
+            "Wednesday, November 18, Tomorrow",
+            "Thursday, November 19",
         ]
     );
     assert_eq!(harness.query_all_by_label("Nothing scheduled").count(), 2);

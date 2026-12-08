@@ -162,7 +162,7 @@ impl DownloadButton {
             compact_on_phone: false,
             armed: false,
             variant: ButtonVariant::Outline,
-            size: ButtonSize::Default,
+            size: ButtonSize::Md,
             words: DownloadButtonWords::default(),
         }
     }

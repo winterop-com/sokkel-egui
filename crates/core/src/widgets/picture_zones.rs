@@ -93,8 +93,8 @@ impl Default for PictureZonesWords {
 pub struct PictureZonesResponse {
     /// A zone was pressed: `Some(Some(id))` picks it, `Some(None)` lets the picked one go.
     pub select: Option<Option<String>>,
-    /// A corner of the picked zone moved: every zone, the moved one changed.
-    pub changed: Option<Vec<PictureZone>>,
+    /// A corner of the picked zone moved (`onZonesChange`): every zone, the moved one changed.
+    pub zones_change: Option<Vec<PictureZone>>,
     /// A zone was drawn, with enough points: three for a region, two for a line.
     pub drawn: Option<Vec<PicturePoint>>,
     /// Drawing was given up.
@@ -262,7 +262,7 @@ impl<'a> PictureZones<'a> {
                     }
                 }
                 if let Some(to) = to {
-                    out.changed = Some(self.moved(&zone.id, index, to));
+                    out.zones_change = Some(self.moved(&zone.id, index, to));
                 }
                 painter.circle_filled(center, 6.0, t.color("terminal"));
                 painter.circle_filled(center, 4.0, t.color("terminal-foreground"));

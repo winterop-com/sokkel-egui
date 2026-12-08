@@ -35,14 +35,16 @@ impl ButtonVariant {
     }
 }
 
-/// How big a button is, as sokkel-ui's `Button` `size`: as tall as the density's
-/// `control-xs`, `control-sm`, `control` and `control-lg` (24, 28, 32 and 36 at regular).
+/// How big a button is, as sokkel-ui's `Button` `size`, on the one size scale (`xs`, `sm`, `md`,
+/// `lg`; `md` the default): as tall as the density's `control-xs`, `control-sm`, `control` and
+/// `control-lg` (24, 28, 32 and 36 at regular). Square at a size (`square-xs` to `square-lg`, an
+/// icon alone) is [`Button::square`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
     Xs,
     Sm,
     #[default]
-    Default,
+    Md,
     Lg,
 }
 
@@ -56,6 +58,7 @@ pub struct Button {
     enabled: bool,
     reason: Option<String>,
     icon: Option<Icon>,
+    square: bool,
     trailing: Option<Icon>,
     muted: bool,
     note: Option<String>,
@@ -86,11 +89,12 @@ impl Button {
         Self {
             label: label.into(),
             variant: ButtonVariant::Default,
-            size: ButtonSize::Default,
+            size: ButtonSize::Md,
             busy: false,
             enabled: true,
             reason: None,
             icon: None,
+            square: false,
             trailing: None,
             muted: false,
             note: None,
@@ -173,6 +177,14 @@ impl Button {
         self
     }
 
+    /// Drawn square at its size's height, for an icon alone (`square`; sizes `square-xs` to
+    /// `square-lg`): the icon given by [`Button::icon`] without the words, which stay its name and
+    /// its tooltip. A button with no icon keeps its words.
+    pub fn square(mut self, square: bool) -> Self {
+        self.square = square;
+        self
+    }
+
     /// The play or pause icon filled in the ink, as the web's `<Play className="fill-current" />`
     /// on a Play button; other icons are drawn as lines whatever this says.
     pub fn filled_icon(mut self, filled: bool) -> Self {
@@ -196,7 +208,7 @@ impl Widget for Button {
         let (height, pad, role, cap, glyph) = match self.size {
             ButtonSize::Xs => (t.density("control-xs"), 8.0, TextRole::Badge, 10.0, 12.0),
             ButtonSize::Sm => (t.density("control-sm"), 10.0, TextRole::Badge, 12.0, 14.0),
-            ButtonSize::Default => (t.density("control"), 10.0, TextRole::Action, f32::INFINITY, 16.0),
+            ButtonSize::Md => (t.density("control"), 10.0, TextRole::Action, f32::INFINITY, 16.0),
             ButtonSize::Lg => (t.density("control-lg"), 10.0, TextRole::Action, f32::INFINITY, 16.0),
         };
         // a finger tall on a phone, the extra small size aside
@@ -211,8 +223,11 @@ impl Widget for Button {
         } else {
             6.0
         };
+        // square: the icon alone, its words its name and tooltip
+        let square = self.square && self.icon.is_some();
+        let unseen_label = self.unseen_label || square;
         let lead = if self.busy || self.spinning || self.icon.is_some() || self.ring.is_some() {
-            if self.unseen_label { glyph } else { glyph + gap }
+            if unseen_label { glyph } else { glyph + gap }
         } else if self.dot.is_some() {
             DOT + gap
         } else {
@@ -235,14 +250,18 @@ impl Widget for Button {
             pad
         };
         let radius = CornerRadius::same(control.min(cap).floor() as u8);
-        let shown = if self.unseen_label { "" } else { self.label.as_str() };
+        let shown = if unseen_label { "" } else { self.label.as_str() };
         let galley = WidgetText::from(role.rich(&t, shown)).into_galley(
             ui,
             Some(TextWrapMode::Extend),
             f32::INFINITY,
             role.font(&t),
         );
-        let size = vec2(galley.size().x + lead + tail + pad * 2.0, height);
+        let size = if square {
+            vec2(height, height)
+        } else {
+            vec2(galley.size().x + lead + tail + pad * 2.0, height)
+        };
         // a busy button, and one disabled with a reason, keep their place in the tab order so the
         // reason can be read; a plain disabled button leaves it
         let sense = if self.still {
@@ -261,6 +280,8 @@ impl Widget for Button {
         });
         if let Some(reason) = &self.reason {
             response = super::tooltip(response, reason.clone());
+        } else if square {
+            response = super::tooltip(response, self.label.clone());
         }
         if !ui.is_rect_visible(rect) {
             return response;
@@ -418,7 +439,7 @@ impl Widget for Button {
 }
 
 /// A button that is an icon alone, after sokkel-ui's `IconButton`: a ghost square `control-sm` tall
-/// (`icon-sm`, the web's default),
+/// (`square-sm`, the web's default),
 /// the icon in `muted-foreground`, under the pointer the `hover` ground and the foreground ink; its
 /// label is what a screen reader hears and what the pointer is told.
 pub struct IconButton {
@@ -511,14 +532,14 @@ impl IconButton {
         self
     }
 
-    /// The smallest size, `icon-xs`: `control-xs` square, the icon 12, its corners at most 10.
+    /// The smallest size, `square-xs`: `control-xs` square, the icon 12, its corners at most 10.
     pub fn xs(mut self) -> Self {
         self.xs = true;
         self
     }
 
-    /// The control's size, `icon`: `control` square (a finger on a phone), for a button beside
-    /// controls of the default size. Without it the button is `icon-sm`: `control-sm` square (a
+    /// The control's size, `square-md`: `control` square (a finger on a phone), for a button beside
+    /// controls of the default size. Without it the button is `square-sm`: `control-sm` square (a
     /// finger on a phone), its corners at most 12.
     pub fn md(mut self) -> Self {
         self.md = true;
@@ -569,7 +590,7 @@ impl egui::Widget for IconButton {
         } else {
             egui::Sense::hover()
         };
-        // `icon-xs` keeps its drawn size on a phone and takes a finger-square hit area
+        // `square-xs` keeps its drawn size on a phone and takes a finger-square hit area
         let finger = self.xs && super::is_phone(ui.ctx());
         let (rect, mut response) = ui.allocate_exact_size(
             egui::vec2(side, side),

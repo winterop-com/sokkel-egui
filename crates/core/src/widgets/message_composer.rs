@@ -231,8 +231,8 @@ pub struct MessageComposerResponse {
     pub schedule: Option<String>,
     /// The chevron with no times, or the send menu's Custom time.
     pub send_later: bool,
-    /// The text changed.
-    pub changed: bool,
+    /// The text changed (`onValueChange`).
+    pub value_change: bool,
 }
 
 /// The app's own buttons after the mention button.
@@ -466,7 +466,7 @@ impl<'a> MessageComposer<'a> {
                 let end = at + handle.chars().count();
                 set_selection(ui, field_id, end, end);
                 held.mention = None;
-                out.changed = true;
+                out.value_change = true;
             }
         } else if focused
             && !self.disabled
@@ -870,7 +870,7 @@ impl<'a> MessageComposer<'a> {
                 let named = (*shown.response).clone().accessible_name(&self.words.placeholder);
                 let _ = named;
                 if shown.response.changed() {
-                    out.changed = true;
+                    out.value_change = true;
                 }
                 // the selection kept for the toolbar and the emoji, and the mention being typed
                 if let Some(range) = shown.cursor_range {
@@ -997,7 +997,7 @@ impl<'a> MessageComposer<'a> {
                                 let end = at + put.chars().count();
                                 set_selection(ui, field_id, end, end);
                                 held.mention = None;
-                                out.changed = true;
+                                out.value_change = true;
                             }
                         }
                     });
@@ -1050,7 +1050,7 @@ impl<'a> MessageComposer<'a> {
                         }
                         let open = popover.is_open(ui.ctx());
                         let trigger = composer_action(ui, Icon::Smile, &self.words.emoji, open, enabled);
-                        if let Some((emoji, _)) = popover.show(ui, &trigger).picked {
+                        if let Some((emoji, _)) = popover.show(ui, &trigger).select {
                             self.insert_emoji(ui, &emoji, held, field_id, out);
                         }
                     } else if self.on_emoji
@@ -1082,7 +1082,7 @@ impl<'a> MessageComposer<'a> {
                             held.selection = Some((caret, caret));
                             held.mention = Some((caret - 1, 0));
                             set_selection(ui, field_id, caret, caret);
-                            out.changed = true;
+                            out.value_change = true;
                         }
                     } else if self.on_mention
                         && composer_action(ui, Icon::AtSign, &self.words.mention, false, true).clicked()
@@ -1147,7 +1147,7 @@ impl<'a> MessageComposer<'a> {
         let at = start + emoji.chars().count();
         held.selection = Some((at, at));
         set_selection(ui, field_id, at, at);
-        out.changed = true;
+        out.value_change = true;
     }
 }
 

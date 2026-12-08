@@ -185,7 +185,7 @@ pub fn resource_page(ui: &mut Ui, app: &App, kind: &str, id: &str, views: &mut V
         }
         let out = editor.show(ui);
         views.problems = out.problems;
-        if out.changed {
+        if out.value_change {
             let (kind, id) = (kind.to_owned(), id.to_owned());
             acts.push(Act::new(move |app| {
                 pages::resource_edit(&mut app.app, &kind, &id, &text)
@@ -505,7 +505,7 @@ pub fn fhirpath_page(ui: &mut Ui, app: &App, subject_key: Option<&str>, acts: &m
                                             .size(code_size(&prefs))
                                             .bracket_colors(true)
                                             .show(ui);
-                                        if out.changed {
+                                        if out.value_change {
                                             acts.push(Act::new(move |app| {
                                                 app.app.kept.set("fhirpath-expression", json!(expression));
                                             }));
@@ -688,7 +688,7 @@ fn cql_inner(ui: &mut Ui, app: &App, id: &str, views: &mut Views, acts: &Later) 
                                 .bracket_colors(true)
                                 .search(true)
                                 .show(ui);
-                            if out.changed {
+                            if out.value_change {
                                 let id = id.to_owned();
                                 acts.push(Act::new(move |app| pages::cql_edit(&mut app.app, &id, &text)));
                             }
