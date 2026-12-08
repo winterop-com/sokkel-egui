@@ -6,7 +6,7 @@ use egui::{
     Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
 };
 
-use super::{OptionMark, choice_row_height, edge, focus_ring, focus_ring_inset, ground, ink, popup_frame};
+use super::{OptionMark, choice_row_height, edge, ground, ink, popup_frame};
 use crate::words::{Catalog, say};
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
@@ -383,14 +383,20 @@ impl<'a> FilterChip<'a> {
         );
         let inner = chip.shrink(1.0);
         let inner_radius = radius.nw.saturating_sub(1);
-        let face_state = if opened {
-            Some("open")
-        } else if face.hovered() {
-            Some("hover")
-        } else {
-            None
+        // the face's state: keyboard focus joins open and hover (`focus+open`, `focus+hover`), and
+        // focus alone keeps the rest ground
+        let focused = face.has_focus();
+        let face_state = match (focused, opened, face.hovered()) {
+            (true, true, _) => "focus+open",
+            (true, false, true) => "focus+hover",
+            (true, false, false) => "focus",
+            (false, true, _) => "open",
+            (false, false, true) => "hover",
+            (false, false, false) => "rest",
         };
-        if let Some(state) = face_state {
+        let face_paint = format!("filter-chip.{variant}.{face_state}.face");
+        let washed = face_state != "rest" && face_state != "focus";
+        if washed {
             let wash = Rect::from_min_max(inner.min, pos2(face_rect.right().min(inner.right()), inner.bottom()));
             let corners = CornerRadius {
                 nw: inner_radius,
@@ -398,13 +404,9 @@ impl<'a> FilterChip<'a> {
                 ne: if removable { 0 } else { inner_radius },
                 se: if removable { 0 } else { inner_radius },
             };
-            painter.rect_filled(
-                wash,
-                corners,
-                ground(&t, &format!("filter-chip.{variant}.{state}.face"), "hover"),
-            );
+            painter.rect_filled(wash, corners, ground(&t, &face_paint, "hover"));
         }
-        let full = ink(&t, &format!("filter-chip.{variant}.rest.face"), "foreground");
+        let full = ink(&t, &face_paint, "foreground");
         let mut x = chip.left() + pad;
         let y = chip.center().y;
         if let Some(icon) = icon {
@@ -447,6 +449,7 @@ impl<'a> FilterChip<'a> {
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
             let state = if response.hovered() { "hover" } else { "rest" };
             let paint = format!("filter-chip.base.{state}.remove");
+            let focus_paint = "filter-chip.base.focus.remove";
             if response.hovered() {
                 let wash = Rect::from_min_max(pos2(rect.left() + 1.0, inner.top()), inner.max);
                 let corners = CornerRadius {
@@ -474,13 +477,10 @@ impl<'a> FilterChip<'a> {
                 glyph,
                 x_ink,
             );
-            focus_ring_inset(
-                &painter,
-                &t,
-                rect.shrink(1.0),
-                CornerRadius::same(inner_radius),
-                &response,
-            );
+            // keyboard focus rings the button inside itself, as `filter-chip.base.focus.remove` says
+            if response.has_focus() {
+                outline(&painter, &t, focus_paint, rect.shrink(1.0), inner_radius);
+            }
             if response.clicked() {
                 cleared = true;
                 if let Some((_, chosen)) = options.as_mut()
@@ -492,8 +492,17 @@ impl<'a> FilterChip<'a> {
             }
             response
         });
-        // keyboard focus on the face rings the whole chip, outside it
-        focus_ring(&painter, &t, chip, radius, &face);
+        // keyboard focus on the face rings the whole chip outside its edge, as
+        // `filter-chip.<variant>.focus.container` says, so the chip's clip cannot cut it
+        if focused {
+            outline(
+                &painter,
+                &t,
+                &format!("filter-chip.{variant}.focus.container"),
+                chip,
+                radius.nw,
+            );
+        }
 
         // the menu, the popover with a search, or the editor, under the chip from its start
         let label = editor_label.unwrap_or_else(|| facet.clone());
@@ -951,4 +960,21 @@ fn tick_box(painter: &egui::Painter, t: &Tokens, rect: Rect, on: bool) {
     if on {
         icons::paint(painter, rect.center(), Icon::Check, 14.0, t.color("primary-foreground"));
     }
+}
+
+/// A focus paint's outline: `focus-ring-width` in `ring`, `focus-ring-offset` outside the rect, or
+/// inside it when the paint says `inset` (a negative offset).
+fn outline(painter: &egui::Painter, t: &Tokens, key: &str, rect: Rect, radius: u8) {
+    let (color, width, offset) = t.paint(key).and_then(|p| p.outline).unwrap_or((
+        t.color("ring"),
+        t.length("focus-ring-width"),
+        t.length("focus-ring-offset"),
+    ));
+    let (rect, radius) = if offset >= 0.0 {
+        (rect.expand(offset), radius.saturating_add(offset as u8))
+    } else {
+        let inset = -offset + width;
+        (rect.shrink(inset), radius.saturating_sub(inset as u8))
+    };
+    painter.rect_stroke(rect, radius, Stroke::new(width, color), StrokeKind::Outside);
 }

@@ -426,3 +426,40 @@ fn the_filter_chips_and_bar_in_dark_and_under_the_keyboard() {
         results.add(harness.try_snapshot(format!("{}_remove_focus{suffix}", slug(path))));
     }
 }
+
+/// The filter chip's focus paints: Tab rings an unset chip and a set one outside their edge, the
+/// pointer over the focused face washes it (`focus+hover`), ArrowDown opens its menu with the ring
+/// kept (`focus+open`), and a second Tab rings the remove button inside itself.
+#[test]
+fn the_filter_chips_focus_paints() {
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    let unset = "Patterns/Filter chip";
+    if chosen(unset) {
+        let mut harness = render("tidevann", Scheme::Light, unset);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus", slug(unset))));
+    }
+    let path = "Patterns/Filter chip/Set";
+    if !chosen(path) {
+        return;
+    }
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus{suffix}", slug(path))));
+        harness.get_by_label("Status Failed").hover();
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus_hover{suffix}", slug(path))));
+        harness.key_press(eframe::egui::Key::ArrowDown);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_focus_open{suffix}", slug(path))));
+        let mut harness = render("tidevann", scheme, path);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.key_press(eframe::egui::Key::Tab);
+        harness.run_steps(2);
+        results.add(harness.try_snapshot(format!("{}_remove_focus{suffix}", slug(path))));
+    }
+}
