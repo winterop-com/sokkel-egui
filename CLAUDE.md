@@ -30,7 +30,8 @@ sokkel-ui's components. Research stage; `docs/plan.md` says what was learned and
   there from the sokkel-ui commit it pins, its resolver and `verify-colors` run in its CI), copied
   in by `make tokens` (`scripts/design.ts`) from `.parity/sokkel-design`, a clone fetched on each
   run (`SOKKEL_DESIGN_REF` pins a commit, `SOKKEL_DESIGN_OFFLINE` skips the fetch). Never edit it.
-  `make tokens-check` fails when it is not sokkel-design's.
+  `make tokens-check` fails when it is not sokkel-design's. CI runs it against sokkel-design's main,
+  so every pull request goes red once the contract's tokens move, until `make tokens` is run here.
 - After sokkel-design's contract moves, run `make tokens`. A token egui cannot read is a question
   for sokkel-design, not a resolver of egui's own.
 - sokkel-ui is read from `.parity/sokkel-ui` (`scripts/sokkel.ts`; `SOKKEL_UI_REF`,
@@ -69,6 +70,7 @@ locally on main (the owner asked for one commit per iteration), staging named pa
 commits, no attribution lines. The remote is github.com/winterop-com/sokkel-egui (public, under
 `LICENSE`); push only when the owner asks.
 
-GitHub's CI checks formatting, clippy and the unit tests, not the screens: those run only here,
-with `make test`. A Dependabot update (or any other) is merged only after it is pulled and
-`make test` passes on it, its changed pictures looked at; an egui update above all.
+GitHub's CI checks formatting, clippy, the unit tests, the tokens (`make tokens-check`) and the
+dependencies (`cargo audit`), not the screens: those run only here, with `make test`. A Dependabot
+update (or any other) is merged only after it is pulled and `make test` passes on it, its changed
+pictures looked at; an egui update above all.
