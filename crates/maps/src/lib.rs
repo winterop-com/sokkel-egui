@@ -1268,11 +1268,12 @@ fn mix(a: Color32, b: Color32, share: f32) -> Color32 {
 /// foreground at 80%) over a halo in the ground, the rest of the names muted; and every name in
 /// its Latin form where the tiles have one, so a name in a script the fonts lack still reads.
 fn street_style(t: &Tokens, dark: bool) -> Style {
-    let mut style = if dark {
-        Style::openmaptiles_basemap_dark()
+    let palette = if dark {
+        walkers::Palette::dark()
     } else {
-        Style::openmaptiles_basemap_light()
+        walkers::Palette::light()
     };
+    let mut style = walkers::Waymark::new(palette).build();
     let ground = t.color("card");
     let ink = t.color("foreground");
     let tone = |share: f32| walkers::Color(walkers::json!(sokkel_egui::hex(mix(ink, ground, share))));

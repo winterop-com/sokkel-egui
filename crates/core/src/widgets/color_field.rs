@@ -616,7 +616,7 @@ fn area_texture(ctx: &egui::Context, hue: f32) -> TextureHandle {
                 s: x as f32 / (width - 1) as f32,
                 v: 1.0 - y as f32 / (height - 1) as f32,
             };
-            image.pixels[y * width + x] = color_of(&from_hsv(hsv));
+            image.pixels_mut()[y * width + x] = color_of(&from_hsv(hsv));
         }
     }
     let texture = ctx.load_texture("sokkel-color-area", image, TextureOptions::LINEAR);
@@ -632,7 +632,7 @@ fn hue_texture(ctx: &egui::Context) -> TextureHandle {
     }
     let width = 360;
     let mut image = ColorImage::filled([width, 1], Color32::BLACK);
-    for (x, pixel) in image.pixels.iter_mut().enumerate() {
+    for (x, pixel) in image.pixels_mut().iter_mut().enumerate() {
         *pixel = color_of(&from_hsv(Hsv {
             h: x as f32,
             s: 1.0,

@@ -315,7 +315,7 @@ impl<'a> SoundVisualizer<'a> {
         let by_level = self.ramp_by == SoundRampBy::Level && shades.len() > 1;
         let tessellator = || {
             let ppp = painter.ctx().pixels_per_point();
-            let size = painter.ctx().fonts(|fonts| fonts.font_image_size());
+            let size = painter.ctx().fonts(|fonts| fonts.font_image_resolution());
             Tessellator::new(ppp, TessellationOptions::default(), size, vec![])
         };
         match self.kind {
