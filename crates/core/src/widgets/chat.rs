@@ -1444,8 +1444,8 @@ pub struct ComposerResponse {
     pub attach: bool,
     /// A file's remove button, by the file's id.
     pub removed: Option<String>,
-    /// The text changed.
-    pub changed: bool,
+    /// The text changed (`onValueChange`).
+    pub value_change: bool,
 }
 
 /// Where a message to an assistant is written, after sokkel-design's `composer`: a box on the
@@ -1727,7 +1727,7 @@ impl<'a> Composer<'a> {
                         ui.add_space(rest);
                     }
                     if edited.changed() {
-                        out.changed = true;
+                        out.value_change = true;
                     }
                 });
         });

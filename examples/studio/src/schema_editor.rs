@@ -92,7 +92,7 @@ impl StudioApp {
                                 })
                                 .search(true)
                                 .show(ui);
-                            edited.set(edited.get() | out.changed);
+                            edited.set(edited.get() | out.value_change);
                             save.set(save.get() | out.saved);
                             if place == WindowedPaneWhere::Pane {
                                 *problems.borrow_mut() = out.problems;
@@ -144,7 +144,7 @@ impl StudioApp {
                                             editor = editor.schema(schema);
                                         }
                                         let out = editor.show(ui);
-                                        tried.set(tried.get() | out.changed);
+                                        tried.set(tried.get() | out.value_change);
                                         *value_problems.borrow_mut() = out.problems;
                                     },
                                 );

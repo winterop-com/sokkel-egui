@@ -99,7 +99,7 @@ fn save_answers_with_the_scope_the_arrows_chose() {
     harness.run();
     assert_eq!(
         harness.state().answers,
-        [SeriesScopeAnswer::Choose(SeriesScope::Following)]
+        [SeriesScopeAnswer::Select(SeriesScope::Following)]
     );
 }
 
@@ -120,7 +120,7 @@ fn enter_on_a_choice_confirms_a_change() {
     assert_eq!(checked(&harness), ["All events"]);
     harness.key_press(Key::Enter);
     harness.run();
-    assert_eq!(harness.state().answers, [SeriesScopeAnswer::Choose(SeriesScope::All)]);
+    assert_eq!(harness.state().answers, [SeriesScopeAnswer::Select(SeriesScope::All)]);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_delete_takes_a_press_on_delete_never_enter() {
     assert!(harness.state().open);
     harness.get_by_label("Delete").click();
     harness.run();
-    assert_eq!(harness.state().answers, [SeriesScopeAnswer::Choose(SeriesScope::All)]);
+    assert_eq!(harness.state().answers, [SeriesScopeAnswer::Select(SeriesScope::All)]);
 }
 
 #[test]

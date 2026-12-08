@@ -548,7 +548,7 @@ fn paint(
     if let Some(galley) = description {
         painter.galley(Pos2::new(x, y), galley, t.color("muted-foreground"));
     }
-    // the close button, `icon-sm`, at the content's right edge, as the web's `ToastClose`
+    // the close button, `square-sm`, at the content's right edge, as the web's `ToastClose`
     let side = t.density("control-sm");
     let place = Rect::from_center_size(pos2(content.right() - side / 2.0, content.center().y), vec2(side, side));
     // the action, an outline small button, `gap` before the close

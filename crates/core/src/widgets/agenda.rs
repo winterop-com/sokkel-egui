@@ -51,7 +51,7 @@ impl std::fmt::Debug for CalendarViewWords {
 /// The words an agenda says (`agenda.*`), English by default.
 #[derive(Clone)]
 pub struct AgendaWords {
-    /// A day's head: `Thursday 3 December`.
+    /// A day's head (`agenda.day`, en-US): `Thursday, December 3`.
     pub day: Say<Day>,
     pub today: String,
     pub tomorrow: String,
@@ -62,7 +62,7 @@ pub struct AgendaWords {
 impl Default for AgendaWords {
     fn default() -> Self {
         Self {
-            day: Arc::new(Day::long),
+            day: Arc::new(Day::full),
             today: "Today".into(),
             tomorrow: "Tomorrow".into(),
             empty: "Nothing scheduled".into(),

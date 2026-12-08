@@ -166,7 +166,7 @@ impl NotesApp {
                     .search(true)
                     .placeholder("Write in markdown; [[ links to a note, # tags it")
                     .show(ui);
-                edited = out.changed;
+                edited = out.value_change;
                 followed = out.followed;
             },
             |ui| {

@@ -64,7 +64,7 @@ fn the_rule_is_said_as_the_spec_samples_say_it() {
     assert_eq!((words.weekly)(first()), "Every week on Thursday");
     assert_eq!((words.monthly)(3), "Every month on the 3rd");
     assert_eq!((words.monthly)(21), "Every month on the 21st");
-    assert_eq!((words.yearly)(first()), "Every year on 3 December");
+    assert_eq!((words.yearly)(first()), "Every year on December 3");
     assert_eq!((words.days)(1), "day");
     assert_eq!((words.weeks)(2), "weeks");
     assert_eq!((words.weekday)(1), "Mo");
@@ -75,8 +75,8 @@ fn the_rule_is_said_as_the_spec_samples_say_it() {
     );
     assert_eq!((words.ends_count)(1), "once");
     assert_eq!((words.ends_count)(10), "10 times");
-    assert_eq!((words.ends_until)("3 March 2027"), "until 3 March 2027");
-    assert_eq!((words.last_day)(day("2027-03-03")), "3 March 2027");
+    assert_eq!((words.ends_until)("March 3, 2027"), "until March 3, 2027");
+    assert_eq!((words.last_day)(day("2027-03-03")), "March 3, 2027");
     assert_eq!((words.with_end)("Every day", "10 times"), "Every day, 10 times");
     assert_eq!(
         describe_repeat(&custom(), first(), WeekStart::Monday),
@@ -85,14 +85,14 @@ fn the_rule_is_said_as_the_spec_samples_say_it() {
     let until = RepeatRule::new(RepeatFrequency::Monthly).until(day("2027-03-03"));
     assert_eq!(
         describe_repeat(&until, first(), WeekStart::Monday),
-        "Every month on the 3rd, until 3 March 2027"
+        "Every month on the 3rd, until March 3, 2027"
     );
     let working = RepeatRule::new(RepeatFrequency::Weekly).weekdays([1, 2, 3, 4, 5]);
     assert_eq!(repeat_line(&working, first(), WeekStart::Monday), "Every weekday");
     let three = RepeatRule::new(RepeatFrequency::Weekly).weekdays([5, 1, 3]);
     assert_eq!(
         repeat_line(&three, first(), WeekStart::Monday),
-        "Every week on Monday, Wednesday and Friday"
+        "Every week on Monday, Wednesday, and Friday"
     );
 }
 
@@ -154,7 +154,7 @@ fn at_rest_it_is_the_choice_alone_named_from_the_first_day() {
         "Every weekday",
         "Every week on Thursday",
         "Every month on the 3rd",
-        "Every year on 3 December",
+        "Every year on December 3",
         "Custom",
     ] {
         assert!(harness.query_by_role_and_label(Role::Button, name).is_some(), "{name}");

@@ -223,7 +223,7 @@ fn live(ui: &mut Ui, watch: &Watch, looking: &Looking, spec: &'static CameraSpec
                 if let Some(select) = shown.select {
                     asks.push(Ask::Choose(select));
                 }
-                if let Some(changed) = shown.changed {
+                if let Some(changed) = shown.zones_change {
                     for zone in changed {
                         let was = zones.iter().find(|one| one.id == zone.id);
                         if was.is_some_and(|was| was.points != zone.points) {

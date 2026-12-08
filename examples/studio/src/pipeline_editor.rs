@@ -323,7 +323,7 @@ impl StudioApp {
                                     .active_line(if prefs.line_wash { ActiveLine::Always } else { ActiveLine::Focused })
                                     .search(true)
                                     .show(ui);
-                            l.edited |= out.changed;
+                            l.edited |= out.value_change;
                             l.run |= out.run && run_reason.is_none() && !going;
                             l.save |= out.saved;
                             if place == WindowedPaneWhere::Pane {

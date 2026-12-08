@@ -757,7 +757,7 @@ impl StatusApp {
                     }
                     DashboardEditActions::new(edit, kept)
                         .default_layout(&default)
-                        .size(ButtonSize::Default)
+                        .size(ButtonSize::Md)
                         .show(ui);
                     if !editing {
                         let (icon, word) = if live {

@@ -272,8 +272,9 @@ impl Default for CodeEditorWords {
 pub struct CodeEditorResponse {
     /// The editable text's response.
     pub response: Response,
-    /// The document changed, by typing or by the editor (indenting, a completion, a replace).
-    pub changed: bool,
+    /// The document changed (`onValueChange`), by typing or by the editor (indenting, a
+    /// completion, a replace).
+    pub value_change: bool,
     /// Run asked: Enter in the line variant, Mod-Enter otherwise.
     pub run: bool,
     /// Mod-s pressed.
@@ -2320,7 +2321,7 @@ impl CodeEditor<'_> {
         ctx.data_mut(|d| d.insert_temp(id, st));
         CodeEditorResponse {
             response,
-            changed,
+            value_change: changed,
             run,
             saved,
             keys: pressed,

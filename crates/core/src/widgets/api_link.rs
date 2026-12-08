@@ -208,7 +208,7 @@ impl Widget for ApiLink {
                 words.on_hover_text(self.path.clone());
             }
         }
-        // the copy button: the button part's `icon-xs`, at the chip's end
+        // the copy button: the button part's `square-xs`, at the chip's end
         let copied_id = response.id.with("copied");
         let copied_at: Option<f64> = ui.data(|d| d.get_temp(copied_id));
         let now = ui.input(|i| i.time);

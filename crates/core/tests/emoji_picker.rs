@@ -26,10 +26,10 @@ fn picker() -> Harness<'static, Pick> {
                     .corner_radius(t.radius("surface"))
                     .show(ui, |ui| {
                         let asked = EmojiPicker::new("picker").recent(&recent).show(ui);
-                        if let Some((emoji, _)) = asked.picked {
+                        if let Some((emoji, _)) = asked.select {
                             pick.picked.push(emoji);
                         }
-                        pick.closed |= asked.close;
+                        pick.closed |= asked.open_change == Some(false);
                     });
             });
         },
@@ -137,7 +137,7 @@ fn popover(keep_open: bool) -> Harness<'static, Popover> {
                 let asked = EmojiPickerPopover::new("popover")
                     .close_on_pick(!state.keep_open)
                     .show(ui, &trigger);
-                if let Some((emoji, _)) = asked.picked {
+                if let Some((emoji, _)) = asked.select {
                     state.picked.push(emoji);
                 }
                 state.open = asked.open;

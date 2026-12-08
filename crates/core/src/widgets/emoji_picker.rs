@@ -92,10 +92,10 @@ fn icon(group: Option<EmojiGroup>) -> Icon {
 /// What the viewer did in the picker this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EmojiPickerResponse {
-    /// An emoji was picked: the emoji and its name.
-    pub picked: Option<(String, String)>,
-    /// Escape with no query: the picker asks to close.
-    pub close: bool,
+    /// An emoji was picked (`onSelect`): the emoji and its name.
+    pub select: Option<(String, String)>,
+    /// Escape with no query: the picker asks to close (`onOpenChange`, with false).
+    pub open_change: Option<bool>,
 }
 
 /// The emoji in a row of the grid.
@@ -241,13 +241,13 @@ impl<'a> EmojiPicker<'a> {
                 let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
                 if enter && searching {
                     if let Some(first) = cells.first() {
-                        out.picked = Some((first.emoji.clone(), first.name.clone()));
+                        out.select = Some((first.emoji.clone(), first.name.clone()));
                     }
                     search.request_focus();
                 }
                 if escape {
                     if query.is_empty() {
-                        out.close = true;
+                        out.open_change = Some(false);
                     } else {
                         query.clear();
                         search.request_focus();
@@ -344,7 +344,7 @@ impl<'a> EmojiPicker<'a> {
                             t.color("popover-foreground"),
                         );
                         if press.clicked() {
-                            out.picked = Some((item.emoji.clone(), item.name.clone()));
+                            out.select = Some((item.emoji.clone(), item.name.clone()));
                         }
                         at += 1;
                     }
@@ -405,10 +405,10 @@ impl<'a> EmojiPicker<'a> {
                     }
                     if i.consume_key(Modifiers::NONE, Key::Enter) {
                         let item = cells[now];
-                        out.picked = Some((item.emoji.clone(), item.name.clone()));
+                        out.select = Some((item.emoji.clone(), item.name.clone()));
                     }
                     if i.consume_key(Modifiers::NONE, Key::Escape) {
-                        out.close = true;
+                        out.open_change = Some(false);
                     }
                 });
                 if let Some(next) = next {
@@ -573,8 +573,8 @@ pub enum PopoverAlign {
 /// What happened to the popover this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EmojiPickerPopoverResponse {
-    /// An emoji was picked: the emoji and its name.
-    pub picked: Option<(String, String)>,
+    /// An emoji was picked (`onSelect`): the emoji and its name.
+    pub select: Option<(String, String)>,
     /// Whether it is open after this frame.
     pub open: bool,
     /// It opened this frame.
@@ -599,7 +599,7 @@ const POPOVER_EDGE: f32 = 8.0;
 /// `elevation-pop`) with no pad of its own, `side_offset` (4) from the trigger on `side` (top),
 /// lined up by `align` (start), turned to the other side where there is no room and kept 8 from the
 /// window's edges. A press on the trigger opens and closes it; a pick goes to
-/// [`EmojiPickerPopoverResponse::picked`] and closes it (unless `close_on_pick` is off); Escape
+/// [`EmojiPickerPopoverResponse::select`] and closes it (unless `close_on_pick` is off); Escape
 /// clears the search first, then closes it with the focus back on the trigger; a press outside it
 /// closes it.
 pub struct EmojiPickerPopover<'a> {
@@ -738,15 +738,15 @@ impl<'a> EmojiPickerPopover<'a> {
             area.response
                 .widget_info(|| WidgetInfo::labeled(egui::Role::Dialog, true, &words.label));
             let asked = area.inner;
-            if let Some(picked) = asked.picked {
-                out.picked = Some(picked);
+            if let Some(picked) = asked.select {
+                out.select = Some(picked);
                 if self.close_on_pick {
                     open = false;
                     // picked from the keyboard, the focus goes back to the trigger
                     give_back = !ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released());
                 }
             }
-            if asked.close {
+            if asked.open_change == Some(false) {
                 open = false;
                 give_back = true;
             }

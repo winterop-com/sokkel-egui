@@ -842,7 +842,7 @@ fn icon_input(
         // the icon `pl-3.5` in from the edge, the text `pl-2` after it, or `pl-3.5` in alone
         let start = rect.left() + 1.0 + 14.0;
         let text_left = if icon.is_some() { start + 16.0 + 8.0 } else { start };
-        // the show button `icon-xs` square, its addon's `pr-2` less its `-mr-[0.3rem]` in from the
+        // the show button `square-xs` square, its addon's `pr-2` less its `-mr-[0.3rem]` in from the
         // edge, the text `pr-1.5` before it; without it the text stops `pr-2.5` in
         let button = show.as_ref().map(|_| {
             let side = t.density("control-xs");

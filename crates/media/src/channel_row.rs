@@ -221,11 +221,7 @@ impl<'a> ChannelRow<'a> {
                     &self.words.follow
                 };
                 let mut button = Button::new(label)
-                    .size(if self.large {
-                        ButtonSize::Default
-                    } else {
-                        ButtonSize::Sm
-                    })
+                    .size(if self.large { ButtonSize::Md } else { ButtonSize::Sm })
                     .variant(if self.following {
                         ButtonVariant::Secondary
                     } else {

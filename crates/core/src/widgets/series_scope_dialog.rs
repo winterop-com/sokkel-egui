@@ -92,7 +92,7 @@ impl SeriesScopeDialogWords {
 pub enum SeriesScopeAnswer {
     /// The verb was pressed (or Enter on a choice, in a change): the app makes the change or the
     /// delete with this scope and closes the dialog.
-    Choose(SeriesScope),
+    Select(SeriesScope),
     /// Cancel, Escape or a press on the shade: no change.
     Cancel,
 }
@@ -201,10 +201,10 @@ impl SeriesScopeDialog {
         }
         ctx.data_mut(|d| d.insert_temp(held_id, Held { scope, frame, focused }));
         match answer {
-            Some(ShellAnswer::Confirm) => Some(SeriesScopeAnswer::Choose(scope)),
+            Some(ShellAnswer::Confirm) => Some(SeriesScopeAnswer::Select(scope)),
             Some(_) => Some(SeriesScopeAnswer::Cancel),
             // Enter on a choice confirms a change, as Save does; a delete waits for a press on Delete
-            None if entered && !delete => Some(SeriesScopeAnswer::Choose(scope)),
+            None if entered && !delete => Some(SeriesScopeAnswer::Select(scope)),
             None => None,
         }
     }

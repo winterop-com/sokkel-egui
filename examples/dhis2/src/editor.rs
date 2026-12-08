@@ -101,7 +101,7 @@ impl ExpressionField<'_> {
                 .wrap(true)
                 .invalid(invalid)
                 .show(ui)
-                .changed
+                .value_change
         })
     }
 }

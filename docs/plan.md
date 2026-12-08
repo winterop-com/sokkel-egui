@@ -46,6 +46,15 @@ sRGB canvas clips them; on a P3 display the web draws those few more vividly.
 **Accessibility.** Since egui 0.37 the tests fail any widget without a name a screen reader can
 say, so every part names itself: by its label, its placeholder, or, for an empty cell, its column.
 
+**Naming follows the contract.** Since sokkel-design e03a3da (#286) and 0ee7942 (#287): sizes on
+the one scale (`ButtonSize::Md`, `ChipSize::Sm` and `Md`; `Button::square` for an icon alone, at
+each size, as an icon button always is); a response's fields named for the contract's callbacks
+(`value_change` for `onValueChange` on the composers and the code editor, `select` and
+`open_change` for the emoji picker's `onSelect` and `onOpenChange`, `zones_change` for picture
+zones' `onZonesChange`, `SeriesScopeAnswer::Select` for `onSelect`); and the agenda's day and the
+repeat field's dates and lists in the catalog's en-US words (`Thursday, December 3`, `Every year on
+December 3`, `March 3, 2027`, `Monday, Wednesday, and Friday`).
+
 ## What is built
 
 | Path | What it holds |

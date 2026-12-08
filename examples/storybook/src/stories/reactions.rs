@@ -46,7 +46,7 @@ pub fn emoji_picker(state: &mut State, ui: &mut Ui) {
                         if let Some(query) = query {
                             picker = picker.default_query(query);
                         }
-                        if let Some((emoji, name)) = picker.show(ui).picked {
+                        if let Some((emoji, name)) = picker.show(ui).select {
                             state.emoji_picked = Some(format!("{emoji} {name}"));
                         }
                     });
@@ -126,7 +126,7 @@ pub fn emoji_picker_popover(state: &mut State, ui: &mut Ui) {
             .inner
         })
         .inner;
-    if let Some((emoji, name)) = popover.show(ui, &trigger).picked {
+    if let Some((emoji, name)) = popover.show(ui, &trigger).select {
         state.emoji_picked = Some(format!("{emoji} {name}"));
     }
     ui.add_space(8.0);

@@ -99,15 +99,16 @@ impl ChipHue {
     }
 }
 
-/// How tall a chip is, as sokkel-ui's `ChipSize`.
+/// How tall a chip is, as sokkel-ui's `ChipSize`, on the one size scale: `sm` (the default) and
+/// `md`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChipSize {
     /// 20 tall in `text.badge`, in a line of text or a table cell.
     #[default]
-    Default,
+    Sm,
     /// As tall as a field or a button (`density.control`), a finger tall on a phone, in `text.xs`:
     /// a chip that stands alone as a control.
-    Control,
+    Md,
 }
 
 /// Where a chip's menu lines up under it.
@@ -189,7 +190,7 @@ impl Chip {
             label: label.into(),
             tone: ChipTone::Neutral,
             hue: None,
-            size: ChipSize::Default,
+            size: ChipSize::Sm,
             mono: false,
             icon: None,
             dot: None,
@@ -226,7 +227,7 @@ impl Chip {
         self
     }
 
-    /// Drawn before the words, at the chip's icon size (12, or 14 at `Control`).
+    /// Drawn before the words, at the chip's icon size (12, or 14 at `Md`).
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
@@ -313,7 +314,7 @@ impl Chip {
 
     pub fn show(self, ui: &mut Ui) -> ChipResponse {
         let t = tokens(ui.ctx());
-        let control = self.size == ChipSize::Control;
+        let control = self.size == ChipSize::Md;
         let height = if control {
             super::finger_tall(ui.ctx(), &t, t.density("control"))
         } else {

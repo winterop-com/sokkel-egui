@@ -112,7 +112,7 @@ impl NotesApp {
                                     .line_numbers(false)
                                     .height(192.0)
                                     .show(ui);
-                                template_typed = out.changed;
+                                template_typed = out.value_change;
                             },
                         );
                     }
