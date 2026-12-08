@@ -1033,7 +1033,7 @@ pub fn notification_inbox(state: &mut State, ui: &mut Ui) {
 }
 
 /// A repeat field holding its rule between frames, 448 wide (the web's `max-w-md`): the event's
-/// first start on Thursday 3 December 2026, today the 1st.
+/// first start on Thursday, December 3, 2026, today the 1st.
 fn repeat_field(ui: &mut Ui, key: &str, start: Option<RepeatRule>) {
     let id = egui::Id::unique(("repeat-story", key));
     let mut rule: Option<RepeatRule> = ui.data(|d| d.get_temp(id)).unwrap_or(start);
@@ -1112,7 +1112,7 @@ pub fn series_two_scopes(_: &mut State, ui: &mut Ui) {
     series_scope(ui, "two", SeriesAction::Change, &[SeriesScope::This, SeriesScope::All]);
 }
 
-/// The day the calendar's stories are set on, Thursday 5 November 2026, and its time, 09:30.
+/// The day the calendar's stories are set on, Thursday, November 5, 2026, and its time, 09:30.
 fn calendar_now() -> Moment {
     Moment::new(Day::parse("2026-11-05").expect("a day"), 9, 30)
 }
@@ -1176,7 +1176,7 @@ fn calendar_events() -> Vec<CalendarEvent> {
     ]
 }
 
-/// Thursday 5 November's events as a list, 384 wide (the web's `w-96`), the line at now between
+/// Thursday, November 5's events as a list, 384 wide (the web's `w-96`), the line at now between
 /// the past and the rest.
 pub fn day_agenda(_: &mut State, ui: &mut Ui) {
     let events = calendar_events();
@@ -1188,7 +1188,7 @@ pub fn day_agenda(_: &mut State, ui: &mut Ui) {
     });
 }
 
-/// Two weeks from 2 November as one list, scrolled by the story's canvas.
+/// Two weeks from November 2 as one list, scrolled by the story's canvas.
 fn agenda(ui: &mut Ui, key: &str, empty_days: EmptyDays) {
     let events = calendar_events();
     let days: Vec<Day> = (0..14).map(|d| Day::from_ymd(2026, 11, 2).plus(d)).collect();

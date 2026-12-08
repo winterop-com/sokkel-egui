@@ -9,7 +9,7 @@ never into the app.
 - Five jobs, each with its schedule: nightly-export every day at 02:00, sync-inventory every six
   hours at :30, rebuild-index Monday and Thursday at 03:00, send-digest on weekdays at 07:00 and
   import-orders on weekdays every two hours from 08:00 to 18:00. Their runs fill the week shown;
-  it is Wednesday 18 November 2026 at 09:00. The runs before now say how they went (now and then
+  it is Wednesday, November 18, 2026 at 09:00. The runs before now say how they went (now and then
   one failed), the rest are scheduled.
 - The page: its head with the week and the runs shown, the week before and the next one, and
   This week. Then a `SplitPane`: the `WeekGrid` (the days side by side, the hours running down,

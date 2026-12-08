@@ -205,7 +205,7 @@ pub struct Live {
     happening_number: u32,
 }
 
-/// The board's clock at the start: Wednesday 18 November 2026 at 09:00, in milliseconds.
+/// The board's clock at the start: Wednesday, November 18, 2026 at 09:00, in milliseconds.
 pub fn start() -> f64 {
     f64::from(Day::from_ymd(2026, 11, 18).0) * 86_400_000.0 + 9.0 * 3_600_000.0
 }

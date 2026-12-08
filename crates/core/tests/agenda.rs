@@ -30,7 +30,7 @@ fn event(id: &str, title: &str, start: Moment, end: Moment) -> CalendarEvent {
     }
 }
 
-/// Monday 16 to Thursday 19 November, as sokkel-ui's agenda test has them.
+/// Monday, November 16 to Thursday, November 19, as sokkel-ui's agenda test has them.
 fn days() -> Vec<Day> {
     (16..=19).map(day).collect()
 }
