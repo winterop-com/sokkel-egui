@@ -311,7 +311,7 @@ pub fn detail_pane_story(_: &mut State, ui: &mut Ui) {
 /// The checklist of HRB-142, as the web's stories give it.
 pub fn checklist_steps() -> Vec<ChecklistStep> {
     vec![
-        ChecklistStep::new("Reproduce with the 1 November feed", true),
+        ChecklistStep::new("Reproduce with the November 1 feed", true),
         ChecklistStep::new("Guard transform against an empty feed", true),
         ChecklistStep::new("Add a validate rule for zero rows", false),
         ChecklistStep::new("Run nightly-export by hand", false),
@@ -351,13 +351,13 @@ pub fn board_item_panel_story(state: &mut State, ui: &mut Ui) {
                     .code("Project", "harbor")
                     .text("Assignee", "ada")
                     .text("Reporter", "margaret")
-                    .text("Created", "28 October"),
+                    .text("Created", "October 28"),
             )
             .checklist(steps)
             .on_checklist_change(true)
             .activity([
-                event("margaret opened it", "28 Oct", None),
-                event("grace assigned it to ada", "30 Oct", None),
+                event("margaret opened it", "Oct 28", None),
+                event("grace assigned it to ada", "Oct 30", None),
                 event("nightly-export failed at validate", "04:00", Some("failed")),
             ])
             .show(ui)

@@ -164,7 +164,7 @@ fn add_months(day: Day, months: i32) -> Day {
 
 /// The days a rule falls on from `first` (the event's first day), in order, from `from` and before
 /// `to`, as sokkel-ui's `repeatDates` gives their times: a monthly or yearly one skipping a month
-/// or a year without its date (the 31st, the 29th of February). Days before `from` still count
+/// or a year without its date (the 31st, February 29). Days before `from` still count
 /// toward `count`. With no rule, the first day alone.
 pub fn repeat_days(rule: Option<&RepeatRule>, first: Day, from: Day, to: Day, week_start: WeekStart) -> Vec<Day> {
     let Some(rule) = rule else {

@@ -424,7 +424,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Calendar/Agenda",
-        doc: "Two weeks from 2 November as one list: each day with something on it under its own head, which stays at the top while its events scroll under it, Today and Tomorrow said beside their dates.",
+        doc: "Two weeks from November 2 as one list: each day with something on it under its own head, which stays at the top while its events scroll under it, Today and Tomorrow said beside their dates.",
         show: parts::agenda_days,
     },
     Story {
@@ -434,7 +434,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Repeat field",
-        doc: "An event that does not repeat: the choice alone, its ready rules named from Thursday 3 December.",
+        doc: "An event that does not repeat: the choice alone, its ready rules named from Thursday, December 3.",
         show: parts::repeat_never,
     },
     Story {

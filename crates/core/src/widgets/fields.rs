@@ -518,7 +518,7 @@ impl Widget for DueText {
                         } else {
                             "Due"
                         },
-                        date.long()
+                        date.full()
                     )),
                     None => response,
                 }

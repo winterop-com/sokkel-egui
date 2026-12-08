@@ -19,7 +19,7 @@ struct Book {
 
 fn steps() -> Vec<ChecklistStep> {
     vec![
-        ChecklistStep::new("Reproduce with the 1 November feed", true),
+        ChecklistStep::new("Reproduce with the November 1 feed", true),
         ChecklistStep::new("Guard transform against an empty feed", true),
         ChecklistStep::new("Add a validate rule for zero rows", false),
         ChecklistStep::new("Run nightly-export by hand", false),
@@ -41,7 +41,7 @@ fn harness(editable: bool, full: bool) -> Harness<'static, Book> {
                     .fields(DescriptionList::new().code("Project", "harbor").text("Assignee", "ada"))
                     .activity([TimelineEvent {
                         title: "margaret opened it".into(),
-                        at: "28 Oct".into(),
+                        at: "Oct 28".into(),
                         ..Default::default()
                     }]);
             }
@@ -105,7 +105,7 @@ fn tab_reaches_each_box_and_space_or_enter_ticks_it() {
     let mut harness = harness(true, false);
     harness.key_press(Key::Tab);
     harness.run();
-    assert!(harness.get_by_label("Reproduce with the 1 November feed").is_focused());
+    assert!(harness.get_by_label("Reproduce with the November 1 feed").is_focused());
     harness.key_press(Key::Tab);
     harness.key_press(Key::Tab);
     harness.run();

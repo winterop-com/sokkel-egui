@@ -114,16 +114,6 @@ impl Day {
     pub fn with_weekday(self) -> String {
         format!("{}, {}", &WEEKDAYS[self.weekday() as usize][..3], self.short())
     }
-
-    /// `Sunday 15 November`, as date-fns' `EEEE d MMMM`.
-    pub fn long(self) -> String {
-        let (_, month, day) = self.ymd();
-        format!(
-            "{} {day} {}",
-            WEEKDAYS[self.weekday() as usize],
-            MONTH_NAMES[month as usize - 1]
-        )
-    }
 }
 
 impl fmt::Display for Day {
@@ -143,7 +133,7 @@ mod tests {
         assert_eq!(day.to_string(), "2026-11-16");
         assert_eq!(day.weekday(), 0, "2026-11-16 is a Monday");
         assert_eq!(day.plus(-1).short(), "Nov 15");
-        assert_eq!(day.plus(-1).long(), "Sunday 15 November");
+        assert_eq!(day.plus(-1).full(), "Sunday, November 15");
         assert_eq!(Day::parse("2024-03-01").unwrap().plus(-1).to_string(), "2024-02-29");
     }
 }

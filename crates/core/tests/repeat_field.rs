@@ -16,7 +16,7 @@ fn day(text: &str) -> Day {
     Day::parse(text).expect("a day")
 }
 
-/// Thursday 3 December 2026, the event's first day.
+/// Thursday, December 3, 2026, the event's first day.
 fn first() -> Day {
     day("2026-12-03")
 }

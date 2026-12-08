@@ -157,7 +157,7 @@ fn stock() -> String {
     text
 }
 
-/// The three buckets as they stand on Wednesday 18 November 2026.
+/// The three buckets as they stand on Wednesday, November 18, 2026.
 pub fn buckets() -> Vec<Entry> {
     let days = |owner: &'static str| {
         (12..=17u32)

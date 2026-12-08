@@ -135,7 +135,7 @@ impl PlannerApp {
         app
     }
 
-    /// The planner on Wednesday 18 November 2026 at 09:00, the week of the 16th shown.
+    /// The planner on Wednesday, November 18, 2026 at 09:00, the week of the 16th shown.
     pub fn on(appearance: Appearance) -> Self {
         let monday = Day::parse("2026-11-16").expect("a day");
         let now = Moment::new(monday.plus(2), 9, 0);
