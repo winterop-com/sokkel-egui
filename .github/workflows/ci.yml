@@ -30,3 +30,29 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit tests
         run: cargo test --workspace --lib
+
+  tokens:
+    # the resolved tokens are sokkel-design's (scripts/design.ts fetches its public repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Tokens are sokkel-design's
+        env:
+          SOKKEL_DESIGN_REMOTE: https://github.com/winterop-com/sokkel-design.git
+        run: make tokens-check
+
+  audit:
+    # RustSec advisories: a vulnerability fails it, a warning (unmaintained, unsound) is reported
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-audit
+      - name: Audit
+        run: cargo audit
