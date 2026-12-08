@@ -16,11 +16,11 @@ sokkel-egui-graph = { path = "crates/graph" }
 sokkel-egui-media = { path = "crates/media" }
 sokkel-egui-dhis2 = { path = "crates/dhis2" }
 sokkel-egui-fhir = { path = "crates/fhir" }
-egui = "0.37.0"
-egui_extras = { version = "0.37.0", default-features = false, features = ["svg"] }
+egui = "0.38.0"
+egui_extras = { version = "0.38.0", default-features = false, features = ["svg"] }
 lucide-icons = "1.73"
-walkers = { version = "0.66", features = ["mvt"] }
-eframe = { version = "0.37.0", features = ["persistence"] }
-egui_kittest = { version = "0.37.0", features = ["eframe", "snapshot", "wgpu"] }
+walkers = { version = "0.68", features = ["mvt"] }
+eframe = { version = "0.38.0", features = ["persistence"] }
+egui_kittest = { version = "0.38.0", features = ["eframe", "snapshot", "wgpu"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

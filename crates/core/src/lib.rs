@@ -337,7 +337,7 @@ fn visuals(t: &Tokens) -> Visuals {
     v.extreme_bg_color = t.color("field");
     v.text_edit_bg_color = Some(t.color("field"));
     v.faint_bg_color = t.color("muted");
-    v.code_bg_color = t.color("muted");
+    v.code.bg_color = t.color("muted");
     v.hyperlink_color = t.color("primary-ink");
     v.warn_fg_color = t.color("warning");
     v.error_fg_color = t.color("critical");
