@@ -1418,7 +1418,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Inputs/Property row",
-        doc: "An inspector's rows, after sokkel-ui's PropertyGroup and PropertyRow: names in one column, controls lined up after them, a press on a name focusing its control; numbers scrubbed by a drag on the row's label, its underline dotted; and extra small rows in a wider label column. Below md a small row's name stands a finger tall by its control's first line.",
+        doc: "An inspector's rows, after sokkel-ui's PropertyGroup and PropertyRow: names in one column, controls lined up after them, a press on a name focusing its control; numbers scrubbed by a drag on the row's label, its underline dotted; extra small rows in a wider label column; and a switch, a number and a vector in one group. Below md a small row's name stands a finger tall, a one-line control centered on it and a taller one with the name by its first line.",
         show: inspector::property_row,
     },
     Story {
