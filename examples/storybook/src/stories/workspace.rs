@@ -6,11 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, CornerRadius, Rect, Ui, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, DescriptionList, Empty, Icon, LogLevel, LogLine, LogView, MenuItem, PaneSide,
-    PaneTab, PaneTabs, PaneTabsSize, Tree, TreeNode, panel_section, tokens,
+    Button, ButtonSize, ButtonVariant, DescriptionList, Empty, Icon, LogLevel, LogLine, LogView, MenuItem, PaneAction,
+    PaneSide, PaneTab, PaneTabs, PaneTabsSize, Tree, TreeNode, panel_section, tokens,
 };
 use sokkel_egui_dock::{
-    DockLayout, DockLayoutInput, DockLayoutValue, DockPaneInput, DockPanel, DockSide, DockViewer, dock_layout,
+    DockBottomSpan, DockLayout, DockLayoutInput, DockLayoutValue, DockPaneInput, DockPanel, DockSide, DockViewer,
+    dock_layout,
 };
 
 /// What the workspace stories hold between frames.
@@ -23,6 +24,8 @@ pub struct Workspace {
     /// The hierarchy's open branches and the object chosen.
     open: HashSet<String>,
     chosen: Option<String>,
+    /// The console cleared by its Clear action.
+    cleared: bool,
 }
 
 /// The harbor's pier scene as an editor's hierarchy holds it.
@@ -135,7 +138,7 @@ fn panel(workspace: &mut Workspace, id: &str, ui: &mut Ui) {
                 .show(ui);
         }),
         "console" => {
-            let lines = scene_console();
+            let lines = if workspace.cleared { Vec::new() } else { scene_console() };
             LogView::new(("workspace-console", ui.scope_id()), &lines)
                 .numbered(false)
                 .framed(false)
@@ -368,6 +371,46 @@ pub fn icons(state: &mut super::State, ui: &mut Ui) {
     workspace.tabs.insert("icons", (tabs, shown));
 }
 
+/// The hierarchy's own action: folds every branch.
+fn collapse_all() -> PaneAction {
+    PaneAction::new("collapse", "Collapse all", Icon::ChevronsDownUp)
+}
+
+/// A pane whose tabs carry actions of their own, at the strip's end while each is shown, before
+/// the add and more buttons: Hierarchy folds every branch.
+pub fn actions(state: &mut super::State, ui: &mut Ui) {
+    let workspace = &mut state.workspace;
+    if !workspace.tabs.contains_key("actions") {
+        workspace.open.insert("pier-scene".into());
+    }
+    let (tabs, mut shown) = held(workspace, "actions", || {
+        let tabs = left_tabs()
+            .into_iter()
+            .map(|tab| {
+                if tab.id == "hierarchy" {
+                    tab.actions(vec![collapse_all()])
+                } else {
+                    tab
+                }
+            })
+            .collect();
+        (tabs, "hierarchy".into())
+    });
+    let menu = pane_menu();
+    let mut action = None;
+    pane_box(ui, 320.0, 560.0, |ui| {
+        action = PaneTabs::new("story-pane-tabs-actions", &tabs, &mut shown)
+            .add_button(true)
+            .menu(&menu)
+            .show_with(ui, |_| {}, |id, ui| panel(workspace, id, ui))
+            .action;
+    });
+    if action.as_deref() == Some("collapse") {
+        workspace.open.clear();
+    }
+    workspace.tabs.insert("actions", (tabs, shown));
+}
+
 /// The panels the dock stories hold, one or two for each pane.
 fn dock_panels() -> Vec<DockPanel> {
     vec![
@@ -414,7 +457,17 @@ impl DockViewer for Viewer<'_> {
 }
 
 fn dock(state: &mut super::State, ui: &mut Ui, key: &'static str, start: impl FnOnce() -> DockLayoutInput) {
-    let panels = dock_panels();
+    dock_with(state, ui, key, DockBottomSpan::Documents, dock_panels(), start);
+}
+
+fn dock_with(
+    state: &mut super::State,
+    ui: &mut Ui,
+    key: &'static str,
+    span: DockBottomSpan,
+    panels: Vec<DockPanel>,
+    start: impl FnOnce() -> DockLayoutInput,
+) {
     let ids: Vec<&str> = panels.iter().map(|p| p.id.as_str()).collect();
     let workspace = &mut state.workspace;
     let mut value = workspace
@@ -433,7 +486,14 @@ fn dock(state: &mut super::State, ui: &mut Ui, key: &'static str, start: impl Fn
     );
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     inner.set_clip_rect(rect);
-    DockLayout::new(("story-dock", key), &panels, &mut value).show(&mut inner, &mut Viewer { workspace });
+    let response = DockLayout::new(("story-dock", key), &panels, &mut value)
+        .bottom_span(span)
+        .show(&mut inner, &mut Viewer { workspace });
+    match response.action {
+        Some((_, action)) if action == "collapse" => workspace.open.clear(),
+        Some((_, action)) if action == "clear" => workspace.cleared = true,
+        _ => {}
+    }
     workspace.docks.insert(key, value);
 }
 
@@ -470,4 +530,62 @@ pub fn dock_closed(state: &mut super::State, ui: &mut Ui) {
         closed: vec!["scene".into(), "console".into()],
         ..Default::default()
     });
+}
+
+/// The bottom pane across the whole workspace, under the side panes too, as a video editor's
+/// timeline.
+pub fn dock_full_width(state: &mut super::State, ui: &mut Ui) {
+    dock_with(state, ui, "full", DockBottomSpan::Full, dock_panels(), simple_layout);
+}
+
+/// A full-width bottom pane with the left pane folded: the strip stands beside the documents, over
+/// the bottom pane.
+pub fn dock_full_width_folded(state: &mut super::State, ui: &mut Ui) {
+    dock_with(state, ui, "full-folded", DockBottomSpan::Full, dock_panels(), || {
+        DockLayoutInput {
+            left: Some(DockPaneInput::with(["hierarchy", "tweaks"]).folded(true)),
+            ..simple_layout()
+        }
+    });
+}
+
+/// Panels with buttons of their own in their pane's header while they are shown, before the
+/// pane's add, more and fold buttons: Console clears its lines, Hierarchy folds every branch.
+pub fn dock_actions(state: &mut super::State, ui: &mut Ui) {
+    if !state.workspace.docks.contains_key("actions") {
+        state.workspace.open.insert("pier-scene".into());
+    }
+    let cleared = state.workspace.cleared;
+    let panels = dock_panels()
+        .into_iter()
+        .map(|panel| match panel.id.as_str() {
+            "hierarchy" => panel.actions(vec![collapse_all()]),
+            "console" => panel.actions(vec![PaneAction::new("clear", "Clear", Icon::ListX).disabled(cleared)]),
+            _ => panel,
+        })
+        .collect();
+    dock_with(state, ui, "actions", DockBottomSpan::Documents, panels, simple_layout);
+}
+
+/// The dock holding its layout itself, remembered under the name scene-editor in the storybook's
+/// storage, so a change outlasts a restart.
+pub fn dock_remembered(state: &mut super::State, ui: &mut Ui) {
+    let panels = dock_panels();
+    let workspace = &mut state.workspace;
+    let height = ui.available_height().min(640.0);
+    let width = ui.available_width();
+    let t = tokens(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        egui::Stroke::new(1.0, t.color("border")),
+        egui::StrokeKind::Outside,
+    );
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    inner.set_clip_rect(rect);
+    let _ = DockLayout::own("story-dock-remembered", &panels)
+        .default_value(simple_layout())
+        .remember("scene-editor")
+        .show(&mut inner, &mut Viewer { workspace });
 }

@@ -2,17 +2,20 @@
 //! docked by egui_dock.
 
 use egui::{
-    Align, Color32, CornerRadius, Id, Key, Layout, Margin, Rect, RectAlign, Sense, Stroke, Ui, UiBuilder, WidgetText,
-    pos2, vec2,
+    Align, Color32, CornerRadius, EventFilter, Id, Key, LayerId, Layout, Margin, Modifiers, Order, Pos2, Rect,
+    RectAlign, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetText, pos2, vec2,
 };
 use egui_dock::{
     AllowedSplits, DockArea, DockState, LeafNode, Node, NodeIndex, OverlayType, Style, TabInteractionStyle, TabViewer,
 };
 use sokkel_egui::{
-    DropdownMenu, Icon, IconButton, MenuItem, PaneTab, PaneTabs, PaneTabsSize, PaneTabsWords, Tokens, Weight, tokens,
+    DropdownMenu, Icon, IconButton, MenuItem, PaneAction, PaneTab, PaneTabs, PaneTabsSize, PaneTabsWords, TextRole,
+    Tokens, Weight, tokens,
 };
 
-use crate::layout::{DOCK_SIDES, DockAction, DockLayoutValue, DockSide, dock_pane_min};
+use crate::layout::{
+    DOCK_SIDES, DockAction, DockLayoutInput, DockLayoutValue, DockSide, dock_layout, dock_pane_min, dock_pane_size,
+};
 
 /// One panel a dock layout can hold: its tab's title and icon; the [`DockViewer`] draws what it shows.
 #[derive(Clone, Debug)]
@@ -21,6 +24,9 @@ pub struct DockPanel {
     pub title: String,
     /// Stands for the panel in a folded pane's strip.
     pub icon: Option<Icon>,
+    /// Buttons that act on the panel, in its pane's header while it is shown, before the pane's
+    /// add, more and fold buttons; the pressed one is in [`DockLayoutResponse::action`].
+    pub actions: Vec<PaneAction>,
 }
 
 impl DockPanel {
@@ -29,11 +35,17 @@ impl DockPanel {
             id: id.into(),
             title: title.into(),
             icon: None,
+            actions: Vec::new(),
         }
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn actions(mut self, actions: Vec<PaneAction>) -> Self {
+        self.actions = actions;
         self
     }
 }
@@ -44,6 +56,17 @@ pub trait DockViewer {
     fn documents(&mut self, ui: &mut Ui);
     /// A panel's content, under its pane's tabs, by its id.
     fn panel(&mut self, panel: &str, ui: &mut Ui);
+}
+
+/// How wide the bottom pane is, as the web's `bottomSpan`: not part of the layout, the app sets it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DockBottomSpan {
+    /// Under the documents alone, between the side panes.
+    #[default]
+    Documents,
+    /// Across the whole workspace, under the side panes too, as a video editor's timeline: the side
+    /// panes stand beside the documents alone.
+    Full,
 }
 
 /// The words a dock layout says.
@@ -131,10 +154,28 @@ impl DockLayoutWords {
 }
 
 /// What a dock layout did this frame.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct DockLayoutResponse {
-    /// The layout changed, whoever changed it, as `onValueChange`; the held value is already the new one.
-    pub value_change: bool,
+    /// The layout as it is now, when it changed, whoever changed it, made whole, as
+    /// `onValueChange`; a held value is already set to it.
+    pub value_change: Option<DockLayoutValue>,
+    /// A panel's action pressed in its pane's header: the panel's id, then the action's.
+    pub action: Option<(String, String)>,
+}
+
+/// Where a dock layout's layout is kept.
+enum Held<'a> {
+    /// By the app, as the web's `value` with `onValueChange`.
+    Outside(&'a mut DockLayoutValue),
+    /// By the part itself: in egui's memory, persisted under a name when it has one.
+    Inside,
+}
+
+/// The key a dock layout remembers its layout under in egui's persisted memory, which eframe
+/// keeps in the app's storage: `dock-layout.` and the name, as the web's storage key after the
+/// app's prefix.
+pub fn dock_layout_storage_id(name: &str) -> Id {
+    Id::unique(format!("dock-layout.{name}"))
 }
 
 /// How a pane stands this frame.
@@ -146,6 +187,8 @@ enum Look {
     Open,
     /// Folded to a strip of its panels at its edge.
     Strip,
+    /// Empty while a tab is dragged: an edge a tab can be dropped on to start the pane again.
+    Edge,
 }
 
 /// One of egui_dock's tabs: the documents, or a panel by its id.
@@ -161,34 +204,154 @@ fn strip_thickness(t: &Tokens) -> f32 {
     t.density("control-xs") + 8.0
 }
 
+/// An empty pane's edge while a tab is dragged, as `dropEdge`.
+const DROP_EDGE: f32 = 32.0;
+
+/// How a tab is being carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// By the pointer, on egui_dock's own drag of its tab.
+    Tab,
+    /// By the pointer, from a folded strip's button.
+    Strip,
+    /// From the keyboard: picked up with Space or Enter on the shown tab.
+    Keys,
+}
+
+/// Where a carried tab would land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// Before a pane's tab, by its place among the pane's panels.
+    Insert { side: DockSide, at: usize },
+    /// At the end of a pane, its strip or its drop edge.
+    End(DockSide),
+}
+
+/// A tab carried this frame, kept in egui's memory from one frame to the next.
+#[derive(Clone, Debug)]
+struct Carry {
+    panel: String,
+    by: By,
+    target: Option<Target>,
+}
+
+/// A place a carried tab can land, this frame.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    target: Target,
+    /// Where the pointer drops on it: a whole pane, a strip, an edge or a tab.
+    hit: Rect,
+    /// Where the arrows aim at it: a tab, or for a pane's end the room after its last tab.
+    aim: Rect,
+    /// A strip or a drop edge, which the crate draws, rather than a pane egui_dock docks.
+    edge: bool,
+}
+
+/// The smallest place under the pointer, of the edges alone when egui_dock carries the tab.
+fn hit(places: &[Place], at: Pos2, edges_only: bool) -> Option<Target> {
+    places
+        .iter()
+        .filter(|p| (p.edge || !edges_only) && p.hit.contains(at))
+        .min_by(|a, b| a.hit.area().total_cmp(&b.hit.area()))
+        .map(|p| p.target)
+}
+
+/// The nearest place from `from` the way of `toward`.
+fn step(places: &[Place], from: Target, toward: Vec2) -> Option<Target> {
+    let here = places.iter().find(|p| p.target == from)?.aim.center();
+    places
+        .iter()
+        .filter(|p| p.target != from)
+        .filter_map(|p| {
+            let d = p.aim.center() - here;
+            let along = d.dot(toward);
+            let across = (d - toward * along).length();
+            (along > 1.0 && across <= along * 2.0).then_some((along + 2.0 * across, p.target))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, target)| target)
+}
+
 /// An editor's workspace, after sokkel-ui's `DockLayout`: panes on the left, the right and the
 /// bottom around the documents, each a pane's tab strip of panels at `sm`.
 ///
 /// The panes are egui_dock's: a tab drags onto another pane's tabs, an edge between a pane and
-/// the documents drags to resize it (the arrows move it too), and a double click on a tab gives its
-/// pane the whole workspace until Escape or the restore button. At each strip's end the add button
-/// lists the closed panels to bring back, the more button opens the pane menu (fold, maximize, a
-/// move to each other side and close, every move without dragging), and the fold button folds the
-/// pane to a strip of its panels at its edge. On a phone the side panes stand as their strips, and
-/// a press on one opens the pane over the documents.
+/// the documents drags to resize it (the arrows move it 16, Home and End to its least and its
+/// most, and a double click or Enter puts it back to its side's default), and a double click on a
+/// tab gives its pane the whole workspace until Escape or the restore button. While a tab is
+/// dragged every empty pane shows an edge to drop it on, and a folded pane's strip takes it too;
+/// a strip's button drags as its panel's tab does. Space or Enter on the shown tab picks it up:
+/// the arrows carry it to the nearest tab, pane, strip or drop edge that way, Space or Enter lets
+/// it go there and Escape puts it back.
 ///
-/// The layout is plain data the app holds ([`DockLayoutValue`]), made whole by
-/// [`crate::dock_layout`]; every change, whoever made it, is in it after [`DockLayout::show`].
+/// At each strip's end the shown panel's `actions`, then the add button listing the closed panels
+/// to bring back, the more button with the pane menu (fold, maximize, a move to each other side
+/// and close, every move without dragging), and the fold button, which folds the pane to a strip
+/// of its panels at its edge. On a phone the side panes stand as their strips, and a press on one
+/// opens the pane over the documents.
+///
+/// The layout is plain data ([`DockLayoutValue`]), made whole by [`crate::dock_layout`]: the app
+/// holds it ([`DockLayout::new`]) or the part does ([`DockLayout::own`]), remembered across runs
+/// under a name with [`DockLayout::remember`]. Every change, whoever made it, is in
+/// [`DockLayoutResponse::value_change`].
 pub struct DockLayout<'a> {
     id: Id,
     panels: &'a [DockPanel],
-    value: &'a mut DockLayoutValue,
+    held: Held<'a>,
+    default: Option<DockLayoutInput>,
+    remember: Option<String>,
+    bottom_span: DockBottomSpan,
     words: DockLayoutWords,
 }
 
 impl<'a> DockLayout<'a> {
+    /// The layout held by the app, as the web's `value` with `onValueChange`.
     pub fn new(id: impl egui::AsIdSalt, panels: &'a [DockPanel], value: &'a mut DockLayoutValue) -> Self {
         Self {
             id: Id::unique(id),
             panels,
-            value,
+            held: Held::Outside(value),
+            default: None,
+            remember: None,
+            bottom_span: DockBottomSpan::Documents,
             words: DockLayoutWords::default(),
         }
+    }
+
+    /// The layout held by the part itself, starting from [`DockLayout::default_value`], or every
+    /// panel in the left pane.
+    pub fn own(id: impl egui::AsIdSalt, panels: &'a [DockPanel]) -> Self {
+        Self {
+            id: Id::unique(id),
+            panels,
+            held: Held::Inside,
+            default: None,
+            remember: None,
+            bottom_span: DockBottomSpan::Documents,
+            words: DockLayoutWords::default(),
+        }
+    }
+
+    /// The layout at the start when the part holds it and nothing is remembered, as the web's
+    /// `defaultValue`.
+    pub fn default_value(mut self, layout: DockLayoutInput) -> Self {
+        self.default = Some(layout);
+        self
+    }
+
+    /// Remembers the layout under this name in egui's persisted memory (eframe keeps it in the
+    /// app's storage), so it outlasts a restart, as the web's `id`; unused while the app holds the
+    /// layout.
+    pub fn remember(mut self, name: impl Into<String>) -> Self {
+        self.remember = Some(name.into());
+        self
+    }
+
+    /// How wide the bottom pane is: under the documents alone (the default), or across the whole
+    /// workspace.
+    pub fn bottom_span(mut self, span: DockBottomSpan) -> Self {
+        self.bottom_span = span;
+        self
     }
 
     pub fn words(mut self, words: DockLayoutWords) -> Self {
@@ -197,23 +360,73 @@ impl<'a> DockLayout<'a> {
     }
 
     /// Fills the room it is given, never scrolling, `viewer` drawing the documents and the panels.
-    pub fn show(self, ui: &mut Ui, viewer: &mut impl DockViewer) -> DockLayoutResponse {
+    pub fn show(mut self, ui: &mut Ui, viewer: &mut impl DockViewer) -> DockLayoutResponse {
+        let ids: Vec<&str> = self.panels.iter().map(|p| p.id.as_str()).collect();
+        let kept_id = self.id.with("value");
+        let stored_id = self.remember.as_deref().map(dock_layout_storage_id);
+        let before = match &self.held {
+            Held::Outside(value) => (**value).clone(),
+            Held::Inside => {
+                let kept = ui.data_mut(|d| match stored_id {
+                    Some(key) => d.get_persisted::<DockLayoutValue>(key),
+                    None => d.get_temp::<DockLayoutValue>(kept_id),
+                });
+                match kept {
+                    Some(kept) => dock_layout(Some(&DockLayoutInput::from(&kept)), &ids),
+                    None => dock_layout(self.default.as_ref(), &ids),
+                }
+            }
+        };
+        let (next, action) = self.draw(ui, viewer, &before);
+        let changed = next != before;
+        match &mut self.held {
+            Held::Outside(value) => {
+                if changed {
+                    **value = next.clone();
+                }
+            }
+            Held::Inside => ui.data_mut(|d| match stored_id {
+                Some(key) => d.insert_persisted(key, next.clone()),
+                None => {
+                    d.insert_temp(kept_id, next.clone());
+                }
+            }),
+        }
+        DockLayoutResponse {
+            value_change: changed.then_some(next),
+            action,
+        }
+    }
+
+    fn draw(
+        &self,
+        ui: &mut Ui,
+        viewer: &mut impl DockViewer,
+        before: &DockLayoutValue,
+    ) -> (DockLayoutValue, Option<(String, String)>) {
         let t = tokens(ui.ctx());
         let rect = ui.available_rect_before_wrap();
         ui.allocate_rect(rect, Sense::hover());
         ui.painter()
             .rect_filled(rect, CornerRadius::ZERO, t.color("background"));
-        let before = self.value.clone();
+        let full = self.bottom_span == DockBottomSpan::Full;
         let mut actions: Vec<DockAction> = Vec::new();
+        let mut pressed: Option<(String, String)> = None;
         let phone = sokkel_egui::is_phone(ui.ctx());
         let overlay_key = self.id.with("overlay");
+        let carry_key = self.id.with("carry");
+        let refocus_key = self.id.with("refocus");
+        let mut carry: Option<Carry> = ui.data(|d| d.get_temp::<Option<Carry>>(carry_key)).flatten();
+        let refocus: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(refocus_key)).flatten();
+        let carrying_keys = carry.as_ref().is_some_and(|c| c.by == By::Keys);
+        let dragging = carry.is_some();
         let mut overlay = if phone {
             ui.data(|d| d.get_temp::<Option<DockSide>>(overlay_key)).flatten()
         } else {
             None
         };
         let menu_open = egui::Popup::is_any_open(ui.ctx());
-        if !menu_open && ui.input(|i| i.key_pressed(Key::Escape)) {
+        if !menu_open && !carrying_keys && ui.input(|i| i.key_pressed(Key::Escape)) {
             if overlay.is_some() {
                 overlay = None;
             } else if before.maximized.is_some() {
@@ -225,39 +438,63 @@ impl<'a> DockLayout<'a> {
             match before.maximized {
                 Some(max) if max == side => Look::Open,
                 Some(_) => Look::Hidden,
+                None if pane.panels.is_empty() && dragging => Look::Edge,
                 None if pane.panels.is_empty() => Look::Hidden,
                 None if pane.folded || (phone && side != DockSide::Bottom) => Look::Strip,
                 None => Look::Open,
             }
         };
-        // the side strips stand outside the docked area; the bottom one under the documents
         let thick = strip_thickness(&t);
+        let thickness = |side: DockSide| match look(side) {
+            Look::Strip => Some(thick),
+            Look::Edge => Some(DROP_EDGE),
+            _ => None,
+        };
+        // the strips and drop edges outside the docked area: the side ones, then the bottom one
+        // under the documents, or with the bottom pane across the workspace the bottom one, then
+        // the side ones beside the documents
         let mut area = rect;
-        let mut strips: Vec<(DockSide, Rect)> = Vec::new();
-        if look(DockSide::Left) == Look::Strip {
-            strips.push((
-                DockSide::Left,
-                Rect::from_min_max(area.min, pos2(area.left() + thick, area.bottom())),
-            ));
-            area.min.x += thick;
+        let mut edges: Vec<(DockSide, Rect)> = Vec::new();
+        let mut inner: Vec<(DockSide, f32)> = Vec::new();
+        if full {
+            if let Some(size) = thickness(DockSide::Bottom) {
+                edges.push((
+                    DockSide::Bottom,
+                    Rect::from_min_max(pos2(area.left(), area.bottom() - size), area.max),
+                ));
+                area.max.y -= size;
+            }
+            for side in [DockSide::Left, DockSide::Right] {
+                if let Some(size) = thickness(side) {
+                    inner.push((side, size));
+                }
+            }
+        } else {
+            if let Some(size) = thickness(DockSide::Left) {
+                edges.push((
+                    DockSide::Left,
+                    Rect::from_min_max(area.min, pos2(area.left() + size, area.bottom())),
+                ));
+                area.min.x += size;
+            }
+            if let Some(size) = thickness(DockSide::Right) {
+                edges.push((
+                    DockSide::Right,
+                    Rect::from_min_max(pos2(area.right() - size, area.top()), area.max),
+                ));
+                area.max.x -= size;
+            }
+            if let Some(size) = thickness(DockSide::Bottom) {
+                inner.push((DockSide::Bottom, size));
+            }
         }
-        if look(DockSide::Right) == Look::Strip {
-            strips.push((
-                DockSide::Right,
-                Rect::from_min_max(pos2(area.right() - thick, area.top()), area.max),
-            ));
-            area.max.x -= thick;
-        }
-        let bottom_strip = look(DockSide::Bottom) == Look::Strip;
         let (width, height) = (area.width().max(1.0), area.height().max(1.0));
         // each pane held so the documents keep at least 160
-        let held = |side: DockSide| {
-            let most = match side {
-                DockSide::Bottom => height - 160.0,
-                _ => width / 2.0 - 80.0,
-            };
-            before.pane(side).size.min(most).max(dock_pane_min(side))
+        let most = |side: DockSide| match side {
+            DockSide::Bottom => height - 160.0,
+            _ => width / 2.0 - 80.0,
         };
+        let held = |side: DockSide| before.pane(side).size.min(most(side)).max(dock_pane_min(side));
         let tabs_of = |side: DockSide| -> (Vec<Tab>, usize) {
             let pane = before.pane(side);
             let tabs = pane.panels.iter().map(|id| Tab::Panel(id.clone())).collect();
@@ -289,11 +526,17 @@ impl<'a> DockLayout<'a> {
             };
             let left = (look(DockSide::Left) == Look::Open).then(|| held(DockSide::Left));
             let right = (look(DockSide::Right) == Look::Open).then(|| held(DockSide::Right));
-            if look(DockSide::Bottom) == Look::Open {
-                let (tabs, active) = tabs_of(DockSide::Bottom);
-                let size = held(DockSide::Bottom);
-                let [_, new] = tree.split_below(NodeIndex::root(), fraction((height - size) / height), tabs);
-                set_active(tree, new, active);
+            let bottom = (look(DockSide::Bottom) == Look::Open).then(|| held(DockSide::Bottom));
+            // each split wraps what stands so far: the last one made is the outermost
+            let split_bottom = |tree: &mut egui_dock::Tree<Tab>| {
+                if let Some(size) = bottom {
+                    let (tabs, active) = tabs_of(DockSide::Bottom);
+                    let [_, new] = tree.split_below(NodeIndex::root(), fraction((height - size) / height), tabs);
+                    set_active(tree, new, active);
+                }
+            };
+            if !full {
+                split_bottom(tree);
             }
             if let Some(size) = right {
                 let (tabs, active) = tabs_of(DockSide::Right);
@@ -307,24 +550,41 @@ impl<'a> DockLayout<'a> {
                 let [_, new] = tree.split_left(NodeIndex::root(), fraction(size / width), tabs);
                 set_active(tree, new, active);
             }
+            if full {
+                split_bottom(tree);
+            }
         }
-        let style = dock_style(ui, &t);
-        let end_room = 3.0 * t.density("control-xs") + 2.0 * 2.0 + 4.0;
-        let mut style = style;
+        let mut style = dock_style(ui, &t);
+        // room at each strip's end for the add, more and fold buttons and the most actions shown
+        let shown_actions = DOCK_SIDES
+            .into_iter()
+            .filter(|s| look(*s) == Look::Open)
+            .filter_map(|s| before.pane(s).active.as_ref())
+            .filter_map(|id| self.panels.iter().find(|p| &p.id == id))
+            .map(|p| p.actions.len())
+            .max()
+            .unwrap_or(0);
+        let buttons = 3 + shown_actions;
+        let end_room = buttons as f32 * t.density("control-xs") + 2.0 * (buttons - 1) as f32 + 4.0;
         style.tab_bar.inner_margin = Margin {
             left: 4,
-            right: end_room as i8,
+            right: end_room.min(127.0) as i8,
             top: 0,
             bottom: 0,
         };
         let mut tabs = Tabs {
             viewer: &mut *viewer,
             panels: self.panels,
-            value: &before,
+            value: before,
             tokens: &t,
             actions: Vec::new(),
-            bottom_strip,
-            strip_id: self.id.with(("strip", "bottom")),
+            inner: &inner,
+            inner_rects: Vec::new(),
+            tab_rects: Vec::new(),
+            dragged: None,
+            pick_up: None,
+            refocus: refocus.clone(),
+            refocused: false,
         };
         let mut docked = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)));
         DockArea::new(&mut state)
@@ -340,18 +600,64 @@ impl<'a> DockLayout<'a> {
             .show_leaf_close_all_buttons(false)
             .show_inside(&mut docked, &mut tabs);
         actions.append(&mut tabs.actions);
+        edges.extend(tabs.inner_rects.iter().copied());
+        let tab_rects = std::mem::take(&mut tabs.tab_rects);
+        let tab_dragged = tabs.dragged.take();
+        let pick_up = tabs.pick_up.take();
+        if tabs.refocused || refocus.as_ref().is_some_and(|p| before.place(p).is_none()) {
+            ui.data_mut(|d| d.insert_temp::<Option<String>>(refocus_key, None));
+        }
         drop(tabs);
-
-        name_edges(ui, &state, &self.words.resize);
 
         // read the layout back from what egui_dock holds now
         let tree = state.main_surface();
         let mut leaves: Vec<(Option<DockSide>, &LeafNode<Tab>)> = Vec::new();
         let mut sizes: [Option<f32>; 3] = [None; 3];
-        walk(tree, NodeIndex::root(), before.maximized, &mut leaves, &mut sizes);
+        let mut splits: Vec<(DockSide, Rect, bool)> = Vec::new();
+        walk(
+            tree,
+            NodeIndex::root(),
+            before.maximized,
+            &mut leaves,
+            &mut sizes,
+            &mut splits,
+        );
         if before.maximized.is_some() {
             sizes = [None; 3];
         }
+
+        // each edge between a pane and the documents: named for a screen reader, and back to its
+        // side's default on a double click or Enter, to its least on Home and its most on End
+        // found where egui_dock drew them this frame, before a drag or a double click moved them
+        let lines: Vec<(DockSide, Rect, bool)> = splits
+            .iter()
+            .map(|(side, room, across)| (*side, edge_line(*side, *room, held(*side)), *across))
+            .collect();
+        for (id, side) in name_edges(ui, &lines, &self.words.resize) {
+            let Some(edge) = ui.ctx().read_response(id) else {
+                continue;
+            };
+            let default = dock_pane_size(side).min(most(side));
+            if edge.double_clicked() {
+                actions.push(DockAction::Resize { side, size: default });
+            } else if edge.has_focus() {
+                let key = ui.input_mut(|i| {
+                    [Key::Enter, Key::Home, Key::End]
+                        .into_iter()
+                        .find(|key| i.consume_key(Modifiers::NONE, *key))
+                });
+                let size = match key {
+                    Some(Key::Enter) => Some(default),
+                    Some(Key::Home) => Some(dock_pane_min(side)),
+                    Some(Key::End) => Some(most(side)),
+                    _ => None,
+                };
+                if let Some(size) = size {
+                    actions.push(DockAction::Resize { side, size });
+                }
+            }
+        }
+
         let docked_sides: Vec<DockSide> = DOCK_SIDES.into_iter().filter(|s| look(*s) == Look::Open).collect();
         let mut next = before.clone();
         let mut read = before.clone();
@@ -383,7 +689,7 @@ impl<'a> DockLayout<'a> {
                 _ => {}
             }
         }
-        if whole && placed(&read) == placed(&before) {
+        if whole && placed(&read) == placed(before) {
             for side in &docked_sides {
                 let pane = read.pane(*side).clone();
                 let target = next.pane_mut(*side);
@@ -398,13 +704,167 @@ impl<'a> DockLayout<'a> {
             }
         }
 
-        // each docked pane's end: the add button, the more button and the fold button
+        // where a carried tab can land: each docked pane's tabs and its end, each strip and each
+        // drop edge
+        let bar_height = PaneTabsSize::Sm.height();
+        let mut places: Vec<Place> = Vec::new();
         for (side, leaf) in &leaves {
             let Some(side) = *side else { continue };
             if !docked_sides.contains(&side) {
                 continue;
             }
-            let bar = Rect::from_min_size(leaf.rect.min, vec2(leaf.rect.width(), PaneTabsSize::Sm.height()));
+            let mut last = leaf.rect.left() + 4.0;
+            for (at, id) in before.pane(side).panels.iter().enumerate() {
+                if let Some((_, rect)) = tab_rects.iter().find(|(p, _)| p == id) {
+                    last = last.max(rect.right());
+                    places.push(Place {
+                        target: Target::Insert { side, at },
+                        hit: *rect,
+                        aim: *rect,
+                        edge: false,
+                    });
+                }
+            }
+            let tail = Rect::from_min_max(
+                pos2(last, leaf.rect.top()),
+                pos2(
+                    (leaf.rect.right() - end_room).max(last + 1.0),
+                    leaf.rect.top() + bar_height,
+                ),
+            );
+            places.push(Place {
+                target: Target::End(side),
+                hit: leaf.rect,
+                aim: tail,
+                edge: false,
+            });
+        }
+        for (side, rect) in &edges {
+            places.push(Place {
+                target: Target::End(*side),
+                hit: *rect,
+                aim: *rect,
+                edge: true,
+            });
+        }
+        let land = |carry: &Carry, target: Target| match target {
+            Target::Insert { side, at } => DockAction::Move {
+                panel: carry.panel.clone(),
+                to: side,
+                at: Some(at),
+            },
+            Target::End(side) => DockAction::Move {
+                panel: carry.panel.clone(),
+                to: side,
+                at: None,
+            },
+        };
+
+        // a tab carried by the pointer, from its tab or from a strip's button
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        let released = ui.input(|i| i.pointer.any_released());
+        let decided = ui.input(|i| i.pointer.is_decidedly_dragging());
+        let strip_dragged = ui.ctx().dragged_id().and_then(|dragged| {
+            edges
+                .iter()
+                .filter(|(side, _)| look(*side) == Look::Strip)
+                .flat_map(|(side, _)| before.pane(*side).panels.iter())
+                .find(|panel| strip_drag_id(self.id, panel) == dragged)
+                .cloned()
+        });
+        let now = tab_dragged
+            .map(|panel| (panel, By::Tab))
+            .or_else(|| strip_dragged.filter(|_| decided).map(|panel| (panel, By::Strip)));
+        if let Some((panel, by)) = now {
+            let target = pointer.and_then(|at| hit(&places, at, by == By::Tab));
+            carry = Some(Carry { panel, by, target });
+        } else if let Some(c) = carry.clone().filter(|c| c.by != By::Keys) {
+            if released && let Some(target) = pointer.and_then(|at| hit(&places, at, c.by == By::Tab)) {
+                actions.push(land(&c, target));
+            }
+            carry = None;
+        }
+
+        // a tab carried from the keyboard: the focus rests on the workspace meanwhile
+        let workspace_id = self.id.with("carrying");
+        if let Some(panel) = pick_up
+            && let Some((side, at)) = before.place(&panel)
+        {
+            carry = Some(Carry {
+                panel,
+                by: By::Keys,
+                target: Some(Target::Insert { side, at }),
+            });
+            ui.memory_mut(|m| m.request_focus(workspace_id));
+        } else if let Some(c) = carry.as_mut().filter(|c| c.by == By::Keys) {
+            let workspace = ui.interact(rect, workspace_id, Sense::focusable_noninteractive());
+            workspace.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, &c.panel));
+            ui.memory_mut(|m| {
+                m.request_focus(workspace_id);
+                m.set_focus_lock_filter(
+                    workspace_id,
+                    EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: true,
+                        ..Default::default()
+                    },
+                );
+            });
+            let key = ui.input_mut(|i| {
+                [
+                    Key::ArrowLeft,
+                    Key::ArrowRight,
+                    Key::ArrowUp,
+                    Key::ArrowDown,
+                    Key::Space,
+                    Key::Enter,
+                    Key::Escape,
+                ]
+                .into_iter()
+                .find(|key| i.consume_key(Modifiers::NONE, *key))
+            });
+            let toward = match key {
+                Some(Key::ArrowLeft) => Some(vec2(-1.0, 0.0)),
+                Some(Key::ArrowRight) => Some(vec2(1.0, 0.0)),
+                Some(Key::ArrowUp) => Some(vec2(0.0, -1.0)),
+                Some(Key::ArrowDown) => Some(vec2(0.0, 1.0)),
+                _ => None,
+            };
+            // a target gone with the layout's change falls back to the tab's own place
+            if !c.target.is_some_and(|target| places.iter().any(|p| p.target == target)) {
+                c.target = before
+                    .place(&c.panel)
+                    .map(|(side, at)| Target::Insert { side, at })
+                    .filter(|target| places.iter().any(|p| p.target == *target));
+            }
+            let pressed_away = ui.input(|i| i.pointer.any_pressed());
+            if let Some(toward) = toward {
+                if let Some(target) = c.target.and_then(|from| step(&places, from, toward)) {
+                    c.target = Some(target);
+                }
+            } else if matches!(key, Some(Key::Space | Key::Enter)) {
+                if let Some(target) = c.target {
+                    actions.push(land(c, target));
+                }
+                let panel = c.panel.clone();
+                ui.data_mut(|d| d.insert_temp(refocus_key, Some(panel)));
+                carry = None;
+            } else if key == Some(Key::Escape) || pressed_away {
+                let panel = c.panel.clone();
+                ui.data_mut(|d| d.insert_temp(refocus_key, Some(panel)));
+                carry = None;
+            }
+        }
+        let lit = carry.as_ref().and_then(|c| c.target);
+
+        // each docked pane's end: the shown panel's actions, the add, more and fold buttons
+        for (side, leaf) in &leaves {
+            let Some(side) = *side else { continue };
+            if !docked_sides.contains(&side) {
+                continue;
+            }
+            let bar = Rect::from_min_size(leaf.rect.min, vec2(leaf.rect.width(), bar_height));
             ui.painter()
                 .hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, t.color("border")));
             let mut end = ui.new_child(
@@ -413,16 +873,19 @@ impl<'a> DockLayout<'a> {
                     .layout(Layout::right_to_left(Align::Center)),
             );
             end.spacing_mut().item_spacing.x = 2.0;
-            pane_end(&mut end, &before, side, self.panels, &self.words, &mut actions);
+            if let Some(action) = pane_end(&mut end, before, side, self.panels, &self.words, &mut actions) {
+                pressed = Some(action);
+            }
         }
 
-        // the folded panes' strips
-        let mut strip_rects = strips.clone();
-        if bottom_strip && let Some(rect) = ui.data(|d| d.get_temp::<Rect>(self.id.with(("strip", "bottom")))) {
-            strip_rects.push((DockSide::Bottom, rect));
-        }
-        for (side, strip) in &strip_rects {
-            let Some(action) = draw_strip(ui, &t, *strip, *side, &before, self.panels, &self.words) else {
+        // the folded panes' strips and the empty ones' drop edges
+        for (side, strip) in &edges {
+            let on = lit == Some(Target::End(*side));
+            if look(*side) == Look::Edge {
+                draw_edge(ui, &t, *strip, *side, &self.words.drop, on);
+                continue;
+            }
+            let Some(action) = draw_strip(ui, &t, self.id, *strip, *side, before, self.panels, &self.words, on) else {
                 continue;
             };
             if phone && *side != DockSide::Bottom {
@@ -440,8 +903,52 @@ impl<'a> DockLayout<'a> {
             }
         }
 
+        // where a carried tab would land: a line at a tab's start, or a pane taking hover with a
+        // ring inside it; the tab carried from the keyboard at half strength in its place
+        if let Some(c) = &carry {
+            let shown = |target: Target| places.iter().find(|p| p.target == target);
+            match lit.and_then(|target| shown(target).map(|p| (target, p))) {
+                Some((Target::Insert { .. }, place)) if c.by != By::Tab => {
+                    let r = place.aim;
+                    let line =
+                        Rect::from_min_max(pos2(r.left(), r.top() + 4.0), pos2(r.left() + 2.0, r.bottom() - 4.0));
+                    ui.painter().rect_filled(line, CornerRadius::ZERO, t.color("primary"));
+                }
+                Some((Target::End(_), place)) if !place.edge && c.by != By::Tab => {
+                    ui.painter()
+                        .rect_filled(place.hit, CornerRadius::ZERO, t.color("hover"));
+                    ui.painter().rect_stroke(
+                        place.hit.shrink(1.0),
+                        CornerRadius::ZERO,
+                        Stroke::new(2.0, t.color("ring")),
+                        StrokeKind::Middle,
+                    );
+                }
+                _ => {}
+            }
+            if c.by == By::Keys
+                && let Some((_, rect)) = tab_rects.iter().find(|(p, _)| *p == c.panel)
+            {
+                ui.painter()
+                    .rect_filled(*rect, CornerRadius::ZERO, t.color("sidebar").gamma_multiply(0.5));
+            }
+            if c.by == By::Strip
+                && let Some(at) = pointer
+            {
+                let name = self
+                    .panels
+                    .iter()
+                    .find(|p| p.id == c.panel)
+                    .map_or(c.panel.as_str(), |p| p.title.as_str());
+                carried_card(ui, &t, self.id, at, name);
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(carry_key, carry));
+
         // on a phone, a side pane opened from its strip stands over the documents
-        if let Some(side) = overlay.filter(|s| *s != DockSide::Bottom && !before.pane(*s).panels.is_empty()) {
+        if let Some(side) = overlay.filter(|s| *s != DockSide::Bottom && !before.pane(*s).panels.is_empty())
+            && let Some((_, strip)) = edges.iter().find(|(s, _)| *s == side).copied()
+        {
             let shown_panel = actions
                 .iter()
                 .rev()
@@ -455,18 +962,21 @@ impl<'a> DockLayout<'a> {
                 .unwrap_or_default();
             let size = before.pane(side).size.min(rect.width() - 48.0);
             let left = match side {
-                DockSide::Left => rect.left() + thick,
-                _ => rect.right() - thick - size,
+                DockSide::Left => strip.right(),
+                _ => strip.left() - size,
             };
-            let place = Rect::from_min_size(pos2(left, rect.top()), vec2(size, rect.height()));
+            let place = Rect::from_min_size(pos2(left, strip.top()), vec2(size, strip.height()));
             let tabs: Vec<PaneTab> = before
                 .pane(side)
                 .panels
                 .iter()
                 .filter_map(|id| self.panels.iter().find(|p| &p.id == id))
-                .map(|p| match p.icon {
-                    Some(icon) => PaneTab::new(&p.id, &p.title).icon(icon),
-                    None => PaneTab::new(&p.id, &p.title),
+                .map(|p| {
+                    let tab = PaneTab::new(&p.id, &p.title).actions(p.actions.clone());
+                    match p.icon {
+                        Some(icon) => tab.icon(icon),
+                        None => tab,
+                    }
                 })
                 .collect();
             let mut shown = shown_panel;
@@ -499,6 +1009,9 @@ impl<'a> DockLayout<'a> {
                             },
                             |id, ui| viewer.panel(id, ui),
                         );
+                    if let Some(action) = response.action {
+                        pressed = Some((shown.clone(), action));
+                    }
                     if let Some(panel) = response.value_change {
                         actions.push(DockAction::Show { panel });
                         actions.push(DockAction::Fold {
@@ -511,7 +1024,7 @@ impl<'a> DockLayout<'a> {
                 i.pointer.any_pressed()
                     && i.pointer
                         .interact_pos()
-                        .is_some_and(|p| !place.contains(p) && !strip_rects.iter().any(|(_, r)| r.contains(p)))
+                        .is_some_and(|p| !place.contains(p) && !edges.iter().any(|(_, r)| r.contains(p)))
             });
             if fold || outside {
                 overlay = None;
@@ -522,11 +1035,7 @@ impl<'a> DockLayout<'a> {
         for action in &actions {
             next = next.reduce(action);
         }
-        let changed = next != before;
-        if changed {
-            *self.value = next;
-        }
-        DockLayoutResponse { value_change: changed }
+        (next, pressed)
     }
 }
 
@@ -578,14 +1087,16 @@ fn holds_documents(tree: &egui_dock::Tree<Tab>, index: NodeIndex) -> bool {
     }
 }
 
-/// Each leaf under `index` with the side it stands on (none for the documents), and each pane's
-/// size as its split now gives it: a side pane's width, the bottom pane's height.
+/// Each leaf under `index` with the side it stands on (none for the documents), each pane's size
+/// as its split now gives it (a side pane's width, the bottom pane's height), and each split
+/// between a pane and the documents with its side, its room and whether it stands across.
 fn walk<'t>(
     tree: &'t egui_dock::Tree<Tab>,
     index: NodeIndex,
     side: Option<DockSide>,
     leaves: &mut Vec<(Option<DockSide>, &'t LeafNode<Tab>)>,
     sizes: &mut [Option<f32>; 3],
+    splits: &mut Vec<(DockSide, Rect, bool)>,
 ) {
     if index.0 >= tree.len() {
         return;
@@ -595,26 +1106,38 @@ fn walk<'t>(
         Node::Leaf(leaf) => leaves.push((side, leaf)),
         Node::Horizontal(split) | Node::Vertical(split) if side.is_some() => {
             let _ = split;
-            walk(tree, first, side, leaves, sizes);
-            walk(tree, second, side, leaves, sizes);
+            walk(tree, first, side, leaves, sizes, splits);
+            walk(tree, second, side, leaves, sizes, splits);
         }
         Node::Horizontal(split) => {
             if holds_documents(tree, first) {
                 sizes[side_index(DockSide::Right)] = Some((1.0 - split.fraction) * split.rect.width());
-                walk(tree, first, None, leaves, sizes);
-                walk(tree, second, Some(DockSide::Right), leaves, sizes);
+                splits.push((DockSide::Right, split.rect, true));
+                walk(tree, first, None, leaves, sizes, splits);
+                walk(tree, second, Some(DockSide::Right), leaves, sizes, splits);
             } else {
                 sizes[side_index(DockSide::Left)] = Some(split.fraction * split.rect.width());
-                walk(tree, first, Some(DockSide::Left), leaves, sizes);
-                walk(tree, second, None, leaves, sizes);
+                splits.push((DockSide::Left, split.rect, true));
+                walk(tree, first, Some(DockSide::Left), leaves, sizes, splits);
+                walk(tree, second, None, leaves, sizes, splits);
             }
         }
         Node::Vertical(split) => {
             sizes[side_index(DockSide::Bottom)] = Some((1.0 - split.fraction) * split.rect.height());
-            walk(tree, first, None, leaves, sizes);
-            walk(tree, second, Some(DockSide::Bottom), leaves, sizes);
+            splits.push((DockSide::Bottom, split.rect, false));
+            walk(tree, first, None, leaves, sizes, splits);
+            walk(tree, second, Some(DockSide::Bottom), leaves, sizes, splits);
         }
         Node::Empty => {}
+    }
+}
+
+/// Where the edge of a pane `size` big stands in its split's room: a line across it.
+fn edge_line(side: DockSide, room: Rect, size: f32) -> Rect {
+    match side {
+        DockSide::Left => Rect::from_x_y_ranges(room.left() + size..=room.left() + size, room.y_range()),
+        DockSide::Right => Rect::from_x_y_ranges(room.right() - size..=room.right() - size, room.y_range()),
+        DockSide::Bottom => Rect::from_x_y_ranges(room.x_range(), room.bottom() - size..=room.bottom() - size),
     }
 }
 
@@ -698,8 +1221,19 @@ struct Tabs<'v, V: DockViewer> {
     value: &'v DockLayoutValue,
     tokens: &'v Tokens,
     actions: Vec<DockAction>,
-    bottom_strip: bool,
-    strip_id: Id,
+    /// The strips and drop edges that stand inside the documents' room, by side and thickness.
+    inner: &'v [(DockSide, f32)],
+    /// Where those were drawn.
+    inner_rects: Vec<(DockSide, Rect)>,
+    /// Each panel's tab this frame.
+    tab_rects: Vec<(String, Rect)>,
+    /// The panel whose tab the pointer drags.
+    dragged: Option<String>,
+    /// The shown panel whose tab Space or Enter picked up.
+    pick_up: Option<String>,
+    /// The panel whose tab takes the focus back after a carry.
+    refocus: Option<String>,
+    refocused: bool,
 }
 
 impl<V: DockViewer> TabViewer for Tabs<'_, V> {
@@ -727,16 +1261,32 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
         match tab {
             Tab::Documents => {
                 let room = ui.available_rect_before_wrap();
-                let documents = if self.bottom_strip {
-                    let strip = Rect::from_min_max(
-                        pos2(room.left(), room.bottom() - strip_thickness(self.tokens)),
-                        room.max,
-                    );
-                    ui.data_mut(|d| d.insert_temp(self.strip_id, strip));
-                    Rect::from_min_max(room.min, pos2(room.right(), strip.top()))
-                } else {
-                    room
-                };
+                // the strips and drop edges beside or under the documents: the bottom one first,
+                // under the documents alone, or the side ones beside them
+                let mut documents = room;
+                for (side, size) in self.inner {
+                    let edge = match side {
+                        DockSide::Bottom => {
+                            let edge =
+                                Rect::from_min_max(pos2(documents.left(), documents.bottom() - size), documents.max);
+                            documents.max.y = edge.top();
+                            edge
+                        }
+                        DockSide::Left => {
+                            let edge =
+                                Rect::from_min_max(documents.min, pos2(documents.left() + size, documents.bottom()));
+                            documents.min.x = edge.right();
+                            edge
+                        }
+                        DockSide::Right => {
+                            let edge =
+                                Rect::from_min_max(pos2(documents.right() - size, documents.top()), documents.max);
+                            documents.max.x = edge.left();
+                            edge
+                        }
+                    };
+                    self.inner_rects.push((*side, edge));
+                }
                 ui.painter()
                     .rect_filled(documents, CornerRadius::ZERO, self.tokens.color("background"));
                 let mut inner = ui.new_child(
@@ -758,6 +1308,30 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
         let Tab::Panel(id) = tab else { return };
         let Some((side, _)) = self.value.place(id) else { return };
+        self.tab_rects.push((id.clone(), response.rect));
+        // while egui_dock carries a tab, the response it gives stands beside the dragged one
+        let carried = response
+            .ctx
+            .dragged_id()
+            .is_some_and(|dragged| dragged == response.id || dragged.with("dragged") == response.id);
+        if carried && response.ctx.input(|i| i.pointer.is_decidedly_dragging()) {
+            self.dragged = Some(id.clone());
+        }
+        if self.refocus.as_deref() == Some(id.as_str()) {
+            response.request_focus();
+            self.refocused = true;
+        }
+        // Space or Enter on the shown tab picks it up to move it; on another, egui's press shows it
+        let shown = self.value.pane(side).active.as_deref() == Some(id.as_str());
+        if shown
+            && response.has_focus()
+            && !self.refocused
+            && response
+                .ctx
+                .input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space) || i.consume_key(Modifiers::NONE, Key::Enter))
+        {
+            self.pick_up = Some(id.clone());
+        }
         if response.double_clicked() {
             let side = if self.value.maximized == Some(side) {
                 None
@@ -797,8 +1371,9 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
     }
 }
 
-/// A docked pane's end: the add button with the closed panels, the more button with the pane menu,
-/// and the fold button (restore, pressed, while the pane is maximized).
+/// A docked pane's end: the shown panel's actions, the add button with the closed panels, the more
+/// button with the pane menu, and the fold button (restore, pressed, while the pane is maximized).
+/// Gives the action pressed, by the panel's id and its own.
 fn pane_end(
     ui: &mut Ui,
     value: &DockLayoutValue,
@@ -806,7 +1381,7 @@ fn pane_end(
     panels: &[DockPanel],
     words: &DockLayoutWords,
     actions: &mut Vec<DockAction>,
-) {
+) -> Option<(String, String)> {
     let fill = value.maximized == Some(side);
     let opens = if side == DockSide::Bottom {
         RectAlign::TOP
@@ -887,28 +1462,111 @@ fn pane_end(
             at: None,
         });
     }
+    // the shown panel's own actions, before the add button
+    let shown = pane
+        .active
+        .as_ref()
+        .and_then(|id| panels.iter().find(|p| &p.id == id))?;
+    let mut pressed = None;
+    for action in shown.actions.iter().rev() {
+        let button = IconButton::new(action.icon, &action.label)
+            .xs()
+            .tip(opens)
+            .enabled(!action.disabled);
+        if ui.add(button).clicked() {
+            pressed = Some((shown.id.clone(), action.id.clone()));
+        }
+    }
+    pressed
+}
+
+/// The id a strip's button drags by, for its panel.
+fn strip_drag_id(dock: Id, panel: &str) -> Id {
+    dock.with(("strip-drag", panel))
+}
+
+/// A strip's or a drop edge's ground: the sidebar with the pane's rule toward the documents, and
+/// while a carried tab is over it the hover ground with a 2 wide ring inside it.
+fn edge_ground(ui: &Ui, t: &Tokens, rect: Rect, side: DockSide, lit: bool) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, t.color("sidebar"));
+    let rule = Stroke::new(1.0, t.color("border"));
+    match side {
+        DockSide::Left => painter.vline(rect.right() - 0.5, rect.y_range(), rule),
+        DockSide::Right => painter.vline(rect.left() + 0.5, rect.y_range(), rule),
+        DockSide::Bottom => painter.hline(rect.x_range(), rect.top() + 0.5, rule),
+    };
+    if lit {
+        painter.rect_filled(rect, CornerRadius::ZERO, t.color("hover"));
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            CornerRadius::ZERO,
+            Stroke::new(2.0, t.color("ring")),
+            StrokeKind::Middle,
+        );
+    }
+}
+
+/// An empty pane's edge while a tab is dragged: the drop word in faint, on its side in a side edge.
+fn draw_edge(ui: &Ui, t: &Tokens, rect: Rect, side: DockSide, word: &str, lit: bool) {
+    edge_ground(ui, t, rect, side, lit);
+    let galley = WidgetText::from(TextRole::Help.rich(t, word)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let (w, h) = (galley.size().x, galley.size().y);
+    let c = rect.center();
+    let (pos, angle) = match side {
+        DockSide::Bottom => (pos2(c.x - w / 2.0, c.y - h / 2.0), 0.0),
+        DockSide::Left => (pos2(c.x - h / 2.0, c.y + w / 2.0), -std::f32::consts::FRAC_PI_2),
+        DockSide::Right => (pos2(c.x + h / 2.0, c.y - w / 2.0), std::f32::consts::FRAC_PI_2),
+    };
+    ui.painter()
+        .add(egui::epaint::TextShape::new(pos, galley, t.color("faint")).with_angle(angle));
+}
+
+/// A copy of a carried panel's title on a card, following the pointer.
+fn carried_card(ui: &Ui, t: &Tokens, dock: Id, at: Pos2, name: &str) {
+    let painter = ui
+        .ctx()
+        .layer_painter(LayerId::new(Order::Tooltip, dock.with("carried")));
+    let galley = title(t, name).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let card = Rect::from_min_size(at + vec2(12.0, 12.0), galley.size() + vec2(16.0, 8.0));
+    let corner = t.radius("sm");
+    painter.add(t.shadow("elevation-pop").as_shape(card, corner));
+    painter.rect(
+        card,
+        corner,
+        t.color("popover"),
+        Stroke::new(1.0, t.color("border")),
+        StrokeKind::Inside,
+    );
+    painter.galley(card.min + vec2(8.0, 4.0), galley, t.color("popover-foreground"));
 }
 
 /// A folded pane's strip at its edge: its open button, then a button for each panel, its icon with
 /// its title in a tooltip toward the documents, or its title in small capitals on its side. A press
-/// opens the pane, at the panel pressed.
+/// opens the pane, at the panel pressed; a button drags as its panel's tab does.
+#[allow(clippy::too_many_arguments)]
 fn draw_strip(
     ui: &mut Ui,
     t: &Tokens,
+    dock: Id,
     strip: Rect,
     side: DockSide,
     value: &DockLayoutValue,
     panels: &[DockPanel],
     words: &DockLayoutWords,
+    lit: bool,
 ) -> Option<DockAction> {
-    let painter = ui.painter();
-    painter.rect_filled(strip, CornerRadius::ZERO, t.color("sidebar"));
-    let rule = Stroke::new(1.0, t.color("border"));
-    match side {
-        DockSide::Left => painter.vline(strip.right() - 0.5, strip.y_range(), rule),
-        DockSide::Right => painter.vline(strip.left() + 0.5, strip.y_range(), rule),
-        DockSide::Bottom => painter.hline(strip.x_range(), strip.top() + 0.5, rule),
-    };
+    edge_ground(ui, t, strip, side, lit);
     let across = side == DockSide::Bottom;
     let toward = match side {
         DockSide::Left => RectAlign::RIGHT,
@@ -932,11 +1590,16 @@ fn draw_strip(
         let Some(panel) = panels.iter().find(|p| &p.id == id) else {
             continue;
         };
-        let pressed = match panel.icon {
-            Some(icon) => bar.add(IconButton::new(icon, &panel.title).xs().tip(toward)).clicked(),
-            None => standing_title(&mut bar, t, &panel.title, side).clicked(),
+        let button = match panel.icon {
+            Some(icon) => bar.add(IconButton::new(icon, &panel.title).xs().tip(toward)),
+            None => standing_title(&mut bar, t, &panel.title, side),
         };
-        if pressed {
+        // the drag rides over the button, which keeps its press
+        let drag = bar.interact(button.rect, strip_drag_id(dock, &panel.id), Sense::drag());
+        if drag.dragged() {
+            drag.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if button.clicked() {
             action = Some(DockAction::Open {
                 side,
                 panel: Some(panel.id.clone()),
@@ -983,42 +1646,37 @@ fn standing_title(ui: &mut Ui, t: &Tokens, text: &str, side: DockSide) -> egui::
     response
 }
 
-/// Names each edge between the panes for a screen reader: egui_dock draws them as splitters
-/// without a name, so each is found among this pass's widgets, a thin one spanning its split.
-fn name_edges(ui: &Ui, state: &DockState<Tab>, name: &str) {
-    let tree = state.main_surface();
-    let splits: Vec<(bool, Rect)> = tree
-        .iter()
-        .filter_map(|node| match node {
-            Node::Horizontal(split) => Some((true, split.rect)),
-            Node::Vertical(split) => Some((false, split.rect)),
-            _ => None,
-        })
-        .collect();
+/// Names each edge between a pane and the documents for a screen reader, and gives each with its
+/// pane's side: egui_dock draws them as splitters without a name, so each is found among this
+/// pass's widgets, a thin one spanning its split.
+fn name_edges(ui: &Ui, splits: &[(DockSide, Rect, bool)], name: &str) -> Vec<(Id, DockSide)> {
     if splits.is_empty() {
-        return;
+        return Vec::new();
     }
     let layer = ui.layer_id();
-    let edges: Vec<Id> = ui.ctx().viewport(|viewport| {
+    let edges: Vec<(Id, DockSide)> = ui.ctx().viewport(|viewport| {
         viewport
             .this_pass
             .widgets
             .get_layer(layer)
-            .filter(|widget| {
+            .filter_map(|widget| {
                 let r = widget.interact_rect;
-                splits.iter().any(|(across, split)| {
-                    let (thin, long, span) = if *across {
-                        (r.width(), r.height(), split.height())
-                    } else {
-                        (r.height(), r.width(), split.width())
-                    };
-                    thin <= 8.0 && (long - span).abs() < 1.0 && split.expand(4.0).contains_rect(r)
-                })
+                splits
+                    .iter()
+                    .find(|(_, split, across)| {
+                        let (thin, long, span) = if *across {
+                            (r.width(), r.height(), split.height())
+                        } else {
+                            (r.height(), r.width(), split.width())
+                        };
+                        (1.0..=8.0).contains(&thin) && (long - span).abs() < 1.0 && split.expand(4.0).contains_rect(r)
+                    })
+                    .map(|(side, _, _)| (widget.id, *side))
             })
-            .map(|widget| widget.id)
             .collect()
     });
-    for id in edges {
-        ui.ctx().accesskit_node_builder(id, |node| node.set_label(name));
+    for (id, _) in &edges {
+        ui.ctx().accesskit_node_builder(*id, |node| node.set_label(name));
     }
+    edges
 }
