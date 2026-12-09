@@ -42,6 +42,8 @@ pub(super) struct Cx<'a> {
     pub changed: bool,
     /// The fields drawn as an inspector's rows (`SchemaFormLayout::Inline`).
     pub inline: bool,
+    /// The form leads with its issue marks' strip, and the gap after it.
+    pub marks: bool,
     /// What a reference widget can point at.
     pub references: &'a [Reference],
 }
@@ -205,7 +207,13 @@ impl Cx<'_> {
 pub(super) fn form(ui: &mut Ui, cx: &mut Cx<'_>, value: &mut Value, fold: bool) {
     let root = field_schema(cx.root, cx.root);
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 16.0;
+        // the web's form is a column 16 apart (8 inline) led by its issue marks' strip, which
+        // stands no height but keeps the column's gap before the fields
+        let gap = if cx.inline { 8.0 } else { 16.0 };
+        ui.spacing_mut().item_spacing.y = gap;
+        if cx.marks {
+            ui.add_space(gap);
+        }
         for issue in cx.shown("").to_vec() {
             let words = match &issue.detail {
                 Some(detail) => format!("{} {detail}", issue.text),
@@ -1068,12 +1076,31 @@ fn control(
             let typed = cx.state.numbers.get(&place).cloned();
             let mut typing =
                 typed.unwrap_or_else(|| current.and_then(Value::as_f64).map(write_number).unwrap_or_default());
+            let readable = |s: &str| read_number(s).filter(|n| !integer || n.fract() == 0.0);
+            // in an inspector's row the label scrubs the number, as the web's `scrub` on a small field
+            if cx.inline
+                && !locked
+                && ui.is_enabled()
+                && let Some(handle) = crate::widgets::scrub::row_handle(ui)
+            {
+                let range = crate::widgets::scrub::ScrubRange {
+                    step: get(at, "multipleOf").and_then(Value::as_f64).unwrap_or(1.0),
+                    min: get(at, "minimum").and_then(Value::as_f64),
+                    max: get(at, "maximum").and_then(Value::as_f64),
+                };
+                let from = readable(&typing).or(current.and_then(Value::as_f64));
+                if let Some(next) = crate::widgets::scrub::scrub(ui, &handle, from, range).value {
+                    typing = write_number(next);
+                    out = Some(Some(number_value(next)));
+                }
+            }
             let scope = ui.push_id(id, |ui| {
                 ui.scope(|ui| {
                     let mut input = Input::new(&mut typing)
                         .size(size)
                         .name(&opts.label)
                         .invalid(critical)
+                        .tabular(true)
                         .read_only(locked);
                     if let Some(placeholder) = &placeholder {
                         input = input.placeholder(placeholder);
@@ -1082,7 +1109,6 @@ fn control(
                 })
             });
             let response = scope.inner.inner;
-            let readable = |s: &str| read_number(s).filter(|n| !integer || n.fract() == 0.0);
             if response.changed() {
                 if typing.trim().is_empty() {
                     if given(current) {

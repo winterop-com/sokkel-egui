@@ -80,6 +80,7 @@ pub struct PropertyRow {
     size: PropertyRowSize,
     id: Option<Id>,
     target: Option<Id>,
+    hint: Option<String>,
 }
 
 impl PropertyRow {
@@ -89,7 +90,14 @@ impl PropertyRow {
             size: PropertyRowSize::Sm,
             id: None,
             target: None,
+            hint: None,
         }
+    }
+
+    /// What the property is, in a tooltip on its name, as the web's label given a `title`.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     pub fn size(mut self, size: PropertyRowSize) -> Self {
@@ -162,6 +170,10 @@ impl PropertyRow {
             }
         }
         label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &self.label));
+        let label = match &self.hint {
+            Some(hint) => label.on_hover_text(hint),
+            None => label,
+        };
         ui.data_mut(|d| {
             d.insert_temp(id.with("label"), label.clone());
             d.get_temp_mut_or_default::<Vec<Id>>(rows_id()).push(id);

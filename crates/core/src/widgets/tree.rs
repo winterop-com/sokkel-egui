@@ -2301,7 +2301,15 @@ fn rename_field(
         .text_color(t.color("foreground"))
         .desired_width(rect.width() - 8.0)
         .align(egui::Align2::LEFT_CENTER);
-    let mut inner = ui.put(rect, edit);
+    // the field stands in the row's own height: egui's least height for something to press would
+    // stand it taller, its text lower and the rows under it pushed down
+    let mut field = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    field.spacing_mut().interact_size.y = rect.height();
+    let mut inner = field.add_sized(rect.size(), edit);
     inner.widget_info(|| {
         let mut info = egui::WidgetInfo::text_edit(true, before.as_str(), state.text.as_str(), "");
         info.label = Some(name.to_owned());

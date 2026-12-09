@@ -128,6 +128,8 @@ pub struct Input<'a> {
     square_start: bool,
     /// As wide as the web's input at its own size, its prefix and suffix around it.
     own_width: bool,
+    /// The text's own id, as the web's `id`, which a label names to focus it.
+    id: Option<egui::Id>,
 }
 
 /// How big a field's frame is, as sokkel-ui's `FieldSize`: `Md` in a form, a control tall with
@@ -188,7 +190,15 @@ impl<'a> Input<'a> {
             size: FieldSize::Md,
             square_start: false,
             own_width: false,
+            id: None,
         }
+    }
+
+    /// The id the text takes the focus by, as the web's `id`: a label given it, such as a
+    /// [`PropertyRow`](super::PropertyRow)'s `label_for`, focuses the input on a press.
+    pub fn id(mut self, id: egui::Id) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// Its height, inset and text, as the web's field `size`: `Md` by default.
@@ -351,6 +361,10 @@ impl Widget for Input<'_> {
         } else {
             TextEdit::singleline(self.value)
         };
+        let edit = match self.id {
+            Some(id) => edit.id(id),
+            None => edit,
+        };
         let suffix = self.suffix.as_ref().map(|words| {
             egui::WidgetText::from(body.rich(words)).into_galley(
                 ui,
@@ -378,7 +392,8 @@ impl Widget for Input<'_> {
         let lead = prefix.as_ref().map_or(0.0, |g| (g.size().x + gap).ceil());
         let room = suffix.as_ref().map_or(0.0, |g| g.size().x + 8.0) + buttons;
         let face = if self.mono {
-            crate::mono_font(ui.ctx(), crate::mono_size(&t, body.font().size), 400.0)
+            // a field's code face takes the text's own size: the web's input takes no mono share
+            crate::mono_font(ui.ctx(), body.font().size, 400.0)
         } else {
             body.font()
         };
@@ -389,7 +404,7 @@ impl Widget for Input<'_> {
             ui.fonts_mut(|f| f.layout_job(job))
         };
         let mut edit = edit
-            .font(face)
+            .font(face.clone())
             .text_color(ink)
             .frame(Frame::NONE)
             .desired_width(width - 2.0 * pad - room - lead)
@@ -399,7 +414,13 @@ impl Widget for Input<'_> {
             edit = edit.layouter(&mut tabular);
         }
         if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(body.rich(placeholder).color(t.color("muted-foreground")));
+            // in the text's own face, as the web's placeholder takes the input's font: never a
+            // line height of its own, which would stand the field taller than its text
+            edit = edit.hint_text(
+                egui::RichText::new(placeholder)
+                    .font(face.clone())
+                    .color(t.color("muted-foreground")),
+            );
         }
         let height = self.size.height(ui.ctx(), &t);
         let corners = if self.square_start {

@@ -300,6 +300,7 @@ pub struct SchemaForm<'a> {
     open: Option<SchemaPath>,
     layout: SchemaFormLayout,
     references: &'a [super::Reference],
+    marks: bool,
 }
 
 impl<'a> SchemaForm<'a> {
@@ -317,7 +318,16 @@ impl<'a> SchemaForm<'a> {
             open: None,
             layout: SchemaFormLayout::Grid,
             references: &[],
+            marks: true,
         }
+    }
+
+    /// Whether the form leads with the strip that marks where each issue sits, as the web's
+    /// `marks` (on by default): it stands no height, but keeps the form's gap (16, 8 inline) before
+    /// the fields. Off for a form whose host marks its issues itself, such as an inspector.
+    pub fn marks(mut self, marks: bool) -> Self {
+        self.marks = marks;
+        self
     }
 
     /// How the fields are laid out: the form's grid (the default) or an inspector's rows.
@@ -425,6 +435,7 @@ impl<'a> SchemaForm<'a> {
             changed: false,
             inline: self.layout == SchemaFormLayout::Inline,
             references: self.references,
+            marks: self.marks,
         };
         draw::form(ui, &mut cx, self.value, self.fold);
         for (path, fix) in std::mem::take(&mut cx.fixes) {

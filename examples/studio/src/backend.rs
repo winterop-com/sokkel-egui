@@ -32,9 +32,6 @@ pub enum Asking {
         project: Project,
         kind: FileKind,
     },
-    Rename {
-        id: String,
-    },
     Delete {
         id: String,
     },
