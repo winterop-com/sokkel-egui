@@ -139,7 +139,10 @@ impl StorageApp {
                             .keys("/")
                             .show(ui);
                         egui::ScrollArea::vertical().id_salt("storage-tree").show(ui, |ui| {
-                            Tree::new("storage-tree", nodes, selected, open).query(search).show(ui);
+                            Tree::new("storage-tree", nodes, selected, open)
+                                .open_on_choose(true)
+                                .query(search)
+                                .show(ui);
                         });
                     });
                 },

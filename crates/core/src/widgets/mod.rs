@@ -15,6 +15,7 @@ mod call_stage;
 mod call_tile;
 mod camera_control;
 mod camera_wall;
+mod carry;
 mod chat;
 mod chip;
 mod chip_bar;
@@ -153,8 +154,8 @@ pub use arrange::{
     arranged_index, move_item, panel_tools,
 };
 pub use asset_grid::{
-    ASSET_TILE_SIZE, AssetGrid, AssetGridResponse, AssetGridState, AssetGridWords, AssetItem, AssetKindWords,
-    AssetTile, AssetView, grid_step,
+    ASSET_DRAG_KIND, ASSET_TILE_SIZE, AssetGrid, AssetGridResponse, AssetGridState, AssetGridWords, AssetItem,
+    AssetKindWords, AssetTile, AssetView, asset_drag_data, grid_step,
 };
 pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResponse};
 pub use board_item_panel::{
@@ -173,6 +174,7 @@ pub use camera_control::{CameraControl, CameraControlResponse, CameraControlWord
 pub use camera_wall::{
     Camera, CameraFact, CameraState, CameraWall, CameraWallMin, CameraWallResponse, CameraWallWords,
 };
+pub use carry::{CarryAt, carried, carried_from, carry_cancel, carry_pick_up, carry_steer, carry_target};
 pub use chat::{
     AnswerColumn, AnswerColumnResponse, AnswerColumnWords, AnswerState, AssistantReply, AssistantReplyResponse,
     AssistantReplyWords, AssistantState, AttachmentKind, Bubble, BubbleVariant, Composer, ComposerAttachment,
@@ -390,9 +392,10 @@ pub use track_roster::{
     TrackThumbnail, track_filter_fields,
 };
 pub use tree::{
-    CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeRenameCheck, TreeResponse, TreeRow, TreeRowToggle,
-    TreeSelectionBehavior, TreeWords, drop_part, move_tree_node, rename_tree_node, tree_ancestors, tree_matches,
-    tree_node, visible_rows,
+    CanMove, Tree, TreeAccepts, TreeBand, TreeChildrenVersion, TreeCut, TreeDropPart, TreeLoad, TreeLoads, TreeNode,
+    TreeNodeOf, TreeOrder, TreeRenameCheck, TreeResponse, TreeRow, TreeRowToggle, TreeSearch, TreeSelectionBehavior,
+    TreeStatus, TreeTrail, TreeUnavailable, TreeWords, drop_part, label_tail, move_tree_node, rename_tree_node,
+    tail_starts, tree_ancestors, tree_children, tree_matches, tree_node, visible_rows, visible_rows_in,
 };
 pub use tree_select::{TreeSelect, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};
