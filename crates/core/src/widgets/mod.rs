@@ -5,6 +5,7 @@ mod agenda;
 mod alert_ticker;
 mod api_link;
 mod arrange;
+mod asset_grid;
 mod board;
 mod board_item_panel;
 mod button;
@@ -84,6 +85,7 @@ mod problem;
 mod progress;
 mod prompt;
 mod property_row;
+mod range_select;
 mod rating;
 mod reaction_bar;
 mod repeat_field;
@@ -148,6 +150,10 @@ pub use arrange::{
     ALL_SPANS, ArrangeItem, DashboardArrange, DashboardArrangeResponse, DashboardArrangeWords, DashboardEdit,
     DashboardEditActions, DashboardEditOutcome, DashboardEditWords, DashboardLayoutItem, DashboardWidget,
     arranged_index, move_item, panel_tools,
+};
+pub use asset_grid::{
+    ASSET_TILE_SIZE, AssetGrid, AssetGridResponse, AssetGridState, AssetGridWords, AssetItem, AssetKindWords,
+    AssetTile, AssetView, grid_step,
 };
 pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResponse};
 pub use board_item_panel::{
@@ -312,6 +318,7 @@ pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
 pub use property_row::{PROPERTY_LABEL_WIDTH, PropertyGroup, PropertyRow, PropertyRowSize};
+pub use range_select::{RangePress, range_between, range_select};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
 pub use repeat_field::{
@@ -380,8 +387,9 @@ pub use track_roster::{
     TrackThumbnail, track_filter_fields,
 };
 pub use tree::{
-    CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeResponse, TreeRow, TreeWords, drop_part,
-    move_tree_node, tree_ancestors, tree_matches, tree_node, visible_rows,
+    CanMove, Tree, TreeBand, TreeDropPart, TreeNode, TreeOrder, TreeRenameCheck, TreeResponse, TreeRow, TreeRowToggle,
+    TreeSelectionBehavior, TreeWords, drop_part, move_tree_node, rename_tree_node, tree_ancestors, tree_matches,
+    tree_node, visible_rows,
 };
 pub use tree_select::{TreeSelect, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};

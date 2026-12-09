@@ -7,6 +7,7 @@ use eframe::egui::{Stroke, Ui};
 pub(crate) const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 use sokkel_egui::{TextRole, tokens};
 
+mod assets;
 mod call;
 mod chart_kinds;
 mod charts;
@@ -138,6 +139,8 @@ pub struct State {
     pub tool_maps: map_tools::Maps,
     /// Each call bar story's call, as its bar has left it.
     pub calls: std::collections::HashMap<&'static str, call::CallState>,
+    /// The asset grid and scene hierarchy stories' assets, choices and trees.
+    pub assets: assets::AssetStories,
     /// The inspector's parts' stories: their numbers, vectors, colors and the console's log.
     pub inspector: inspector::InspectorStory,
 }
@@ -226,6 +229,7 @@ impl Default for State {
             reaction_said: "Nothing given yet".into(),
             tool_maps: map_tools::Maps::default(),
             calls: std::collections::HashMap::new(),
+            assets: Default::default(),
             inspector: inspector::InspectorStory::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
@@ -895,6 +899,31 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Tree",
         doc: "Folders that open and shut, one file chosen; a search keeps the rows that match and the folders above them.",
         show: parts::tree,
+    },
+    Story {
+        path: "Patterns/Tree/Hierarchy",
+        doc: "A scene's hierarchy choosing as an editor does: a press chooses a row alone, Cmd (Ctrl) adds one, Shift the run; a double-click or F2 renames a row in place, refusing a name already in the scene, and each row's hide and lock toggles show on hover and stay while set. Beside it, the same choice with checkboxes.",
+        show: assets::hierarchy,
+    },
+    Story {
+        path: "Patterns/Asset grid",
+        doc: "A project's assets as tiles: pictures where they have one, kind icons where not. A press chooses a tile alone, Cmd (Ctrl) adds one, Shift the run.",
+        show: assets::grid,
+    },
+    Story {
+        path: "Patterns/Asset grid/Tile",
+        doc: "AssetTile alone, as the grid draws each asset: its kind's icon on a wash where it has no picture, its picture where it has one, and chosen.",
+        show: assets::tile,
+    },
+    Story {
+        path: "Patterns/Asset grid/List",
+        doc: "The assets as a table's list, each with its kind, and the switch back to tiles.",
+        show: assets::list,
+    },
+    Story {
+        path: "Patterns/Asset grid/Project",
+        doc: "A project browser: the folders in a tree beside the assets. The bar holds kind filters as icons, a tile size and the view switch; a double-click or Enter opens an asset, and a tile drags out as an asset.",
+        show: assets::project,
     },
     Story {
         path: "Patterns/Uptime bar",

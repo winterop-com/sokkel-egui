@@ -17,6 +17,14 @@ pub enum FileKind {
     Code,
     Pdf,
     Archive,
+    /// A scene's assets, as the web's asset kinds: a material, a sound, a script, a scene, an
+    /// object kept to place again, and a sky.
+    Material,
+    Audio,
+    Script,
+    Scene,
+    Prefab,
+    Sky,
     Other,
 }
 
@@ -46,6 +54,12 @@ impl FileKind {
             Self::Text | Self::Pdf => Icon::FileText,
             Self::Code => Icon::FileCode,
             Self::Archive => Icon::FileArchive,
+            Self::Material => Icon::Blend,
+            Self::Audio => Icon::FileMusic,
+            Self::Script => Icon::FileTerminal,
+            Self::Scene => Icon::Boxes,
+            Self::Prefab => Icon::Package,
+            Self::Sky => Icon::CloudSun,
             Self::Other => Icon::File,
         }
     }
@@ -56,10 +70,13 @@ impl FileKind {
             Self::Folder => "kind-blue-ink",
             Self::Image => "kind-pink-ink",
             Self::Table => "kind-green-ink",
-            Self::Json => "kind-violet-ink",
-            Self::Code => "kind-teal-ink",
+            Self::Json | Self::Material => "kind-violet-ink",
+            Self::Code | Self::Script => "kind-teal-ink",
             Self::Pdf => "critical-ink",
-            Self::Archive => "warning-ink",
+            Self::Archive | Self::Prefab => "warning-ink",
+            Self::Audio => "kind-jade-ink",
+            Self::Scene => "primary-ink",
+            Self::Sky => "info-ink",
             Self::Text | Self::Other => "muted-foreground",
         }
     }
