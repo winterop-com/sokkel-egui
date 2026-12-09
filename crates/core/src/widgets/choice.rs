@@ -680,6 +680,8 @@ impl Widget for Segmented<'_> {
             }
             SegmentedVariant::Tint => {}
         }
+        // the focus outline drawn once every option is, so it stands over its neighbours
+        let mut ring = None;
         for (index, galley) in galleys.into_iter().enumerate() {
             let option = places[index];
             let off = self.off.get(index).cloned().flatten();
@@ -789,6 +791,11 @@ impl Widget for Segmented<'_> {
                     );
                 }
             }
+            if hit.has_focus() {
+                ring = Some((option, radius, hit));
+            }
+        }
+        if let Some((option, radius, hit)) = ring {
             focus_ring(&painter, &t, option, radius, &hit);
         }
         response
