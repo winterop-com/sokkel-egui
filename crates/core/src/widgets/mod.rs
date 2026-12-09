@@ -184,8 +184,8 @@ pub use chat::{
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};
 pub use choice::{
-    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedVariant, SwatchGroup, Tabs, TabsVariant,
-    checkbox_list,
+    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedSize, SegmentedVariant, SwatchGroup, Tabs,
+    TabsVariant, checkbox_list,
 };
 pub use clip_timeline::{
     CLIP_TIMELINE_FIT_PPS, CLIP_TIMELINE_FIT_ROOM, CLIP_TIMELINE_ZOOM_MAX, CLIP_TIMELINE_ZOOM_MIN, ClipChange,
@@ -273,7 +273,8 @@ pub use letter::{Letter, LetterResponse, LetterSender, LetterWords};
 pub use line_badge::{LineBadge, LineBadgeSize};
 pub use list_row::{ListRow, ListRows, RowAside, RowMark};
 pub use log_view::{
-    LogLevel, LogLine, LogView, LogViewResponse, LogViewWords, ShownLogLine, log_level_counts, shown_log_lines,
+    LogLevel, LogLine, LogView, LogViewResponse, LogViewWords, ShownLogLine, log_level_counts, log_query_ranges,
+    shown_log_lines,
 };
 pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, heading_id};
 pub use media_controls::{

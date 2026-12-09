@@ -1,5 +1,7 @@
 use eframe::egui::Ui;
-use sokkel_egui::{Checkbox, Input, Segmented, SegmentedVariant, Tabs, TabsVariant, TextRole, tokens};
+use sokkel_egui::{
+    Checkbox, Icon, Input, Segmented, SegmentedSize, SegmentedVariant, Tabs, TabsVariant, TextRole, tokens,
+};
 
 use super::{State, section};
 
@@ -64,6 +66,62 @@ pub fn segmented(state: &mut State, ui: &mut Ui) {
         section(ui, title);
         ui.add(Segmented::new(&mut state.period, options).variant(variant));
     }
+}
+
+pub fn segmented_options(state: &mut State, ui: &mut Ui) {
+    let [size_md, with_icons, icon_only, hinted, off, locked] = &mut state.segments;
+    section(ui, "Size md");
+    ui.add(
+        Segmented::new(size_md, ["Day", "Week", "Month", "Year", "All time"])
+            .size(SegmentedSize::Md)
+            .label("Period"),
+    );
+    section(ui, "Size md, fill");
+    ui.add(
+        Segmented::new(size_md, ["Day", "Week", "Month", "Year", "All time"])
+            .size(SegmentedSize::Md)
+            .fill(true)
+            .label("Period"),
+    );
+    section(ui, "Icons");
+    ui.add(
+        Segmented::new(with_icons, ["List", "Grid", "Calendar"])
+            .icons([Some(Icon::List), Some(Icon::Grid2x2), Some(Icon::CalendarDays)])
+            .label("View"),
+    );
+    section(ui, "Icon only, each as wide as its icon");
+    ui.add(
+        Segmented::new(icon_only, ["List", "Grid", "Calendar", "Everything"])
+            .icons([Some(Icon::List), Some(Icon::Grid2x2), Some(Icon::CalendarDays), None])
+            .icon_only(true)
+            .label("View"),
+    );
+    section(
+        ui,
+        "A hint on an option that is not off, and an off option with its reason",
+    );
+    ui.add(
+        Segmented::new(hinted, ["Nightly", "Hourly", "Every minute"])
+            .hints([Some("Runs at 02:00 in Oslo".to_owned()), None, None])
+            .label("Schedule"),
+    );
+    ui.add(
+        Segmented::new(off, ["harbor", "juniper", "larkspur"])
+            .disabled([None, None, Some("larkspur is archived".to_owned())])
+            .label("Project"),
+    );
+    section(ui, "Disabled");
+    ui.add(
+        Segmented::new(locked, ["Day", "Week", "Month"])
+            .enabled(false)
+            .label("Period"),
+    );
+    ui.add(
+        Segmented::new(locked, ["Day", "Week", "Month"])
+            .variant(SegmentedVariant::Solid)
+            .enabled(false)
+            .label("Period"),
+    );
 }
 
 pub fn rating(state: &mut State, ui: &mut Ui) {
