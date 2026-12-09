@@ -15,7 +15,9 @@ use crate::{
 /// Why a draft cannot be saved, or `None` when it can: a column's check on what was typed.
 pub type Validate = fn(&str) -> Option<String>;
 
-/// A column: its head, its starting width, and how its cells sit.
+/// A column: its head, its starting width, and how its cells sit. A list's width is its web track's,
+/// its columns a gap apart; a table's is its web track's less 12, the track holding its cell's 12
+/// of padding at each end, so its content is the width less 12.
 #[derive(Clone, Debug)]
 pub struct Column {
     pub title: String,
@@ -1406,13 +1408,13 @@ impl<'a> DataTable<'a> {
         {
             return width < below;
         }
-        let columns: f32 = self.columns.iter().map(|c| c.width).sum::<f32>()
-            + GAP
-                * (self.columns.len().saturating_sub(1)
-                    + band_edges(self.columns, &self.state.hidden)
-                        .iter()
-                        .filter(|e| **e)
-                        .count()) as f32
+        let columns: f32 = self.columns.iter().map(|c| c.width - self.inset()).sum::<f32>()
+            + self.column_gap() * self.columns.len().saturating_sub(1) as f32
+            + self.edge_gap()
+                * band_edges(self.columns, &self.state.hidden)
+                    .iter()
+                    .filter(|e| **e)
+                    .count() as f32
             + 2.0 * pad
             + select_width
             + if self.reorder { GRIP } else { 0.0 }
@@ -2729,8 +2731,9 @@ impl<'a> DataTable<'a> {
     /// end, pinned there as the web's end column of a table with a least width, else the row's own
     /// padding.
     /// A column's head name laid out in its column's width `w`: wrapped between its words onto two
-    /// lines at most, past them cut with an ellipsis; room kept for the sort arrow while sorted and
-    /// for a row's grip over the first column; lined up at the end in a column read from its end.
+    /// lines at most, past them cut with an ellipsis, and a word wider than the room cut on one
+    /// line rather than broken; room kept for the sort arrow while sorted and for a row's grip over
+    /// the first column; lined up at the end in a column read from its end.
     fn head_galley(&self, ui: &Ui, t: &crate::Tokens, index: usize, w: f32) -> std::sync::Arc<egui::Galley> {
         let column = &self.columns[index];
         let upper = t.word("table-head-transform") == Some("uppercase");
@@ -2742,6 +2745,18 @@ impl<'a> DataTable<'a> {
         let lead = if index == 0 && self.reorder { GRIP + 6.0 } else { 0.0 };
         let sorted = self.state.sort.is_some_and(|(c, _)| c == index);
         let room = (w - lead - if sorted { 18.0 } else { 0.0 }).max(1.0);
+        let word_fits = title.split_whitespace().all(|word| {
+            WidgetText::from(TextRole::ColumnHead.rich(t, word))
+                .into_galley(
+                    ui,
+                    Some(TextWrapMode::Extend),
+                    f32::INFINITY,
+                    TextRole::ColumnHead.font(t),
+                )
+                .size()
+                .x
+                <= room
+        });
         let mut job = egui::text::LayoutJob::default();
         TextRole::ColumnHead.rich(t, title).append_to(
             &mut job,
@@ -2756,7 +2771,7 @@ impl<'a> DataTable<'a> {
         };
         job.wrap = egui::text::TextWrapping {
             max_width: room,
-            max_rows: 2,
+            max_rows: if word_fits { 2 } else { 1 },
             break_anywhere: false,
             overflow_character: Some('…'),
         };
@@ -2795,11 +2810,36 @@ impl<'a> DataTable<'a> {
         if self.actions.is_some() && !self.fits { 0.0 } else { pad }
     }
 
-    /// Each column's start and width within a row from `left` to `right`, as unscrolled.
+    /// The padding inside each end of a column's track: a table's cells keep 12 at their start and
+    /// their end whatever their alignment, as the web's `px-3`; a list's columns are set apart by
+    /// a gap instead.
+    fn inset(&self) -> f32 {
+        if self.variant == TableVariant::Table { GAP } else { 0.0 }
+    }
+
+    /// The room between two columns' contents: a table's two cell paddings, a list's gap.
+    fn column_gap(&self) -> f32 {
+        if self.variant == TableVariant::Table {
+            2.0 * GAP
+        } else {
+            GAP
+        }
+    }
+
+    /// The room a band's start adds before its first column: a list's rule takes a gap after it
+    /// (`pl-3`), a table's stands on its cell's edge.
+    fn edge_gap(&self) -> f32 {
+        if self.variant == TableVariant::Table { 0.0 } else { GAP }
+    }
+
+    /// Each column's content start and width within a row from `left` to `right`, as unscrolled.
+    /// The columns share the row as the web's grid tracks: a table's track is its column's width
+    /// and 12, its cell's content that less 12 at each end, whatever the cell's alignment.
     fn unscrolled(&self, left: f32, right: f32) -> Vec<(f32, f32)> {
         let lead = if self.reorder { GRIP } else { 0.0 };
         let hidden = |i: usize| self.state.hidden.contains(&i);
-        let widths: Vec<f32> = self
+        let inset = self.inset();
+        let tracks: Vec<f32> = self
             .columns
             .iter()
             .enumerate()
@@ -2807,27 +2847,40 @@ impl<'a> DataTable<'a> {
                 if hidden(i) {
                     0.0
                 } else {
-                    self.state.widths[i] + if i == 0 { lead } else { 0.0 }
+                    self.state.widths[i] + inset + if i == 0 { lead } else { 0.0 }
                 }
             })
             .collect();
         let shown = (0..self.columns.len()).filter(|i| !hidden(*i)).count();
         let edges = band_edges(self.columns, &self.state.hidden);
-        let gaps = GAP * (shown.saturating_sub(1) + edges.iter().filter(|e| **e).count()) as f32;
+        let gaps = self.column_gap() * shown.saturating_sub(1) as f32
+            + self.edge_gap() * edges.iter().filter(|e| **e).count() as f32;
         let tail = if self.actions.is_some() {
             self.actions_width() + GAP
         } else {
             0.0
         };
+        // the room the shown tracks share: the contents' room, their gaps and the cells' own
+        // padding at the row's ends given back to the tracks that hold it
+        let room = right - left - gaps - tail + 2.0 * inset * shown as f32;
         // a table that fits its room (the web's `minWidth="auto"`: one that stacks rather than
         // scrolls) shrinks its columns in proportion where they run past it, none under 56
-        let room = right - left - gaps - tail;
-        let sum: f32 = widths.iter().sum();
+        let sum: f32 = tracks.iter().sum();
         let fits_room = self.stack_below.is_some() || self.stack_layout == StackLayout::Labeled;
-        let widths: Vec<f32> = if fits_room && sum > room && sum > 0.0 {
-            widths.iter().map(|w| (w * room / sum).max(56.0)).collect()
+        let mut tracks: Vec<f32> = if fits_room && sum > room && sum > 0.0 {
+            tracks
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    if hidden(i) {
+                        0.0
+                    } else {
+                        (w * room / sum).max(56.0 + inset)
+                    }
+                })
+                .collect()
         } else {
-            widths
+            tracks
         };
         // the filling columns share the room as `minmax(width, <share>fr)` tracks: one whose share
         // falls under its width keeps its width, and the rest share again what is left
@@ -2838,25 +2891,19 @@ impl<'a> DataTable<'a> {
             fills.extend((0..self.columns.len()).rev().find(|i| !hidden(*i)));
         }
         let share = |i: usize| self.columns.get(i).map_or(1.0, |c| c.share);
-        let mut widths = widths;
         let mut open = fills.clone();
         loop {
-            let fixed: f32 = (0..widths.len())
-                .filter(|i| !open.contains(i))
-                .map(|i| widths[i])
-                .sum::<f32>()
-                + gaps
-                + tail;
+            let fixed: f32 = (0..tracks.len()).filter(|i| !open.contains(i)).map(|i| tracks[i]).sum();
             let shares: f32 = open.iter().map(|i| share(*i)).sum();
             let unit = if shares > 0.0 {
-                (right - left - fixed).max(0.0) / shares
+                (room - fixed).max(0.0) / shares
             } else {
                 0.0
             };
-            let under: Vec<usize> = open.iter().copied().filter(|i| share(*i) * unit < widths[*i]).collect();
+            let under: Vec<usize> = open.iter().copied().filter(|i| share(*i) * unit < tracks[*i]).collect();
             if under.is_empty() {
                 for i in &open {
-                    widths[*i] = share(*i) * unit;
+                    tracks[*i] = share(*i) * unit;
                 }
                 break;
             }
@@ -2866,18 +2913,19 @@ impl<'a> DataTable<'a> {
             }
         }
         let mut x = left;
-        widths
+        tracks
             .iter()
             .enumerate()
-            .map(|(i, w)| {
-                let w = *w;
+            .map(|(i, track)| {
+                if hidden(i) {
+                    return (x, 0.0);
+                }
                 if edges[i] {
-                    x += GAP;
+                    x += self.edge_gap();
                 }
+                let w = (track - 2.0 * inset).max(0.0);
                 let place = (x, w);
-                if !hidden(i) {
-                    x += w + GAP;
-                }
+                x += w + self.column_gap();
                 place
             })
             .collect()
@@ -2907,7 +2955,9 @@ impl<'a> DataTable<'a> {
         if self.variant != TableVariant::Table {
             return (None, None);
         }
-        let start = self.pinned_first().map(|f| places[f].0 + places[f].1 + GAP / 2.0);
+        let start = self
+            .pinned_first()
+            .map(|f| places[f].0 + places[f].1 + self.column_gap() / 2.0);
         let chevron = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
         // the end column starts where the menu's does, or with the chevron alone after the last
         // cell's own padding
@@ -3435,7 +3485,7 @@ impl<'a> DataTable<'a> {
                         // the resize handle in the gap after the column
                         if index != last {
                             let edge = Rect::from_center_size(
-                                pos2(cell.right() + GAP / 2.0, cell.center().y),
+                                pos2(cell.right() + self.column_gap() / 2.0, cell.center().y),
                                 vec2(8.0, cell.height()),
                             );
                             let drag = ui.interact(edge, self.id.with(("resize", index)), Sense::drag());
@@ -3962,7 +4012,7 @@ impl<'a> DataTable<'a> {
                                     } else if edges[c] {
                                         x - GAP
                                     } else {
-                                        x - GAP / 2.0
+                                        x - self.column_gap() / 2.0
                                     },
                                     rect.top(),
                                 ),
@@ -3975,7 +4025,7 @@ impl<'a> DataTable<'a> {
                                     {
                                         x + w + GAP
                                     } else {
-                                        x + w + GAP / 2.0
+                                        x + w + self.column_gap() / 2.0
                                     },
                                     rect.bottom() - 1.0,
                                 ),
