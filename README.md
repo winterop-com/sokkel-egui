@@ -28,6 +28,7 @@ draws follow their specs there. Each spec says whether egui draws its part yet
 | [`sokkel-egui-charts`](crates/charts) | Every chart drawn with egui's painter: lines, bars, gauges, heatmaps, funnels, donuts, waterfalls and their dashboard panels. |
 | [`sokkel-egui-maps`](crates/maps) | Maps on walkers under the tokens: markers sized and colored by a scale, routes, legends and popups. |
 | [`sokkel-egui-graph`](crates/graph) | Graphs of node boxes and edges laid out in ranks. |
+| [`sokkel-egui-dock`](crates/dock) | An editor's workspace: panes of tabs around the documents, docked by egui_dock under the tokens. |
 
 The add-ons depend on the core by name, the core never on an add-on, and no add-on on another, as
 in sokkel-ui.

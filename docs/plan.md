@@ -63,6 +63,7 @@ December 3`, `March 3, 2027`, `Monday, Wednesday, and Friday`).
 | `crates/charts` (`sokkel-egui-charts`) | Every chart drawn with egui's painter, one engine as in sokkel-ui: lines (stacked, dashed, with bands and thresholds), bars, gauges, bar gauges, heatmaps, funnels, donuts, waterfalls and sparklines, and their dashboard panels. |
 | `crates/maps` (`sokkel-egui-maps`) | Maps on walkers with OpenFreeMap's vector street map styled from the tokens: markers sized and colored by a scale, routes, legends, popups and the web's controls. |
 | `crates/graph` (`sokkel-egui-graph`) | Graphs of node boxes and edges, laid out in ranks with routed edges. |
+| `crates/dock` (`sokkel-egui-dock`) | sokkel-ui's `DockLayout`: panes on three sides around an editor's documents, each a pane-tabs strip, docked by egui_dock (one engine for the job) under the tokens, its layout plain data with the web's steps. |
 | `crates/media` (`sokkel-egui-media`) | The music and video apps' parts: artwork drawn from a seed, media cards, the media bar and its queue, track lists, lyrics, transcripts, chapters, up next and the watch layout. |
 | `crates/dhis2` (`sokkel-egui-dhis2`) | DHIS2's expression languages (indicators, validation rules, predictors, program rules and program indicators) for the code editor. |
 | `crates/fhir` (`sokkel-egui-fhir`) | The health-data standards' languages, FHIRPath and CQL, for the code editor. |

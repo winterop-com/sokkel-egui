@@ -76,6 +76,7 @@ mod number_field;
 mod overlay;
 mod page;
 mod pane_header;
+mod pane_tabs;
 mod panel_menu;
 mod panes;
 mod person;
@@ -301,6 +302,7 @@ pub use overlay::{
 };
 pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateTone, PageStateWords};
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
+pub use pane_tabs::{PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SubNav, group_label, group_label_galley, group_label_text, inspector_section,

@@ -1024,6 +1024,7 @@ pub struct DropdownMenu<'a> {
     default_open: bool,
     end: bool,
     center: bool,
+    up: bool,
 }
 
 impl<'a> DropdownMenu<'a> {
@@ -1034,7 +1035,15 @@ impl<'a> DropdownMenu<'a> {
             default_open: false,
             end: false,
             center: false,
+            up: false,
         }
+    }
+
+    /// Open the menu over its trigger rather than under it, as `side="top"` does, for a trigger
+    /// at the window's foot such as a bottom pane's.
+    pub fn up(mut self, up: bool) -> Self {
+        self.up = up;
+        self
     }
 
     /// Line the menu's end up with its trigger's, as `align="end"` does.
@@ -1114,12 +1123,13 @@ impl<'a> DropdownMenu<'a> {
         let mut pressed = None;
         Popup::menu(trigger)
             .id(popup_id)
-            .align(if self.center {
-                egui::RectAlign::BOTTOM
-            } else if self.end {
-                egui::RectAlign::BOTTOM_END
-            } else {
-                egui::RectAlign::BOTTOM_START
+            .align(match (self.up, self.center, self.end) {
+                (false, true, _) => egui::RectAlign::BOTTOM,
+                (false, false, true) => egui::RectAlign::BOTTOM_END,
+                (false, false, false) => egui::RectAlign::BOTTOM_START,
+                (true, true, _) => egui::RectAlign::TOP,
+                (true, false, true) => egui::RectAlign::TOP_END,
+                (true, false, false) => egui::RectAlign::TOP_START,
             })
             .frame(popover_frame(&t))
             .gap(4.0)

@@ -1,0 +1,13 @@
+[package]
+name = "sokkel-egui-dock"
+description = "sokkel-egui's dock layout: panes of tabs around an editor's documents, docked by egui_dock under the tokens."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sokkel-egui.workspace = true
+egui.workspace = true
+egui_dock = "0.23"
+serde.workspace = true
