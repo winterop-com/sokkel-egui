@@ -45,6 +45,10 @@ impl Empty {
         let width = ui.available_width();
         let left = ui.cursor().left();
         let center = left + width / 2.0;
+        // its lines fall by its own gaps alone, whatever the room around it keeps between its
+        // items (a page keeps `page-gap`)
+        let spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(24.0);
         if let Some(icon) = self.icon {
             let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
@@ -67,6 +71,7 @@ impl Empty {
             centered(ui, galley, center, t.color("muted-foreground"), description);
         }
         ui.add_space(15.0);
+        ui.spacing_mut().item_spacing.y = spacing;
         ui.vertical_centered(|ui| actions(ui)).inner
     }
 }

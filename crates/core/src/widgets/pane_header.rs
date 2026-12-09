@@ -123,7 +123,14 @@ impl<'a> PaneHeader<'a> {
             if titled {
                 ui.vertical(|ui| {
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
+                    // as tall as the title's line, not egui's least height for something to
+                    // press: the head stays `panel-head` tall, as the web's
+                    let line = WidgetText::from(TextRole::SectionTitle.rich(&t, "A"))
+                        .into_galley(ui, None, f32::INFINITY, TextRole::SectionTitle.font(&t))
+                        .size()
+                        .y;
+                    let row = vec2(ui.available_width(), line);
+                    ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         if let Some(title) = self.title_ui {
                             title(ui);

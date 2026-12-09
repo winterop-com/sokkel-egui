@@ -44,7 +44,7 @@ as `examples/cut`. Its manifest is `parity/cut.json`; the web's screens are shot
 
 ## Open
 
-- The bin's titles are cut later than the web's, and the panes' heads stand a few pixels taller.
+- The bin's titles are cut later than the web's.
 - No export is made: the web encodes the frames and the mixed sound as WebM through WebCodecs, and
   no encoder is carried here. The dialog says what it would write and Export stays shut with why.
 - No sound plays: the playhead's cues are let go, there being no audio output. The level and
