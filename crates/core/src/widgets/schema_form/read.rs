@@ -173,6 +173,64 @@ pub(crate) fn field_schema(schema: &Value, root: &Value) -> Value {
     Value::Object(merged)
 }
 
+/// A built-in widget a field can be drawn with in place of the form's own control, as the web's
+/// `SchemaWidget` (its `slider` is not drawn here yet).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemaWidget {
+    Vector,
+    Color,
+    Reference,
+}
+
+/// How many numbers a vector holds: a list of numbers whose `minItems` and `maxItems` are one
+/// length from 2 to 4, as the web's `vectorLength`.
+pub fn vector_length(at: &Value, root: &Value) -> Option<usize> {
+    let items = get(at, "items")?;
+    let item = types(&field_schema(items, root)).0;
+    if item.len() != 1 || !matches!(item[0].as_str(), "number" | "integer") {
+        return None;
+    }
+    let length = get(at, "minItems").and_then(Value::as_u64)?;
+    (get(at, "maxItems").and_then(Value::as_u64) == Some(length) && (2..=4).contains(&length))
+        .then_some(length as usize)
+}
+
+/// The built-in widget a field is drawn with, by its schema, or `None` for the form's own control,
+/// as the web's `widgetOf`: `x-widget` names one where the schema fits it (a vector needs that
+/// list, a color or a reference a string without an `enum`); without it, a list of two to four
+/// numbers of one length is a vector, and a string of `format: "color"` a color.
+pub fn widget_of(at: &Value, root: &Value) -> Option<SchemaWidget> {
+    let main = types(at).0;
+    let one = (main.len() == 1).then(|| main[0].as_str());
+    let fits = |widget: SchemaWidget| match widget {
+        SchemaWidget::Vector => one == Some("array") && vector_length(at, root).is_some(),
+        _ => one == Some("string") && get(at, "enum").is_none(),
+    };
+    if let Some(asked) = get(at, "x-widget") {
+        let widget = match asked.as_str() {
+            Some("vector") => SchemaWidget::Vector,
+            Some("color") => SchemaWidget::Color,
+            Some("reference") => SchemaWidget::Reference,
+            _ => return None,
+        };
+        return fits(widget).then_some(widget);
+    }
+    if fits(SchemaWidget::Vector) {
+        return Some(SchemaWidget::Vector);
+    }
+    (text(at, "format") == Some("color") && fits(SchemaWidget::Color)).then_some(SchemaWidget::Color)
+}
+
+/// The kinds a reference field takes, from `x-accept` (one kind or a list), or `None` for every
+/// kind, as the web's `acceptOf`.
+pub fn accept_of(at: &Value) -> Option<Vec<String>> {
+    match get(at, "x-accept")? {
+        Value::String(kind) => Some(vec![kind.clone()]),
+        Value::Array(kinds) => Some(kinds.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
+        _ => None,
+    }
+}
+
 const SCALARS: [&str; 4] = ["integer", "number", "boolean", "string"];
 
 /// The scalar types a field takes when it takes more than one and nothing else, as `anyOf` of

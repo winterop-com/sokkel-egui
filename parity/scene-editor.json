@@ -1,0 +1,139 @@
+{
+    "example": "examples/scene-editor/web/src",
+    "ported": {
+        "commit": "c97ffcfe",
+        "files": {
+            "App.tsx": "b4600fe804083f448277d310e3b4c92c1fce62e6",
+            "Editor.tsx": "714b2b770c7385d8d846490fe3e18f4898574a7f",
+            "Home.tsx": "21978e118be7beeaf9e15e308ebed16a63bf7574",
+            "Settings.tsx": "bc2fd69725dc67734135bc6e0f3d1a49d5fa9abd",
+            "app.css": "db95118e130032bfb3741836498cc8a271fb54c2",
+            "assistant.ts": "18e1843bbab9a9f01afcb30664998fd34d2982de",
+            "collections.ts": "ed40db0c4719171fee7069986424d99adb2908cb",
+            "console.ts": "82360105583bcd2baf3297ddef9b450107ec63d2",
+            "history.ts": "5397f401207b79640e44dc9cc945ea629bc4521b",
+            "lua.ts": "a25222899aef7878ed681e7c524ab051958579bb",
+            "main.tsx": "027a55ab83caa2d0f8643f161312b96c91ee10a0",
+            "model.ts": "338cc97a0ca1946fad89d37037f51f5d8c28f135",
+            "panels/Assets.tsx": "9f35b557345edae77b248b1d897038b1614e07b6",
+            "panels/Chat.tsx": "e3265a0c02b0de12a6b979b4b971c47c1dec2ee6",
+            "panels/Console.tsx": "46be44c478ca85ae4c2486340ba810cdc628f225",
+            "panels/Hierarchy.tsx": "0d84592f08f0b9933a4d82d2e8b225b83bcb52aa",
+            "panels/Inspector.tsx": "46d75ea2a32f394548a0a661c27192dd1dfeba42",
+            "panels/ScriptEditor.tsx": "f3b9fcbd86b8642d2aa6474c88b60c4f383e3f02",
+            "panels/Viewport.tsx": "8a8001177082a18b0fed41e6287219d879274f8c",
+            "play.ts": "00f3074885a255994ffa75ccb6c4b12fb63a0f6f",
+            "seed.ts": "709e4f33dae5ee3c472e7f84992d9e9797e2d6c4",
+            "themes.ts": "5f98ff7e6680d7dd2807416aff0c7de32b2852b1"
+        }
+    },
+    "parts": {
+        "@winterop-com/sokkel-ui-scene/AxisGizmo": "sokkel_egui_scene::AxisGizmo",
+        "@winterop-com/sokkel-ui-scene/SceneCanvas": "sokkel_egui_scene::SceneCanvas",
+        "@winterop-com/sokkel-ui-scene/TransformSpace": "sokkel_egui_scene::TransformSpace",
+        "@winterop-com/sokkel-ui-scene/TransformTools": "sokkel_egui_scene::TransformTools",
+        "@winterop-com/sokkel-ui-scene/ViewportOverlay": "sokkel_egui_scene::ViewportOverlay",
+        "@winterop-com/sokkel-ui/AssetGrid": "AssetGrid",
+        "@winterop-com/sokkel-ui/AssistantReply": "AssistantReply",
+        "@winterop-com/sokkel-ui/CodeEditor": "CodeEditor",
+        "@winterop-com/sokkel-ui/CommandPalette": "CommandPalette",
+        "@winterop-com/sokkel-ui/Composer": "Composer",
+        "@winterop-com/sokkel-ui/Conversation": "Conversation",
+        "@winterop-com/sokkel-ui/DockLayout": "sokkel_egui_dock::DockLayout",
+        "@winterop-com/sokkel-ui/DocumentTabs": "DocumentTabs",
+        "@winterop-com/sokkel-ui/ErrorBoundary": "eframe",
+        "@winterop-com/sokkel-ui/FileList": "AssetGrid's kind icons",
+        "@winterop-com/sokkel-ui/hooks/use-overlay-route": "the app's route",
+        "@winterop-com/sokkel-ui/hooks/use-shortcuts": "the app's shortcuts",
+        "@winterop-com/sokkel-ui/IconButton": "IconButton",
+        "@winterop-com/sokkel-ui/Inspector": "Inspector",
+        "@winterop-com/sokkel-ui/Layout": "Stack",
+        "@winterop-com/sokkel-ui/lib/appearance": "Appearance",
+        "@winterop-com/sokkel-ui/lib/keys": "shortcut_label",
+        "@winterop-com/sokkel-ui/LogView": "LogView",
+        "@winterop-com/sokkel-ui/NumberField": "NumberField",
+        "@winterop-com/sokkel-ui/PageState": "PageState",
+        "@winterop-com/sokkel-ui/primitives/bubble": "Bubble",
+        "@winterop-com/sokkel-ui/primitives/button": "Button",
+        "@winterop-com/sokkel-ui/primitives/empty": "Empty",
+        "@winterop-com/sokkel-ui/primitives/message": "Bubble",
+        "@winterop-com/sokkel-ui/primitives/switch": "Switch",
+        "@winterop-com/sokkel-ui/primitives/toast": "Toast",
+        "@winterop-com/sokkel-ui/primitives/tooltip": "tooltip",
+        "@winterop-com/sokkel-ui/ReferenceField": "SchemaForm's reference field",
+        "@winterop-com/sokkel-ui/schema/read": "SchemaForm",
+        "@winterop-com/sokkel-ui/schema/SchemaForm": "SchemaForm",
+        "@winterop-com/sokkel-ui/Segmented": "Segmented",
+        "@winterop-com/sokkel-ui/SettingsDialog": "SettingsDialog",
+        "@winterop-com/sokkel-ui/Shell": "Shell",
+        "@winterop-com/sokkel-ui/StatusLine": "StatusLine",
+        "@winterop-com/sokkel-ui/ThemePicker": "theme settings",
+        "@winterop-com/sokkel-ui/TopBar": "AppBar",
+        "@winterop-com/sokkel-ui/Tree": "Tree"
+    },
+    "screens": [
+        {
+            "name": "scene_editor",
+            "route": "",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "wait:2000"
+            ]
+        },
+        {
+            "name": "scene_editor_dark",
+            "route": "",
+            "scheme": "dark",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "wait:2000"
+            ]
+        },
+        {
+            "name": "scene_editor_script",
+            "route": "",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "wait:1500",
+                "tab:Project",
+                "dblclick-css:[role=\"listbox\"][aria-label=\"Assets\"] [role=\"option\"]:has-text(\"beam.lua\")",
+                "wait:800"
+            ]
+        },
+        {
+            "name": "scene_editor_chat",
+            "route": "",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "wait:1500",
+                "tab:Chat",
+                "wait:500"
+            ]
+        },
+        {
+            "name": "scene_editor_settings",
+            "route": "settings",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "wait:1000"
+            ]
+        }
+    ],
+    "today": "2026-11-18",
+    "shot": "c97ffcfe1f40577eb87a935172f4e359fda31372"
+}

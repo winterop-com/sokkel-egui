@@ -4,8 +4,8 @@
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
     ColorField, ComponentSection, FieldSize, Icon, Inspector, LogLevel, LogLine, LogView, MenuItem, NumberField,
-    NumberFieldIssue, PropertyGroup, PropertyRow, PropertyRowSize, Select, SliderField, Switch, VectorAxes,
-    VectorField,
+    NumberFieldIssue, PropertyGroup, PropertyRow, PropertyRowSize, Reference, ReferenceField, SchemaForm,
+    SchemaFormLayout, Select, SliderField, Switch, VectorAxes, VectorField,
 };
 use sokkel_egui::{IssueTone, TextRole, tokens};
 
@@ -47,6 +47,10 @@ pub struct InspectorStory {
     pub query: String,
     pub collapse: bool,
     pub cleared: bool,
+    pub cookie_empty: Option<Reference>,
+    pub cookie: Option<Reference>,
+    pub foghorn: Option<Reference>,
+    pub thing: serde_json::Value,
 }
 
 impl Default for InspectorStory {
@@ -86,6 +90,15 @@ impl Default for InspectorStory {
             query: String::new(),
             collapse: true,
             cleared: false,
+            cookie_empty: None,
+            cookie: Some(assets()[0].clone()),
+            foghorn: Some(assets()[2].clone()),
+            thing: serde_json::json!({
+                "name": "Lighthouse",
+                "transform": {"position": [5, 0, -3], "rotation": [0, 45, 0], "scale": [1, 1, 1]},
+                "look": {"color": "#b22222", "visible": true},
+                "behavior": {"script": "beam"}
+            }),
         }
     }
 }
@@ -602,4 +615,115 @@ pub fn log_console(state: &mut State, ui: &mut Ui) {
         .levels(&mut errors)
         .height(96.0)
         .show(ui);
+}
+
+/// The assets of the harbor scene a reference field points at, as the web's story's `ASSETS`, each
+/// with its kind's icon.
+fn assets() -> Vec<Reference> {
+    [
+        ("beam-cookie", "beam_cookie", "texture"),
+        ("wood-albedo", "wood_albedo", "texture"),
+        ("foghorn", "foghorn", "audio"),
+        ("gulls", "gulls", "audio"),
+        ("beam", "beam.lua", "script"),
+        ("skiff", "Skiff", "prefab"),
+        ("trawler", "Trawler", "prefab"),
+        ("buoy", "Buoy", "prefab"),
+    ]
+    .into_iter()
+    .map(|(id, label, kind)| {
+        let icon = match kind {
+            "texture" => Icon::Image,
+            "audio" => Icon::AudioLines,
+            "script" => Icon::FileCode,
+            _ => Icon::Box,
+        };
+        Reference::new(id, label).kind(kind).icon(icon)
+    })
+    .collect()
+}
+
+/// A field that points at one asset, as the web's `Patterns/Reference field`: one that points at
+/// nothing, a texture chosen, a clip in an extra small row, and one turned off.
+pub fn reference_field(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let options = assets();
+    let textures = ["texture".to_owned()];
+    let audio = ["audio".to_owned()];
+    ui.vertical(|ui| {
+        ui.set_max_width(320.0);
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Cookie").show(ui, |ui| {
+                let _ = ReferenceField::new("cookie-empty", "Cookie", &mut s.cookie_empty, &options)
+                    .accept(&textures)
+                    .size(FieldSize::Sm)
+                    .show(ui);
+            });
+            PropertyRow::new("Cookie").id_salt("chosen").show(ui, |ui| {
+                let _ = ReferenceField::new("cookie-chosen", "Cookie", &mut s.cookie, &options)
+                    .accept(&textures)
+                    .size(FieldSize::Sm)
+                    .show(ui);
+            });
+            PropertyRow::new("Clip").size(PropertyRowSize::Xs).show(ui, |ui| {
+                let _ = ReferenceField::new("foghorn-clip", "Clip", &mut s.foghorn, &options)
+                    .accept(&audio)
+                    .size(FieldSize::Xs)
+                    .show(ui);
+            });
+            PropertyRow::new("Prefab").show(ui, |ui| {
+                let mut skiff = Some(options[5].clone());
+                let _ = ReferenceField::new("prefab-off", "Prefab", &mut skiff, &options)
+                    .size(FieldSize::Sm)
+                    .enabled(false)
+                    .show(ui);
+            });
+        });
+    });
+}
+
+/// The scene editor's inspector schema, as the web's `THING_SCHEMA`.
+fn thing_schema() -> serde_json::Value {
+    let vector = |title: &str| serde_json::json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "title": title});
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "title": "Name", "minLength": 1},
+            "transform": {
+                "type": "object",
+                "title": "Transform",
+                "properties": {"position": vector("Position"), "rotation": vector("Rotation"), "scale": vector("Scale")}
+            },
+            "look": {
+                "type": "object",
+                "title": "Look",
+                "properties": {
+                    "color": {"type": "string", "title": "Color", "format": "color", "pattern": "^#[0-9a-fA-F]{6}$"},
+                    "visible": {"type": "boolean", "title": "Visible"}
+                }
+            },
+            "behavior": {
+                "type": "object",
+                "title": "Script",
+                "properties": {
+                    "script": {"type": "string", "title": "Script", "x-widget": "reference", "x-accept": "script"}
+                }
+            }
+        }
+    })
+}
+
+/// A schema form drawn as an inspector's rows, as the scene editor's inspector draws the object it
+/// has selected: its name, its transform as vectors, its look's color and switch, its script as a
+/// reference to the scripts.
+pub fn schema_form_inline(state: &mut State, ui: &mut Ui) {
+    let schema = thing_schema();
+    let options = assets();
+    ui.vertical(|ui| {
+        ui.set_max_width(320.0);
+        let _ = SchemaForm::new("thing", &schema, &mut state.inspector.thing)
+            .layout(SchemaFormLayout::Inline)
+            .references(&options)
+            .show(ui);
+    });
 }

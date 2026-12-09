@@ -1016,6 +1016,16 @@ pub const STORIES: &[Story] = &[
         show: inspector::component_inspector,
     },
     Story {
+        path: "Patterns/Reference field",
+        doc: "A field that points at one asset of a scene, after sokkel-ui's ReferenceField: its icon and name, a button that clears it and a pick button that opens a search list of the kinds it takes; one pointing at nothing, a texture chosen, a clip in an extra small row, and one turned off.",
+        show: inspector::reference_field,
+    },
+    Story {
+        path: "Patterns/Schema form/Inline",
+        doc: "A schema form as an inspector's rows, after sokkel-ui's SchemaForm with layout inline: a label beside each small control, each nested object a component section, a list of three numbers a vector, a color string a color field, a boolean a bare switch and an x-widget reference a reference field.",
+        show: inspector::schema_form_inline,
+    },
+    Story {
         path: "Patterns/Markdown",
         doc: "A note written in markdown at a message's scale: a heading, paragraphs with bold, italic and code, and both kinds of list.",
         show: parts::markdown,

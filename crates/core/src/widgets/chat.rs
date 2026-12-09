@@ -1297,9 +1297,10 @@ impl<'a> AnswerColumn<'a> {
 
 /// A conversation's column, as sokkel-ui's `Conversation` lays out an assistant's chat: the header
 /// on top, the messages scrolling under it from their end (it opens at the latest and follows what
-/// is added while the reader is at the end), centered at most `max_width` wide (768, the web's
-/// `max-w-3xl`) with 16 at their sides and 24 over and under, and the composer at the foot, as
-/// wide, 16 over the column's foot.
+/// is added while the reader is at the end, and standing at its foot while they are fewer than
+/// fill it, as the web's `flex-col-reverse`), centered at most `max_width` wide (768, the web's
+/// `max-w-3xl`) at least `density-chat-inset` in from the sides and 24 over and under, and the
+/// composer at the foot, as wide, 16 over the column's foot.
 #[must_use = "show it with `.show(ui, ...)`"]
 pub struct Conversation {
     id: Id,
@@ -1335,7 +1336,9 @@ impl Conversation {
         ui.vertical(|ui| {
             ui.set_width(width);
             header(ui);
-            let inner = (width - 32.0).min(self.max_width - 32.0).max(1.0);
+            // the messages and the composer at least `density-chat-inset` in from the sides
+            let inset = tokens(ui.ctx()).density("chat-inset");
+            let inner = (width - 2.0 * inset).min(self.max_width - 32.0).max(1.0);
             let side = ((width - inner) / 2.0).max(0.0);
             // the composer is measured on the frame before, so the scroll ends over it
             let foot_id = ui.make_persistent_id(self.id).with("foot");
@@ -1349,7 +1352,11 @@ impl Conversation {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.set_width(width);
-                    ui.add_space(4.0);
+                    // the messages' height on the frame before: fewer than fill the room stand at its foot
+                    let tall_id = foot_id.with("messages");
+                    let tall: Option<f32> = ui.data(|d| d.get_temp(tall_id));
+                    ui.add_space(4.0 + tall.map_or(0.0, |tall| (scroll_height - 4.0 - tall).max(0.0)));
+                    let top = ui.cursor().top();
                     ui.horizontal(|ui| {
                         ui.add_space(side);
                         ui.vertical(|ui| {
@@ -1359,9 +1366,15 @@ impl Conversation {
                             ui.add_space(24.0 + 12.0);
                         });
                     });
+                    let used = ui.min_rect().bottom() - top;
+                    if tall.is_none_or(|tall| (tall - used).abs() > 0.5) {
+                        ui.data_mut(|d| d.insert_temp(tall_id, used));
+                        ui.ctx()
+                            .request_discard("the messages stand at the conversation's foot");
+                    }
                 });
             ui.add_space(8.0);
-            let side = ((width - (self.max_width.min(width - 32.0))) / 2.0).max(16.0);
+            let side = ((width - (self.max_width.min(width - 32.0))) / 2.0).max(inset);
             let top = ui.cursor().top();
             ui.horizontal(|ui| {
                 ui.add_space(side);
@@ -1444,8 +1457,20 @@ pub struct ComposerResponse {
     pub attach: bool,
     /// A file's remove button, by the file's id.
     pub removed: Option<String>,
+    /// A context chip's remove button, by the context's id (`onRemoveContext`).
+    pub removed_context: Option<String>,
     /// The text changed (`onValueChange`).
     pub value_change: bool,
+}
+
+/// A thing the message is about, such as the object chosen or a file open, as the web's
+/// `ComposerContext`: a chip over the text.
+#[derive(Clone, Debug)]
+pub struct ComposerContext {
+    pub id: String,
+    pub label: String,
+    /// Its icon, before its label.
+    pub icon: Option<Icon>,
 }
 
 /// Where a message to an assistant is written, after sokkel-design's `composer`: a box on the
@@ -1467,6 +1492,9 @@ pub struct Composer<'a> {
     disabled: bool,
     attach: bool,
     attachments: &'a [ComposerAttachment],
+    context: &'a [ComposerContext],
+    removable_context: bool,
+    note: Option<String>,
     words: ComposerWords,
 }
 
@@ -1481,8 +1509,27 @@ impl<'a> Composer<'a> {
             disabled: false,
             attach: false,
             attachments: &[],
+            context: &[],
+            removable_context: false,
+            note: None,
             words: ComposerWords::default(),
         }
+    }
+
+    /// What the message is about, as chips over the text: small, in the info tone, each with its
+    /// icon; with `removable` each has a remove button, its press in the response's
+    /// `removed_context`, as the web's `onRemoveContext`.
+    pub fn context(mut self, context: &'a [ComposerContext], removable: bool) -> Self {
+        self.context = context;
+        self.removable_context = removable;
+        self
+    }
+
+    /// A short quiet line under the controls, such as what a change applies to, as the web's
+    /// `note`: the help size in the muted ink.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
     }
 
     pub fn layout(mut self, layout: ComposerLayout) -> Self {
@@ -1569,6 +1616,8 @@ impl<'a> Composer<'a> {
         let open = inline
             && (self.text.contains('\n')
                 || !self.attachments.is_empty()
+                || !self.context.is_empty()
+                || self.note.is_some()
                 || measured > line_room
                 || (was_open && measured > line_room - 8.0));
         if inline {
@@ -1597,6 +1646,34 @@ impl<'a> Composer<'a> {
             let inner = if inline { width - 2.0 * pad - 2.0 } else { width - 2.0 };
             ui.set_width(inner);
             ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+            if !self.context.is_empty() {
+                // 12 in from the box's edge stacked, 6 inline; the chips 4 apart
+                let inset = if inline { 0.0 } else { 12.0 };
+                ui.add_space(if inline { 0.0 } else { 12.0 });
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(inset);
+                    // rows as tall as the chips
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    for item in self.context {
+                        let mut chip = Chip::new(&item.label)
+                            .size(crate::ChipSize::Sm)
+                            .tone(ChipTone::Info)
+                            .title(&item.label)
+                            .removable(self.removable_context)
+                            .id_salt(("context", &item.id));
+                        if let Some(icon) = item.icon {
+                            chip = chip.icon(icon);
+                        }
+                        if chip.show(ui).removed {
+                            out.removed_context = Some(item.id.clone());
+                        }
+                    }
+                });
+                if inline {
+                    ui.add_space(6.0);
+                }
+            }
             if !self.attachments.is_empty() {
                 let inset = if inline { 0.0 } else { 12.0 };
                 ui.add_space(if inline { 0.0 } else { 12.0 });
@@ -1668,6 +1745,17 @@ impl<'a> Composer<'a> {
                 if !inline {
                     ui.add_space(8.0);
                 }
+            }
+            if let Some(note) = &self.note {
+                // under the controls, 12 in and 10 over the box's foot stacked, as `-mt-0.5 px-3 pb-2.5`
+                if !inline {
+                    ui.add_space(-2.0);
+                }
+                let side = if inline { 6 } else { 12 };
+                Frame::new().inner_margin(Margin::symmetric(side, 0)).show(ui, |ui| {
+                    ui.add(egui::Label::new(TextRole::Help.rich(&t, note).color(t.color("muted-foreground"))).wrap());
+                });
+                ui.add_space(if inline { 2.0 } else { 10.0 });
             }
         });
         let rect = shown.response.rect;

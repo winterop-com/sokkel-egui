@@ -98,6 +98,7 @@ pub struct Inspector {
     code: Option<String>,
     status: Option<String>,
     width: f32,
+    fit: bool,
     words: InspectorWords,
 }
 
@@ -109,6 +110,7 @@ impl Inspector {
             code: None,
             status: None,
             width: 360.0,
+            fit: false,
             words: InspectorWords::default(),
         }
     }
@@ -129,10 +131,22 @@ impl Inspector {
         self
     }
 
-    /// Draws the panel `height` tall.
+    /// As tall as what it holds, at most the height given (its body scrolling past it), as the
+    /// web's card stands in a column: measured on the frame before.
+    pub fn fit(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Draws the panel `height` tall, or at most that with [`Inspector::fit`].
     pub fn show(self, ui: &mut Ui, height: f32, body: impl FnOnce(&mut Ui)) {
         let t = tokens(ui.ctx());
         let pad = t.density("inspector-pad");
+        let fit_id = self.id.with("fit");
+        let height = match ui.data(|d| d.get_temp::<f32>(fit_id)) {
+            Some(fitted) if self.fit => fitted.min(height),
+            _ => height,
+        };
         let (rect, _) = ui.allocate_exact_size(vec2(self.width, height), Sense::hover());
         let radius = t.radius("surface");
         ui.painter().rect_filled(rect, radius, t.color("card"));
@@ -197,7 +211,7 @@ impl Inspector {
         child
             .painter()
             .hline(rect.x_range(), rule, Stroke::new(1.0, t.color("border")));
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt(self.id.with("body"))
             .auto_shrink([false, false])
             .show(&mut child, |ui| {
@@ -209,6 +223,14 @@ impl Inspector {
                         body(ui);
                     });
             });
+        if self.fit {
+            let fitted = (rule - rect.top() + scrolled.content_size.y).ceil();
+            let was = ui.data(|d| d.get_temp::<f32>(fit_id));
+            if was.is_none_or(|was| (was - fitted).abs() > 0.5) {
+                ui.data_mut(|d| d.insert_temp(fit_id, fitted));
+                ui.ctx().request_discard("the inspector fits what it holds");
+            }
+        }
         ui.painter().rect_stroke(
             rect,
             radius,

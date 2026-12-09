@@ -458,6 +458,10 @@ pub struct IconButton {
     tip: Option<egui::RectAlign>,
     /// Draws the glyph in place of the icon: at its center and size, in its ink.
     painted: Option<GlyphPainter>,
+    /// The keys that do the same, in a key cap after the name in its tooltip.
+    shortcut: Option<String>,
+    /// Why it is shut, said in its tooltip in place of its name.
+    reason: Option<String>,
 }
 
 /// What draws a button's glyph in place of its icon: the painter, its center, its size and its ink.
@@ -480,6 +484,8 @@ impl IconButton {
             on_card: false,
             tip: None,
             painted: None,
+            shortcut: None,
+            reason: None,
         }
     }
 
@@ -510,6 +516,20 @@ impl IconButton {
     /// web's `pressed`.
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = Some(pressed);
+        self
+    }
+
+    /// The keys that do the same, shown in a key cap after its name in the tooltip, as the web's
+    /// `shortcut`: `⌘P`.
+    pub fn shortcut(mut self, keys: impl Into<String>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+
+    /// Shut, with why: drawn at the disabled opacity and taking no press, but kept in the tab
+    /// order with the reason in its tooltip in place of its name, as the web's `reason`.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
         self
     }
 
@@ -585,8 +605,11 @@ impl egui::Widget for IconButton {
             let r = t.radius("control");
             egui::CornerRadius::same(r.nw.min(12))
         };
-        let sense = if self.enabled {
+        let enabled = self.enabled && self.reason.is_none();
+        let sense = if enabled {
             egui::Sense::click()
+        } else if self.reason.is_some() {
+            egui::Sense::focusable_noninteractive()
         } else {
             egui::Sense::hover()
         };
@@ -602,8 +625,8 @@ impl egui::Widget for IconButton {
             response = ui.interact(hit, response.id.with("finger"), sense);
             response.rect = rect;
         }
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, &self.label));
-        let hot = response.hovered() && self.enabled;
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &self.label));
+        let hot = response.hovered() && enabled;
         let on = self.pressed == Some(true);
         if self.on_card {
             ui.painter().add(t.shadow("elevation-surface").as_shape(rect, radius));
@@ -654,7 +677,7 @@ impl egui::Widget for IconButton {
             }
         });
         if let Some((ground, _)) = secondary {
-            ui.painter().rect_filled(rect, radius, super::dim(ground, self.enabled));
+            ui.painter().rect_filled(rect, radius, super::dim(ground, enabled));
         } else if hot && self.on_picture {
             ui.painter()
                 .rect_filled(rect, radius, t.color_at("terminal-foreground", 0.15));
@@ -673,7 +696,7 @@ impl egui::Widget for IconButton {
             _ if self.outline || on => t.color("foreground"),
             _ => t.color("muted-foreground"),
         };
-        let ink = super::dim(ink, self.enabled);
+        let ink = super::dim(ink, enabled);
         let glyph = self.glyph.unwrap_or(if self.xs { 12.0 } else { 16.0 });
         match self.painted {
             Some(paint) => paint(ui.painter(), rect.center(), glyph, ink),
@@ -681,9 +704,15 @@ impl egui::Widget for IconButton {
         }
         super::focus_ring(ui.painter(), &t, rect, radius, &response);
         let label = self.label;
-        match self.tip {
-            Some(align) => super::overlay::tooltip_aside(response, label, align),
-            None => response.on_hover_text(label),
+        if let Some(reason) = self.reason {
+            return super::tooltip(response, reason);
+        }
+        match (self.tip, self.shortcut) {
+            (align, Some(keys)) => {
+                super::overlay::tooltip_keys(response, label, &keys, align.unwrap_or(egui::RectAlign::BOTTOM))
+            }
+            (Some(align), None) => super::overlay::tooltip_aside(response, label, align),
+            (None, None) => response.on_hover_text(label),
         }
     }
 }
