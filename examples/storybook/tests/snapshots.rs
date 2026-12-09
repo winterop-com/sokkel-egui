@@ -507,3 +507,19 @@ fn the_number_fields_bound_put_in_by_its_issue() {
     harness.run_steps(3);
     results.add(harness.try_snapshot(format!("{}_bound_put_in", slug(path))));
 }
+
+/// Segmented on a phone: each option a finger tall, md a grid two wide with an odd last option
+/// across both, and an icon-only option a finger wide.
+#[test]
+fn segmented_on_a_phone() {
+    let mut results = SnapshotResults::new();
+    for path in ["Patterns/Segmented", "Patterns/Segmented options"] {
+        if !chosen(path) {
+            continue;
+        }
+        let mut harness = render_with("tidevann", Scheme::Light, path, [390.0, 1300.0], |ui, book| {
+            book.show_story(ui)
+        });
+        results.add(harness.try_snapshot(format!("{}_phone", slug(path))));
+    }
+}
