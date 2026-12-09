@@ -188,7 +188,7 @@ pub fn property_row(state: &mut State, ui: &mut Ui) {
             PropertyRow::new("Visible").show(ui, |ui| {
                 ui.add(Switch::new(&mut s.visible, "Visible"));
             });
-            PropertyRow::new("Range").id_salt("mixed-range").show(ui, |ui| {
+            PropertyRow::new("Range").show(ui, |ui| {
                 ui.add(
                     NumberField::new("mixed-range", "Range", &mut s.mixed_range)
                         .bare(true)
