@@ -147,6 +147,7 @@ pub fn inspector(ui: &mut Ui, ed: &mut Editor, backend: &mut Backend, now: i64) 
             }
             changed = SchemaForm::new(("thing", &thing.id), &schema, &mut value)
                 .layout(SchemaFormLayout::Inline)
+                .marks(false)
                 .references(&references)
                 .show(ui)
                 .changed;

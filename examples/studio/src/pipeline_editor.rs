@@ -8,7 +8,8 @@ use eframe::egui::{self, Pos2, Rect, Ui};
 use serde_json::{Map, Value};
 use sokkel_egui::{
     ActiveLine, Button, ButtonSize, ButtonVariant, Chip, ChipTone, CodeCompletion, CodeEditor, CodeLanguage, CodeMark,
-    CodeVariant, Empty, Icon, MarkTone, MenuItem, SchemaForm, Section, Segmented, SplitPane, TextField, TextRole,
+    CodeVariant, Empty, FieldSize, Icon, Input, MarkTone, MenuItem, PaneSide, PaneTab, PaneTabs, PaneTabsSize,
+    PropertyGroup, PropertyRow, SchemaForm, SchemaFormLayout, Section, Segmented, SplitPane, TextRole,
     WindowedPaneWhere, tokens,
 };
 use sokkel_egui_graph::{
@@ -414,7 +415,7 @@ impl StudioApp {
                                             if canvas_out.settings {
                                                 l.below = 0;
                                             }
-                                            if canvas_out.show_text {
+                                            if canvas_out.show_text || (canvas_out.chose && l.mode != 2) {
                                                 if l.mode == 2 {
                                                     l.mode = 1;
                                                 }
@@ -433,93 +434,109 @@ impl StudioApp {
                                 );
                             },
                             |ui| {
-                                let below = st.borrow().below;
-                                let meta = match (&latest, below) {
-                                    (Some(run), 2) => match &run.failed {
-                                        Some(failed) => Some(format!("Failed at {}: {}", failed.step, failed.reason)),
-                                        None if run.draft => Some("Run from unsaved changes".to_owned()),
-                                        None => None,
-                                    },
-                                    _ => None,
-                                };
+                                // the step, the problems and the last run's log as the pane's tabs
                                 let shows_step = st.borrow().mode != 0;
-                                pane(
-                                    ui,
-                                    |ui| {
-                                        let off = latest.is_none().then(|| "Not run yet".to_owned());
-                                        let mut l = st.borrow_mut();
-                                        let count = l.problems.len();
-                                        if shows_step {
-                                            ui.add(
-                                                Segmented::new(&mut l.below, ["Step", "Problems", "Log"])
-                                                    .counts([None, Some(count), None])
-                                                    .disabled([None, None, off]),
-                                            );
-                                        } else {
-                                            let mut at = l.below.saturating_sub(1);
-                                            ui.add(
-                                                Segmented::new(&mut at, ["Problems", "Log"])
-                                                    .counts([Some(count), None])
-                                                    .disabled([None, off]),
-                                            );
-                                            l.below = at + 1;
-                                        }
-                                    },
-                                    meta.as_deref(),
-                                    |ui| {
-                                        if below == 2 && latest.is_some() {
+                                let count = st.borrow().problems.len() as u64;
+                                let mut tabs = Vec::new();
+                                if shows_step {
+                                    tabs.push(PaneTab::new("step", "Step"));
+                                }
+                                tabs.push(PaneTab::new("problems", "Problems").count(count));
+                                let mut log = PaneTab::new("log", "Log");
+                                if latest.is_none() {
+                                    log = log.disabled(true).hint("Not run yet");
+                                }
+                                tabs.push(log);
+                                let below = st.borrow().below;
+                                let mut value = match below {
+                                    0 => "step",
+                                    2 if latest.is_some() => "log",
+                                    _ => "problems",
+                                }
+                                .to_owned();
+                                let spacing = ui.spacing().item_spacing.y;
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let shown = PaneTabs::new(("pipeline-below", &id), &tabs, &mut value)
+                                    .side(PaneSide::Bottom)
+                                    .size(PaneTabsSize::Sm)
+                                    .label("Show")
+                                    .show(ui, |ui| {
+                                        if latest.is_some() {
                                             st.borrow_mut().open_run = ui
                                                 .add(
                                                     Button::new("Open run")
                                                         .icon(Icon::History)
                                                         .variant(ButtonVariant::Ghost)
-                                                        .size(ButtonSize::Sm),
+                                                        .size(ButtonSize::Xs),
                                                 )
                                                 .clicked();
                                         }
-                                    },
-                                    |ui| {
-                                        let below = st.borrow().below;
-                                        if below == 2
-                                            && let Some(run) = &latest
-                                        {
-                                            crate::work::run_log_view(ui, run, &prefs);
-                                        } else if below == 0 {
-                                            let (shown_text, chosen) = {
-                                                let l = st.borrow();
-                                                (l.text.clone(), l.selected.clone())
-                                            };
-                                            if let Some(change) =
-                                                step_settings(ui, &id, &shown_text, &pipeline, chosen.as_deref())
-                                            {
-                                                let mut l = st.borrow_mut();
-                                                match change {
-                                                    StepChange::Text(next) => l.replaced = Some(next),
-                                                    StepChange::Renamed(from, to, next) => {
-                                                        l.replaced = Some(next);
-                                                        l.renamed = Some((from, to));
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            let problems = st.borrow().problems.clone();
-                                            let mut tables = tables.borrow_mut();
-                                            let state = tables.entry(format!("pipeline-problems:{id}")).or_default();
-                                            let line = problems_list(
-                                                ui,
-                                                "pipeline-problems",
-                                                &problems,
-                                                "No problems: the pipeline is ready to run.",
-                                                state,
-                                            )
-                                            .and_then(|i| problems.get(i))
-                                            .map(|p| p.line);
-                                            if line.is_some() {
-                                                st.borrow_mut().jump = line;
+                                    });
+                                ui.spacing_mut().item_spacing.y = spacing;
+                                let below = match shown.value_change.as_deref() {
+                                    Some("step") => 0,
+                                    Some("log") => 2,
+                                    Some(_) => 1,
+                                    None => below,
+                                };
+                                st.borrow_mut().below = below;
+                                if below == 2
+                                    && let Some(run) = &latest
+                                {
+                                    let meta = match &run.failed {
+                                        Some(failed) => Some(format!("Failed at {}: {}", failed.step, failed.reason)),
+                                        None if run.draft => Some("Run from unsaved changes".to_owned()),
+                                        None => None,
+                                    };
+                                    pane(
+                                        ui,
+                                        |ui| titled(ui, &format!("Run {}", run.number)),
+                                        meta.as_deref(),
+                                        |_| {},
+                                        |ui| crate::work::run_log_view(ui, run, &prefs),
+                                    );
+                                } else if below == 0 {
+                                    let (shown_text, chosen) = {
+                                        let l = st.borrow();
+                                        (l.text.clone(), l.selected.clone())
+                                    };
+                                    if let Some(change) =
+                                        step_settings(ui, &id, &shown_text, &pipeline, chosen.as_deref())
+                                    {
+                                        let mut l = st.borrow_mut();
+                                        match change {
+                                            StepChange::Text(next) => l.replaced = Some(next),
+                                            StepChange::Renamed(from, to, next) => {
+                                                l.replaced = Some(next);
+                                                l.renamed = Some((from, to));
                                             }
                                         }
-                                    },
-                                );
+                                    }
+                                } else {
+                                    let problems = st.borrow().problems.clone();
+                                    let mut tables = tables.borrow_mut();
+                                    let state = tables.entry(format!("pipeline-problems:{id}")).or_default();
+                                    let pressed = problems_list(
+                                        ui,
+                                        "pipeline-problems",
+                                        &problems,
+                                        "No problems: the pipeline is ready to run.",
+                                        state,
+                                    )
+                                    .and_then(|i| problems.get(i));
+                                    if let Some(problem) = pressed {
+                                        let mut l = st.borrow_mut();
+                                        // on the graph alone, a problem chooses the step it is in
+                                        let step = pipeline
+                                            .steps
+                                            .iter()
+                                            .find(|one| problem.from >= one.from && problem.from < one.to);
+                                        match step {
+                                            Some(step) if l.mode == 2 => l.selected = Some(step.id.clone()),
+                                            _ => l.jump = Some(problem.line),
+                                        }
+                                    }
+                                }
                             },
                         );
                 },
@@ -656,6 +673,8 @@ struct CanvasOut {
     settings: bool,
     /// A step shown in the text, from its menu.
     show_text: bool,
+    /// A step chosen on the graph, which the text beside it scrolls to.
+    chose: bool,
     /// A box moved, with its new top-left corner.
     moved: Option<(String, Pos2)>,
     /// The boxes laid out again, forgetting where they were put.
@@ -768,6 +787,7 @@ fn pipeline_canvas(
         .show(ui);
     if let Some(pressed) = &response.pressed {
         *selected = Some(pressed.clone());
+        out.chose = true;
     }
     if response.pane_pressed {
         *selected = None;
@@ -1008,6 +1028,58 @@ enum StepChange {
     Renamed(String, String, String),
 }
 
+/// A step's id in an inspector row, taken when the field is left or Enter is pressed, put back by
+/// Escape, and refused while taken or malformed, the reason under the row.
+fn id_field(ui: &mut Ui, file: &str, text: &str, pipeline: &Pipeline, id: &str) -> Option<StepChange> {
+    let t = tokens(ui.ctx());
+    let draft_id = egui::Id::unique(("step-id", file, id));
+    let mut draft = ui
+        .data(|d| d.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| id.to_owned());
+    let problem = if !is_step_id(&draft) {
+        Some("Lowercase letters, digits and dashes, starting with a letter.".to_owned())
+    } else if draft != id && pipeline.steps.iter().any(|s| s.id == draft) {
+        Some(format!("Another step is named {draft}."))
+    } else {
+        None
+    };
+    let mut change = None;
+    let field = draft_id.with("field");
+    PropertyGroup::new().show(ui, |ui| {
+        let response = PropertyRow::new("Id")
+            .hint("What needs and references name the step by; renaming it renames them too.")
+            .label_for(field)
+            .show(ui, |ui| {
+                ui.add(
+                    Input::new(&mut draft)
+                        .id(field)
+                        .size(FieldSize::Sm)
+                        .mono(true)
+                        .invalid(problem.is_some())
+                        .name("Id"),
+                )
+            });
+        if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            draft = id.to_owned();
+        } else if response.lost_focus() && draft != id && problem.is_none() {
+            change = Some(StepChange::Renamed(
+                id.to_owned(),
+                draft.clone(),
+                rename_step(text, id, &draft),
+            ));
+        }
+        if let Some(problem) = &problem {
+            ui.label(TextRole::Help.rich(&t, problem).color(t.color("critical-ink")));
+        }
+    });
+    if change.is_some() {
+        ui.data_mut(|d| d.remove::<String>(draft_id));
+    } else {
+        ui.data_mut(|d| d.insert_temp(draft_id, draft));
+    }
+    change
+}
+
 /// The chosen step: its kind, its id, and its settings as a form drawn from the pipeline schema.
 fn step_settings(
     ui: &mut Ui,
@@ -1030,10 +1102,11 @@ fn step_settings(
         .id_salt(("step-settings", file))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 16.0;
+                ui.spacing_mut().item_spacing.y = 12.0;
                 ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     if let Some(icon) = kind_icon(&step.kind) {
                         let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 20.0), egui::Sense::hover());
                         sokkel_egui::icons::paint(
@@ -1059,44 +1132,24 @@ fn step_settings(
                         );
                     });
                 });
-                // the step's id, taken when the field is left or Enter is pressed
-                let draft_id = egui::Id::unique(("step-id", file, &step.id));
-                let mut draft = ui
-                    .data(|d| d.get_temp::<String>(draft_id))
-                    .unwrap_or_else(|| step.id.clone());
-                let problem = if !is_step_id(&draft) {
-                    Some("Lowercase letters, digits and dashes, starting with a letter.".to_owned())
-                } else if draft != step.id && pipeline.steps.iter().any(|s| s.id == draft) {
-                    Some(format!("Another step is named {draft}."))
-                } else {
-                    None
-                };
-                let response = ui.add(
-                    TextField::new("Step id", &mut draft)
-                        .help("How other steps and references name it.")
-                        .error(problem.clone()),
-                );
-                let taken = response.lost_focus();
-                ui.data_mut(|d| d.insert_temp(draft_id, draft.clone()));
-                if taken && draft != step.id && problem.is_none() {
-                    change = Some(StepChange::Renamed(
-                        step.id.clone(),
-                        draft.clone(),
-                        rename_step(text, &step.id, &draft),
-                    ));
-                    ui.data_mut(|d| d.remove::<String>(draft_id));
-                }
-                let schema = settings_schema(&step.kind);
-                let mut value = Value::Object(step_fields(text, &step.id).unwrap_or_default());
-                let before = value.clone();
-                SchemaForm::new(("step-form", file, &step.id), &schema, &mut value)
-                    .deferred(&holds_reference)
-                    .submitted(true)
-                    .show(ui);
-                if value != before && change.is_none() {
-                    let fields: Map<String, Value> = value.as_object().cloned().unwrap_or_default();
-                    change = Some(StepChange::Text(set_step_fields(text, &step.id, &fields)));
-                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    if let Some(renamed) = id_field(ui, file, text, pipeline, &step.id) {
+                        change = Some(renamed);
+                    }
+                    let schema = settings_schema(&step.kind);
+                    let mut value = Value::Object(step_fields(text, &step.id).unwrap_or_default());
+                    let before = value.clone();
+                    SchemaForm::new(("step-form", file, &step.id), &schema, &mut value)
+                        .deferred(&holds_reference)
+                        .submitted(true)
+                        .layout(SchemaFormLayout::Inline)
+                        .show(ui);
+                    if value != before && change.is_none() {
+                        let fields: Map<String, Value> = value.as_object().cloned().unwrap_or_default();
+                        change = Some(StepChange::Text(set_step_fields(text, &step.id, &fields)));
+                    }
+                });
             });
         });
     change

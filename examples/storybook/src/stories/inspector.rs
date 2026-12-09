@@ -723,6 +723,7 @@ pub fn schema_form_inline(state: &mut State, ui: &mut Ui) {
         ui.set_max_width(320.0);
         let _ = SchemaForm::new("thing", &schema, &mut state.inspector.thing)
             .layout(SchemaFormLayout::Inline)
+            .marks(false)
             .references(&options)
             .show(ui);
     });

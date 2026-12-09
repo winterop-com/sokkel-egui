@@ -32,9 +32,10 @@ interface Screen {
     /** The window, 1280 by 800 unless given: a phone is 390 by 844. */
     viewport?: { width: number; height: number }
     /**
-     * In order: clicks by accessible name (`role:name`), keys (`key:Meta+K`), and double clicks on
-     * visible text (`dblclick:text`) or on what a selector finds (`dblclick-css:selector`), and waits
-     * (`wait:ms`) for work the page does in the background, such as a video made in a worker.
+     * In order: clicks by accessible name (`role:name`), keys (`key:Meta+K`), words typed
+     * (`type:words`), and double clicks on visible text (`dblclick:text`) or on what a selector
+     * finds (`dblclick-css:selector`), and waits (`wait:ms`) for work the page does in the
+     * background, such as a video made in a worker.
      */
     steps?: string[]
 }
@@ -183,6 +184,7 @@ async function web() {
                 const what = rest.join(':')
                 if (kind === 'wait') await page.waitForTimeout(Number(what))
                 else if (kind === 'key') await page.keyboard.press(what)
+                else if (kind === 'type') await page.keyboard.type(what)
                 else if (kind === 'dblclick-css') await page.locator(what).locator('visible=true').first().dblclick()
                 else if (kind === 'dblclick') await page.getByText(what, { exact: true }).locator('visible=true').first().dblclick()
                 else await page.getByRole(kind as 'button', { name: what, exact: true }).first().click()
