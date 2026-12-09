@@ -19,6 +19,7 @@ mod foundations;
 mod frame;
 mod icon_list;
 mod inputs;
+mod inspector;
 mod listening;
 mod map_tools;
 mod maps;
@@ -140,6 +141,8 @@ pub struct State {
     pub calls: std::collections::HashMap<&'static str, call::CallState>,
     /// The pane tabs' and the dock layout's stories: their tabs, their layouts, the hierarchy.
     pub workspace: workspace::Workspace,
+    /// The inspector's parts' stories: their numbers, vectors, colors and the console's log.
+    pub inspector: inspector::InspectorStory,
 }
 
 impl Default for State {
@@ -227,6 +230,7 @@ impl Default for State {
             tool_maps: map_tools::Maps::default(),
             calls: std::collections::HashMap::new(),
             workspace: Default::default(),
+            inspector: inspector::InspectorStory::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -857,6 +861,21 @@ pub const STORIES: &[Story] = &[
         show: parts::log_view,
     },
     Story {
+        path: "Patterns/Log view console",
+        doc: "A log as a console, after sokkel-ui's LogView bar: Clear, Collapse folding repeats into one line with a count, a filter that hides the lines that miss it, and a toggle for each level with its count; and a log whose levels and filter leave no line, which says so.",
+        show: inspector::log_console,
+    },
+    Story {
+        path: "Patterns/Component section",
+        doc: "One component of what an inspector shows, after sokkel-ui's ComponentSection: folded, open and turned off by its box, each with its icon and its more menu.",
+        show: inspector::component_section,
+    },
+    Story {
+        path: "Patterns/Component section/In an inspector",
+        doc: "A lighthouse's inspector built from component sections of property rows: its transform as vectors, a beam light turned on and off from outside with a scrubbed range and an editable intensity, the foghorn's audio source, and the sky folded.",
+        show: inspector::component_inspector,
+    },
+    Story {
         path: "Patterns/Markdown",
         doc: "A note written in markdown at a message's scale: a heading, paragraphs with bold, italic and code, and both kinds of list.",
         show: parts::markdown,
@@ -1300,6 +1319,31 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Color field",
         doc: "A color typed or picked, after sokkel-ui's ColorField: kept as #rrggbb, with a value, an empty optional one and a required one, and one with its picker of saturation and brightness, hue and swatches open.",
         show: inputs::color_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Color field alpha",
+        doc: "A color with its alpha, after sokkel-ui's ColorField alpha: the hex with the alpha percent beside it, the swatch over a checkerboard, a small one, an empty one, and the picker with its alpha strip.",
+        show: inspector::color_field_alpha,
+    },
+    Story {
+        path: "Primitives/Inputs/Property row",
+        doc: "An inspector's rows, after sokkel-ui's PropertyGroup and PropertyRow: names in one column, controls lined up after them; numbers scrubbed by a drag on the row's label, its underline dotted; and extra small rows in a wider label column.",
+        show: inspector::property_row,
+    },
+    Story {
+        path: "Primitives/Inputs/Vector field",
+        doc: "Two, three or four numbers in one row, after sokkel-ui's VectorField: each axis behind a tag in its axis color that scrubs it, at each size, one turned off, and a light's position, rotation and scale in property rows.",
+        show: inspector::vector_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Number field sizes",
+        doc: "A number field at each size, after sokkel-ui's NumberField size, with its stepper; and one whose label scrubs it.",
+        show: inspector::number_field_sizes,
+    },
+    Story {
+        path: "Primitives/Inputs/Slider field editable",
+        doc: "A slider whose value can be typed, after sokkel-ui's SliderField editable, stacked and inline; inline, the slider fills its row.",
+        show: inspector::slider_field_editable,
     },
     Story {
         path: "Patterns/Notification inbox",

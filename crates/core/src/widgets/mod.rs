@@ -23,6 +23,7 @@ mod code_editor;
 mod color_field;
 mod commands;
 mod comment_thread;
+mod component_section;
 mod consequences;
 mod contents;
 mod dashboard;
@@ -83,10 +84,13 @@ mod playback_timeline;
 mod problem;
 mod progress;
 mod prompt;
+mod property_row;
 mod rating;
 mod reaction_bar;
 mod repeat_field;
 mod run_timeline;
+pub(crate) mod scrub;
+pub use scrub::{SCRUB_SLOP, ScrubRange, scrub_by, scrubbed};
 pub(crate) mod schema_form;
 mod search;
 mod search_results;
@@ -127,6 +131,7 @@ mod tree;
 mod tree_select;
 mod uptime;
 mod variables;
+mod vector_field;
 mod video_follow;
 mod video_player;
 mod waveform;
@@ -186,7 +191,9 @@ pub use code_editor::{
     ActiveLine, CodeCompletion, CodeEditor, CodeEditorResponse, CodeEditorWords, CodeLanguage, CodeMark, CodeProblem,
     CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone, SchemaLookup, YamlVersion,
 };
-pub use color_field::{ColorField, ColorFieldWords, ColorSwatch, Hsv, from_hsv, read_color, to_hsv};
+pub use color_field::{
+    ColorField, ColorFieldWords, ColorSwatch, Hsv, alpha_of, from_hsv, read_color, read_color_alpha, to_hsv, with_alpha,
+};
 pub use commands::{
     AppearanceCommandWords, appearance_commands, place_commands, place_of, press_of, run_appearance_command,
 };
@@ -194,6 +201,7 @@ pub use comment_thread::{
     CommentComposer, CommentComposerResponse, CommentComposerWords, CommentThread, CommentThreadResponse,
     CommentThreadWords, QUICK_REACTIONS, ThreadComment,
 };
+pub use component_section::{ComponentSection, ComponentSectionResponse, ComponentSectionWords};
 pub use consequences::{Consequence, ConsequenceList, ConsequenceListWords};
 pub use contents::{ContentsEntry, TableOfContents, TableOfContentsWords};
 pub use dashboard::{
@@ -258,7 +266,9 @@ pub use layout::{AsideWidth, Columns, Gap, Split, SplitPane, Stack};
 pub use letter::{Letter, LetterResponse, LetterSender, LetterWords};
 pub use line_badge::{LineBadge, LineBadgeSize};
 pub use list_row::{ListRow, ListRows, RowAside, RowMark};
-pub use log_view::{LogLevel, LogLine, LogView, LogViewWords};
+pub use log_view::{
+    LogLevel, LogLine, LogView, LogViewResponse, LogViewWords, ShownLogLine, log_level_counts, shown_log_lines,
+};
 pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, heading_id};
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
@@ -303,6 +313,7 @@ pub use playback_timeline::{
 pub use problem::{Problem, ProblemTone, ProblemWords};
 pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
+pub use property_row::{PROPERTY_LABEL_WIDTH, PropertyGroup, PropertyRow, PropertyRowSize};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
 pub use repeat_field::{
@@ -359,7 +370,7 @@ pub use tags_field::{TagsField, TagsFieldWords};
 pub use task_card::{
     TaskAction, TaskActionConfirm, TaskCard, TaskCardResponse, TaskCardWords, TaskEnd, TaskState, format_elapsed,
 };
-pub use text_field::{Input, TextField};
+pub use text_field::{FieldSize, Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use time_axis::timeline_ticks;
 pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
@@ -376,6 +387,7 @@ pub use tree::{
 };
 pub use tree_select::{TreeSelect, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};
+pub use vector_field::{VectorAxes, VectorField, VectorFieldWords};
 pub use video_follow::{VideoFollow, VideoFollowWords, follow_region};
 pub use video_player::{
     PictureRegion, VIDEO_SKIP, VideoPlayer, VideoPlayerResponse, VideoPlayerWords, VideoQuality, cut_corners,
