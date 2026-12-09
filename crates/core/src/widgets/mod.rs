@@ -298,7 +298,7 @@ pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
 pub use mini_month::{MiniMonth, MiniMonthResponse, MiniMonthWords};
 pub use not_found::{NotFound, NotFoundWords};
 pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
-pub use number_field::{NumberField, NumberFieldWords, read_number, write_number};
+pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
 pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, UnsavedChangesWords, tooltip,
     tooltip_aside, tooltip_shown, unsaved_changes,

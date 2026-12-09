@@ -508,6 +508,29 @@ fn the_number_fields_bound_put_in_by_its_issue() {
     results.add(harness.try_snapshot(format!("{}_bound_put_in", slug(path))));
 }
 
+/// A bare number field past its bound tells the app, which says it in its own words under the row
+/// and edges the input with them.
+#[test]
+fn the_number_field_tells_the_app_its_issue() {
+    use egui_kittest::kittest::Queryable;
+    let path = "Primitives/Inputs/Number field own issue";
+    if !chosen(path) {
+        return;
+    }
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let input = || eframe::egui::accesskit::Role::TextInput;
+    harness.get_by_role_and_label(input(), "Throw").click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::A);
+    harness.get_by_role_and_label(input(), "Throw").type_text("640");
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Tab);
+    harness.run_steps(3);
+    harness.get_by_label("The beam throws 500 m at most; a longer throw needs a second light.");
+    results.add(harness.try_snapshot(format!("{}_past_its_bound", slug(path))));
+}
+
 /// A dock's tab carried from the keyboard: picked up with Space, the empty panes' drop edges
 /// standing and the insert line at its own place; then carried onto the right pane's edge, which
 /// takes hover with a ring.
