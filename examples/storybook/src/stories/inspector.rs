@@ -653,18 +653,18 @@ pub fn reference_field(state: &mut State, ui: &mut Ui) {
     ui.vertical(|ui| {
         ui.set_max_width(320.0);
         PropertyGroup::new().show(ui, |ui| {
-            PropertyRow::new("Cookie").show(ui, |ui| {
-                let _ = ReferenceField::new("cookie-empty", "Cookie", &mut s.cookie_empty, &options)
-                    .accept(&textures)
-                    .size(FieldSize::Sm)
-                    .show(ui);
-            });
-            PropertyRow::new("Cookie").id_salt("chosen").show(ui, |ui| {
-                let _ = ReferenceField::new("cookie-chosen", "Cookie", &mut s.cookie, &options)
-                    .accept(&textures)
-                    .size(FieldSize::Sm)
-                    .show(ui);
-            });
+            // two rows named alike, told apart by their place
+            for (row, (id, value)) in [("cookie-empty", &mut s.cookie_empty), ("cookie-chosen", &mut s.cookie)]
+                .into_iter()
+                .enumerate()
+            {
+                PropertyRow::new("Cookie").id_salt(row).show(ui, |ui| {
+                    let _ = ReferenceField::new(id, "Cookie", value, &options)
+                        .accept(&textures)
+                        .size(FieldSize::Sm)
+                        .show(ui);
+                });
+            }
             PropertyRow::new("Clip").size(PropertyRowSize::Xs).show(ui, |ui| {
                 let _ = ReferenceField::new("foghorn-clip", "Clip", &mut s.foghorn, &options)
                     .accept(&audio)
