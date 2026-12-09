@@ -82,6 +82,22 @@ pub struct TextSpec {
     pub tracking: f32,
 }
 
+impl TextSpec {
+    /// The face at this size, as `TextRole::font` gives a role's.
+    pub fn font(&self) -> egui::FontId {
+        egui::FontId::proportional(self.size)
+    }
+
+    /// `text` set in this size, line height, tracking and weight, as `TextRole::rich` sets a role.
+    pub fn rich(&self, text: impl Into<String>) -> egui::RichText {
+        egui::RichText::new(text)
+            .font(self.font())
+            .line_height(Some(self.line_height))
+            .extra_letter_spacing(self.tracking * self.size)
+            .variation("wght", self.weight)
+    }
+}
+
 /// A theme as a picker offers it.
 #[derive(Clone, Debug)]
 pub struct ThemeInfo {

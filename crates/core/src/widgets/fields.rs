@@ -216,6 +216,8 @@ pub struct SearchField<'a> {
     width: Option<f32>,
     /// The clear button's name.
     words_clear: String,
+    /// Its height; a control's by default.
+    height: Option<f32>,
 }
 
 impl<'a> SearchField<'a> {
@@ -227,7 +229,14 @@ impl<'a> SearchField<'a> {
             keys: None,
             width: None,
             words_clear: "Clear the search".into(),
+            height: None,
         }
+    }
+
+    /// A height of its own, such as a small control's in a log's bar.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
     }
 
     /// The clear button's name, said to a screen reader and on hover.
@@ -256,7 +265,7 @@ impl<'a> SearchField<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let height = super::finger_tall(ui.ctx(), &t, t.density("control"));
+        let height = super::finger_tall(ui.ctx(), &t, self.height.unwrap_or(t.density("control")));
         let width = self.width.unwrap_or_else(|| {
             if ui.layout().is_horizontal() && !ui.layout().horizontal_justify() {
                 256.0_f32.min(ui.available_width())
@@ -784,6 +793,8 @@ pub struct Field {
     issues: Vec<(super::IssueTone, String)>,
     words: FieldWords,
     help_ui: Option<super::section::Tools<'static>>,
+    /// Where the label, a scrub handle, leaves its response for the control drawn under it.
+    handle: Option<egui::Id>,
 }
 
 /// The words a field's issue mark says before each issue, for a screen reader.
@@ -814,7 +825,15 @@ impl Field {
             issues: Vec::new(),
             words: FieldWords::default(),
             help_ui: None,
+            handle: None,
         }
+    }
+
+    /// The label as a scrub handle, as the web's `scrub`: it senses presses and drags, and leaves
+    /// its response at `id` in the context's data for the control drawn under it to read.
+    pub(crate) fn label_handle(mut self, id: egui::Id) -> Self {
+        self.handle = Some(id);
+        self
     }
 
     /// What is wrong with the value, each in its tone, as the web's `issues`: the control edged in
@@ -903,7 +922,19 @@ impl Field {
                         .color(t.color("faint"))
                         .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
                 }
-                ui.label(line);
+                match self.handle {
+                    Some(id) => {
+                        let label = ui.add(
+                            egui::Label::new(line)
+                                .selectable(false)
+                                .sense(egui::Sense::click_and_drag()),
+                        );
+                        ui.data_mut(|d| d.insert_temp(id, label));
+                    }
+                    None => {
+                        ui.label(line);
+                    }
+                }
                 had[0] = ui.cursor().top() - top;
                 if lined && wanted.parts[0] > had[0] {
                     ui.add_space(wanted.parts[0] - had[0]);

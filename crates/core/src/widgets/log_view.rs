@@ -10,6 +10,9 @@ pub enum LogLevel {
 }
 
 impl LogLevel {
+    /// Every level, in the order the log's level toggles stand.
+    pub const ALL: [LogLevel; 4] = [Self::Debug, Self::Info, Self::Warning, Self::Error];
+
     /// The level as the log writes it.
     pub fn word(self) -> &'static str {
         match self {
@@ -53,6 +56,21 @@ pub struct LogViewWords {
     pub empty: String,
     /// The button that scrolls back to the newest line once the reader has scrolled away from it.
     pub jump: String,
+    /// The bar's button that empties the log (`logView.clear`).
+    pub clear: String,
+    /// The bar's toggle that folds repeated lines into one (`logView.collapse`).
+    pub collapse: String,
+    /// The bar's search field, its hint and its name (`logView.filter`).
+    pub filter: String,
+    /// Said while the log has lines but the levels and the filter leave none (`logView.noMatch`).
+    pub no_match: String,
+    /// What the level toggles are, as a group (`logView.levels`).
+    pub levels: String,
+    /// Each level's toggle, before its count: debug, info, warning and error (`logView.level`).
+    pub level: [String; 4],
+    /// A folded line's count, once and more often, `{}` the count (`logView.repeated`).
+    pub repeated_one: String,
+    pub repeated_other: String,
 }
 
 impl Default for LogViewWords {
@@ -60,8 +78,78 @@ impl Default for LogViewWords {
         Self {
             empty: "Nothing logged yet.".into(),
             jump: "Jump to newest".into(),
+            clear: "Clear".into(),
+            collapse: "Collapse".into(),
+            filter: "Filter".into(),
+            no_match: "No lines match.".into(),
+            levels: "Levels".into(),
+            level: ["Debug".into(), "Info".into(), "Warnings".into(), "Errors".into()],
+            repeated_one: "{} time".into(),
+            repeated_other: "{} times".into(),
         }
     }
+}
+
+/// A line as the log draws it, as the web's `ShownLogLine`: its place among all lines counted from
+/// 0, and how many times it was written, with the repeats folded into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShownLogLine {
+    pub index: usize,
+    pub count: usize,
+}
+
+/// The lines a log shows, as the web's `shownLines`: a line whose level is not in `levels` is left
+/// out (a line with no level always shows); with `filter`, so is one whose text misses `query`,
+/// case aside. With `collapse`, every later repeat of a line (its level, source and text) folds
+/// into its first, which counts them; repeats fold before the levels and the query pick, so a
+/// count is the whole log's.
+pub fn shown_log_lines(
+    lines: &[LogLine],
+    levels: Option<&[LogLevel]>,
+    query: &str,
+    filter: bool,
+    collapse: bool,
+) -> Vec<ShownLogLine> {
+    let mut shown: Vec<ShownLogLine> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let first = collapse
+            .then(|| {
+                shown.iter_mut().find(|each| {
+                    let other = &lines[each.index];
+                    other.level == line.level && other.source == line.source && other.text == line.text
+                })
+            })
+            .flatten();
+        match first {
+            Some(first) => first.count += 1,
+            None => shown.push(ShownLogLine { index, count: 1 }),
+        }
+    }
+    let needle = query.trim().to_lowercase();
+    shown.retain(|each| {
+        let line = &lines[each.index];
+        levels.is_none_or(|levels| line.level.is_none_or(|level| levels.contains(&level)))
+            && (!filter || needle.is_empty() || line.text.to_lowercase().contains(&needle))
+    });
+    shown
+}
+
+/// How many lines a log holds at each level: debug, info, warning and error.
+pub fn log_level_counts(lines: &[LogLine]) -> [usize; 4] {
+    let mut counts = [0; 4];
+    for line in lines {
+        if let Some(level) = line.level {
+            counts[LogLevel::ALL.iter().position(|l| *l == level).unwrap_or(0)] += 1;
+        }
+    }
+    counts
+}
+
+/// What a log's bar did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LogViewResponse {
+    /// The Clear button was pressed: the app drops its lines, as the web's `onClear`.
+    pub cleared: bool,
 }
 
 /// A log on the terminal ground, as sokkel-ui's `LogView`: time, level, source and text in
@@ -69,6 +157,12 @@ impl Default for LogViewWords {
 /// line in view as lines arrive, until the reader scrolls up, and then offers Jump to newest.
 /// Long lines scroll sideways. `framed` false drops its rounded corners, for a log set edge to
 /// edge in a panel.
+///
+/// As a console, a bar over the log holds what the app lets the reader change, each shown once it
+/// is given: a Clear button (`clear`), a Collapse toggle that folds repeats into one line with a
+/// count (`collapse`), a search field (`query`) that with `filter` hides the lines that miss it,
+/// and a toggle for each level with how many lines it holds (`levels`); the debug toggle shows only
+/// while there are debug lines, or while it hides them.
 pub struct LogView<'a> {
     id: egui::Id,
     lines: &'a [LogLine],
@@ -80,6 +174,11 @@ pub struct LogView<'a> {
     /// As tall as its lines.
     fit: bool,
     words: LogViewWords,
+    query: Option<&'a mut String>,
+    filter: bool,
+    levels: Option<&'a mut Vec<LogLevel>>,
+    collapse: Option<&'a mut bool>,
+    clear: bool,
 }
 
 impl<'a> LogView<'a> {
@@ -94,7 +193,45 @@ impl<'a> LogView<'a> {
             grow: false,
             fit: false,
             words: LogViewWords::default(),
+            query: None,
+            filter: false,
+            levels: None,
+            collapse: None,
+            clear: false,
         }
+    }
+
+    /// The search, held by the app: the bar's search field types into it, and with `filter` the
+    /// lines that miss it are hidden.
+    pub fn query(mut self, query: &'a mut String) -> Self {
+        self.query = Some(query);
+        self
+    }
+
+    /// Hides the lines whose text misses the query.
+    pub fn filter(mut self, filter: bool) -> Self {
+        self.filter = filter;
+        self
+    }
+
+    /// The levels shown, held by the app: a line of another is hidden, and the bar shows a toggle
+    /// for each level with its count.
+    pub fn levels(mut self, levels: &'a mut Vec<LogLevel>) -> Self {
+        self.levels = Some(levels);
+        self
+    }
+
+    /// Whether repeats of a line fold into its first with a count, held by the app: the bar shows
+    /// the Collapse toggle.
+    pub fn collapse(mut self, collapse: &'a mut bool) -> Self {
+        self.collapse = Some(collapse);
+        self
+    }
+
+    /// A Clear button in the bar; its press is the response's `cleared`.
+    pub fn clear(mut self, clear: bool) -> Self {
+        self.clear = clear;
+        self
     }
 
     pub fn follow(mut self, follow: bool) -> Self {
@@ -137,9 +274,18 @@ impl<'a> LogView<'a> {
         self
     }
 
-    pub fn show(self, ui: &mut egui::Ui) {
+    /// Draws the bar, if any, and the log.
+    pub fn show(mut self, ui: &mut egui::Ui) -> LogViewResponse {
         use egui::{Align2, Rect, Sense, pos2, vec2};
         let t = crate::tokens(ui.ctx());
+        let mut out = LogViewResponse::default();
+        if self.clear || self.collapse.is_some() || self.query.is_some() || self.levels.is_some() {
+            out.cleared = self.bar(ui);
+        }
+        let levels = self.levels.as_deref().map(Vec::as_slice);
+        let query = self.query.as_deref().map_or("", String::as_str);
+        let collapse = self.collapse.as_deref().copied().unwrap_or(false);
+        let shown = shown_log_lines(self.lines, levels, query, self.filter, collapse);
         let mono = crate::mono_font(
             ui.ctx(),
             crate::mono_small_size(&t, crate::TextRole::Help.font(&t).size),
@@ -151,7 +297,7 @@ impl<'a> LogView<'a> {
             crate::took_room(ui, extra);
         }
         let tall = if self.fit {
-            self.lines.len() as f32 * 20.0 + 16.0
+            shown.len().max(1) as f32 * 20.0 + 16.0
         } else {
             self.height + extra
         };
@@ -164,15 +310,20 @@ impl<'a> LogView<'a> {
         ui.painter().rect_filled(outer, radius, t.color("terminal"));
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(outer).id_salt(self.id));
         inside.set_clip_rect(outer.intersect(ui.clip_rect()));
-        if self.lines.is_empty() {
+        if shown.is_empty() {
+            let said = if self.lines.is_empty() {
+                &self.words.empty
+            } else {
+                &self.words.no_match
+            };
             inside.painter().text(
                 pos2(outer.left() + 12.0, outer.top() + 8.0 + 10.0),
                 Align2::LEFT_CENTER,
-                &self.words.empty,
+                said,
                 mono,
                 t.color("terminal-muted"),
             );
-            return;
+            return out;
         }
         let measure = |text: &str| {
             inside
@@ -201,24 +352,26 @@ impl<'a> LogView<'a> {
             + if at_w > 0.0 { at_w + gap } else { 0.0 }
             + if has_level { 56.0 } else { 0.0 }
             + if source_w > 0.0 { source_w + gap } else { 0.0 };
-        let texts: Vec<String> = self
-            .lines
+        let texts: Vec<String> = shown
             .iter()
-            .map(|l| {
+            .map(|each| {
+                let l = &self.lines[each.index];
+                let count = if each.count > 1 {
+                    format!("  {}  ", each.count)
+                } else {
+                    String::new()
+                };
                 if l.fields.is_empty() {
-                    l.text.clone()
+                    format!("{}{count}", l.text)
                 } else {
                     let fields: Vec<String> = l.fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
-                    format!("{}  {}", l.text, fields.join(" "))
+                    format!("{}  {}{count}", l.text, fields.join(" "))
                 }
             })
             .collect();
         let widest = texts.iter().map(|s| measure(s)).fold(0.0, f32::max);
         let row = 20.0;
-        let content = vec2(
-            (columns + widest + 12.0).max(width),
-            self.lines.len() as f32 * row + 16.0,
-        );
+        let content = vec2((columns + widest + 12.0).max(width), shown.len() as f32 * row + 16.0);
         let jump_key = self.id.with("jump");
         let jump = inside.data_mut(|d| d.remove_temp::<bool>(jump_key)).unwrap_or(false);
         let mut area = egui::ScrollArea::both()
@@ -231,11 +384,12 @@ impl<'a> LogView<'a> {
         let output = area.show(&mut inside, |ui| {
             let (rect, _) = ui.allocate_exact_size(content, Sense::hover());
             let first = ((ui.clip_rect().top() - rect.top() - 8.0) / row).floor().max(0.0) as usize;
-            let last = (((ui.clip_rect().bottom() - rect.top()) / row).ceil() as usize).min(self.lines.len());
+            let last = (((ui.clip_rect().bottom() - rect.top()) / row).ceil() as usize).min(shown.len());
             let hover = ui.input(|i| i.pointer.hover_pos());
-            for index in first..last {
+            for (place, each) in shown.iter().enumerate().take(last).skip(first) {
+                let index = each.index;
                 let line = &self.lines[index];
-                let top = rect.top() + 8.0 + index as f32 * row;
+                let top = rect.top() + 8.0 + place as f32 * row;
                 let band = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), row));
                 let painter = ui.painter();
                 if hover.is_some_and(|p| band.contains(p) && ui.clip_rect().contains(p)) {
@@ -294,16 +448,35 @@ impl<'a> LogView<'a> {
                 } else {
                     t.color("terminal-foreground")
                 };
-                let text = painter.text(pos2(x, middle), Align2::LEFT_CENTER, &line.text, mono.clone(), ink);
+                let mut text = painter.text(pos2(x, middle), Align2::LEFT_CENTER, &line.text, mono.clone(), ink);
                 if !line.fields.is_empty() {
                     let fields: Vec<String> = line.fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
-                    painter.text(
+                    text = painter.text(
                         pos2(text.right() + 8.0, middle),
                         Align2::LEFT_CENTER,
                         fields.join(" "),
                         mono.clone(),
                         t.color("terminal-faint"),
                     );
+                }
+                if each.count > 1 {
+                    // the count of a folded line: a pill on the bar's ground, 8 after the text
+                    let galley =
+                        painter.layout_no_wrap(each.count.to_string(), mono.clone(), t.color("terminal-muted"));
+                    let pill = Rect::from_min_size(
+                        pos2(text.right() + 8.0, middle - galley.size().y / 2.0),
+                        vec2(galley.size().x + 12.0, galley.size().y),
+                    );
+                    painter.rect_filled(pill, egui::CornerRadius::same(255), t.color("terminal-bar"));
+                    painter.galley(pill.min + vec2(6.0, 0.0), galley, t.color("terminal-muted"));
+                    let said = if each.count == 1 {
+                        &self.words.repeated_one
+                    } else {
+                        &self.words.repeated_other
+                    };
+                    let said = said.replace("{}", &each.count.to_string());
+                    let mark = ui.interact(pill, self.id.with(("count", index)), Sense::hover());
+                    mark.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &said));
                 }
             }
         });
@@ -344,5 +517,97 @@ impl<'a> LogView<'a> {
                 inside.ctx().request_repaint();
             }
         }
+        out
+    }
+
+    /// The bar over the log, 6 above it, its pieces 6 apart: Clear and Collapse at its start, the
+    /// search field and the level toggles at its end. True when Clear was pressed.
+    fn bar(&mut self, ui: &mut egui::Ui) -> bool {
+        use super::{Button, ButtonSize, ButtonVariant, SearchField};
+        let t = crate::tokens(ui.ctx());
+        let mut cleared = false;
+        let counts = log_level_counts(self.lines);
+        let height = t.density("control-sm");
+        let pad = if self.framed { 0.0 } else { 8.0 };
+        if !self.framed {
+            ui.add_space(6.0);
+        }
+        let width = ui.available_width() - 2.0 * pad;
+        let (row, _) = ui.allocate_exact_size(egui::vec2(width + 2.0 * pad, height), egui::Sense::hover());
+        let row = row.shrink2(egui::vec2(pad, 0.0));
+        let mut start = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        start.spacing_mut().item_spacing.x = 6.0;
+        if self.clear {
+            let pressed = start.add(
+                Button::new(&self.words.clear)
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Xs),
+            );
+            cleared = pressed.clicked();
+        }
+        if let Some(collapse) = self.collapse.as_deref_mut() {
+            let pressed = start.add(
+                Button::new(&self.words.collapse)
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Xs)
+                    .pressed(*collapse),
+            );
+            if pressed.clicked() {
+                *collapse = !*collapse;
+            }
+        }
+        let mut end = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        end.spacing_mut().item_spacing.x = 2.0;
+        if let Some(levels) = self.levels.as_deref_mut() {
+            // debug lines are rare in a console: their toggle shows only while there are some,
+            // or while it hides them
+            for (at, level) in LogLevel::ALL.iter().enumerate().rev() {
+                let on = levels.contains(level);
+                if *level == LogLevel::Debug && counts[0] == 0 && on {
+                    continue;
+                }
+                let (icon, ink) = match level {
+                    LogLevel::Debug => (crate::Icon::Bug, "muted-foreground"),
+                    LogLevel::Info => (crate::Icon::Info, "info-ink"),
+                    LogLevel::Warning => (crate::Icon::TriangleAlert, "warning-ink"),
+                    LogLevel::Error => (crate::Icon::CircleX, "critical-ink"),
+                };
+                let mut toggle = Button::new(counts[at].to_string())
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Xs)
+                    .icon(icon)
+                    .pressed(on);
+                toggle.icon_ink = Some(t.color(if on { ink } else { "faint" }));
+                let pressed = end.add(toggle);
+                let said = format!("{} {}", self.words.level[at], counts[at]);
+                pressed.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &said));
+                if pressed.clicked() {
+                    let next: Vec<LogLevel> = LogLevel::ALL
+                        .iter()
+                        .copied()
+                        .filter(|each| if each == level { !on } else { levels.contains(each) })
+                        .collect();
+                    *levels = next;
+                }
+            }
+            end.add_space(4.0);
+        }
+        if let Some(query) = self.query.as_deref_mut() {
+            SearchField::new(self.id.with("filter"), query)
+                .placeholder(&self.words.filter)
+                .width(176.0_f32.min(width))
+                .height(height)
+                .show(&mut end);
+        }
+        ui.add_space(6.0);
+        cleared
     }
 }
