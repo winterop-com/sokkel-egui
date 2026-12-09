@@ -7,6 +7,33 @@ use egui::{
 
 use crate::{DropdownMenu, Icon, IconButton, MenuItem, Tokens, Weight, icons, tokens};
 
+/// A button that acts on what a pane shows, such as a console's Clear: an `xs` ghost square with
+/// its icon, named by its label, which its tooltip shows.
+#[derive(Clone, Debug)]
+pub struct PaneAction {
+    pub id: String,
+    pub label: String,
+    pub icon: Icon,
+    /// Drawn at the disabled opacity, taking no press, such as Clear on an empty console.
+    pub disabled: bool,
+}
+
+impl PaneAction {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, icon: Icon) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            icon,
+            disabled: false,
+        }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
 /// One tab of a pane.
 #[derive(Clone, Debug)]
 pub struct PaneTab {
@@ -24,6 +51,8 @@ pub struct PaneTab {
     pub disabled: bool,
     /// A tooltip on hover and focus, such as why the tab is off.
     pub hint: Option<String>,
+    /// Buttons that act on the tab, at the strip's end before the add button while it is shown.
+    pub actions: Vec<PaneAction>,
 }
 
 impl PaneTab {
@@ -36,6 +65,7 @@ impl PaneTab {
             count: None,
             disabled: false,
             hint: None,
+            actions: Vec::new(),
         }
     }
 
@@ -61,6 +91,13 @@ impl PaneTab {
 
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// Buttons that act on the tab, at the strip's end while it is shown; the pressed one is in
+    /// [`PaneTabsResponse::action`].
+    pub fn actions(mut self, actions: Vec<PaneAction>) -> Self {
+        self.actions = actions;
         self
     }
 }
@@ -133,6 +170,8 @@ pub struct PaneTabsResponse {
     pub add_menu: Option<usize>,
     /// The entry chosen in the pane's menu, by its index in `menu`.
     pub menu: Option<usize>,
+    /// The shown tab's action pressed, by its id.
+    pub action: Option<String>,
     /// A closable tab closed, by its button, a middle click, Delete or Backspace, as `onRemove`.
     pub remove: Option<String>,
     /// Each tab's response this frame, by its id, for an app that drags a tab or opens a menu on
@@ -144,7 +183,8 @@ pub struct PaneTabsResponse {
 
 /// A pane's own tab strip, after sokkel-ui's `PaneTabs`: its tabs in small capitals, the shown one
 /// in the foreground over a line in the primary ink, then at the strip's end an add button (or a
-/// menu of `add_menu`), a more button with the pane's `menu`, and the app's own `end`.
+/// menu of `add_menu`), a more button with the pane's `menu`, and the app's own `end`. The shown
+/// tab's own `actions` stand before the add button.
 ///
 /// The arrows move the focus between the tabs, wrapping, and Home and End to the first and the
 /// last, without showing them; Enter or Space shows one. A `closable` tab draws a close button,
@@ -270,6 +310,7 @@ impl<'a> PaneTabs<'a> {
             add: false,
             add_menu: None,
             menu: None,
+            action: None,
             remove: None,
             tabs: Vec::new(),
             strip: Rect::NOTHING,
@@ -280,6 +321,11 @@ impl<'a> PaneTabs<'a> {
             *self.value = first.id.clone();
         }
         ui.data_mut(|d| d.insert_temp(self.id.with("shown"), self.value.clone()));
+        let actions: &[PaneAction] = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == *self.value)
+            .map_or(&[], |tab| tab.actions.as_slice());
         let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         out.strip = strip;
         ui.painter().hline(
@@ -289,7 +335,7 @@ impl<'a> PaneTabs<'a> {
         );
         let inner = strip.shrink2(vec2(4.0, 0.0));
         // the end first, so the tabs take the room it leaves
-        let has_end = self.add || self.add_menu.is_some() || self.menu.is_some();
+        let has_end = self.add || self.add_menu.is_some() || self.menu.is_some() || !actions.is_empty();
         let mut tail = ui.new_child(
             UiBuilder::new()
                 .max_rect(inner)
@@ -317,6 +363,20 @@ impl<'a> PaneTabs<'a> {
             out.add_menu = DropdownMenu::new(items).width(176.0).end(to_end).up(up).show(&trigger);
         } else if self.add && tail.add(button(Icon::Plus, &self.words.add)).clicked() {
             out.add = true;
+        }
+        // the shown tab's own actions, before the add button
+        for action in actions.iter().rev() {
+            let pressed = tail
+                .add(
+                    IconButton::new(action.icon, &action.label)
+                        .xs()
+                        .tip(opens)
+                        .enabled(!action.disabled),
+                )
+                .clicked();
+            if pressed {
+                out.action = Some(action.id.clone());
+            }
         }
         let taken = tail.min_rect().width();
         let room = if taken > 1.0 || has_end {

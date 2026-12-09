@@ -464,6 +464,32 @@ fn the_filter_chips_focus_paints() {
     }
 }
 
+/// A dock's tab carried from the keyboard: picked up with Space, the empty panes' drop edges
+/// standing and the insert line at its own place; then carried onto the right pane's edge, which
+/// takes hover with a ring.
+#[test]
+fn the_dock_carries_a_tab_from_the_keyboard() {
+    let path = "Patterns/Dock layout/Closed";
+    if !chosen(path) {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    harness.get_by_label("TWEAKS").focus();
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Space);
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Space);
+    harness.run_steps(3);
+    results.add(harness.try_snapshot(format!("{}_carried", slug(path))));
+    for _ in 0..3 {
+        harness.key_press(eframe::egui::Key::ArrowRight);
+        harness.run_steps(2);
+    }
+    results.add(harness.try_snapshot(format!("{}_over_an_edge", slug(path))));
+}
+
 /// Segmented on a phone: each option a finger tall, md a grid two wide with an odd last option
 /// across both, and an icon-only option a finger wide.
 #[test]

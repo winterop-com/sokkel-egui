@@ -478,8 +478,13 @@ pub const STORIES: &[Story] = &[
         show: workspace::icons,
     },
     Story {
+        path: "Patterns/Pane tabs/Actions",
+        doc: "A tab's own actions at the strip's end while it is shown, before the add and more buttons: Hierarchy's Collapse all folds every branch.",
+        show: workspace::actions,
+    },
+    Story {
         path: "Patterns/Dock layout",
-        doc: "Panes on three sides around the documents, docked by egui_dock: drag a tab onto another pane, drag a pane's edge to resize it, double-click a tab to maximize its pane and Escape to restore it. The pane menu folds, maximizes, moves and closes; the add button brings a closed panel back.",
+        doc: "Panes on three sides around the documents, docked by egui_dock: drag a tab onto another pane or a folded strip, drag a pane's edge to resize it (a double click puts it back), double-click a tab to maximize its pane and Escape to restore it. Space or Enter on the shown tab picks it up, the arrows carry it and Space or Enter lets it go. The pane menu folds, maximizes, moves and closes; the add button brings a closed panel back.",
         show: workspace::dock_panes,
     },
     Story {
@@ -496,6 +501,26 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Dock layout/Closed",
         doc: "Scene and Console closed, the right and the bottom pane empty: the add button on the left brings them back.",
         show: workspace::dock_closed,
+    },
+    Story {
+        path: "Patterns/Dock layout/Full width bottom",
+        doc: "The bottom pane across the whole workspace, under the side panes too, as a video editor's timeline.",
+        show: workspace::dock_full_width,
+    },
+    Story {
+        path: "Patterns/Dock layout/Full width bottom folded",
+        doc: "A full-width bottom pane with the left pane folded: the strip stands beside the documents, over the bottom pane.",
+        show: workspace::dock_full_width_folded,
+    },
+    Story {
+        path: "Patterns/Dock layout/Actions",
+        doc: "Panels with buttons of their own in their pane's header while they are shown, before the pane's add, more and fold buttons: Console clears its lines, Hierarchy folds every branch.",
+        show: workspace::dock_actions,
+    },
+    Story {
+        path: "Patterns/Dock layout/Remembered",
+        doc: "The dock holds its layout itself, remembered under the name scene-editor in the storybook's storage, so a change outlasts a restart.",
+        show: workspace::dock_remembered,
     },
     Story {
         path: "Patterns/Repeat field",
