@@ -79,7 +79,7 @@ fn simple() -> DockLayoutInput {
 #[test]
 fn the_keyboard_carries_a_tab_to_an_empty_panes_edge() {
     let mut harness = harness(closed());
-    harness.get_by_label("HIERARCHY").focus();
+    harness.get_by_label("Hierarchy").focus();
     harness.run_steps(2);
     harness.key_press(Key::Space);
     harness.run_steps(2);
@@ -98,7 +98,7 @@ fn the_keyboard_carries_a_tab_to_an_empty_panes_edge() {
 #[test]
 fn the_keyboard_moves_a_tab_within_its_pane_and_escape_puts_it_back() {
     let mut harness = harness(closed());
-    harness.get_by_label("HIERARCHY").focus();
+    harness.get_by_label("Hierarchy").focus();
     harness.run_steps(2);
     harness.key_press(Key::Enter);
     harness.run_steps(2);
@@ -124,7 +124,7 @@ fn a_tab_dragged_onto_a_folded_strip_joins_its_pane() {
     let mut given = simple();
     given.left = Some(DockPaneInput::with(["hierarchy", "tweaks"]).folded(true));
     let mut harness = harness(given);
-    let from = harness.get_by_label("SCENE").rect().center();
+    let from = harness.get_by_label("Scene").rect().center();
     let to = Pos2::new(10.0, 300.0);
     harness.drag_at(from);
     harness.run_steps(1);
@@ -176,8 +176,8 @@ fn a_full_width_bottom_pane_spans_under_the_side_panes() {
     let mut harness = harness(simple());
     harness.state_mut().span = DockBottomSpan::Full;
     harness.run_steps(3);
-    let console = harness.get_by_label("CONSOLE").rect();
-    let hierarchy = harness.get_by_label("HIERARCHY").rect();
+    let console = harness.get_by_label("Console").rect();
+    let hierarchy = harness.get_by_label("Hierarchy").rect();
     // the bottom pane's tabs start at the workspace's left, under the left pane
     assert!(console.left() < hierarchy.left() + 8.0, "{console:?} {hierarchy:?}");
     assert!(console.top() > hierarchy.bottom());
@@ -256,7 +256,7 @@ fn a_tab_dragged_onto_an_empty_panes_edge_starts_the_pane() {
         closed: vec!["scene".into()],
         ..Default::default()
     });
-    let from = harness.get_by_label("TWEAKS").rect().center();
+    let from = harness.get_by_label("Tweaks").rect().center();
     drag(&mut harness, from, Pos2::new(990.0, 200.0));
     let value = &harness.state().value;
     assert_eq!(value.right.panels, ["tweaks"], "{value:?}");
@@ -288,4 +288,15 @@ fn a_double_click_on_an_edge_puts_the_pane_back_to_its_default() {
         .center();
     double_click(&mut harness, edge);
     assert_eq!(harness.state().value.right.size, 300.0);
+}
+
+#[test]
+fn a_tab_is_named_in_its_titles_own_case() {
+    let harness = harness(simple());
+    // drawn in capitals, said as the title is written, as the web's tab under `uppercase`
+    harness.get_by_role_and_label(egui::accesskit::Role::Tab, "Console");
+    assert!(
+        harness.query_by_label("CONSOLE").is_none(),
+        "no capitals in the tab's name"
+    );
 }

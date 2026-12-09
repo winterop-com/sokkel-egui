@@ -178,6 +178,16 @@ pub fn log_query_ranges(text: &str, term: &str) -> Vec<std::ops::Range<usize>> {
     ranges
 }
 
+/// A level as the log writes it, in capitals, and the ink it is written in.
+fn level_word(level: LogLevel) -> (&'static str, &'static str) {
+    match level {
+        LogLevel::Debug => ("DEBUG", "terminal-faint"),
+        LogLevel::Info => ("INFO", "terminal-muted"),
+        LogLevel::Warning => ("WARN", "terminal-warning"),
+        LogLevel::Error => ("ERROR", "terminal-critical"),
+    }
+}
+
 /// How many lines a log holds at each level: debug, info, warning and error.
 pub fn log_level_counts(lines: &[LogLine]) -> [usize; 4] {
     let mut counts = [0; 4];
@@ -197,7 +207,7 @@ pub struct LogViewResponse {
 }
 
 /// A log on the terminal ground, as sokkel-ui's `LogView`: time, level, source and text in
-/// columns, levels inked, lines numbered, in the mono face 20 to a line. `follow` keeps the newest
+/// columns (each as wide as the widest of the lines shown, 12 apart), levels inked, lines numbered, in the mono face 20 to a line. `follow` keeps the newest
 /// line in view as lines arrive, until the reader scrolls up, and then offers Jump to newest.
 /// Long lines scroll sideways. `framed` false drops its rounded corners, for a log set edge to
 /// edge in a panel.
@@ -376,26 +386,31 @@ impl<'a> LogView<'a> {
                 .size()
                 .x
         };
-        // every line keeps the columns any line has, so they stay aligned
-        let at_w = self
-            .lines
-            .iter()
+        // every line keeps the columns any line has, so they stay aligned; each column as wide as
+        // the widest of the lines shown, as the web's table sizes its cells (its level cell's
+        // `w-14` gives way to the text's `w-full`)
+        let shown_lines = || shown.iter().map(|each| &self.lines[each.index]);
+        let has_at = self.lines.iter().any(|l| l.at.is_some());
+        let at_w = shown_lines()
             .filter_map(|l| l.at.as_deref())
             .map(measure)
             .fold(0.0, f32::max);
         let has_level = self.lines.iter().any(|l| l.level.is_some());
-        let source_w = self
-            .lines
-            .iter()
+        let level_w = shown_lines()
+            .filter_map(|l| l.level)
+            .map(|level| measure(level_word(level).0))
+            .fold(0.0, f32::max);
+        let has_source = self.lines.iter().any(|l| l.source.is_some());
+        let source_w = shown_lines()
             .filter_map(|l| l.source.as_deref())
             .map(measure)
             .fold(0.0, f32::max);
         let number_w = if self.numbered { 40.0 } else { 12.0 };
         let gap = 12.0;
         let columns = number_w
-            + if at_w > 0.0 { at_w + gap } else { 0.0 }
-            + if has_level { 56.0 } else { 0.0 }
-            + if source_w > 0.0 { source_w + gap } else { 0.0 };
+            + if has_at { at_w + gap } else { 0.0 }
+            + if has_level { level_w + gap } else { 0.0 }
+            + if has_source { source_w + gap } else { 0.0 };
         let texts: Vec<String> = shown
             .iter()
             .map(|each| {
@@ -451,7 +466,7 @@ impl<'a> LogView<'a> {
                     );
                 }
                 x += number_w;
-                if at_w > 0.0 {
+                if has_at {
                     if let Some(at) = &line.at {
                         painter.text(
                             pos2(x, middle),
@@ -465,17 +480,12 @@ impl<'a> LogView<'a> {
                 }
                 if has_level {
                     if let Some(level) = line.level {
-                        let (word, ink) = match level {
-                            LogLevel::Debug => ("DEBUG", "terminal-faint"),
-                            LogLevel::Info => ("INFO", "terminal-muted"),
-                            LogLevel::Warning => ("WARN", "terminal-warning"),
-                            LogLevel::Error => ("ERROR", "terminal-critical"),
-                        };
+                        let (word, ink) = level_word(level);
                         painter.text(pos2(x, middle), Align2::LEFT_CENTER, word, mono.clone(), t.color(ink));
                     }
-                    x += 56.0;
+                    x += level_w + gap;
                 }
-                if source_w > 0.0 {
+                if has_source {
                     if let Some(source) = &line.source {
                         painter.text(
                             pos2(x, middle),

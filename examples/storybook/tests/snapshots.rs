@@ -548,7 +548,7 @@ fn the_dock_carries_a_tab_from_the_keyboard() {
     use egui_kittest::kittest::Queryable;
     let mut results = SnapshotResults::new();
     let mut harness = render("tidevann", Scheme::Light, path);
-    harness.get_by_label("TWEAKS").focus();
+    harness.get_by_label("Tweaks").focus();
     harness.run_steps(2);
     harness.key_press(eframe::egui::Key::Space);
     harness.run_steps(2);

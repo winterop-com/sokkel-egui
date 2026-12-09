@@ -214,7 +214,8 @@ impl<'a> ComponentSection<'a> {
         }
         let mut bottom = head.bottom();
         if shown {
-            let top = ui.cursor().top();
+            // the body right under the header
+            let top = head.bottom();
             let mut inside = ui.new_child(
                 UiBuilder::new()
                     .id_salt(self.id.with("body"))
@@ -237,14 +238,15 @@ impl<'a> ComponentSection<'a> {
                     body(ui);
                 });
             bottom = inside.min_rect().bottom();
-            ui.allocate_rect(
-                Rect::from_min_max(pos2(head.left(), top), pos2(head.right(), bottom)),
-                Sense::hover(),
-            );
         }
-        // 1 wide under the body, or under the header while folded
+        // 1 wide under the body, or under the header while folded, past its padding as the web's
+        // border-b stands
+        ui.allocate_rect(
+            Rect::from_min_max(pos2(head.left(), head.bottom()), pos2(head.right(), bottom + 1.0)),
+            Sense::hover(),
+        );
         ui.painter()
-            .hline(head.x_range(), bottom - 0.5, Stroke::new(1.0, t.color("border")));
+            .hline(head.x_range(), bottom + 0.5, Stroke::new(1.0, t.color("border")));
         if let Some(open) = self.open {
             *open = shown;
         } else {

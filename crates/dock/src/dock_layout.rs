@@ -1308,6 +1308,14 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
         let Tab::Panel(id) = tab else { return };
         let Some((side, _)) = self.value.place(id) else { return };
+        // named for a screen reader in the title's own case, as the web's tab says it under its
+        // `uppercase` style; egui_dock names it by the capitals drawn
+        if let Some(panel) = self.panels.iter().find(|p| &p.id == id) {
+            let name = panel.title.clone();
+            response
+                .ctx
+                .accesskit_node_builder(response.id, |node| node.set_label(name));
+        }
         self.tab_rects.push((id.clone(), response.rect));
         // while egui_dock carries a tab, the response it gives stands beside the dragged one
         let carried = response
