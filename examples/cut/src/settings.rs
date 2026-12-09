@@ -83,7 +83,7 @@ impl CutApp {
                                     .bare(true)
                                     .step(0.5)
                                     .suffix("s")
-                                    .width(96.0);
+                                    .own_width(true);
                                 if ui.add(field).changed() && (1.0..=30.0).contains(&length) {
                                     prefs.title_length = length;
                                 }

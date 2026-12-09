@@ -84,6 +84,7 @@ pub struct NumberField<'a> {
     prefix: String,
     step: f64,
     width: Option<f32>,
+    own_width: bool,
     integer: bool,
     required: bool,
     hint: Option<String>,
@@ -159,6 +160,7 @@ impl<'a> NumberField<'a> {
             prefix: String::new(),
             step: 1.0,
             width: None,
+            own_width: false,
             integer: false,
             required: false,
             hint: None,
@@ -342,6 +344,13 @@ impl<'a> NumberField<'a> {
         self
     }
 
+    /// As wide as the web's input at its own size, its unit after it, where nothing stretches it,
+    /// as a setting's control: see [`Input::own_width`]. A `width` given wins.
+    pub fn own_width(mut self, own: bool) -> Self {
+        self.own_width = own;
+        self
+    }
+
     /// Where the field tells the app what it finds wrong itself, as the web's `onIssueChange`:
     /// each frame it is drawn it puts its own issue there, or `None` once it is put right, so the
     /// app sees it change by what it held before. It is told at once, while the number is typed,
@@ -377,7 +386,12 @@ impl Widget for NumberField<'_> {
             text: shown.map(write).unwrap_or_default(),
             unreadable: false,
         });
-        let width = self.width.unwrap_or_else(|| ui.available_width());
+        // its own width, the web's input at its own size, or the room it is given (`w-full`)
+        let width = match (self.width, self.own_width) {
+            (Some(width), _) => Some(width),
+            (None, true) => None,
+            (None, false) => Some(ui.available_width()),
+        };
         let mut changed = false;
         let whole = |v: f64| !self.integer || v.fract() == 0.0;
         let (min, max, step) = (self.min, self.max, self.step);
@@ -474,10 +488,14 @@ impl Widget for NumberField<'_> {
                 tokens(ui.ctx()).density("control-xs")
             };
             let scoped = ui.push_id(self.id, |ui| {
+                let field = Input::new(&mut text).own_width(width.is_none());
+                let field = match width {
+                    Some(width) => field.width(width),
+                    None => field,
+                };
                 ui.add(
-                    Input::new(&mut text)
+                    field
                         .name(&self.label)
-                        .width(width)
                         .mono(self.mono)
                         .size(self.size)
                         .square_start(self.square_start)
