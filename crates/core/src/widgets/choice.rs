@@ -319,18 +319,33 @@ pub enum SegmentedVariant {
     Solid,
 }
 
+/// How tall a segmented control stands, as sokkel-ui's `Segmented` `size`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SegmentedSize {
+    /// A settings row's or a toolbar's control: every labelled option as wide as the widest.
+    #[default]
+    Sm,
+    /// Beside a form field at its height, in `text.sm`, each option as wide as its face; below
+    /// breakpoint-md a grid two wide filling the row, each cell a finger tall.
+    Md,
+}
+
 /// One choice among a few options, all in view.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Segmented<'a> {
     chosen: &'a mut usize,
     options: Vec<String>,
     variant: SegmentedVariant,
+    size: SegmentedSize,
     counts: Vec<Option<usize>>,
     dots: Vec<Option<Color32>>,
     fill: bool,
     off: Vec<Option<String>>,
+    hints: Vec<Option<String>>,
     icons: Vec<Option<Icon>>,
     icon_only: bool,
+    label: Option<String>,
+    enabled: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -339,13 +354,37 @@ impl<'a> Segmented<'a> {
             chosen,
             options: options.into_iter().map(Into::into).collect(),
             variant: SegmentedVariant::Track,
+            size: SegmentedSize::Sm,
             counts: Vec::new(),
             dots: Vec::new(),
             fill: false,
             off: Vec::new(),
+            hints: Vec::new(),
             icons: Vec::new(),
             icon_only: false,
+            label: None,
+            enabled: true,
         }
+    }
+
+    /// What the group is called, for a screen reader, as the web's `label`.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// `sm` (the default) or `md`, as the web's `size`.
+    pub fn size(mut self, size: SegmentedSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// The whole control can be used, as the web's `disabled` turned around: while off it fades
+    /// to `disabled-opacity`, its options leave the tab order and a press does nothing. A `Ui`
+    /// that is itself disabled turns it off too.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     /// An icon before each option's label, 14 and 6 from it, as the web's option `icon`.
@@ -355,15 +394,23 @@ impl<'a> Segmented<'a> {
     }
 
     /// The options that have an icon show it alone, their label naming them to a screen reader and
-    /// in a tooltip, as the web's option `iconOnly`.
+    /// in a tooltip, as the web's option `iconOnly`: such an option is as wide as its icon, 6 each
+    /// side, rather than taking a share, and a finger wide on a phone.
     pub fn icon_only(mut self, icon_only: bool) -> Self {
         self.icon_only = icon_only;
         self
     }
 
+    /// A tooltip for each option, shown on hover and on keyboard focus, as the web's option
+    /// `hint`. An off option's own hint (`disabled`) is taken when this gives none.
+    pub fn hints(mut self, hints: impl IntoIterator<Item = Option<String>>) -> Self {
+        self.hints = hints.into_iter().collect();
+        self
+    }
+
     /// Options that cannot be chosen now, each with what to do first (shown while it is pointed
-    /// at), as the web's option `disabled` with its `hint`: drawn in the faint ink, a press does
-    /// nothing.
+    /// at or focused), as the web's option `disabled` with its `hint`: drawn in the faint ink, a
+    /// press does nothing, and it stays in the tab order so its hint can say why.
     pub fn disabled(mut self, off: impl IntoIterator<Item = Option<String>>) -> Self {
         self.off = off.into_iter().collect();
         self
@@ -395,10 +442,88 @@ impl<'a> Segmented<'a> {
     }
 }
 
+/// Where each of `widths` stands: lines of options, each line's options in their order with the
+/// width each takes. Every option keeps its own width while the line has room; a line's spare
+/// room goes in equal parts to the options that `grow`, or is shared evenly among all with
+/// `equal`. Where the room is narrower than the row the options wrap, the lines evened out.
+fn segment_lines(widths: &[f32], grow: &[bool], room: f32, gap: f32, equal: bool) -> Vec<Vec<(usize, f32)>> {
+    let count = widths.len();
+    if count == 0 {
+        return Vec::new();
+    }
+    let span = |from: usize, to: usize| widths[from..to].iter().sum::<f32>() + gap * (to - from - 1) as f32;
+    // as many lines as filling each in turn needs
+    let mut lines = 1;
+    let mut used = 0.0;
+    let mut on_line = 0;
+    for &width in widths {
+        let next = if on_line == 0 { width } else { used + gap + width };
+        if on_line > 0 && next > room {
+            lines += 1;
+            used = width;
+            on_line = 1;
+        } else {
+            used = next;
+            on_line += 1;
+        }
+    }
+    // the lines evened out where every one still fits, else filled in turn
+    let per_line = count.div_ceil(lines);
+    let even: Vec<(usize, usize)> = (0..count)
+        .step_by(per_line)
+        .map(|from| (from, (from + per_line).min(count)))
+        .collect();
+    let breaks = if even.iter().all(|&(from, to)| to - from == 1 || span(from, to) <= room) {
+        even
+    } else {
+        let mut breaks = Vec::new();
+        let mut from = 0;
+        for to in 1..=count {
+            if to - from > 1 && span(from, to) > room {
+                breaks.push((from, to - 1));
+                from = to - 1;
+            }
+        }
+        breaks.push((from, count));
+        breaks
+    };
+    breaks
+        .into_iter()
+        .map(|(from, to)| {
+            let n = to - from;
+            let line_room = room - gap * (n - 1) as f32;
+            if equal {
+                return (from..to).map(|index| (index, line_room / n as f32)).collect();
+            }
+            let growing = (from..to).filter(|&index| grow[index]).count();
+            let spare = (line_room - widths[from..to].iter().sum::<f32>()).max(0.0);
+            (from..to)
+                .map(|index| {
+                    let extra = if grow[index] && growing > 0 {
+                        spare / growing as f32
+                    } else {
+                        0.0
+                    };
+                    (index, widths[index] + extra)
+                })
+                .collect()
+        })
+        .collect()
+}
+
 impl Widget for Segmented<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
         let variant = self.variant;
+        let md = self.size == SegmentedSize::Md;
+        let phone = super::is_phone(ui.ctx());
+        let disabled = !self.enabled || !ui.is_enabled();
+        // md in text.sm, sm in text.xs; the chosen option at medium weight, the others at regular
+        let (rest_role, chosen_role) = if md {
+            (TextRole::Body, TextRole::Action)
+        } else {
+            (TextRole::Help, TextRole::Badge)
+        };
         let galley = |ui: &Ui, option: &str, role: TextRole| {
             WidgetText::from(role.rich(&t, option)).into_galley(
                 ui,
@@ -407,31 +532,20 @@ impl Widget for Segmented<'_> {
                 role.font(&t),
             )
         };
-        // the chosen option at medium weight, the others at regular
         let galleys: Vec<_> = self
             .options
             .iter()
             .enumerate()
             .map(|(index, option)| {
-                let role = if index == *self.chosen {
-                    TextRole::Badge
-                } else {
-                    TextRole::Help
-                };
+                let role = if index == *self.chosen { chosen_role } else { rest_role };
                 galley(ui, option, role)
             })
             .collect();
-        // every option as wide as the widest label at medium weight, as the web lays each label
-        // over the others
-        // an option's face: its dot (6, then 6), its label, and its count (6, then the count in
-        // the code face at 70 percent)
+        // an option's face: its dot (6, then 6), its icon (14, then 6), its label, and its count
+        // (6, then the count in the code face at 70 percent); the icon alone with icon_only
         let count_galley = |ui: &Ui, index: usize| {
             self.counts.get(index).copied().flatten().map(|n| {
-                let mono = crate::mono_font(
-                    ui.ctx(),
-                    crate::mono_small_size(&t, TextRole::Help.font(&t).size),
-                    400.0,
-                );
+                let mono = crate::mono_font(ui.ctx(), crate::mono_small_size(&t, rest_role.font(&t).size), 400.0);
                 WidgetText::from(egui::RichText::new(n.to_string()).font(mono.clone())).into_galley(
                     ui,
                     Some(TextWrapMode::Extend),
@@ -443,65 +557,107 @@ impl Widget for Segmented<'_> {
         let icon_of = |index: usize| self.icons.get(index).copied().flatten();
         let bare = |index: usize| self.icon_only && icon_of(index).is_some();
         let face = |ui: &Ui, index: usize, label: f32| {
-            // an icon 14, then 6 on the label, or the icon alone
-            let label = match (icon_of(index), bare(index)) {
-                (Some(_), true) => 14.0,
-                (Some(_), false) => 14.0 + 6.0 + label,
-                (None, _) => label,
-            };
+            if bare(index) {
+                return 14.0;
+            }
+            let icon = if icon_of(index).is_some() { 20.0 } else { 0.0 };
             let dot = if self.dots.get(index).copied().flatten().is_some() {
                 12.0
             } else {
                 0.0
             };
-            dot + label + count_galley(ui, index).map_or(0.0, |c| 6.0 + c.size().x)
+            dot + icon + label + count_galley(ui, index).map_or(0.0, |c| 6.0 + c.size().x)
         };
-        let widest = self
+        // the face at medium weight, so an option keeps its width once chosen
+        let faces: Vec<f32> = self
             .options
             .iter()
             .enumerate()
-            .map(|(index, option)| face(ui, index, galley(ui, option, TextRole::Badge).size().x))
+            .map(|(index, option)| face(ui, index, galley(ui, option, chosen_role).size().x))
+            .collect();
+        // at sm every labelled option as wide as the widest labelled face, as the web lays each
+        // face over the others; an icon-only option as wide as its icon, 6 each side
+        let widest = (0..faces.len())
+            .filter(|&index| !bare(index))
+            .map(|index| faces[index])
             .fold(0.0, f32::max);
-        let widths: Vec<f32> = galleys.iter().map(|_| widest + 20.0).collect();
-        // the frame's edge and padding, the gap between options, and an option's height
-        let (inset, gap, height) = match variant {
-            SegmentedVariant::Track => (2.0, 0.0, 24.0),
-            SegmentedVariant::Tint => (0.0, 2.0, 28.0),
-            SegmentedVariant::Outline | SegmentedVariant::Solid => (1.0, 0.0, 26.0),
-        };
-        // each option a finger tall on a phone, where it is pressed
-        let height = if super::is_phone(ui.ctx()) {
-            t.length("spacing-finger")
-        } else {
-            height
-        };
-        let count = galleys.len().max(1);
-        let natural = widths.iter().sum::<f32>() + gap * (widths.len().saturating_sub(1)) as f32 + 2.0 * inset;
-        // as many options on a line as the room holds at their width, the lines then evened out
-        let room = ui.available_width();
-        let unit = widest + 20.0;
-        let fits = (((room - 2.0 * inset + gap) / (unit + gap)).floor() as usize).clamp(1, count);
-        let lines = count.div_ceil(fits);
-        let per_line = count.div_ceil(lines);
-        let width = if self.fill { room } else { natural.min(room) };
-        let (rect, mut response) =
-            ui.allocate_exact_size(vec2(width, lines as f32 * height + 2.0 * inset), Sense::hover());
-        // an option's place: its line, and its share of that line
-        let place = |index: usize| {
-            let line = index / per_line;
-            let on_line = (count - line * per_line).min(per_line);
-            let column = index % per_line;
-            let share = (width - 2.0 * inset - gap * (on_line - 1) as f32) / on_line as f32;
-            Rect::from_min_size(
-                pos2(
-                    rect.left() + inset + column as f32 * (share + gap),
-                    rect.top() + inset + line as f32 * height,
+        let finger = t.length("spacing-finger");
+        let (widths, grow): (Vec<f32>, Vec<bool>) = (0..faces.len())
+            .map(|index| match (md, bare(index)) {
+                (true, _) => (faces[index] + 24.0, true),
+                (false, true) => (
+                    if phone {
+                        (faces[index] + 12.0).max(finger)
+                    } else {
+                        faces[index] + 12.0
+                    },
+                    false,
                 ),
-                vec2(share, height),
-            )
+                (false, false) => (widest + 20.0, true),
+            })
+            .unzip();
+        // the frame's edge and padding, and the gap between options
+        let (inset, gap) = match variant {
+            SegmentedVariant::Track => (2.0, 0.0),
+            SegmentedVariant::Tint => (0.0, 2.0),
+            SegmentedVariant::Outline | SegmentedVariant::Solid => (1.0, 0.0),
         };
+        // a finger tall on a phone, where each option is pressed; from breakpoint-md a sm line
+        // with its frame a small control's height, a md one a control's
+        let height = if phone {
+            finger
+        } else if md {
+            (t.density("control") - 2.0 * inset).max(t.density("control-sm"))
+        } else {
+            t.density("control-sm") - 2.0 * inset
+        };
+        let count = galleys.len();
+        let natural = widths.iter().sum::<f32>() + gap * count.saturating_sub(1) as f32 + 2.0 * inset;
+        let room = ui.available_width();
+        let width = if self.fill || (md && phone) {
+            room
+        } else {
+            natural.min(room)
+        };
+        let inner = width - 2.0 * inset;
+        let lines: Vec<Vec<(usize, f32)>> = if md && phone {
+            // a grid two wide, an odd last option spanning both
+            (0..count)
+                .step_by(2)
+                .map(|from| {
+                    if from + 1 < count {
+                        let half = (inner - gap) / 2.0;
+                        vec![(from, half), (from + 1, half)]
+                    } else {
+                        vec![(from, inner)]
+                    }
+                })
+                .collect()
+        } else {
+            segment_lines(&widths, &grow, inner, gap, md && self.fill)
+        };
+        let rows = lines.len().max(1) as f32;
+        let (rect, mut response) = ui.allocate_exact_size(
+            vec2(width, rows * height + (rows - 1.0) * gap + 2.0 * inset),
+            Sense::hover(),
+        );
+        if let Some(label) = &self.label {
+            response.widget_info(|| WidgetInfo::labeled(Role::Group, !disabled, label));
+        }
+        let mut places = vec![Rect::NOTHING; count];
+        for (line, options) in lines.iter().enumerate() {
+            let mut x = rect.left() + inset;
+            let y = rect.top() + inset + line as f32 * (height + gap);
+            for &(index, share) in options {
+                places[index] = Rect::from_min_size(pos2(x, y), vec2(share, height));
+                x += share + gap;
+            }
+        }
         let control = t.radius("control");
-        let painter = ui.painter().clone();
+        let mut painter = ui.painter().clone();
+        if !self.enabled && ui.is_enabled() {
+            painter.multiply_opacity(t.number("disabled-opacity").unwrap_or(super::DISABLED));
+        }
         match variant {
             SegmentedVariant::Track => {
                 let (ground, edge) = if t.dark {
@@ -525,19 +681,33 @@ impl Widget for Segmented<'_> {
             SegmentedVariant::Tint => {}
         }
         for (index, galley) in galleys.into_iter().enumerate() {
-            let option = place(index);
+            let option = places[index];
             let off = self.off.get(index).cloned().flatten();
-            let sense = if off.is_some() { Sense::hover() } else { Sense::click() };
+            // an off option still takes the focus, so its hint can say why; a disabled control
+            // leaves the tab order
+            let sense = if disabled { Sense::hover() } else { Sense::click() };
             let mut hit = ui.interact(option, response.id.with(index), sense);
             let chosen = *self.chosen == index;
-            hit.widget_info(|| WidgetInfo::selected(Role::Button, off.is_none(), chosen, &self.options[index]));
-            if let Some(hint) = &off {
+            hit.widget_info(|| {
+                WidgetInfo::selected(Role::Button, !disabled && off.is_none(), chosen, &self.options[index])
+            });
+            let hint = self
+                .hints
+                .get(index)
+                .cloned()
+                .flatten()
+                .or_else(|| off.clone())
+                .or_else(|| bare(index).then(|| self.options[index].clone()));
+            if let Some(hint) = &hint {
+                if hit.has_focus() && !hit.hovered() {
+                    hit.show_tooltip_text(hint);
+                }
                 hit = hit.on_hover_text(hint);
             }
-            if bare(index) && off.is_none() {
-                hit = hit.on_hover_text(&self.options[index]);
+            if (disabled || off.is_some()) && hit.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
             }
-            if hit.clicked() && !chosen && off.is_none() {
+            if hit.clicked() && !chosen && off.is_none() && !disabled {
                 *self.chosen = index;
                 response.mark_changed();
             }
@@ -556,6 +726,7 @@ impl Widget for Segmented<'_> {
                 SegmentedVariant::Tint => control,
                 _ => edge_radius(index == 0, index + 1 == count),
             };
+            let hovered = hit.hovered() && !disabled && off.is_none();
             let (ground, ink) = match (variant, chosen) {
                 (SegmentedVariant::Track, true) => (
                     if t.dark {
@@ -569,7 +740,8 @@ impl Widget for Segmented<'_> {
                 (SegmentedVariant::Outline, true) => (t.color("secondary"), t.color("foreground")),
                 (SegmentedVariant::Solid, true) => (t.color("primary"), t.color("primary-foreground")),
                 (_, false) if off.is_some() => (Color32::TRANSPARENT, t.color("faint")),
-                (_, false) if hit.hovered() => (t.color("hover"), t.color("foreground")),
+                (SegmentedVariant::Track, false) if hovered => (t.color_at("foreground", 0.05), t.color("foreground")),
+                (_, false) if hovered => (t.color("hover"), t.color("foreground")),
                 (_, false) => (Color32::TRANSPARENT, t.color("muted-foreground")),
             };
             if chosen && variant == SegmentedVariant::Track {
@@ -578,6 +750,10 @@ impl Widget for Segmented<'_> {
                 } else {
                     t.color("border-strong")
                 };
+                // the thumb raised by the node shadow in light
+                if !t.dark {
+                    painter.add(t.shadow("elevation-node").as_shape(option, radius));
+                }
                 painter.rect(option, radius, ground, Stroke::new(1.0, ring), StrokeKind::Inside);
             } else {
                 painter.rect_filled(option, radius, ground);
@@ -589,9 +765,11 @@ impl Widget for Segmented<'_> {
                     Stroke::new(1.0, t.color("border-strong")),
                 );
             }
-            // the face centered: the dot, the label, the count
+            // the face centered: the dot, the icon, the label, the count
             let mut fx = option.center().x - face(ui, index, galley.size().x) / 2.0;
-            if let Some(dot) = self.dots.get(index).copied().flatten() {
+            if !bare(index)
+                && let Some(dot) = self.dots.get(index).copied().flatten()
+            {
                 painter.circle_filled(pos2(fx + 3.0, option.center().y), 3.0, dot);
                 fx += 12.0;
             }
@@ -603,13 +781,13 @@ impl Widget for Segmented<'_> {
                 let label_width = galley.size().x;
                 painter.galley(pos2(fx, option.center().y - galley.size().y / 2.0), galley, ink);
                 fx += label_width;
-            }
-            if let Some(count) = count_galley(ui, index) {
-                painter.galley(
-                    pos2(fx + 6.0, option.center().y - count.size().y / 2.0),
-                    count,
-                    ink.gamma_multiply(0.7),
-                );
+                if let Some(count) = count_galley(ui, index) {
+                    painter.galley(
+                        pos2(fx + 6.0, option.center().y - count.size().y / 2.0),
+                        count,
+                        ink.gamma_multiply(0.7),
+                    );
+                }
             }
             focus_ring(&painter, &t, option, radius, &hit);
         }

@@ -134,6 +134,50 @@ pub fn shown_log_lines(
     shown
 }
 
+/// Where `term` stands in `text`, in any case, as the web's `literalRanges`: byte ranges in order,
+/// not overlapping, for the log to mark the query's matches.
+pub fn log_query_ranges(text: &str, term: &str) -> Vec<std::ops::Range<usize>> {
+    let needle: Vec<char> = term.trim().chars().flat_map(char::to_lowercase).collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    while from < text.len() {
+        // the match from here, its end in the text's bytes once every lowered char agrees
+        let mut want = needle.iter();
+        let mut end = None;
+        let mut pending = want.next();
+        for (at, c) in text[from..].char_indices() {
+            let mut agrees = true;
+            for lower in c.to_lowercase() {
+                match pending {
+                    Some(&w) if w == lower => pending = want.next(),
+                    _ => {
+                        agrees = false;
+                        break;
+                    }
+                }
+            }
+            if !agrees {
+                break;
+            }
+            if pending.is_none() {
+                end = Some(from + at + c.len_utf8());
+                break;
+            }
+        }
+        match end {
+            Some(end) => {
+                ranges.push(from..end);
+                from = end;
+            }
+            None => from += text[from..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    ranges
+}
+
 /// How many lines a log holds at each level: debug, info, warning and error.
 pub fn log_level_counts(lines: &[LogLine]) -> [usize; 4] {
     let mut counts = [0; 4];
@@ -448,7 +492,35 @@ impl<'a> LogView<'a> {
                 } else {
                     t.color("terminal-foreground")
                 };
-                let mut text = painter.text(pos2(x, middle), Align2::LEFT_CENTER, &line.text, mono.clone(), ink);
+                // the query's matches marked on the terminal's accent at 30 percent, in its
+                // foreground, as the web's Highlight in its terminal tone
+                let ranges = log_query_ranges(&line.text, query);
+                let width_of = |piece: &str| {
+                    painter
+                        .layout_no_wrap(piece.to_owned(), mono.clone(), egui::Color32::WHITE)
+                        .size()
+                        .x
+                };
+                let mut job = egui::text::LayoutJob::default();
+                let mut at = 0;
+                let plain = egui::TextFormat::simple(mono.clone(), ink);
+                let lit = egui::TextFormat::simple(mono.clone(), t.color("terminal-foreground"));
+                for range in &ranges {
+                    let start = range.start;
+                    let x0 = x + width_of(&line.text[..start]);
+                    let mark = Rect::from_min_max(
+                        pos2(x0, middle - 8.0),
+                        pos2(x0 + width_of(&line.text[range.clone()]), middle + 8.0),
+                    );
+                    painter.rect_filled(mark, t.radius("mini"), t.color_at("terminal-accent", 0.3));
+                    job.append(&line.text[at..start], 0.0, plain.clone());
+                    job.append(&line.text[range.clone()], 0.0, lit.clone());
+                    at = range.end;
+                }
+                job.append(&line.text[at..], 0.0, plain);
+                let galley = painter.layout_job(job);
+                let mut text = Rect::from_min_size(pos2(x, middle - galley.size().y / 2.0), galley.size());
+                painter.galley(text.min, galley, ink);
                 if !line.fields.is_empty() {
                     let fields: Vec<String> = line.fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
                     text = painter.text(
@@ -609,5 +681,18 @@ impl<'a> LogView<'a> {
         }
         ui.add_space(6.0);
         cleared
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::log_query_ranges;
+
+    #[test]
+    fn the_query_is_found_in_any_case_and_never_overlapping() {
+        assert_eq!(log_query_ranges("Retry 2 of 3: retrying", " RETRY "), [0..5, 14..19]);
+        assert_eq!(log_query_ranges("aaaa", "aa"), [0..2, 2..4]);
+        assert_eq!(log_query_ranges("Wrote fjord.csv", ""), []);
+        assert_eq!(log_query_ranges("Ærlig ÆRLIG", "ærlig"), [0..6, 7..13]);
     }
 }

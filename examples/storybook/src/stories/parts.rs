@@ -806,6 +806,34 @@ pub fn bar_list(_: &mut State, ui: &mut Ui) {
     BarList::new(&items).show(ui);
 }
 
+pub fn log_view_marked(_: &mut State, ui: &mut Ui) {
+    let line = |at: &str, level, text: &str| LogLine {
+        at: Some(at.into()),
+        level: Some(level),
+        source: Some("harbor".into()),
+        text: text.into(),
+        fields: Vec::new(),
+    };
+    let lines = [
+        line("09:00:01", LogLevel::Info, "nightly-export started"),
+        line("09:00:03", LogLevel::Warning, "Upload slow, retrying the upload"),
+        line("09:00:04", LogLevel::Info, "sync-inventory wrote 1,204 rows"),
+        line(
+            "09:00:08",
+            LogLevel::Error,
+            "nightly-export failed at upload: connection reset",
+        ),
+        line("09:00:10", LogLevel::Info, "rebuild-index queued"),
+    ];
+    ui.set_max_width(720.0);
+    section(ui, "Searched for upload, every line kept");
+    let mut query = "upload".to_owned();
+    LogView::new("story-log-marked", &lines)
+        .query(&mut query)
+        .fit(true)
+        .show(ui);
+}
+
 pub fn log_view(_: &mut State, ui: &mut Ui) {
     let line = |at: &str, level, text: &str, project: &str, ms: &str| LogLine {
         at: Some(at.into()),
