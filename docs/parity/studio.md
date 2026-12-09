@@ -40,7 +40,28 @@ pipelines and the tables its queries read, on a simulated backend), ported one t
   `⌘`). A problem's kind in a list is a dot (`Cell::Dot`), and a list may leave out its head row
   (`DataTable::heads`), both new in the library.
 
+## The web's screens
+
+The web's screens in `parity/studio/web/` were shot again at sokkel-ui 13fa7c09, after its `Tree`
+gave a row's menu button room only while it shows: a file's name keeps the row's whole width at
+rest, as egui's has since the scene editor's port. The tree, the tabs, the trail, the settings and
+the status line now match the web's to a pixel or two. A pane's head (`PaneHeader`) had stood 4
+taller than the web's 36, its title's row held to egui's least height for something to press;
+it is now `panel-head` tall, and the editors' text starts where the web's does. The empty runs
+page's lines had fallen by the page's 24 gap; `Empty` now keeps its own gaps wherever it stands.
+
 ## Open
+
+- The web example has moved on since it was ported (c95b8911, sokkel-ui #1001 and before), and
+  the shots show it: a pipeline's step, problems and log sit under the graph as `PaneTabs` (the
+  problems counted, the log off until a run) where egui still draws a `Segmented`; a file is
+  renamed in place in its tree row rather than in a dialog; and the step settings changed. These
+  are the example's own changes, left for a port of them.
+- In a table's rows a right-aligned figure stands against the next column: the web keeps its cell's
+  12 of padding at the end (`4,000` then `send-digest` 24 apart, 13 in egui), and its columns are
+  measured a little differently (the `id` column ends 10 narrower).
+- The empty runs page's state stands 7 lower than the web's at its title and 12 at its button:
+  the example centers it by its own reckoning, and its lines stand a little looser.
 
 - One undo for the text and the graph: the graph's undo holds every change of the text, but the
   editor's own Mod-Z undoes its own typing only.
