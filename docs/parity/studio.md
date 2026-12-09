@@ -75,6 +75,13 @@ manifest's steps may now type words (`type:words`). Bringing them level took the
 - A `Tree` row's rename field stands in the row's own height: it had stood 4 taller, its text
   lower and the rows under it pushed down.
 
+A table's cells now keep the web's 12 of padding at their start and their end whatever their
+alignment (`px-3`), and its columns share the row as the web's grid tracks do, each track its
+column's width and 12. A right-aligned figure had stood against the next column (`4,000` and
+`send-digest` 13 apart where the web's are 24) and the columns had come out a little off (the `id`
+column 10 narrower); the table's and the query's columns now stand where the web's do to a pixel
+or two.
+
 ## Open
 
 - The step's kind and the line under it stand 2 higher than the web's, and the settings' section
@@ -86,9 +93,6 @@ manifest's steps may now type words (`type:words`). Bringing them level took the
   and egui's on the simulated one.
 - A name being renamed in a tree row is drawn in the foreground ink; the web keeps the chosen
   row's primary ink in the field.
-- In a table's rows a right-aligned figure stands against the next column: the web keeps its cell's
-  12 of padding at the end (`4,000` then `send-digest` 24 apart, 13 in egui), and its columns are
-  measured a little differently (the `id` column ends 10 narrower).
 - The empty runs page's state stands 7 lower than the web's at its title and 12 at its button:
   the example centers it by its own reckoning, and its lines stand a little looser.
 
