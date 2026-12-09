@@ -352,6 +352,7 @@ fn a_card_opens_on_a_press_takes_its_menu_and_drags_its_data() {
                     kind: "media".into(),
                     label: "Harbor morning".into(),
                     duration: Some(8.0),
+                    item_kind: None,
                     value: "harbor".into(),
                 })
                 .width(267.0)

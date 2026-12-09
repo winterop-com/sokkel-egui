@@ -17,8 +17,8 @@ use super::read::{
 use super::{IssueTone, MapEntry, MapState, Move, SchemaFormWords, SchemaPath, State};
 use crate::widgets::{
     Banner, BannerTone, Button, ButtonSize, ButtonVariant, Checkbox, ColorField, ComponentSection, Field, FieldSize,
-    IconButton, Input, PropertyGroup, PropertyRow, Reference, ReferenceField, Select, Switch, SwitchField, VectorAxes,
-    VectorField, read_number, write_number,
+    IconButton, Input, PropertyGroup, PropertyRow, Reference, ReferenceField, Select, SliderField, Switch, SwitchField,
+    VectorAxes, VectorField, read_number, write_number,
 };
 use crate::{Icon, TextRole, Tokens, tokens};
 
@@ -46,6 +46,8 @@ pub(super) struct Cx<'a> {
     pub marks: bool,
     /// What a reference widget can point at.
     pub references: &'a [Reference],
+    /// The app's search for a reference widget's list, in place of `references`.
+    pub reference_search: std::cell::RefCell<Option<&'a mut crate::widgets::ReferenceSearch>>,
 }
 
 /// How a control is drawn where it stands.
@@ -397,7 +399,15 @@ fn property(
                 Kind::Enum | Kind::Number | Kind::Boolean | Kind::Scalars | Kind::Text
             )
         {
-            let change = PropertyRow::new(&label).id_salt(cx.id.with(&place)).show(ui, |ui| {
+            // the title, or the key in mono, a star when required, its description on hover
+            let mut row = PropertyRow::new(&label)
+                .id_salt(cx.id.with(&place))
+                .required(required)
+                .mono(text(&at, "title").is_none());
+            if let Some(description) = &description {
+                row = row.hint(description);
+            }
+            let change = row.show(ui, |ui| {
                 let opts = Opts {
                     label: label.clone(),
                     required,
@@ -1353,6 +1363,33 @@ fn widget_control(
             let next = scope.inner.then(|| color.map(Value::String));
             (scope.response.rect, next)
         }
+        SchemaWidget::Slider => {
+            // an editable slider, the value's box beside it, as the web's `SliderField inline editable`
+            let min = get(at, "minimum").and_then(Value::as_f64).unwrap_or(0.0);
+            let max = get(at, "maximum").and_then(Value::as_f64).unwrap_or(1.0);
+            let integer = types(at).0.first().map(String::as_str) == Some("integer");
+            let step = get(at, "multipleOf").and_then(Value::as_f64).unwrap_or(if integer {
+                1.0
+            } else {
+                (max - min) / 100.0
+            });
+            let start = get(at, "default").and_then(Value::as_f64).unwrap_or(min);
+            let mut number = current.and_then(Value::as_f64).unwrap_or(start);
+            let was = number;
+            let scope = ui.push_id(id, |ui| {
+                ui.add(
+                    SliderField::new(&opts.label, &mut number, max)
+                        .min(min)
+                        .step(step)
+                        .inline(true)
+                        .editable(true)
+                        .size(size),
+                )
+            });
+            let moved = scope.inner.changed() || number != was;
+            let next = moved.then(|| Some(number_value(number)));
+            (scope.response.rect, next)
+        }
         SchemaWidget::Reference => {
             let mut chosen = current.and_then(Value::as_str).filter(|s| !s.is_empty()).map(|given| {
                 cx.references
@@ -1368,6 +1405,10 @@ fn widget_control(
                 .invalid(critical);
             if let Some(kinds) = &accept {
                 field = field.accept(kinds);
+            }
+            let mut search = cx.reference_search.borrow_mut();
+            if let Some(search) = search.as_deref_mut() {
+                field = field.search(search);
             }
             let response = field.show(ui);
             let next = response.changed().then(|| chosen.map(|one| Value::String(one.id)));

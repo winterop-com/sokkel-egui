@@ -401,6 +401,7 @@ pub fn rail_drops(_: &mut State, ui: &mut Ui) {
                     kind: SONG.into(),
                     label: (*title).into(),
                     duration: None,
+                    item_kind: None,
                     value: format!("salt-and-cedar-{}", number + 1),
                 };
                 ui.dnd_drag_source(id, data, |ui| {

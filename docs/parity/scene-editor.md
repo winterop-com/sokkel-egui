@@ -61,14 +61,33 @@ scene-editor`, and `tests/screens.rs` draws the same five.
 - The palette: the scene's commands (play or pause, stop, undo, redo, new script, add each
   prefab, settings), the look, and the demo's data.
 
+- Closed against the web's DOM (measured in the browser at sokkel-ui 13fa7c09):
+  - The inspector's card ends where the web's does. Its rows were never taller: each
+    `ComponentSection` put the item gap (4) between its header and its body, and drew its rule
+    inside its bottom padding where the web's `border-b` stands under it; the `Inspector`'s code
+    line was `interact_size` (32) tall where the web's is its copy button's `control-xs` (24), and
+    its padding did not count the card's 1 wide edge. Every rule now falls on the web's row.
+  - The composer is as tall as the web's: its context chips stood in a wrapped row as tall as
+    `interact_size` (6 over and under each chip), and its controls' row was 2 taller than
+    `control-sm`. The chip itself was already the web's info wash, edge and all (both transparent).
+  - The console's level column is as wide as the widest level shown plus 12, as the web's table
+    lets the text's `w-full` take the level cell's `w-14`; the time and source columns are sized by
+    the lines shown, as the web's cells are.
+  - The dock's tabs are named for screen readers in their titles' own case (`Project`, `Chat`);
+    egui_dock names a tab by the text drawn, so `DockLayout` names it again.
+  - `ReferenceField` takes a drop: an egui drag whose payload is a `DragData` (an `AssetGrid`
+    tile's, which now carries the asset's own kind as `item_kind`) or one carried from the
+    keyboard, of a kind it takes; while one is over it its edge is dashed in `primary` on the
+    `accent` ground and it says `Drop to set {item}`. Its list holds every word typed, as the web's
+    `filterLocal`, or is answered by the app's search (`ReferenceSearch`, as `loadOptions`, also
+    through `SchemaForm::reference_search`), answered in one page, with Searching, a failure and
+    Try again. The web's scene editor draws no `DragDrop`, so its inspector takes none either.
+  - `SchemaForm` draws `x-widget: slider` on a number with both bounds as an editable inline
+    `SliderField`, its step `multipleOf`, 1 for an integer, or a hundredth of the range. Its inline
+    rows also carry their description on hover, a star when required, and an untitled key in mono
+    (`PropertyRow::required`, `PropertyRow::mono`).
+
 ## Open
 
-- The inspector's rows stand a few pixels taller than the web's, so the card ends about 13 lower.
-- The context chip in the composer is edged where the web's is a wash alone, and the composer
-  stands about 12 taller.
-- The console's level column is wider than the web's.
-- The dock's tabs are named for screen readers in capitals, as they are drawn
-  (`tests/screens.rs` presses `PROJECT` and `CHAT`).
-- A dragged asset can't be dropped on the reference field, and its list is searched by label
-  alone.
-- The schema form's `x-widget: slider` isn't drawn as a slider.
+- Nothing of the scene editor's own. Text in egui stands a pixel or two lower in its line than
+  the browser's (the faces' metrics), and the mono face runs a little wider, across every example.

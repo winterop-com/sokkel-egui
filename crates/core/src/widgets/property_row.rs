@@ -81,6 +81,8 @@ pub struct PropertyRow {
     id: Option<Id>,
     target: Option<Id>,
     hint: Option<String>,
+    required: bool,
+    mono: bool,
 }
 
 impl PropertyRow {
@@ -91,7 +93,22 @@ impl PropertyRow {
             id: None,
             target: None,
             hint: None,
+            required: false,
+            mono: false,
         }
+    }
+
+    /// A star in `critical-ink` after the name, for a property that must be given, as a schema
+    /// form's row marks it.
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// The name in the code face, as a schema form writes a property's key when it has no title.
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
     }
 
     /// What the property is, in a tooltip on its name, as the web's label given a `title`.
@@ -214,16 +231,31 @@ impl PropertyRow {
         let lit = scrubs && (label.hovered() || label.dragged());
         let ink = t.color(if lit { "foreground" } else { "muted-foreground" });
         let xs = t.text("xs");
-        let galley = WidgetText::from(xs.rich(&self.label)).into_galley(
+        let star = self.required.then(|| {
+            ui.painter()
+                .layout_no_wrap(" *".to_owned(), xs.font(), t.color("critical-ink"))
+        });
+        let star_width = star.as_ref().map_or(0.0, |g| g.size().x);
+        let name = if self.mono {
+            let font = crate::mono_font(ui.ctx(), crate::mono_small_size(&t, xs.size), 400.0);
+            egui::RichText::new(&self.label).font(font)
+        } else {
+            xs.rich(&self.label)
+        };
+        let galley = WidgetText::from(name).into_galley(
             ui,
             Some(TextWrapMode::Truncate),
-            label_width,
+            (label_width - star_width).max(0.0),
             xs.font(),
         );
         let middle = if phone { label_rect.center().y } else { row.center().y };
         let top = middle - galley.size().y / 2.0;
         let text = Rect::from_min_size(pos2(row.left(), top), galley.size());
         ui.painter().galley(text.min, galley, ink);
+        if let Some(star) = star {
+            let at = pos2(text.right(), middle - star.size().y / 2.0);
+            ui.painter().galley(at, star, t.color("critical-ink"));
+        }
         if scrubs {
             // underlined dotted in faint at 60 percent, 3 under the text
             let y = middle + xs.size / 2.0 + 3.0;

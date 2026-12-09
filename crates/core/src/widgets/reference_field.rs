@@ -2,7 +2,7 @@
 
 use egui::{Align2, Id, Key, Modifiers, Order, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::FieldSize;
+use super::{DragData, FieldSize, carried, carry_target};
 use crate::{Catalog, Icon, icons, tokens};
 
 /// One object or asset a reference field points at, as the web's `Reference`.
@@ -49,8 +49,95 @@ pub fn accepts_reference(reference: &Reference, accept: Option<&[String]>) -> bo
     accept.is_none_or(|kinds| reference.kind.as_ref().is_some_and(|kind| kinds.contains(kind)))
 }
 
-/// The words a reference field says (`referenceField.*`, and its list's `asyncSelect.search` and
-/// `asyncSelect.empty`).
+/// The reference a dragged thing carries, as the web's `referenceOf`: its value as the id, named
+/// by its label, of its `item_kind` (an asset's own kind) or else the drag's `kind`. `None` for a
+/// drag that carries no id.
+pub fn reference_of(drag: &DragData) -> Option<Reference> {
+    if drag.value.is_empty() {
+        return None;
+    }
+    Some(Reference {
+        id: drag.value.clone(),
+        label: drag.label.clone(),
+        kind: Some(drag.item_kind.clone().unwrap_or_else(|| drag.kind.clone())),
+        icon: None,
+    })
+}
+
+/// The options whose label holds every word typed, in any case, in their order; all of them for
+/// an empty query, as the web's `filterLocal`.
+pub fn filter_references<'r>(options: &'r [Reference], query: &str) -> Vec<&'r Reference> {
+    let query = query.trim().to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    options
+        .iter()
+        .filter(|one| {
+            let label = one.label.to_lowercase();
+            words.iter().all(|word| label.contains(word))
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SearchAnswer {
+    #[default]
+    Waiting,
+    Found,
+    Failed,
+}
+
+/// A search the app answers for a reference field's list, as the web's `loadOptions`: the field
+/// asks once for each query typed (the empty one as the list opens), the app takes the question
+/// with [`ReferenceSearch::question`] and answers with [`ReferenceSearch::found`] or
+/// [`ReferenceSearch::failed`], now or on a later frame. Held by the app.
+#[derive(Clone, Debug, Default)]
+pub struct ReferenceSearch {
+    asked: Option<String>,
+    answer: SearchAnswer,
+    items: Vec<Reference>,
+    told: bool,
+}
+
+impl ReferenceSearch {
+    /// The query the field waits on, handed out once: answer it with `found` or `failed`.
+    pub fn question(&mut self) -> Option<String> {
+        if self.told || self.answer != SearchAnswer::Waiting {
+            return None;
+        }
+        self.told = true;
+        self.asked.clone()
+    }
+
+    /// The things that answer `query`. An answer to a query no longer asked is dropped.
+    pub fn found(&mut self, query: &str, items: Vec<Reference>) {
+        if self.asked.as_deref() == Some(query) {
+            self.items = items;
+            self.answer = SearchAnswer::Found;
+        }
+    }
+
+    /// The search for `query` did not answer: the list offers to try again.
+    pub fn failed(&mut self, query: &str) {
+        if self.asked.as_deref() == Some(query) {
+            self.answer = SearchAnswer::Failed;
+        }
+    }
+
+    /// Whether the field waits on an answer to `query`.
+    pub fn waiting(&self, query: &str) -> bool {
+        self.asked.as_deref() == Some(query) && self.answer == SearchAnswer::Waiting
+    }
+
+    fn ask(&mut self, query: &str) {
+        self.asked = Some(query.to_owned());
+        self.answer = SearchAnswer::Waiting;
+        self.items.clear();
+        self.told = false;
+    }
+}
+
+/// The words a reference field says (`referenceField.*`, and its list's `asyncSelect.search`,
+/// `.empty`, `.loading`, `.failed` and `.retry`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReferenceFieldWords {
     /// Said while it points at nothing.
@@ -63,6 +150,14 @@ pub struct ReferenceFieldWords {
     pub search: String,
     /// Said in the list when nothing matches the search.
     pub empty: String,
+    /// Said while a thing it takes is dragged over it; `{item}` the thing's name.
+    pub drop: String,
+    /// Said in the list while the app's search answers.
+    pub searching: String,
+    /// Said in the list when the app's search did not answer.
+    pub failed: String,
+    /// The button that asks the app's search again.
+    pub retry: String,
 }
 
 impl Default for ReferenceFieldWords {
@@ -73,6 +168,10 @@ impl Default for ReferenceFieldWords {
             clear: "Clear".into(),
             search: "Search".into(),
             empty: "Nothing matches.".into(),
+            drop: "Drop to set {item}".into(),
+            searching: "Searching".into(),
+            failed: "The search did not answer.".into(),
+            retry: "Try again".into(),
         }
     }
 }
@@ -86,6 +185,10 @@ impl ReferenceFieldWords {
             clear: catalog.word("referenceField.clear", &english.clear),
             search: catalog.word("asyncSelect.search", &english.search),
             empty: catalog.word("asyncSelect.empty", &english.empty),
+            drop: catalog.word("referenceField.drop", &english.drop),
+            searching: catalog.word("asyncSelect.loading", &english.searching),
+            failed: catalog.word("asyncSelect.failed", &english.failed),
+            retry: catalog.word("asyncSelect.retry", &english.retry),
         }
     }
 }
@@ -103,8 +206,14 @@ struct Open {
 /// Points at one object or asset, such as a texture, a clip or a prefab, after sokkel-ui's
 /// `ReferenceField`: its icon and name in a field (`None` in `muted-foreground` while it points at
 /// nothing), a button that clears it, and a pick button that opens a list of the things it can point
-/// at under the field, narrowed to the kinds it `accept`s and to what is typed in the list's search.
-/// In the list the arrows move, Enter chooses and Escape closes.
+/// at under the field, narrowed to the kinds it `accept`s and to every word typed in the list's
+/// search, or answered by the app's own search ([`ReferenceField::search`]). In the list the arrows
+/// move, Enter chooses and Escape closes.
+///
+/// It also takes a thing dropped on it, by the pointer (an egui drag whose payload is a
+/// [`DragData`], such as an asset grid's tile) or carried from the keyboard: one that carries an id
+/// ([`reference_of`]) of a kind it takes. While one is over it, its edge is dashed in `primary` on
+/// the `accent` ground and it says what dropping sets.
 ///
 /// `size` draws it as the other fields of a row: `Md` in a form, `Sm` and `Xs` in a dense row such
 /// as an inspector's property row.
@@ -119,6 +228,7 @@ pub struct ReferenceField<'a> {
     enabled: bool,
     invalid: bool,
     words: Option<ReferenceFieldWords>,
+    search: Option<&'a mut ReferenceSearch>,
 }
 
 impl<'a> ReferenceField<'a> {
@@ -139,7 +249,15 @@ impl<'a> ReferenceField<'a> {
             enabled: true,
             invalid: false,
             words: None,
+            search: None,
         }
+    }
+
+    /// The list answered by the app's own search in place of `options`, as the web's
+    /// `loadOptions`; narrowed to the kinds it takes.
+    pub fn search(mut self, search: &'a mut ReferenceSearch) -> Self {
+        self.search = Some(search);
+        self
     }
 
     /// The kinds it takes; every kind without it.
@@ -170,7 +288,7 @@ impl<'a> ReferenceField<'a> {
     }
 
     /// The field filling the row's width; the response is marked changed when the value changed.
-    pub fn show(self, ui: &mut Ui) -> Response {
+    pub fn show(mut self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
         let words = self
             .words
@@ -178,16 +296,44 @@ impl<'a> ReferenceField<'a> {
             .unwrap_or_else(|| ReferenceFieldWords::from_catalog(&Catalog::of(ui.ctx())));
         let height = self.size.height(ui.ctx(), &t);
         let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        // a thing it takes dragged over it, by the pointer or carried from the keyboard
+        let (enabled, accept, options) = (self.enabled, self.accept, self.options);
+        let takes = move |data: &DragData| enabled && reference_of(data).is_some_and(|r| accepts_reference(&r, accept));
+        let known = move |r: Reference| options.iter().find(|one| one.id == r.id).cloned().unwrap_or(r);
+        let mut landed: Option<Reference> = None;
+        let mut coming: Option<Reference> = None;
+        if let Some(data) = egui::DragAndDrop::payload::<DragData>(ui.ctx())
+            && takes(&data)
+            && response.contains_pointer()
+        {
+            if ui.input(|i| i.pointer.any_released()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                landed = reference_of(&data).map(known);
+            } else {
+                coming = reference_of(&data).map(known);
+            }
+        }
+        let carry = carry_target(ui.ctx(), self.id.with("drop"), takes);
+        if let Some(data) = &carry.dropped {
+            landed = reference_of(data).map(known);
+        } else if carry.over {
+            coming = carried(ui.ctx()).and_then(|data| reference_of(&data)).map(known);
+        }
+        let mut changed = false;
+        if let Some(next) = landed {
+            if self.value.as_ref() != Some(&next) {
+                changed = true;
+            }
+            *self.value = Some(next);
+        }
+        // named by what it points at, or by what dropping sets while a thing is over it
+        let said = match (&coming, self.value.as_ref()) {
+            (Some(r), _) => words.drop.replace("{item}", &r.label),
+            (None, Some(r)) => r.label.clone(),
+            (None, None) => words.none.clone(),
+        };
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::TextInput,
-                self.enabled,
-                format!(
-                    "{}: {}",
-                    self.label,
-                    self.value.as_ref().map_or(words.none.as_str(), |r| r.label.as_str())
-                ),
-            )
+            egui::WidgetInfo::labeled(egui::Role::TextInput, enabled, format!("{}: {said}", self.label))
         });
         let painter = ui.painter_at(rect.expand(4.0));
         let edge = if self.invalid {
@@ -200,14 +346,18 @@ impl<'a> ReferenceField<'a> {
         } else {
             t.color_at("input", 0.5)
         };
-        painter.rect(
-            rect,
-            t.radius("control"),
-            ground,
-            Stroke::new(1.0, edge),
-            StrokeKind::Inside,
-        );
-        let enabled = self.enabled;
+        if coming.is_some() {
+            painter.rect_filled(rect, t.radius("control"), t.color("accent"));
+            super::arrange::dashed_rect(&painter, rect, Stroke::new(1.0, t.color("primary")));
+        } else {
+            painter.rect(
+                rect,
+                t.radius("control"),
+                ground,
+                Stroke::new(1.0, edge),
+                StrokeKind::Inside,
+            );
+        }
         let faded = move |c: egui::Color32| if enabled { c } else { c.gamma_multiply(0.5) };
 
         let (button, glyph, gap) = match self.size {
@@ -221,13 +371,14 @@ impl<'a> ReferenceField<'a> {
         // from the end: the pick button, then the clear button while it points at something
         let pick_rect = Rect::from_center_size(pos2(right - button / 2.0, rect.center().y), vec2(button, button));
         right = pick_rect.left();
-        let clear_rect = (self.value.is_some() && self.enabled).then(|| {
+        let clear_rect = (self.value.is_some() && self.enabled && coming.is_none()).then(|| {
             let r = Rect::from_center_size(pos2(right - gap - button / 2.0, rect.center().y), vec2(button, button));
             right = r.left();
             r
         });
         let mut x = rect.left() + if self.size == FieldSize::Xs { 6.0 } else { 8.0 };
-        if let Some(icon) = self.value.as_ref().and_then(|r| r.icon) {
+        let shown = coming.as_ref().or(self.value.as_ref());
+        if let Some(icon) = shown.and_then(|r| r.icon) {
             icons::paint(
                 &painter,
                 pos2(x + icon_size / 2.0, rect.center().y),
@@ -237,9 +388,10 @@ impl<'a> ReferenceField<'a> {
             );
             x += icon_size + gap;
         }
-        let (text, ink) = match self.value.as_ref() {
-            Some(r) => (r.label.clone(), t.color("foreground")),
-            None => (words.none.clone(), t.color("muted-foreground")),
+        let (text, ink) = match (&coming, self.value.as_ref()) {
+            (Some(r), _) => (words.drop.replace("{item}", &r.label), t.color("accent-foreground")),
+            (None, Some(r)) => (r.label.clone(), t.color("foreground")),
+            (None, None) => (words.none.clone(), t.color("muted-foreground")),
         };
         let room = (right - gap - x).max(1.0);
         let galley = ui.fonts_mut(|f| {
@@ -266,7 +418,6 @@ impl<'a> ReferenceField<'a> {
             super::focus_ring(ui.painter(), &t, place, t.radius("sm"), &hit);
             hit.on_hover_text(said)
         };
-        let mut changed = false;
         if let Some(place) = clear_rect
             && quiet(ui, place, self.id.with("clear"), Icon::X, glyph, &words.clear).clicked()
         {
@@ -296,14 +447,31 @@ impl<'a> ReferenceField<'a> {
         if self.enabled
             && let Some(mut state) = open.take()
         {
-            let shown: Vec<&Reference> = self
-                .options
-                .iter()
-                .filter(|r| accepts_reference(r, self.accept))
-                .filter(|r| {
-                    state.query.trim().is_empty() || r.label.to_lowercase().contains(&state.query.trim().to_lowercase())
-                })
-                .collect();
+            // the app's search asked once for each query, the empty one as the list opens
+            let query = state.query.trim().to_owned();
+            let mut search = self.search.take();
+            if let Some(search) = search.as_deref_mut()
+                && search.asked.as_deref() != Some(query.as_str())
+            {
+                search.ask(&query);
+            }
+            let answered: Vec<Reference> = search
+                .as_deref()
+                .filter(|s| s.answer == SearchAnswer::Found)
+                .map(|s| s.items.clone())
+                .unwrap_or_default();
+            let pool: Vec<&Reference> = match &search {
+                Some(_) => answered.iter().collect(),
+                None => filter_references(self.options, &query),
+            };
+            let shown: Vec<&Reference> = pool.into_iter().filter(|r| accepts_reference(r, self.accept)).collect();
+            let note = match search.as_deref().map(|s| s.answer) {
+                Some(SearchAnswer::Waiting) => Some(words.searching.clone()),
+                Some(SearchAnswer::Failed) => Some(words.failed.clone()),
+                _ => shown.is_empty().then(|| words.empty.clone()),
+            };
+            let failed = search.as_deref().is_some_and(|s| s.answer == SearchAnswer::Failed);
+            let mut retry = false;
             let (down, up, enter, escape) = ui.input_mut(|i| {
                 (
                     i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -346,15 +514,25 @@ impl<'a> ReferenceField<'a> {
                         if search.changed() {
                             state.lit = 0;
                         }
-                        if shown.is_empty() {
-                            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::hover());
+                        if let Some(note) = &note {
+                            let (place, said) = ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::hover());
+                            said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, note));
                             ui.painter().text(
                                 pos2(place.left() + 8.0, place.center().y),
                                 Align2::LEFT_CENTER,
-                                &words.empty,
+                                note,
                                 self.size.text(&t).font(),
                                 t.color("muted-foreground"),
                             );
+                        }
+                        if failed {
+                            retry = ui
+                                .add(
+                                    super::Button::new(&words.retry)
+                                        .variant(super::ButtonVariant::Outline)
+                                        .size(super::ButtonSize::Xs),
+                                )
+                                .clicked();
                         }
                         for (index, one) in shown.iter().enumerate() {
                             let (place, hit) = ui.allocate_exact_size(vec2(ui.available_width(), row), Sense::click());
@@ -417,6 +595,9 @@ impl<'a> ReferenceField<'a> {
                 close = true;
             }
             state.list = Some(area.response.rect);
+            if retry && let Some(search) = search {
+                search.ask(&query);
+            }
             if let Some(next) = chosen {
                 if self.value.as_ref() != Some(&next) {
                     *self.value = Some(next);

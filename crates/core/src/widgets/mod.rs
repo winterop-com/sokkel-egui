@@ -327,7 +327,9 @@ pub use property_row::{PROPERTY_LABEL_WIDTH, PropertyGroup, PropertyRow, Propert
 pub use range_select::{RangePress, range_between, range_select};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
-pub use reference_field::{Reference, ReferenceField, ReferenceFieldWords, accepts_reference};
+pub use reference_field::{
+    Reference, ReferenceField, ReferenceFieldWords, ReferenceSearch, accepts_reference, filter_references, reference_of,
+};
 pub use repeat_field::{
     RepeatField, RepeatFieldWords, RepeatFrequency, RepeatRule, WORKING_DAYS, describe_repeat, is_working_days,
     ordinal, repeat_days, repeat_line, weekday_of, weekdays_of,
