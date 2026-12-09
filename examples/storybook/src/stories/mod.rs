@@ -1432,6 +1432,11 @@ pub const STORIES: &[Story] = &[
         show: inspector::number_field_sizes,
     },
     Story {
+        path: "Primitives/Inputs/Number field own issue",
+        doc: "A bare number field in a property row, after sokkel-ui's NumberField onIssueChange: a throw past its bound, or text that is not a number, is told to the app at once, and the app says it in its own words under the row and gives them back to edge the input.",
+        show: inspector::number_field_own_issue,
+    },
+    Story {
         path: "Primitives/Inputs/Slider field editable",
         doc: "A slider whose value can be typed, after sokkel-ui's SliderField editable, stacked and inline; inline, the slider fills its row.",
         show: inspector::slider_field_editable,

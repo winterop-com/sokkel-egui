@@ -4,8 +4,10 @@
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
     ColorField, ComponentSection, FieldSize, Icon, Inspector, LogLevel, LogLine, LogView, MenuItem, NumberField,
-    PropertyGroup, PropertyRow, PropertyRowSize, Select, SliderField, Switch, VectorAxes, VectorField,
+    NumberFieldIssue, PropertyGroup, PropertyRow, PropertyRowSize, Select, SliderField, Switch, VectorAxes,
+    VectorField,
 };
+use sokkel_egui::{IssueTone, TextRole, tokens};
 
 use super::{State, section};
 
@@ -34,6 +36,8 @@ pub struct InspectorStory {
     pub exposure: f64,
     pub budget: f64,
     pub reach: f64,
+    pub throw: f64,
+    pub throw_issue: Option<NumberFieldIssue>,
     pub volume: f64,
     pub tints: [Option<String>; 3],
     pub levels: Vec<LogLevel>,
@@ -68,6 +72,8 @@ impl Default for InspectorStory {
             exposure: 0.8,
             budget: 1250.0,
             reach: 140.0,
+            throw: 140.0,
+            throw_issue: None,
             volume: 0.6,
             tints: [Some("#f2b84bcc".into()), Some("#2f6fb04d".into()), None],
             levels: LogLevel::ALL.to_vec(),
@@ -430,6 +436,45 @@ pub fn number_field_sizes(state: &mut State, ui: &mut Ui) {
                     "A number past 500 is kept and said, with an action that puts 500 in.",
                 )),
         );
+    });
+}
+
+pub fn number_field_own_issue(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    narrow(ui, |ui| {
+        section(ui, "Bare, the app saying its issue");
+        // the app's own words for what the field told it, given back to edge the input
+        let said = s.throw_issue.as_ref().map(|issue| match issue.bound {
+            Some(bound) => format!("The beam throws {bound} m at most; a longer throw needs a second light."),
+            None => "Give the throw in meters, as 140.".to_string(),
+        });
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Throw").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("own-issue-throw", "Throw", &mut s.throw)
+                        .bare(true)
+                        .size(FieldSize::Sm)
+                        .min(0.0)
+                        .max(500.0)
+                        .suffix("m")
+                        .issues(said.clone().map(|said| (IssueTone::Critical, said)))
+                        .own_issue(&mut s.throw_issue),
+                );
+            });
+        });
+        let t = tokens(ui.ctx());
+        ui.add_space(8.0);
+        match &said {
+            Some(said) => ui.label(TextRole::Help.rich(&t, said).color(t.color("critical-ink"))),
+            None => ui.label(
+                TextRole::Help
+                    .rich(
+                        &t,
+                        "Type a throw past 500 m: the field tells the app, which says it here.",
+                    )
+                    .color(t.color("muted-foreground")),
+            ),
+        };
     });
 }
 

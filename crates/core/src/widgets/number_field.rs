@@ -40,6 +40,17 @@ impl Default for NumberFieldWords {
     }
 }
 
+/// What a number field finds wrong itself, as the web's `onIssueChange` is told it: text that is
+/// not a number, a fraction in a whole-number field, or a number past a bound. Always critical.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumberFieldIssue {
+    pub tone: super::IssueTone,
+    /// What the field says of it, in its words.
+    pub text: String,
+    /// The bound a number passed, which the field's issue action puts in; `None` for the others.
+    pub bound: Option<f64>,
+}
+
 /// A number written plainly: no trailing zeros after the point, none at all for a whole number.
 pub fn write_number(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 1e15 {
@@ -95,6 +106,7 @@ pub struct NumberField<'a> {
     square_start: bool,
     keep_emptied: bool,
     focus_from_row: bool,
+    own_issue: Option<&'a mut Option<NumberFieldIssue>>,
 }
 
 /// How a number field writes its value, as the web's `format`.
@@ -169,6 +181,7 @@ impl<'a> NumberField<'a> {
             square_start: false,
             keep_emptied: false,
             focus_from_row: true,
+            own_issue: None,
         }
     }
 
@@ -329,6 +342,16 @@ impl<'a> NumberField<'a> {
         self
     }
 
+    /// Where the field tells the app what it finds wrong itself, as the web's `onIssueChange`:
+    /// each frame it is drawn it puts its own issue there, or `None` once it is put right, so the
+    /// app sees it change by what it held before. It is told at once, while the number is typed,
+    /// before the field says it; a `bare` field says it nowhere else, so the app can say it in its
+    /// own words (and give them back through [`issues`](Self::issues), which edge a bare field).
+    pub fn own_issue(mut self, issue: &'a mut Option<NumberFieldIssue>) -> Self {
+        self.own_issue = Some(issue);
+        self
+    }
+
     pub fn words(mut self, words: NumberFieldWords) -> Self {
         self.words = words;
         self
@@ -378,22 +401,31 @@ impl Widget for NumberField<'_> {
             };
             clamp(origin + steps * step)
         };
-        let typed = read(&typing.text);
-        // a number past a bound is said with an action that puts the bound in
-        let mut bound = None;
-        let issue = if typing.unreadable {
-            Some(self.words.unreadable.clone())
-        } else if typed.is_some_and(|v| !whole(v)) {
-            Some(self.words.whole.clone())
-        } else if let Some(m) = min.filter(|m| typed.is_some_and(|v| v < *m)) {
-            bound = Some(m);
-            Some(self.words.under.replace("{}", &write(m)))
-        } else if let Some(m) = max.filter(|m| typed.is_some_and(|v| v > *m)) {
-            bound = Some(m);
-            Some(self.words.over.replace("{}", &write(m)))
-        } else {
-            self.error.clone()
+        // what the field finds wrong itself: text that does not read (said once the field is left,
+        // or at once when `now`), a fraction where a whole number is wanted, or a number past a
+        // bound, said with an action that puts the bound in
+        let own = |typing: &Typing, now: bool| {
+            let typed = read(&typing.text);
+            let unreadable = typing.unreadable || (now && typed.is_none() && !typing.text.trim().is_empty());
+            let (text, bound) = if unreadable {
+                (self.words.unreadable.clone(), None)
+            } else if typed.is_some_and(|v| !whole(v)) {
+                (self.words.whole.clone(), None)
+            } else if let Some(m) = min.filter(|m| typed.is_some_and(|v| v < *m)) {
+                (self.words.under.replace("{}", &write(m)), Some(m))
+            } else {
+                let m = max.filter(|m| typed.is_some_and(|v| v > *m))?;
+                (self.words.over.replace("{}", &write(m)), Some(m))
+            };
+            Some(NumberFieldIssue {
+                tone: super::IssueTone::Critical,
+                text,
+                bound,
+            })
         };
+        let said = own(&typing, false);
+        let bound = said.as_ref().and_then(|i| i.bound);
+        let issue = said.map(|i| i.text).or_else(|| self.error.clone());
         let fix = bound.filter(|_| self.enabled && !self.read_only).map(|m| {
             (
                 self.words.use_bound.replace("{}", &write(m)),
@@ -412,6 +444,9 @@ impl Widget for NumberField<'_> {
         let scrubs = self.scrub && changes;
         let label_key = self.id.with("label");
         let words = self.words.clone();
+        // drawn bare, the app's issues edge the input: its error, or a critical one given
+        let invalid = self.bare
+            && (self.error.is_some() || self.issues.iter().any(|(tone, _)| *tone == super::IssueTone::Critical));
         let input = |ui: &mut Ui, typing: &mut Typing, value: &mut Held<'_>, changed: &mut bool| {
             // the label, or the row's, scrubs the number before the input writes it
             let handle = match scrubs && ui.is_enabled() {
@@ -448,6 +483,7 @@ impl Widget for NumberField<'_> {
                         .square_start(self.square_start)
                         .enabled(self.enabled)
                         .read_only(self.read_only)
+                        .invalid(invalid)
                         .prefix(self.prefix.trim())
                         .suffix(self.suffix.trim())
                         .end_room(match (stepper, mark > 0.0) {
@@ -599,6 +635,9 @@ impl Widget for NumberField<'_> {
             }
             response
         };
+        if let Some(slot) = self.own_issue.take() {
+            *slot = own(&typing, true);
+        }
         // away from the field it shows the value as given, so a value set elsewhere shows
         let past = read(&typing.text).is_some_and(|v| !within(v));
         if response.has_focus() || typing.unreadable || past {
