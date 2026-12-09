@@ -174,11 +174,13 @@ pub(crate) fn field_schema(schema: &Value, root: &Value) -> Value {
 }
 
 /// A built-in widget a field can be drawn with in place of the form's own control, as the web's
-/// `SchemaWidget` (its `slider` is not drawn here yet).
+/// `SchemaWidget`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SchemaWidget {
     Vector,
     Color,
+    /// An editable `SliderField` from `minimum` to `maximum`.
+    Slider,
     Reference,
 }
 
@@ -197,19 +199,24 @@ pub fn vector_length(at: &Value, root: &Value) -> Option<usize> {
 
 /// The built-in widget a field is drawn with, by its schema, or `None` for the form's own control,
 /// as the web's `widgetOf`: `x-widget` names one where the schema fits it (a vector needs that
-/// list, a color or a reference a string without an `enum`); without it, a list of two to four
+/// list, a color or a reference a string without an `enum`, a slider a number or an integer with
+/// `minimum` and `maximum`); without it, a list of two to four
 /// numbers of one length is a vector, and a string of `format: "color"` a color.
 pub fn widget_of(at: &Value, root: &Value) -> Option<SchemaWidget> {
     let main = types(at).0;
     let one = (main.len() == 1).then(|| main[0].as_str());
     let fits = |widget: SchemaWidget| match widget {
         SchemaWidget::Vector => one == Some("array") && vector_length(at, root).is_some(),
+        SchemaWidget::Slider => {
+            matches!(one, Some("number" | "integer")) && get(at, "minimum").is_some() && get(at, "maximum").is_some()
+        }
         _ => one == Some("string") && get(at, "enum").is_none(),
     };
     if let Some(asked) = get(at, "x-widget") {
         let widget = match asked.as_str() {
             Some("vector") => SchemaWidget::Vector,
             Some("color") => SchemaWidget::Color,
+            Some("slider") => SchemaWidget::Slider,
             Some("reference") => SchemaWidget::Reference,
             _ => return None,
         };

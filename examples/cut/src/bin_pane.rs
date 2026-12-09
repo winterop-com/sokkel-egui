@@ -39,6 +39,7 @@ fn source_card(ui: &mut Ui, source: &'static Source, menu: &[MenuItem], asked: &
             kind: "media".into(),
             label: drag.label.into(),
             duration: Some(drag.duration),
+            item_kind: None,
             value: drag.source.into(),
         });
     card = match source.kind {

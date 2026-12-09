@@ -3,9 +3,10 @@
 
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
-    ColorField, ComponentSection, FieldSize, Icon, Inspector, LogLevel, LogLine, LogView, MenuItem, NumberField,
-    NumberFieldIssue, PropertyGroup, PropertyRow, PropertyRowSize, Reference, ReferenceField, SchemaForm,
-    SchemaFormLayout, Select, SliderField, Switch, VectorAxes, VectorField,
+    AssetGrid, AssetGridState, AssetItem, ColorField, ComponentSection, FieldSize, FileKind, Icon, Inspector, LogLevel,
+    LogLine, LogView, MenuItem, NumberField, NumberFieldIssue, PropertyGroup, PropertyRow, PropertyRowSize, Reference,
+    ReferenceField, ReferenceSearch, SchemaForm, SchemaFormLayout, Select, SliderField, Switch, VectorAxes,
+    VectorField,
 };
 use sokkel_egui::{IssueTone, TextRole, tokens};
 
@@ -51,6 +52,13 @@ pub struct InspectorStory {
     pub cookie: Option<Reference>,
     pub foghorn: Option<Reference>,
     pub thing: serde_json::Value,
+    pub target: Option<Reference>,
+    pub target_search: ReferenceSearch,
+    pub grid: AssetGridState,
+    pub grid_clip: Option<Reference>,
+    pub grid_target: Option<Reference>,
+    pub beam: serde_json::Value,
+    pub beam_inline: serde_json::Value,
 }
 
 impl Default for InspectorStory {
@@ -99,6 +107,13 @@ impl Default for InspectorStory {
                 "look": {"color": "#b22222", "visible": true},
                 "behavior": {"script": "beam"}
             }),
+            target: Some(assets()[6].clone()),
+            target_search: ReferenceSearch::default(),
+            grid: AssetGridState::default(),
+            grid_clip: Some(harbor_assets()[0].1.clone()),
+            grid_target: None,
+            beam: beam_value(),
+            beam_inline: beam_value(),
         }
     }
 }
@@ -724,6 +739,145 @@ pub fn schema_form_inline(state: &mut State, ui: &mut Ui) {
         let _ = SchemaForm::new("thing", &schema, &mut state.inspector.thing)
             .layout(SchemaFormLayout::Inline)
             .marks(false)
+            .references(&options)
+            .show(ui);
+    });
+}
+
+/// Points at a prefab from a search the app answers, as the web's `Patterns/Reference field/Search`:
+/// the story answers each question at once from the fixed list, the label holding what is typed.
+pub fn reference_field_search(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    if let Some(query) = s.target_search.question() {
+        let found = assets()
+            .into_iter()
+            .filter(|asset| asset.label.to_lowercase().contains(&query.to_lowercase()))
+            .collect();
+        s.target_search.found(&query, found);
+    }
+    let prefabs = ["prefab".to_owned()];
+    ui.vertical(|ui| {
+        ui.set_max_width(320.0);
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Target").show(ui, |ui| {
+                let _ = ReferenceField::new("target-search", "Target", &mut s.target, &[])
+                    .accept(&prefabs)
+                    .search(&mut s.target_search)
+                    .size(FieldSize::Sm)
+                    .show(ui);
+            });
+        });
+    });
+}
+
+/// The harbor's assets in a grid, and the references they stand for, each with its kind's icon.
+fn harbor_assets() -> Vec<(AssetItem, Reference)> {
+    [
+        ("foghorn", "foghorn", FileKind::Audio),
+        ("gulls", "gulls", FileKind::Audio),
+        ("beam", "beam.lua", FileKind::Script),
+        ("skiff", "Skiff", FileKind::Prefab),
+        ("trawler", "Trawler", FileKind::Prefab),
+        ("planks", "Planks", FileKind::Material),
+    ]
+    .into_iter()
+    .map(|(id, name, kind)| {
+        let reference = Reference::new(id, name).kind(kind.name()).icon(kind.icon());
+        (AssetItem::new(id, name, kind), reference)
+    })
+    .collect()
+}
+
+/// A tile of an asset grid dropped onto a field, as the web's `Patterns/Reference field/From an
+/// asset grid`: drag `gulls` onto the clip or `Skiff` onto the target; each field takes only its
+/// own kind.
+pub fn reference_field_from_assets(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let (items, references): (Vec<AssetItem>, Vec<Reference>) = harbor_assets().into_iter().unzip();
+    let audio = ["audio".to_owned()];
+    let prefabs = ["prefab".to_owned()];
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 24.0;
+        AssetGrid::new("harbor-assets", &items, "Harbor", &mut s.grid)
+            .draggable(true)
+            .tile_size(76.0)
+            .height(200.0)
+            .show(ui);
+        ui.allocate_ui(vec2(320.0_f32.min(ui.available_width()), ui.available_height()), |ui| {
+            PropertyGroup::new().show(ui, |ui| {
+                PropertyRow::new("Clip").show(ui, |ui| {
+                    let _ = ReferenceField::new("clip-grid", "Clip", &mut s.grid_clip, &references)
+                        .accept(&audio)
+                        .size(FieldSize::Sm)
+                        .show(ui);
+                });
+                PropertyRow::new("Target").show(ui, |ui| {
+                    let _ = ReferenceField::new("target-grid", "Target", &mut s.grid_target, &references)
+                        .accept(&prefabs)
+                        .size(FieldSize::Sm)
+                        .show(ui);
+                });
+            });
+        });
+    });
+}
+
+/// The lighthouse's beam light, as the web's `BEAM`: a vector, a color with its alpha, a slider, a
+/// number with bounds, a reference and a switch, each picked by the schema.
+fn beam_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "position": {"type": "array", "title": "Position", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+            "color": {"type": "string", "title": "Color", "format": "color", "x-alpha": true, "description": "The beam\u{2019}s color and how much it shows"},
+            "intensity": {"type": "number", "title": "Intensity", "minimum": 0, "maximum": 8, "multipleOf": 0.1, "x-widget": "slider"},
+            "range": {"type": "number", "title": "Range", "minimum": 0, "maximum": 500, "description": "How far the beam reaches, in meters"},
+            "cookie": {"type": "string", "title": "Cookie", "x-widget": "reference", "x-accept": "texture"},
+            "flicker": {"type": "boolean", "title": "Flicker"}
+        }
+    })
+}
+
+/// The beam light's value, as the web's `BEAM_VALUE`.
+fn beam_value() -> serde_json::Value {
+    serde_json::json!({
+        "position": [12.4, 0, -3.75],
+        "color": "#ffd166cc",
+        "intensity": 2.4,
+        "range": 140,
+        "cookie": "beam_cookie"
+    })
+}
+
+/// The textures the beam's cookie points at, as the web's `COOKIES`.
+fn cookies() -> Vec<Reference> {
+    ["beam_cookie", "ripple"]
+        .into_iter()
+        .map(|id| Reference::new(id, id).kind("texture"))
+        .collect()
+}
+
+/// The built-in widgets in the form's grid, as the web's `Patterns/Schema form/Widgets`: a vector,
+/// a color with its alpha, an editable slider and a reference.
+pub fn schema_form_widgets(state: &mut State, ui: &mut Ui) {
+    let schema = beam_schema();
+    let options = cookies();
+    ui.vertical(|ui| {
+        ui.set_max_width(672.0);
+        let _ = SchemaForm::new("beam", &schema, &mut state.inspector.beam)
+            .references(&options)
+            .show(ui);
+    });
+}
+
+/// The same fields as an inspector's rows, as the web's `Patterns/Schema form/Inline`'s beam light.
+pub fn schema_form_widgets_inline(state: &mut State, ui: &mut Ui) {
+    let schema = beam_schema();
+    let options = cookies();
+    ui.vertical(|ui| {
+        ui.set_max_width(320.0);
+        let _ = SchemaForm::new("beam-inline", &schema, &mut state.inspector.beam_inline)
+            .layout(SchemaFormLayout::Inline)
             .references(&options)
             .show(ui);
     });

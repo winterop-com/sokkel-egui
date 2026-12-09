@@ -324,6 +324,7 @@ fn a_sound_from_the_bin_lands_on_a_sound_track_clear_of_its_clips() {
         kind: "media".into(),
         label: "Rain on the roof".into(),
         duration: Some(16.0),
+        item_kind: None,
         value: "audio".into(),
     };
     // over the second sound track at ten seconds, then let go there
