@@ -14,8 +14,10 @@ sokkel-egui-dock.workspace = true
 sokkel-egui-media.workspace = true
 sokkel-egui-dhis2.workspace = true
 sokkel-egui-fhir.workspace = true
+sokkel-egui-scene.workspace = true
 eframe.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+egui-wgpu.workspace = true

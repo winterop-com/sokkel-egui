@@ -1,5 +1,7 @@
-//! Every story in tidevann light, the foundations in tidevann dark, and the sample in steel.
+//! Every story in tidevann light, the foundations and the scene in tidevann dark, and the sample in
+//! steel.
 
+use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, SnapshotResults};
 use sokkel_egui::{Appearance, Scheme};
 use storybook::{Storybook, stories::STORIES};
@@ -23,8 +25,12 @@ fn render_with(
     };
     let mut book = Storybook::with(appearance);
     assert!(book.select(path), "no story {path}");
+    // the scene's pipelines on the harness's own GPU, as the app makes them on eframe's
+    let render_state = create_render_state(default_wgpu_setup(), egui_wgpu::RendererOptions::PREDICTABLE);
+    sokkel_egui_scene::install(&render_state);
     let mut harness = Harness::builder()
         .with_size(size)
+        .renderer(WgpuTestRenderer::from_render_state(render_state))
         .build_ui_state(move |ui, book: &mut Storybook| show(ui, book), book);
     // the first frame installs the fonts and the theme, the next ones lay out with them
     harness.run_steps(3);
@@ -48,10 +54,9 @@ fn every_story() {
         let mut harness = render("tidevann", Scheme::Light, story.path);
         results.add(harness.try_snapshot(slug(story.path)));
     }
-    for story in STORIES
-        .iter()
-        .filter(|story| story.path.starts_with("Foundations/") && chosen(story.path))
-    {
+    for story in STORIES.iter().filter(|story| {
+        (story.path.starts_with("Foundations/") || story.path.starts_with("Patterns/Scene")) && chosen(story.path)
+    }) {
         let mut harness = render("tidevann", Scheme::Dark, story.path);
         results.add(harness.try_snapshot(format!("{}_dark", slug(story.path))));
     }

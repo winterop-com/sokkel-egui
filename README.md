@@ -29,6 +29,7 @@ draws follow their specs there. Each spec says whether egui draws its part yet
 | [`sokkel-egui-maps`](crates/maps) | Maps on walkers under the tokens: markers sized and colored by a scale, routes, legends and popups. |
 | [`sokkel-egui-graph`](crates/graph) | Graphs of node boxes and edges laid out in ranks. |
 | [`sokkel-egui-dock`](crates/dock) | An editor's workspace: panes of tabs around the documents, docked by egui_dock under the tokens. |
+| [`sokkel-egui-scene`](crates/scene) | A 3D scene viewport drawn on wgpu under the tokens: the scene canvas with picking, camera and transform handles, the axis gizmo, the transform tools and the viewport overlays. |
 
 The add-ons depend on the core by name, the core never on an add-on, and no add-on on another, as
 in sokkel-ui.
