@@ -1025,6 +1025,7 @@ pub struct DropdownMenu<'a> {
     end: bool,
     center: bool,
     up: bool,
+    context: bool,
 }
 
 impl<'a> DropdownMenu<'a> {
@@ -1036,7 +1037,15 @@ impl<'a> DropdownMenu<'a> {
             end: false,
             center: false,
             up: false,
+            context: false,
         }
+    }
+
+    /// Open on a right-click (a secondary press) on the trigger, at the pointer, as a context menu
+    /// does, rather than on a press; its popup is the trigger's own, apart from a menu button's.
+    pub fn context(mut self, context: bool) -> Self {
+        self.context = context;
+        self
     }
 
     /// Open the menu over its trigger rather than under it, as `side="top"` does, for a trigger
@@ -1074,7 +1083,7 @@ impl<'a> DropdownMenu<'a> {
     pub fn show(self, trigger: &Response) -> Option<usize> {
         let ctx = trigger.ctx.clone();
         let t = tokens(&ctx);
-        let popup_id = trigger.id.with("menu");
+        let popup_id = trigger.id.with(if self.context { "context-menu" } else { "menu" });
         let opened_once = trigger.id.with("menu-opened-once");
         if self.default_open && !ctx.data(|d| d.get_temp::<bool>(opened_once).unwrap_or(false)) {
             ctx.data_mut(|d| d.insert_temp(opened_once, true));
@@ -1121,7 +1130,12 @@ impl<'a> DropdownMenu<'a> {
             .fold(0.0, f32::max);
         let width = widest.max(trigger.rect.width()).max(128.0).max(self.width);
         let mut pressed = None;
-        Popup::menu(trigger)
+        let popup = if self.context {
+            Popup::context_menu(trigger)
+        } else {
+            Popup::menu(trigger)
+        };
+        popup
             .id(popup_id)
             .align(match (self.up, self.center, self.end) {
                 (false, true, _) => egui::RectAlign::BOTTOM,

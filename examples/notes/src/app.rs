@@ -336,6 +336,7 @@ impl NotesApp {
                             }
                         };
                         let out = Tree::new("vault-tree", &tree, &mut picked, open)
+                            .open_on_choose(true)
                             .query(&query)
                             .actions(&menu)
                             .movable(&can_move)

@@ -39,6 +39,7 @@ mod spec;
 mod table;
 mod themes;
 mod tracks;
+mod trees;
 mod video;
 mod wall;
 mod watching;
@@ -144,6 +145,8 @@ pub struct State {
     pub workspace: workspace::Workspace,
     /// The asset grid and scene hierarchy stories' assets, choices and trees.
     pub assets: assets::AssetStories,
+    /// The tree stories' lazy levels, search, vault and scoped places.
+    pub trees: trees::TreeStories,
     /// The inspector's parts' stories: their numbers, vectors, colors and the console's log.
     pub inspector: inspector::InspectorStory,
 }
@@ -234,6 +237,7 @@ impl Default for State {
             calls: std::collections::HashMap::new(),
             workspace: Default::default(),
             assets: Default::default(),
+            trees: Default::default(),
             inspector: inspector::InspectorStory::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
@@ -960,6 +964,26 @@ pub const STORIES: &[Story] = &[
         show: assets::hierarchy,
     },
     Story {
+        path: "Patterns/Tree/Lazy",
+        doc: "A hierarchy too large to hand over at once: each level loads the first time it is opened, a loading row under it meanwhile; a refused level offers to try again and an empty one says so. Beside them, a search over every place answers with each match and its trail.",
+        show: trees::lazy,
+    },
+    Story {
+        path: "Patterns/Tree/File tree",
+        doc: "A vault's folders and notes: a press on a folder opens it, each row has a menu from its button or a right-click, and a note moves into another folder by a drag or with Alt (Option) and the arrows, the move said to a screen reader.",
+        show: trees::files,
+    },
+    Story {
+        path: "Patterns/Tree/Long labels",
+        doc: "Sheets whose names run past the row: cut at their end, or before their tail so the sheets stay told apart; a cut label gives its whole name on hover.",
+        show: trees::long_labels,
+    },
+    Story {
+        path: "Patterns/Tree/Scoped",
+        doc: "The places a form may be filled in for: those outside its assignment are shut, quiet with the reason at their end and never chosen, though their branches still open.",
+        show: trees::scoped,
+    },
+    Story {
         path: "Patterns/Asset grid",
         doc: "A project's assets as tiles: pictures where they have one, kind icons where not. A press chooses a tile alone, Cmd (Ctrl) adds one, Shift the run.",
         show: assets::grid,
@@ -971,7 +995,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Asset grid/List",
-        doc: "The assets as a table's list, each with its kind, and the switch back to tiles.",
+        doc: "The assets as a table's list, each with its picture 16 across or its kind's icon, and its kind; the switch goes back to tiles.",
         show: assets::list,
     },
     Story {

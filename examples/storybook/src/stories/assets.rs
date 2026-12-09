@@ -5,8 +5,9 @@ use std::collections::HashSet;
 
 use eframe::egui::{ImageSource, Ui, load::Bytes};
 use sokkel_egui::{
-    AssetGrid, AssetGridState, AssetItem, AssetTile, AssetView, Columns, FileKind, Icon, Section, Segmented,
-    SliderField, SplitPane, TextRole, Tree, TreeNode, TreeRowToggle, TreeSelectionBehavior, rename_tree_node, tokens,
+    ASSET_DRAG_KIND, AssetGrid, AssetGridState, AssetItem, AssetTile, AssetView, Columns, DragData, FileKind, Icon,
+    Section, Segmented, SliderField, SplitPane, TextRole, Tree, TreeNode, TreeRowToggle, TreeSelectionBehavior,
+    rename_tree_node, tokens,
 };
 
 use super::State;
@@ -161,10 +162,14 @@ pub fn grid(state: &mut State, ui: &mut Ui) {
     AssetGrid::new("story-assets", &stories.items, "Harbor", &mut stories.grid).show(ui);
 }
 
-/// The assets as a list, each with its kind, and the switch back to tiles.
+/// The assets as a list, each with its picture or its kind's icon and its kind, and the switch
+/// back to tiles.
 pub fn list(state: &mut State, ui: &mut Ui) {
     let stories = &mut state.assets;
-    AssetGrid::new("story-assets-list", &stories.items, "Harbor", &mut stories.list)
+    // the assets with a picture first, each drawn 16 across in its row
+    let mut items = stories.items.clone();
+    items.sort_by_key(|item| item.thumbnail.is_none());
+    AssetGrid::new("story-assets-list", &items, "Harbor", &mut stories.list)
         .switchable(true)
         .show(ui);
 }
@@ -187,11 +192,12 @@ pub fn project(state: &mut State, ui: &mut Ui) {
         Some(kind) => stories.items.iter().filter(|item| item.kind == kind).cloned().collect(),
     };
     let nodes = folders();
-    let meta = stories.opened.as_ref().map(|name| format!("Opened {name}"));
+    let meta = stories.opened.clone();
     let mut section = Section::new("Project").flush(true);
     if let Some(meta) = meta {
         section = section.meta(meta);
     }
+    let mut moved = None;
     section.show(ui, |ui| {
         ui.set_min_height(560.0);
         SplitPane::new("story-project")
@@ -202,7 +208,18 @@ pub fn project(state: &mut State, ui: &mut Ui) {
                 ui,
                 |ui| {
                     egui_pad(ui, 4.0, |ui| {
-                        Tree::new("story-folders", &nodes, &mut stories.folder, &mut stories.folders_open).show(ui);
+                        // an asset dragged, or carried from the keyboard by its grip, onto a folder
+                        let takes = |data: &DragData| data.kind == ASSET_DRAG_KIND;
+                        let answer = Tree::new("story-folders", &nodes, &mut stories.folder, &mut stories.folders_open)
+                            .open_on_choose(true)
+                            .drops(Some(&takes), None)
+                            .show(ui);
+                        if let Some((data, into, _)) = answer.dropped {
+                            let folder = into
+                                .and_then(|id| sokkel_egui::tree_node(&nodes, &id).map(|n| n.label.clone()))
+                                .unwrap_or_else(|| "the project".into());
+                            moved = Some(format!("Moved {} to {folder}", data.label));
+                        }
                     });
                 },
                 |ui| {
@@ -236,12 +253,18 @@ pub fn project(state: &mut State, ui: &mut Ui) {
                             })
                             .show(ui);
                         if let Some(id) = answer.opened {
-                            stories.opened = shown.iter().find(|item| item.id == id).map(|item| item.name.clone());
+                            stories.opened = shown
+                                .iter()
+                                .find(|item| item.id == id)
+                                .map(|item| format!("Opened {}", item.name));
                         }
                     });
                 },
             );
     });
+    if moved.is_some() {
+        stories.opened = moved;
+    }
 }
 
 /// A frame of `inset` around what `add` draws.
