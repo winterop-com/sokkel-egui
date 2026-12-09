@@ -795,6 +795,8 @@ pub struct Field {
     help_ui: Option<super::section::Tools<'static>>,
     /// Where the label, a scrub handle, leaves its response for the control drawn under it.
     handle: Option<egui::Id>,
+    /// The error's action, its words and the value it puts in, and where a press on it is left.
+    fix: Option<(String, serde_json::Value, egui::Id)>,
 }
 
 /// The words a field's issue mark says before each issue, for a screen reader.
@@ -826,6 +828,7 @@ impl Field {
             words: FieldWords::default(),
             help_ui: None,
             handle: None,
+            fix: None,
         }
     }
 
@@ -833,6 +836,14 @@ impl Field {
     /// its response at `id` in the context's data for the control drawn under it to read.
     pub(crate) fn label_handle(mut self, id: egui::Id) -> Self {
         self.handle = Some(id);
+        self
+    }
+
+    /// An action on the error that puts a value in, such as a number field's bound: the error is
+    /// said in the issue mark with the action under it, and a press on it leaves the value at `key`
+    /// in the context's data for the control to take.
+    pub(crate) fn error_fix(mut self, fix: Option<(String, serde_json::Value)>, key: egui::Id) -> Self {
+        self.fix = fix.map(|(label, value)| (label, value, key));
         self
     }
 
@@ -961,18 +972,23 @@ impl Field {
                     ui.add_space(6.0);
                 }
                 let inner = ui.scope(|ui| control(ui));
-                if !self.issues.is_empty() {
+                let fixing = self.error.is_some() && self.fix.is_some();
+                if !self.issues.is_empty() || fixing {
                     use super::schema_form::mark::{MarkWords, Shown, issue_mark, paint_edge, worst};
                     let shown: Vec<Shown> = self
                         .error
                         .iter()
                         .map(|text| (super::IssueTone::Critical, text.clone()))
                         .chain(self.issues.iter().cloned())
-                        .map(|(tone, text)| Shown {
+                        .enumerate()
+                        .map(|(at, (tone, text))| Shown {
                             tone,
                             text,
                             detail: None,
-                            fix: None,
+                            // the error, listed first, carries the action
+                            fix: (at == 0 && fixing)
+                                .then(|| self.fix.as_ref().map(|(_, value, _)| value.clone()))
+                                .flatten(),
                         })
                         .collect();
                     let rect = inner.response.rect;
@@ -991,12 +1007,17 @@ impl Field {
                     );
                     let id = ui.scope_id().with(("issues", &self.label));
                     let open: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false);
+                    let fix_words = self.fix.as_ref().map(|(label, _, _)| label.clone()).unwrap_or_default();
+                    let use_fix = move |_: &serde_json::Value| fix_words.clone();
                     let words = MarkWords {
                         critical: &self.words.critical,
                         warning: &self.words.warning,
-                        use_fix: |_| String::new(),
+                        use_fix: &use_fix,
                     };
                     let out = issue_mark(ui, id, spot, &shown, open, &words);
+                    if let (Some(value), Some((_, _, key))) = (out.fix, &self.fix) {
+                        ui.data_mut(|d| d.insert_temp(*key, value));
+                    }
                     let now = if out.toggled { !open } else { open && !out.closed };
                     if now != open {
                         ui.data_mut(|d| d.insert_temp(id, now));

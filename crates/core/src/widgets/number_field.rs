@@ -2,7 +2,7 @@
 
 use egui::{Id, Key, Modifiers, Rect, Response, Sense, Ui, Widget, pos2, vec2};
 
-use super::scrub::{ScrubRange, row_handle, scrub};
+use super::scrub::{ScrubRange, row_focus, row_handle, scrub};
 use super::{FieldSize, Input};
 use crate::{Icon, icons, tokens};
 
@@ -17,6 +17,9 @@ pub struct NumberFieldWords {
     pub under: String,
     /// Said of a number over `max`; `{}` the most, as the field writes it.
     pub over: String,
+    /// The issue's action that puts in the bound a number passed; `{}` the bound, as the field
+    /// writes it (`numberField.use`).
+    pub use_bound: String,
     /// The stepper's button that steps the value up.
     pub increase: String,
     /// The stepper's button that steps the value down.
@@ -30,6 +33,7 @@ impl Default for NumberFieldWords {
             whole: "Enter a whole number".into(),
             under: "Enter {} or more".into(),
             over: "Enter {} or less".into(),
+            use_bound: "Use {}".into(),
             increase: "Increase".into(),
             decrease: "Decrease".into(),
         }
@@ -66,6 +70,7 @@ pub struct NumberField<'a> {
     label: String,
     value: Held<'a>,
     suffix: String,
+    prefix: String,
     step: f64,
     width: Option<f32>,
     integer: bool,
@@ -89,6 +94,7 @@ pub struct NumberField<'a> {
     read_only: bool,
     square_start: bool,
     keep_emptied: bool,
+    focus_from_row: bool,
 }
 
 /// How a number field writes its value, as the web's `format`.
@@ -138,6 +144,7 @@ impl<'a> NumberField<'a> {
             label: label.into(),
             value,
             suffix: String::new(),
+            prefix: String::new(),
             step: 1.0,
             width: None,
             integer: false,
@@ -161,6 +168,7 @@ impl<'a> NumberField<'a> {
             read_only: false,
             square_start: false,
             keep_emptied: false,
+            focus_from_row: true,
         }
     }
 
@@ -196,6 +204,13 @@ impl<'a> NumberField<'a> {
     /// The frame's start corners square, for a field a tag stands before.
     pub(crate) fn square_start(mut self, square: bool) -> Self {
         self.square_start = square;
+        self
+    }
+
+    /// Whether a press on the label of the property row it is drawn in focuses it: true by
+    /// default, off for a vector's later axes, which the label does not name.
+    pub(crate) fn focus_from_row(mut self, takes: bool) -> Self {
+        self.focus_from_row = takes;
         self
     }
 
@@ -296,6 +311,12 @@ impl<'a> NumberField<'a> {
         self
     }
 
+    /// Words before the number, such as a currency: `$`. Muted and never selected.
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = prefix.into();
+        self
+    }
+
     /// How far the arrow keys move the value, 1 when not given.
     pub fn step(mut self, step: f64) -> Self {
         self.step = step;
@@ -358,18 +379,35 @@ impl Widget for NumberField<'_> {
             clamp(origin + steps * step)
         };
         let typed = read(&typing.text);
+        // a number past a bound is said with an action that puts the bound in
+        let mut bound = None;
         let issue = if typing.unreadable {
             Some(self.words.unreadable.clone())
         } else if typed.is_some_and(|v| !whole(v)) {
             Some(self.words.whole.clone())
         } else if let Some(m) = min.filter(|m| typed.is_some_and(|v| v < *m)) {
+            bound = Some(m);
             Some(self.words.under.replace("{}", &write(m)))
         } else if let Some(m) = max.filter(|m| typed.is_some_and(|v| v > *m)) {
+            bound = Some(m);
             Some(self.words.over.replace("{}", &write(m)))
         } else {
             self.error.clone()
         };
+        let fix = bound.filter(|_| self.enabled && !self.read_only).map(|m| {
+            (
+                self.words.use_bound.replace("{}", &write(m)),
+                serde_json::Value::from(m),
+            )
+        });
         let stepper = self.stepper && !self.read_only;
+        // the field's issue mark stands at the control's end: the unit and the stepper keep clear
+        // of it, as the web's `pr-9`
+        let mark = if !self.bare && (issue.is_some() || !self.issues.is_empty()) {
+            32.0
+        } else {
+            0.0
+        };
         let changes = self.enabled && !self.read_only;
         let scrubs = self.scrub && changes;
         let label_key = self.id.with("label");
@@ -381,9 +419,13 @@ impl Widget for NumberField<'_> {
                 true if self.bare => row_handle(ui),
                 true => ui.data(|d| d.get_temp::<Response>(label_key)),
             };
+            // a press on the row's label focuses the input, unless it ended a scrub
+            let mut focus = self.bare && self.focus_from_row && row_focus(ui);
             if let Some(handle) = handle {
                 let range = ScrubRange { step, min, max };
-                if let Some(next) = scrub(ui, &handle, read(&typing.text).or(value.get()), range).value {
+                let scrubbed = scrub(ui, &handle, read(&typing.text).or(value.get()), range);
+                focus &= !scrubbed.moved;
+                if let Some(next) = scrubbed.value {
                     value.set(Some(next));
                     typing.text = write(next);
                     typing.unreadable = false;
@@ -406,16 +448,24 @@ impl Widget for NumberField<'_> {
                         .square_start(self.square_start)
                         .enabled(self.enabled)
                         .read_only(self.read_only)
+                        .prefix(self.prefix.trim())
                         .suffix(self.suffix.trim())
-                        .end_room(if stepper { 2.0 * side + 4.0 } else { 0.0 }),
+                        .end_room(match (stepper, mark > 0.0) {
+                            (true, _) => 2.0 * side + 4.0 + mark,
+                            (false, true) => mark - 4.0,
+                            (false, false) => 0.0,
+                        }),
                 )
             });
             let frame = scoped.response.rect;
             let mut response = scoped.inner;
+            if focus && self.enabled {
+                response.request_focus();
+            }
             typing.text = text;
             if stepper {
                 let t = tokens(ui.ctx());
-                let right = frame.right() - 4.0;
+                let right = frame.right() - 4.0 - mark;
                 let y = frame.center().y;
                 let held = read(&typing.text).or(value.get());
                 for (index, by, icon, word, stop) in [
@@ -530,6 +580,7 @@ impl Widget for NumberField<'_> {
                 .hint(self.hint.clone())
                 .help_if(self.help.clone())
                 .error(issue.clone())
+                .error_fix(fix, self.id.with("fix"))
                 .issues(self.issues.clone());
             if let Some(description) = &self.description {
                 field = field.description(description);
@@ -537,7 +588,16 @@ impl Widget for NumberField<'_> {
             if scrubs {
                 field = field.label_handle(label_key);
             }
-            field.show(ui, |ui| input(ui, &mut typing, &mut self.value, &mut changed))
+            let mut response = field.show(ui, |ui| input(ui, &mut typing, &mut self.value, &mut changed));
+            // the issue's action put the bound in
+            let fixed = ui.data_mut(|d| d.remove_temp::<serde_json::Value>(self.id.with("fix")));
+            if let Some(next) = fixed.and_then(|v| v.as_f64()) {
+                self.value.set(Some(next));
+                typing.text = write(next);
+                typing.unreadable = false;
+                response.mark_changed();
+            }
+            response
         };
         // away from the field it shows the value as given, so a value set elsewhere shows
         let past = read(&typing.text).is_some_and(|v| !within(v));

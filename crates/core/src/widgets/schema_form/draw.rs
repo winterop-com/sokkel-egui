@@ -88,7 +88,7 @@ impl Cx<'_> {
         MarkWords {
             critical: &self.words.issue_critical,
             warning: &self.words.issue_warning,
-            use_fix: self.words.use_fix,
+            use_fix: &self.words.use_fix,
         }
     }
 

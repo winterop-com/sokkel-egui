@@ -48,3 +48,16 @@ pub fn paint(painter: &Painter, center: Pos2, icon: Icon, size: f32, color: Colo
         color,
     );
 }
+
+/// Paint an icon turned `angle` radians clockwise about its drawn middle, which stands on
+/// `center`, as a chevron turning while its section opens; nothing before the icon font is ready.
+pub fn paint_turned(painter: &Painter, center: Pos2, icon: Icon, size: f32, color: Color32, angle: f32) {
+    if !ready(painter.ctx()) {
+        painter.ctx().request_repaint();
+        return;
+    }
+    let galley = painter.layout_no_wrap(char::from(icon).to_string(), font(size), color);
+    let pivot = galley.mesh_bounds.center().to_vec2();
+    let pos = center - egui::emath::Rot2::from_angle(angle) * pivot;
+    painter.add(egui::epaint::TextShape::new(pos, galley, color).with_angle(angle));
+}

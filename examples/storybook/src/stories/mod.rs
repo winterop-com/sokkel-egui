@@ -1356,17 +1356,17 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Inputs/Property row",
-        doc: "An inspector's rows, after sokkel-ui's PropertyGroup and PropertyRow: names in one column, controls lined up after them; numbers scrubbed by a drag on the row's label, its underline dotted; and extra small rows in a wider label column.",
+        doc: "An inspector's rows, after sokkel-ui's PropertyGroup and PropertyRow: names in one column, controls lined up after them, a press on a name focusing its control; numbers scrubbed by a drag on the row's label, its underline dotted; and extra small rows in a wider label column. Below md a small row's name stands a finger tall by its control's first line.",
         show: inspector::property_row,
     },
     Story {
         path: "Primitives/Inputs/Vector field",
-        doc: "Two, three or four numbers in one row, after sokkel-ui's VectorField: each axis behind a tag in its axis color that scrubs it, at each size, one turned off, and a light's position, rotation and scale in property rows.",
+        doc: "Two, three or four numbers in one row, after sokkel-ui's VectorField: each axis behind a tag in its axis color that scrubs it, at each size, one turned off, and a light's position, rotation and scale in property rows. Below md the axes wrap, three one under another and four two by two, behind tags 28 wide.",
         show: inspector::vector_field,
     },
     Story {
         path: "Primitives/Inputs/Number field sizes",
-        doc: "A number field at each size, after sokkel-ui's NumberField size, with its stepper; and one whose label scrubs it.",
+        doc: "A number field at each size, after sokkel-ui's NumberField size, with its stepper; one whose label scrubs it; a prefix before the number; and a number past its bound, whose issue offers to put the bound in.",
         show: inspector::number_field_sizes,
     },
     Story {

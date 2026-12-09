@@ -49,7 +49,7 @@ impl Default for VectorFieldWords {
 
 /// Two, three or four numbers in one row, as an inspector writes a position, a rotation or a
 /// scale, after sokkel-ui's `VectorField`: equal columns 4 apart filling the row, each axis a
-/// number field drawn bare behind a 16 wide tag in its axis color (`axis-x` red, `axis-y` green,
+/// number field drawn bare behind a 16 wide tag (28 below md) in its axis color (`axis-x` red, `axis-y` green,
 /// `axis-z` blue, `axis-w` violet), its letter in `text.2xs` semibold in the code face in
 /// `on-fill`. A drag sideways on a tag scrubs that axis, a `step` a pixel and a tenth of one with
 /// Shift; the arrows step the focused axis, ten steps with Shift or with Page Up and Page Down. An
@@ -133,12 +133,24 @@ impl<'a> VectorField<'a> {
         let t = tokens(ui.ctx());
         let count = self.axes.count();
         let gap = 4.0;
-        let tag = 16.0;
+        // below md the axes wrap so each has room for its number, behind a tag wide enough for a
+        // finger: two side by side, three one under another, four two by two
+        let phone = super::is_phone(ui.ctx());
+        let tag = if phone { 28.0 } else { 16.0 };
+        let columns = match (phone, self.axes) {
+            (false, _) => count,
+            (true, VectorAxes::Xyz) => 1,
+            (true, _) => 2,
+        };
+        let lines = count.div_ceil(columns);
         let width = ui.available_width();
-        let column = ((width - gap * (count - 1) as f32) / count as f32).max(tag + 24.0);
+        let column = ((width - gap * (columns - 1) as f32) / columns as f32).max(tag + 24.0);
         let height = self.size.height(ui.ctx(), &t);
         let (rect, mut group) = ui.allocate_exact_size(
-            vec2(column * count as f32 + gap * (count - 1) as f32, height),
+            vec2(
+                column * columns as f32 + gap * (columns - 1) as f32,
+                height * lines as f32 + gap * (lines - 1) as f32,
+            ),
             Sense::hover(),
         );
         group.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, self.enabled, &self.label));
@@ -149,9 +161,10 @@ impl<'a> VectorField<'a> {
         let precision = self.precision;
         let mut changed = false;
         for at in 0..count {
-            let left = rect.left() + at as f32 * (column + gap);
-            let tag_rect = Rect::from_min_size(pos2(left, rect.top()), vec2(tag, height));
-            let field_rect = Rect::from_min_max(pos2(tag_rect.right(), rect.top()), pos2(left + column, rect.bottom()));
+            let left = rect.left() + (at % columns) as f32 * (column + gap);
+            let top = rect.top() + (at / columns) as f32 * (height + gap);
+            let tag_rect = Rect::from_min_size(pos2(left, top), vec2(tag, height));
+            let field_rect = Rect::from_min_max(pos2(tag_rect.right(), top), pos2(left + column, top + height));
             let mut number = self.value.get(at).copied().unwrap_or(0.0);
             let before = number;
             // the tag scrubs its axis before the field writes it
@@ -184,6 +197,7 @@ impl<'a> VectorField<'a> {
             .read_only(self.read_only)
             .square_start(true)
             .keep_emptied(true)
+            .focus_from_row(at == 0)
             .width(field_rect.width());
             if let Some(places) = precision {
                 field_number = field_number.format(move |v| format!("{v:.places$}"));

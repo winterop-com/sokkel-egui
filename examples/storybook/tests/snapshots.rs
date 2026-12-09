@@ -463,3 +463,47 @@ fn the_filter_chips_focus_paints() {
         results.add(harness.try_snapshot(format!("{}_remove_focus{suffix}", slug(path))));
     }
 }
+
+/// The inspector's rows on a phone, 390 wide: a small row's name a finger tall by its control's
+/// first line, and the vector's axes wrapped behind tags 28 wide.
+#[test]
+fn the_inspector_rows_on_a_phone() {
+    let mut results = SnapshotResults::new();
+    for path in ["Primitives/Inputs/Property row", "Primitives/Inputs/Vector field"] {
+        if !chosen(path) {
+            continue;
+        }
+        let mut harness = render_with("tidevann", Scheme::Light, path, [390.0, 1100.0], |ui, book| {
+            book.show_story(ui)
+        });
+        harness.run_steps(3);
+        results.add(harness.try_snapshot(format!("{}_phone", slug(path))));
+    }
+}
+
+/// A number past its bound: kept, said in the issue mark, whose popover offers to put the bound
+/// in; and the bound put in by it.
+#[test]
+fn the_number_fields_bound_put_in_by_its_issue() {
+    use egui_kittest::kittest::Queryable;
+    let path = "Primitives/Inputs/Number field sizes";
+    if !chosen(path) {
+        return;
+    }
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let input = || eframe::egui::accesskit::Role::TextInput;
+    harness.get_by_role_and_label(input(), "Beam reach").click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::A);
+    harness.get_by_role_and_label(input(), "Beam reach").type_text("640");
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Tab);
+    harness.run_steps(2);
+    harness.get_by_label("Error: Enter 500 or less").click();
+    harness.run_steps(3);
+    results.add(harness.try_snapshot(format!("{}_past_its_bound", slug(path))));
+    harness.get_by_label("Use 500").click();
+    harness.run_steps(3);
+    results.add(harness.try_snapshot(format!("{}_bound_put_in", slug(path))));
+}
