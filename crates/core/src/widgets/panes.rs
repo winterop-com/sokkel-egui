@@ -156,10 +156,17 @@ impl Inspector {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         child.spacing_mut().item_spacing.y = 0.0;
+        // inside the edge, as the web's padding stands inside its border
+        let inset = pad + 1.0;
         egui::Frame::new()
-            .inner_margin(egui::Margin::same(pad as i8))
+            .inner_margin(egui::Margin {
+                left: inset as i8,
+                right: inset as i8,
+                top: inset as i8,
+                bottom: pad as i8,
+            })
             .show(&mut child, |ui| {
-                ui.set_width(self.width - 2.0 * pad);
+                ui.set_width(self.width - 2.0 * inset);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add(
                     egui::Label::new(
@@ -170,7 +177,12 @@ impl Inspector {
                     .wrap(),
                 );
                 if let Some(code) = &self.code {
-                    ui.horizontal(|ui| {
+                    // a row as tall as its copy button, `control-xs`
+                    let xs = t.density("control-xs");
+                    let line = vec2(ui.available_width(), xs);
+                    let row = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(line, row, |ui| {
+                        ui.set_height(xs);
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let mono = crate::mono_font(
                             ui.ctx(),
@@ -183,7 +195,7 @@ impl Inspector {
                         let copied = ui
                             .data(|d| d.get_temp::<f64>(copied_id))
                             .is_some_and(|at| now - at < 1.5);
-                        let (slot, hit) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                        let (slot, hit) = ui.allocate_exact_size(vec2(xs, xs), Sense::click());
                         let words = if copied { &self.words.copied } else { &self.words.copy };
                         hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
                         if hit.hovered() {
@@ -207,18 +219,20 @@ impl Inspector {
                     ui.label(TextRole::Help.rich(&t, status).color(t.color("muted-foreground")));
                 }
             });
+        // the head's rule, 1 tall under its padding
         let rule = child.cursor().top();
         child
             .painter()
-            .hline(rect.x_range(), rule, Stroke::new(1.0, t.color("border")));
+            .hline(rect.x_range(), rule + 0.5, Stroke::new(1.0, t.color("border")));
         let scrolled = egui::ScrollArea::vertical()
             .id_salt(self.id.with("body"))
             .auto_shrink([false, false])
             .show(&mut child, |ui| {
+                // under the head's rule, and inside the edge
                 egui::Frame::new()
-                    .inner_margin(egui::Margin::same(pad as i8))
+                    .inner_margin(egui::Margin::same(inset as i8))
                     .show(ui, |ui| {
-                        ui.set_width(self.width - 2.0 * pad);
+                        ui.set_width(self.width - 2.0 * inset);
                         ui.spacing_mut().item_spacing.y = t.density("inspector-gap");
                         body(ui);
                     });

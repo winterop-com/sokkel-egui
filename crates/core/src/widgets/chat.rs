@@ -1650,10 +1650,11 @@ impl<'a> Composer<'a> {
                 // 12 in from the box's edge stacked, 6 inline; the chips 4 apart
                 let inset = if inline { 0.0 } else { 12.0 };
                 ui.add_space(if inline { 0.0 } else { 12.0 });
+                // rows as tall as the chips: a wrapped row starts as tall as `interact_size`
+                let interact = ui.spacing().interact_size.y;
+                ui.spacing_mut().interact_size.y = 0.0;
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(inset);
-                    // rows as tall as the chips
-                    ui.spacing_mut().interact_size.y = 0.0;
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     for item in self.context {
                         let mut chip = Chip::new(&item.label)
@@ -1670,6 +1671,7 @@ impl<'a> Composer<'a> {
                         }
                     }
                 });
+                ui.spacing_mut().interact_size.y = interact;
                 if inline {
                     ui.add_space(6.0);
                 }
@@ -1720,7 +1722,9 @@ impl<'a> Composer<'a> {
                     });
                     ui.add_space(4.0);
                 }
-                ui.horizontal(|ui| {
+                // the controls' row exactly a control tall: `horizontal` starts at `interact_size`
+                let line = vec2(ui.available_width(), control);
+                ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
                     ui.set_height(control);
                     if !inline {
                         ui.add_space(8.0);

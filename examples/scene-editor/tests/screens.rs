@@ -46,7 +46,7 @@ fn every_screen() {
 
     // the project's tab, and beam.lua opened from it
     let mut harness = render("", Scheme::Light);
-    harness.get_by_label("PROJECT").click();
+    harness.get_by_label("Project").click();
     harness.run_steps(2);
     harness
         .state_mut()
@@ -58,7 +58,7 @@ fn every_screen() {
     results.add(harness.try_snapshot("scene_editor_script"));
 
     let mut harness = render("", Scheme::Light);
-    harness.get_by_label("CHAT").click();
+    harness.get_by_label("Chat").click();
     harness.run_steps(4);
     results.add(harness.try_snapshot("scene_editor_chat"));
 
