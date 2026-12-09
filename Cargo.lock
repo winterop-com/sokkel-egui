@@ -4751,6 +4751,7 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "egui_dock",
+ "egui_kittest",
  "serde",
  "sokkel-egui",
 ]

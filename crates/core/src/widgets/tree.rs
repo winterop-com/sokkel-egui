@@ -1,12 +1,15 @@
 //! Nodes in levels that open and shut, after sokkel-ui's `Tree`: one chosen at a time or several,
 //! a search keeping the rows that match and those above them, the arrow keys walking the rows,
-//! rows renamed in place and toggles at their ends.
+//! rows renamed in place and toggles at their ends; levels loaded as they are first opened, a
+//! search over the whole hierarchy, and rows moved by a drag or from the keyboard.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
 
-use egui::{Id, Key, Modifiers, Sense, TextWrapMode, Ui, WidgetText, pos2, vec2};
+use egui::{Color32, Id, Key, Modifiers, Sense, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
-use super::{RangePress, range_select};
+use super::{CarryAt, DragData, RangePress, carry_target, range_select};
 use crate::{DropdownMenu, Icon, MenuItem, TextRole, icons, tokens};
 
 /// One node of a tree, as sokkel-ui's `TreeNode`: what it answers with, what it is called, and
@@ -18,6 +21,10 @@ pub struct TreeNode {
     /// A short fact at the row's right end: a count, a size.
     pub meta: Option<String>,
     pub children: Vec<TreeNode>,
+    /// Has children not given in `children`, which the tree's lazy levels bring when the node is
+    /// first opened ([`Tree::lazy`]), as the web's `hasChildren`; without lazy levels such a node
+    /// opens on an empty level, as an empty folder does.
+    pub has_children: bool,
     /// An icon before the label, such as a folder or a file.
     pub icon: Option<Icon>,
     /// The icon an open branch shows in place of `icon`, such as an open folder.
@@ -70,18 +77,80 @@ impl TreeNode {
         self
     }
 
-    /// Whether it opens: it has children.
+    /// Marks a branch whose children are not given, for the tree's lazy levels to bring.
+    pub fn has_children(mut self, has: bool) -> Self {
+        self.has_children = has;
+        self
+    }
+
+    /// Whether it opens: it has children, given or to load.
     pub fn is_branch(&self) -> bool {
-        !self.children.is_empty()
+        !self.children.is_empty() || self.has_children
     }
 }
 
-/// A visible row: the node, how deep it is (the top level is 1), and its parent.
+/// Where a node sits, as the web's `TreeTrail`: the node and its ancestors, from the top level
+/// down to its parent. A search's answer is a list of them, and so is where chosen nodes not
+/// loaded yet sit.
+#[derive(Clone, Debug)]
+pub struct TreeTrail {
+    pub node: TreeNode,
+    pub ancestors: Vec<TreeNode>,
+}
+
+/// How far a lazy node's children have come, as the web's `TreeLoad`: asked for, here, or
+/// refused; once ended, with the version of its children asked at ([`Tree::children_version`]).
+#[derive(Clone, Debug)]
+pub enum TreeLoad {
+    Loading,
+    Done {
+        children: Vec<TreeNode>,
+        version: Option<String>,
+    },
+    Failed {
+        version: Option<String>,
+    },
+}
+
+/// The children each lazy node has loaded so far, by its id: the app holds it, the tree marks
+/// a level asked for ([`TreeResponse::load`]) and the app puts in what came back.
+pub type TreeLoads = HashMap<String, TreeLoad>;
+
+/// What a row under an open branch says in place of its children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeStatus {
+    /// Its children are on their way.
+    Loading,
+    /// Its children did not load; the row offers to try again.
+    Failed,
+    /// The branch holds nothing.
+    Empty,
+}
+
+/// A visible row: the node, how deep it is (the top level is 1), and its parent. A row with a
+/// `status` stands under its node for children still loading or refused, or for an open branch
+/// with nothing in it; a row with a `trail` is a search's answer.
 #[derive(Clone, Debug)]
 pub struct TreeRow<'a> {
     pub node: &'a TreeNode,
     pub level: usize,
     pub parent: Option<&'a str>,
+    pub status: Option<TreeStatus>,
+    pub trail: Option<&'a TreeTrail>,
+}
+
+/// A node's children as far as they are known: given, loaded, or `None` while not yet.
+pub fn tree_children<'a>(node: &'a TreeNode, loads: Option<&'a TreeLoads>) -> Option<&'a [TreeNode]> {
+    if !node.children.is_empty() || !node.has_children {
+        return Some(&node.children);
+    }
+    match loads {
+        None => Some(&node.children),
+        Some(loads) => match loads.get(&node.id) {
+            Some(TreeLoad::Done { children, .. }) => Some(children),
+            _ => None,
+        },
+    }
 }
 
 /// The rows shown, as sokkel-ui's `visibleRows`: every top-level node and the children of each
@@ -91,38 +160,95 @@ pub fn visible_rows<'a>(
     open: &HashSet<String>,
     matches: Option<&HashSet<String>>,
 ) -> Vec<TreeRow<'a>> {
+    visible_rows_in(nodes, open, matches, None)
+}
+
+/// The rows shown with lazy levels: an open node whose children are not loaded yet shows a
+/// loading or a failed row under it, and an open branch with nothing in it an empty row.
+pub fn visible_rows_in<'a>(
+    nodes: &'a [TreeNode],
+    open: &HashSet<String>,
+    matches: Option<&HashSet<String>>,
+    loads: Option<&'a TreeLoads>,
+) -> Vec<TreeRow<'a>> {
     fn walk<'a>(
         list: &'a [TreeNode],
         level: usize,
         parent: Option<&'a str>,
         open: &HashSet<String>,
         matches: Option<&HashSet<String>>,
+        loads: Option<&'a TreeLoads>,
         rows: &mut Vec<TreeRow<'a>>,
     ) {
         for node in list {
             if matches.is_some_and(|m| !m.contains(&node.id)) {
                 continue;
             }
-            rows.push(TreeRow { node, level, parent });
-            if node.is_branch() && (matches.is_some() || open.contains(&node.id)) {
-                walk(&node.children, level + 1, Some(&node.id), open, matches, rows);
+            rows.push(TreeRow {
+                node,
+                level,
+                parent,
+                status: None,
+                trail: None,
+            });
+            if !node.is_branch() || (matches.is_none() && !open.contains(&node.id)) {
+                continue;
+            }
+            let status = |status| TreeRow {
+                node,
+                level: level + 1,
+                parent: Some(&node.id),
+                status: Some(status),
+                trail: None,
+            };
+            match tree_children(node, loads) {
+                Some(children) if !children.is_empty() => {
+                    walk(children, level + 1, Some(&node.id), open, matches, loads, rows)
+                }
+                Some(_) => {
+                    if matches.is_none() {
+                        rows.push(status(TreeStatus::Empty));
+                    }
+                }
+                None => {
+                    if matches.is_none() {
+                        let failed = loads
+                            .and_then(|l| l.get(&node.id))
+                            .is_some_and(|l| matches!(l, TreeLoad::Failed { .. }));
+                        rows.push(status(if failed {
+                            TreeStatus::Failed
+                        } else {
+                            TreeStatus::Loading
+                        }));
+                    }
+                }
             }
         }
     }
     let mut rows = Vec::new();
-    walk(nodes, 1, None, open, matches, &mut rows);
+    walk(nodes, 1, None, open, matches, loads, &mut rows);
     rows
 }
 
 /// The ids of every node whose label, or one of whose descendants' labels, holds the query, with
 /// their ancestors, as sokkel-ui's `treeMatches`.
 pub fn tree_matches(nodes: &[TreeNode], query: &str) -> HashSet<String> {
-    fn visit(node: &TreeNode, needle: &str, path: &mut Vec<String>, keep: &mut HashSet<String>) -> bool {
+    matches_in(nodes, query, None)
+}
+
+fn matches_in(nodes: &[TreeNode], query: &str, loads: Option<&TreeLoads>) -> HashSet<String> {
+    fn visit(
+        node: &TreeNode,
+        needle: &str,
+        loads: Option<&TreeLoads>,
+        path: &mut Vec<String>,
+        keep: &mut HashSet<String>,
+    ) -> bool {
         let own = node.label.to_lowercase().contains(needle);
         path.push(node.id.clone());
         let mut below = false;
-        for child in &node.children {
-            below = visit(child, needle, path, keep) || below;
+        for child in tree_children(node, loads).unwrap_or_default() {
+            below = visit(child, needle, loads, path, keep) || below;
         }
         path.pop();
         if own || below {
@@ -134,7 +260,7 @@ pub fn tree_matches(nodes: &[TreeNode], query: &str) -> HashSet<String> {
     let needle = query.trim().to_lowercase();
     let mut keep = HashSet::new();
     for node in nodes {
-        visit(node, &needle, &mut Vec::new(), &mut keep);
+        visit(node, &needle, loads, &mut Vec::new(), &mut keep);
     }
     keep
 }
@@ -142,13 +268,17 @@ pub fn tree_matches(nodes: &[TreeNode], query: &str) -> HashSet<String> {
 /// The ids of a node's ancestors, from the top level down to its parent, or None when the tree
 /// does not hold it.
 pub fn tree_ancestors(nodes: &[TreeNode], id: &str) -> Option<Vec<String>> {
-    fn visit(list: &[TreeNode], id: &str, path: &mut Vec<String>) -> Option<Vec<String>> {
+    ancestors_in(nodes, id, None)
+}
+
+fn ancestors_in(nodes: &[TreeNode], id: &str, loads: Option<&TreeLoads>) -> Option<Vec<String>> {
+    fn visit(list: &[TreeNode], id: &str, loads: Option<&TreeLoads>, path: &mut Vec<String>) -> Option<Vec<String>> {
         for node in list {
             if node.id == id {
                 return Some(path.clone());
             }
             path.push(node.id.clone());
-            let found = visit(&node.children, id, path);
+            let found = visit(tree_children(node, loads).unwrap_or_default(), id, loads, path);
             path.pop();
             if found.is_some() {
                 return found;
@@ -156,20 +286,41 @@ pub fn tree_ancestors(nodes: &[TreeNode], id: &str) -> Option<Vec<String>> {
         }
         None
     }
-    visit(nodes, id, &mut Vec::new())
+    visit(nodes, id, loads, &mut Vec::new())
 }
 
 /// The node with this id, anywhere in the tree.
 pub fn tree_node<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+    node_in(nodes, id, None)
+}
+
+fn node_in<'a>(nodes: &'a [TreeNode], id: &str, loads: Option<&'a TreeLoads>) -> Option<&'a TreeNode> {
     for node in nodes {
         if node.id == id {
             return Some(node);
         }
-        if let Some(found) = tree_node(&node.children, id) {
+        if let Some(found) = node_in(tree_children(node, loads).unwrap_or_default(), id, loads) {
             return Some(found);
         }
     }
     None
+}
+
+/// The ids of every node with a chosen node somewhere under it, as far as the tree is loaded.
+fn holding_in(nodes: &[TreeNode], chosen: &HashSet<&str>, loads: Option<&TreeLoads>, out: &mut HashSet<String>) {
+    fn visit(node: &TreeNode, chosen: &HashSet<&str>, loads: Option<&TreeLoads>, out: &mut HashSet<String>) -> bool {
+        let mut below = false;
+        for child in tree_children(node, loads).unwrap_or_default() {
+            below = visit(child, chosen, loads, out) || below;
+        }
+        if below {
+            out.insert(node.id.clone());
+        }
+        below || chosen.contains(node.id.as_str())
+    }
+    for node in nodes {
+        visit(node, chosen, loads, out);
+    }
 }
 
 /// A node's copy with one node's label changed, wherever it sits: what an app keeps once a
@@ -198,6 +349,23 @@ pub struct TreeWords {
     pub actions: String,
     /// The rename field's name; `{item}` the row's label.
     pub rename: String,
+    /// The row under a level on its way.
+    pub loading: String,
+    /// The row under a level that did not load.
+    pub failed: String,
+    /// The button that asks again for a level or a search.
+    pub retry: String,
+    /// Under the tree while the app's search is out.
+    pub searching: String,
+    /// Under the tree when the app's search did not answer.
+    pub search_failed: String,
+    /// The row under an open branch with nothing in it.
+    pub empty_branch: String,
+    /// Said to a screen reader once a row is moved from the keyboard: `{item}`, `{place}` (from
+    /// 1), `{count}` and `{into}`.
+    pub moved: String,
+    /// What `moved` calls the top level.
+    pub top_level: String,
 }
 
 impl Default for TreeWords {
@@ -206,15 +374,28 @@ impl Default for TreeWords {
             empty: "Nothing matches.".into(),
             actions: "Actions".into(),
             rename: "Rename {item}".into(),
+            loading: "Loading".into(),
+            failed: "This level did not load.".into(),
+            retry: "Try again".into(),
+            searching: "Searching".into(),
+            search_failed: "The search did not answer.".into(),
+            empty_branch: "Empty".into(),
+            moved: "{item} moved to {place} of {count} in {into}".into(),
+            top_level: "the top level".into(),
         }
     }
+}
+
+/// A count as the words write it, grouped by thousands.
+fn grouped(count: usize) -> String {
+    crate::numbers::locale_number(count as f64)
 }
 
 /// A toggle at a row's end, such as show or lock in an editor's hierarchy, as the web's
 /// `TreeRowToggle`: a quiet button with `icon` while the node's `value` is true (set) and
 /// `icon_off` (else `icon`) while it is false, named by `label`. It shows while the row is pointed
 /// at or has the focus, and stays in view while set. Its press comes back as the response's
-/// `toggled`.
+/// `toggled`. Tab from the focused row reaches the toggles of that row alone.
 pub struct TreeRowToggle<'a> {
     pub id: &'a str,
     pub icon: Icon,
@@ -234,9 +415,75 @@ pub enum TreeSelectionBehavior {
     Replace,
 }
 
+/// Where a label too long for its row is cut, as the web's `cut`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TreeCut {
+    /// An ellipsis at its end.
+    #[default]
+    End,
+    /// Before its tail, the part from its last separator (": ", " - ", " / ", ", ") or its last
+    /// words, so a series ("Survey: Sheet 170", "Survey: Sheet 95") stays told apart.
+    Middle,
+}
+
 /// Whether a rename may keep a name: `None` keeps it, a reason refuses it, as the web's
 /// `onRename` answer. Called with the node's id and the name typed.
 pub type TreeRenameCheck<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
+
+/// Why a node cannot be chosen, or `None` when it can, as the web's `unavailable`.
+pub type TreeUnavailable<'a> = &'a dyn Fn(&TreeNode) -> Option<String>;
+
+/// Which version of a node's children the tree holds, as the web's `childrenVersion`.
+pub type TreeChildrenVersion<'a> = &'a dyn Fn(&TreeNode) -> Option<String>;
+
+/// Which things from another part a tree takes, as the web's `accepts`.
+pub type TreeAccepts<'a> = &'a dyn Fn(&DragData) -> bool;
+
+/// Which of the tree's own nodes a thing from another part is, as the web's `nodeOf`.
+pub type TreeNodeOf<'a> = &'a dyn Fn(&DragData) -> Option<String>;
+
+/// How the app's search over the whole hierarchy stands, as the web's `search` keeps it: the
+/// tree asks once for each query ([`TreeResponse::search`]), and the app answers with
+/// [`TreeSearch::found`] or [`TreeSearch::failed`].
+#[derive(Clone, Debug, Default)]
+pub struct TreeSearch {
+    asked: Option<String>,
+    answer: TreeSearchAnswer,
+    trails: Vec<TreeTrail>,
+    /// The answers chosen, which keep showing that the branches above them hold a choice.
+    seen: Vec<TreeTrail>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TreeSearchAnswer {
+    #[default]
+    Waiting,
+    Found,
+    Failed,
+}
+
+impl TreeSearch {
+    /// The answer to `query`: each match with its ancestors. An answer to a query no longer asked
+    /// is dropped.
+    pub fn found(&mut self, query: &str, trails: Vec<TreeTrail>) {
+        if self.asked.as_deref() == Some(query) {
+            self.trails = trails;
+            self.answer = TreeSearchAnswer::Found;
+        }
+    }
+
+    /// The search for `query` did not answer: the tree offers to try again.
+    pub fn failed(&mut self, query: &str) {
+        if self.asked.as_deref() == Some(query) {
+            self.answer = TreeSearchAnswer::Failed;
+        }
+    }
+
+    /// Whether the tree waits on an answer to `query`.
+    pub fn waiting(&self, query: &str) -> bool {
+        self.asked.as_deref() == Some(query) && self.answer == TreeSearchAnswer::Waiting
+    }
+}
 
 /// What a tree did this frame: the node chosen, if one was, and a node moved by dragging.
 #[derive(Clone, Debug, Default)]
@@ -250,11 +497,23 @@ pub struct TreeResponse {
     pub renamed: Option<(String, String)>,
     /// A row toggle pressed: the node's id, the toggle's id, and the value it turns to.
     pub toggled: Option<(String, String, bool)>,
-    /// A node dropped in a new place: its id, the branch it goes into (`None` for the top level),
-    /// and its place among that branch's nodes once it has left its old one.
+    /// A node dropped in a new place, by a drag or from the keyboard: its id, the branch it goes
+    /// into (`None` for the top level), and its place among that branch's nodes once it has left
+    /// its old one.
     pub moved: Option<(String, Option<String>, usize)>,
-    /// An entry pressed in a row's menu: the node's id and the entry's index.
+    /// An entry pressed in a row's menu, from its button or a right-click: the node's id and the
+    /// entry's index.
     pub action: Option<(String, usize)>,
+    /// The lazy nodes whose children the tree asks for, each once ([`Tree::lazy`]): the app
+    /// brings them and puts them in its loads as done, or as failed.
+    pub load: Vec<String>,
+    /// The query the app's search is asked to answer ([`Tree::search`]).
+    pub search: Option<String>,
+    /// A thing from another part let go on the tree ([`Tree::drops`]): the thing, the branch it
+    /// goes into (`None` for the top level) and its place among the branch's nodes.
+    pub dropped: Option<(DragData, Option<String>, usize)>,
+    /// What a move from the keyboard said to a screen reader.
+    pub said: Option<String>,
 }
 
 /// A copy of `nodes` with `id` taken from its place and put into `into` (the top level for
@@ -334,7 +593,208 @@ pub fn drop_part(y: f32, top: f32, height: f32, branch: bool) -> TreeDropPart {
     }
 }
 
-/// What a node's menu offers, or `None` for a node without one.
+/// Where a node lands: the branch it goes into (`None` for the top level) and its place among
+/// the children it joins, counted without it.
+type Target = (Option<String>, usize);
+
+/// The children of a branch, or the top level for `None`, as far as they are known.
+fn level_in<'a>(nodes: &'a [TreeNode], into: Option<&str>, loads: Option<&'a TreeLoads>) -> Option<&'a [TreeNode]> {
+    match into {
+        None => Some(nodes),
+        Some(id) => tree_children(node_in(nodes, id, loads)?, loads),
+    }
+}
+
+/// A node's parent (`None` for the top level) and its place among its parent's children.
+fn place_in(nodes: &[TreeNode], id: &str, loads: Option<&TreeLoads>) -> Option<(Option<String>, usize)> {
+    let above = ancestors_in(nodes, id, loads)?;
+    let parent = above.last().cloned();
+    let index = level_in(nodes, parent.as_deref(), loads)?
+        .iter()
+        .position(|n| n.id == id)?;
+    Some((parent, index))
+}
+
+/// The rows of a level a node is counted among: the others of its band, or every other without a
+/// band.
+fn peers<'n>(level: &'n [TreeNode], id: Option<&str>, band: Option<&str>, order: &TreeOrder) -> Vec<&'n TreeNode> {
+    level
+        .iter()
+        .filter(|n| Some(n.id.as_str()) != id && (band.is_none() || order.band.map(|b| b(n)) == band))
+        .collect()
+}
+
+fn band_of(nodes: &[TreeNode], id: Option<&str>, order: &TreeOrder, loads: Option<&TreeLoads>) -> Option<&'static str> {
+    let band = order.band?;
+    node_in(nodes, id?, loads).map(band)
+}
+
+/// A node's parent and its place among its parent's children, counted among its band.
+fn place_band(
+    nodes: &[TreeNode],
+    id: &str,
+    loads: Option<&TreeLoads>,
+    order: &TreeOrder,
+) -> Option<(Option<String>, usize)> {
+    let (parent, index) = place_in(nodes, id, loads)?;
+    let Some(band) = band_of(nodes, Some(id), order, loads) else {
+        return Some((parent, index));
+    };
+    let level = level_in(nodes, parent.as_deref(), loads).unwrap_or_default();
+    let at = peers(level, None, Some(band), order).iter().position(|n| n.id == id)?;
+    Some((parent, at))
+}
+
+/// Whether a node may be moved to a place, as sokkel-ui's `canMoveTo`: never into itself or
+/// below itself, and never to where it already is; in a sorted tree, never within its own level.
+fn can_move_to(nodes: &[TreeNode], id: &str, target: &Target, loads: Option<&TreeLoads>, order: &TreeOrder) -> bool {
+    if target.0.as_deref() == Some(id) {
+        return false;
+    }
+    let Some(place) = place_band(nodes, id, loads, order) else {
+        return false;
+    };
+    if let Some(into) = &target.0
+        && ancestors_in(nodes, into, loads).is_some_and(|above| above.iter().any(|a| a == id))
+    {
+        return false;
+    }
+    if order.sorted && place.0 == target.0 {
+        return false;
+    }
+    !(place.0 == target.0 && place.1 == target.1)
+}
+
+/// The way a key moves a node: a place up or down its level, into the branch above it, or out
+/// beside its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyMove {
+    Up,
+    Down,
+    In,
+    Out,
+}
+
+/// Where a node goes on a key, as sokkel-ui's `treeKeyTarget`, or `None` when it cannot go that
+/// way. Under an order it steps among its band, goes in at its band's end, and out beside its
+/// parent when they share a band, else to its band's start; in a sorted tree it only goes in and
+/// out, at its band's end.
+fn key_target(
+    nodes: &[TreeNode],
+    id: &str,
+    by: KeyMove,
+    loads: Option<&TreeLoads>,
+    order: &TreeOrder,
+) -> Option<Target> {
+    let whole = place_in(nodes, id, loads)?;
+    let place = place_band(nodes, id, loads, order)?;
+    let band = band_of(nodes, Some(id), order, loads);
+    let level = level_in(nodes, place.0.as_deref(), loads).unwrap_or_default();
+    let count = peers(level, None, band, order).len();
+    match by {
+        KeyMove::Up => (!order.sorted && place.1 > 0).then(|| (place.0.clone(), place.1 - 1)),
+        KeyMove::Down => (!order.sorted && place.1 + 1 < count).then(|| (place.0.clone(), place.1 + 1)),
+        KeyMove::In => {
+            let above = level.get(whole.1.checked_sub(1)?)?;
+            if !above.is_branch() {
+                return None;
+            }
+            let inside = tree_children(above, loads)?;
+            Some((Some(above.id.clone()), peers(inside, Some(id), band, order).len()))
+        }
+        KeyMove::Out => {
+            let parent_id = place.0.clone()?;
+            let parent = place_band(nodes, &parent_id, loads, order)?;
+            if order.sorted {
+                let outer = level_in(nodes, parent.0.as_deref(), loads).unwrap_or_default();
+                return Some((parent.0, peers(outer, Some(id), band, order).len()));
+            }
+            let above = node_in(nodes, &parent_id, loads);
+            let together = band.is_none() || above.and_then(|a| order.band.map(|b| b(a))) == band;
+            Some((parent.0, if together { parent.1 + 1 } else { 0 }))
+        }
+    }
+}
+
+/// The separators a label's end is kept from with a middle cut, the last one found.
+const TAIL_SEPARATORS: [&str; 7] = [": ", " - ", " \u{2013} ", " \u{2014} ", " / ", ", ", " | "];
+/// The longest end kept whole from a separator or a word; past it, the end keeps its last
+/// `TAIL_CHARS` characters.
+const TAIL_MAX: usize = 24;
+const TAIL_CHARS: usize = 12;
+/// The head's least room in a middle cut, in px: a row too narrow to keep the whole tail beside it
+/// cuts at the end.
+const HEAD_MIN: f32 = 24.0;
+/// The fewest characters of the head a middle cut keeps.
+const HEAD_MIN_CHARS: usize = 4;
+
+/// Where a middle cut splits a label, as sokkel-ui's `labelTail`, in bytes: the part from its last
+/// separator on, when that is short; else its last words. 0 keeps it whole.
+pub fn label_tail(label: &str) -> usize {
+    let chars: Vec<(usize, char)> = label.char_indices().collect();
+    let length = chars.len();
+    let char_at = |byte: usize| chars.iter().position(|(b, _)| *b == byte).unwrap_or(length);
+    let at = TAIL_SEPARATORS
+        .iter()
+        .filter_map(|separator| label.rfind(separator))
+        .max();
+    if let Some(at) = at
+        && at > 0
+        && length - char_at(at) <= TAIL_MAX
+    {
+        return at;
+    }
+    // from the start of the word the last TAIL_CHARS characters begin in, so no word is split
+    let cut = length.saturating_sub(TAIL_CHARS);
+    let cut_byte = chars.get(cut).map_or(label.len(), |(b, _)| *b);
+    let word = if label[cut_byte..].starts_with(' ') {
+        Some(cut_byte)
+    } else {
+        label[..cut_byte].rfind(' ')
+    }
+    .filter(|w| *w > 0);
+    match word {
+        None => label.rfind(' ').unwrap_or(0),
+        Some(word) if length - char_at(word) <= TAIL_MAX => word,
+        Some(_) => cut_byte,
+    }
+}
+
+/// Where a middle cut may start its tail, longest first, as sokkel-ui's `tailStarts`: the split,
+/// then each word after it.
+pub fn tail_starts(label: &str, from: usize) -> Vec<usize> {
+    let mut starts = vec![from];
+    let mut at = from + 1;
+    while at < label.len() {
+        match label[at..].find(' ') {
+            Some(found) if at + found < label.len() - 1 => {
+                starts.push(at + found);
+                at += found + 1;
+            }
+            _ => break,
+        }
+    }
+    starts
+}
+
+/// Every case-blind occurrence of the query in a text, as byte ranges, as the web's
+/// `literalRanges`.
+fn literal_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    let needle = query.trim().to_lowercase();
+    let lower = text.to_lowercase();
+    if needle.is_empty() || lower.len() != text.len() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(&needle).map(|at| at + from) {
+        out.push(at..at + needle.len());
+        from = at + needle.len();
+    }
+    out
+}
+
+/// A node's menu, or `None` for a node without one.
 pub type NodeActions<'a> = &'a dyn Fn(&TreeNode) -> Option<Vec<MenuItem>>;
 
 /// The choice a tree holds: one row (or none), or several.
@@ -362,9 +822,29 @@ struct Renaming {
     fresh: bool,
 }
 
-/// A tree of nodes. A branch opens from its chevron, from Right on it, or by choosing it; Left
-/// shuts it or goes to its parent; Up, Down, Home and End walk the rows. With a query the rows
-/// matching it and those above them show, every branch among them open.
+/// What is being dragged over the tree: one of its own nodes, or a thing from another part.
+#[derive(Clone, Debug)]
+enum Moving {
+    Node(String),
+    Thing(DragData),
+}
+
+/// A closed branch a row is dragged over opens after this long, so a row can be moved deep in one
+/// drag.
+const OPEN_AFTER: f64 = 0.6;
+
+/// A note under the tree: the app's search out or refused, or nothing matching.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Note {
+    Searching,
+    SearchFailed,
+    Empty,
+}
+
+/// A tree of nodes. A branch opens from its chevron or from Right on it (and, with
+/// [`Tree::open_on_choose`], by choosing it); Left shuts it or goes to its parent; Up, Down, Home
+/// and End walk the rows. With a query the rows matching it and those above them show, every
+/// branch among them open, the match marked.
 ///
 /// [`Tree::new`] chooses one row at a time; [`Tree::multiple`] several, with a checkbox on each
 /// row, or, with [`TreeSelectionBehavior::Replace`], as an editor's hierarchy does: a press
@@ -372,6 +852,10 @@ struct Renaming {
 /// chooses the run from the last row pressed, in the order shown. `rename` renames a row in place
 /// by a double-click or F2 (or [`Tree::begin_rename`] from a menu), and `row_toggles` puts toggles
 /// such as show and lock at each row's end.
+///
+/// The tree is one stop in the tab order (the focused row, else the first), then that row's
+/// toggles. For a hierarchy too large to hand over at once, [`Tree::lazy`] loads a level when it
+/// is first opened and [`Tree::search`] asks the app to answer a query over the whole of it.
 pub struct Tree<'a> {
     id: Id,
     nodes: &'a [TreeNode],
@@ -386,6 +870,16 @@ pub struct Tree<'a> {
     choosing: bool,
     rename: Option<TreeRenameCheck<'a>>,
     toggles: &'a [TreeRowToggle<'a>],
+    loads: Option<&'a mut TreeLoads>,
+    version: Option<TreeChildrenVersion<'a>>,
+    search: Option<&'a mut TreeSearch>,
+    trails: &'a [TreeTrail],
+    unavailable: Option<TreeUnavailable<'a>>,
+    open_on_choose: bool,
+    cut: TreeCut,
+    drops: bool,
+    accepts: Option<TreeAccepts<'a>>,
+    node_of: Option<TreeNodeOf<'a>>,
 }
 
 impl<'a> Tree<'a> {
@@ -429,6 +923,16 @@ impl<'a> Tree<'a> {
             choosing: true,
             rename: None,
             toggles: &[],
+            loads: None,
+            version: None,
+            search: None,
+            trails: &[],
+            unavailable: None,
+            open_on_choose: false,
+            cut: TreeCut::End,
+            drops: false,
+            accepts: None,
+            node_of: None,
         }
     }
 
@@ -472,16 +976,18 @@ impl<'a> Tree<'a> {
         });
     }
 
-    /// Rows dragged to another place, where `can_move` lets them go; the drop comes back as the
-    /// response's `moved`, for the caller to keep.
+    /// Rows dragged to another place, where `can_move` lets them go, or moved from the keyboard
+    /// with Alt (Option) and the arrows: Up and Down a place in the level, Right into the branch
+    /// above, Left out beside the parent. The move comes back as the response's `moved`, for the
+    /// caller to keep; a move from the keyboard is said in `words.moved`.
     pub fn movable(mut self, can_move: CanMove<'a>) -> Self {
         self.movable = Some(can_move);
         self
     }
 
     /// A menu on each row that has one, as the web's `actions`: a 24 button at the row's end, 4
-    /// from it, seen while the row is pointed at or its menu is open; the press comes back as the
-    /// response's `action`.
+    /// from it, seen while the row is pointed at or its menu is open, and the same menu on a
+    /// right-click on the row; the press comes back as the response's `action`.
     pub fn actions(mut self, actions: NodeActions<'a>) -> Self {
         self.actions = Some(actions);
         self
@@ -510,46 +1016,185 @@ impl<'a> Tree<'a> {
         self
     }
 
+    /// Lazy levels, as the web's `loadChildren`: a node marked [`TreeNode::has_children`] asks for
+    /// its children the first time it is opened ([`TreeResponse::load`]), a loading row under it
+    /// meanwhile; the app puts what came back into `loads` as [`TreeLoad::Done`], or
+    /// [`TreeLoad::Failed`] for a row that offers to try again.
+    pub fn lazy(mut self, loads: &'a mut TreeLoads) -> Self {
+        self.loads = Some(loads);
+        self
+    }
+
+    /// Which version of a node's children the tree holds, as the web's `childrenVersion`: once
+    /// it is another than the one a level was loaded at, the level is dropped and loads again.
+    pub fn children_version(mut self, version: TreeChildrenVersion<'a>) -> Self {
+        self.version = Some(version);
+        self
+    }
+
+    /// The app's search over the whole hierarchy, as the web's `search`: a query asks it once
+    /// ([`TreeResponse::search`]), and its answers are listed each with its trail; choosing one
+    /// opens the tree down to it once the query is cleared.
+    pub fn search(mut self, search: &'a mut TreeSearch) -> Self {
+        self.search = Some(search);
+        self
+    }
+
+    /// Where chosen nodes not loaded yet sit, so the branches above them show that they hold a
+    /// choice, as the web's `trails`.
+    pub fn trails(mut self, trails: &'a [TreeTrail]) -> Self {
+        self.trails = trails;
+        self
+    }
+
+    /// Why a node cannot be chosen, as the web's `unavailable`: its row is shut, quiet with the
+    /// reason at its end, never chosen; its branch still opens.
+    pub fn unavailable(mut self, unavailable: TreeUnavailable<'a>) -> Self {
+        self.unavailable = Some(unavailable);
+        self
+    }
+
+    /// Choosing a closed branch opens it, by a press or Enter, as a file tree opens the folder it
+    /// shows; its chevron still closes it.
+    pub fn open_on_choose(mut self, open: bool) -> Self {
+        self.open_on_choose = open;
+        self
+    }
+
+    /// Where a label too long for its row is cut.
+    pub fn cut(mut self, cut: TreeCut) -> Self {
+        self.cut = cut;
+        self
+    }
+
+    /// Takes things from other parts, as the web's `onDrop`: a [`DragData`] dragged by the pointer
+    /// (egui's drag payload) or carried from the keyboard, let go into a branch or beside a row,
+    /// comes back as the response's `dropped`. `accepts` says which things it takes (every one
+    /// without it), and `node_of` which of the tree's own nodes a thing is, which then moves as a
+    /// dragged row does.
+    pub fn drops(mut self, accepts: Option<TreeAccepts<'a>>, node_of: Option<TreeNodeOf<'a>>) -> Self {
+        self.drops = true;
+        self.accepts = accepts;
+        self.node_of = node_of;
+        self
+    }
+
     pub fn show(mut self, ui: &mut Ui) -> TreeResponse {
         let t = tokens(ui.ctx());
-        let matches = (!self.query.trim().is_empty()).then(|| tree_matches(self.nodes, self.query));
-        let rows = visible_rows(self.nodes, self.open, matches.as_ref());
         let mut response = TreeResponse::default();
-        if rows.is_empty() {
-            ui.add_space(24.0);
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    TextRole::Body
-                        .rich(&t, &self.words.empty)
-                        .color(t.color("muted-foreground")),
-                );
-            });
-            ui.add_space(24.0);
-            return response;
+        let needle = self.query.trim().to_owned();
+        let remote = self.search.is_some() && !needle.is_empty();
+        // the app's search is asked once for each query
+        if remote
+            && let Some(search) = self.search.as_deref_mut()
+            && search.asked.as_deref() != Some(needle.as_str())
+        {
+            search.asked = Some(needle.clone());
+            search.answer = TreeSearchAnswer::Waiting;
+            response.search = Some(needle.clone());
         }
+        // children loaded at a version the node has since moved on from are dropped, and load again
+        if let (Some(loads), Some(version)) = (self.loads.as_deref_mut(), self.version) {
+            let view: &TreeLoads = loads;
+            let stale: Vec<String> = view
+                .iter()
+                .filter_map(|(id, load)| {
+                    let held = match load {
+                        TreeLoad::Loading => return None,
+                        TreeLoad::Done { version, .. } | TreeLoad::Failed { version } => version,
+                    };
+                    let node = node_in(self.nodes, id, Some(view))?;
+                    (version(node) != *held).then(|| id.clone())
+                })
+                .collect();
+            for id in stale {
+                loads.remove(&id);
+            }
+        }
+        let loads: Option<&TreeLoads> = self.loads.as_deref();
+        let search: Option<&TreeSearch> = self.search.as_deref();
+        let matches = (!needle.is_empty() && !remote).then(|| matches_in(self.nodes, &needle, loads));
+        let rows: Vec<TreeRow> = if remote {
+            search
+                .map(|s| {
+                    s.trails
+                        .iter()
+                        .map(|trail| TreeRow {
+                            node: &trail.node,
+                            level: 1,
+                            parent: None,
+                            status: None,
+                            trail: Some(trail),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            visible_rows_in(self.nodes, self.open, matches.as_ref(), loads)
+        };
+        // every open lazy node in view asks for its children once
+        let ask: Vec<String> = rows
+            .iter()
+            .filter(|r| r.status == Some(TreeStatus::Loading) && loads.is_some_and(|l| !l.contains_key(&r.node.id)))
+            .map(|r| r.node.id.clone())
+            .collect();
+        let note = if remote {
+            match search.map(|s| (s.answer, s.trails.is_empty())) {
+                Some((TreeSearchAnswer::Waiting, true)) => Some(Note::Searching),
+                Some((TreeSearchAnswer::Failed, _)) => Some(Note::SearchFailed),
+                Some((TreeSearchAnswer::Found, true)) => Some(Note::Empty),
+                _ => None,
+            }
+        } else if !needle.is_empty() && rows.is_empty() {
+            Some(Note::Empty)
+        } else {
+            None
+        };
+        // the rows that are nodes, which the keys walk; a status row stands between them
+        let items: Vec<usize> = (0..rows.len()).filter(|i| rows[*i].status.is_none()).collect();
+        // the tree's one tab stop: the row focused last while it is drawn, else the first
+        let current_key = self.id.with("current");
+        let current: Option<String> = ui.data(|d| d.get_temp(current_key));
+        let stop = items
+            .iter()
+            .copied()
+            .find(|i| current.as_deref() == Some(rows[*i].node.id.as_str()))
+            .or(items.first().copied());
         let many = matches!(self.selected, Chosen::Many(_));
         let boxed = many && self.behavior == TreeSelectionBehavior::Toggle;
         // the branches holding a choice below them, whose box shows a dash
         let holding: HashSet<String> = match &self.selected {
-            Chosen::Many(many) if boxed => many
-                .iter()
-                .filter_map(|id| tree_ancestors(self.nodes, id))
-                .flatten()
-                .collect(),
+            Chosen::Many(many) if boxed => {
+                let chosen: HashSet<&str> = many.iter().map(String::as_str).collect();
+                let mut out = HashSet::new();
+                holding_in(self.nodes, &chosen, loads, &mut out);
+                let seen = search.map(|s| s.seen.as_slice()).unwrap_or_default();
+                for trail in self.trails.iter().chain(seen) {
+                    if chosen.contains(trail.node.id.as_str()) {
+                        out.extend(trail.ancestors.iter().map(|a| a.id.clone()));
+                    }
+                }
+                out
+            }
             _ => HashSet::new(),
         };
         let rename_key = self.id.with("renaming");
         let mut renaming: Option<Renaming> = ui.data(|d| d.get_temp(rename_key));
         let anchor_key = self.id.with("anchor");
         let mut anchor: Option<String> = ui.data(|d| d.get_temp(anchor_key));
+        let reveal_key = self.id.with("reveal");
+        let mut reveal: Option<String> = ui.data(|d| d.get_temp(reveal_key));
         let height = 32.0;
         let width = ui.available_width();
         let radius = t.radius("md");
         let mut toggles: Vec<String> = Vec::new();
+        let mut opens: Vec<String> = Vec::new();
+        let mut retries: Vec<String> = Vec::new();
         let mut focus_row: Option<usize> = None;
         let mut any_focus = None;
-        // a press on a row: its index and how it was pressed
-        let mut pressed: Option<(usize, RangePress)> = None;
+        // a press on a row: its index, how it was pressed, and whether it chooses (a press, Enter or
+        // Space) rather than extends a run from the keys
+        let mut pressed: Option<(usize, RangePress, bool)> = None;
         let mut rename_row: Option<usize> = None;
         let mut refusal_at: Option<(egui::Rect, String)> = None;
         let spacing = ui.spacing().item_spacing.y;
@@ -557,26 +1202,44 @@ impl<'a> Tree<'a> {
         let drag_id = self.id.with("dragging");
         let mut dragging: Option<String> = ui.data(|d| d.get_temp(drag_id));
         let mut rects: Vec<egui::Rect> = Vec::with_capacity(rows.len());
+        let muted = t.color("muted-foreground");
         for (index, row) in rows.iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             rects.push(rect);
+            let indent = rect.left() + (row.level - 1) as f32 * 16.0 + 4.0;
+            let center = rect.center().y;
+            if let Some(status) = row.status {
+                let place = self.id.with(("status", &row.node.id));
+                if status_row(ui, &t, &self.words, rect, indent, status, place) {
+                    retries.push(row.node.id.clone());
+                }
+                continue;
+            }
             let id = self.id.with(&row.node.id);
-            let sense = if self.movable.is_some() {
-                Sense::click_and_drag()
+            let movable = self.movable.is_some() && row.trail.is_none();
+            // one stop in the tab order: the focused row, else the first
+            let focusable = stop == Some(index) || ui.memory(|m| m.has_focus(id));
+            let mut sense = if movable {
+                Sense::CLICK | Sense::DRAG
             } else {
-                Sense::click()
+                Sense::CLICK
             };
+            if focusable {
+                sense |= Sense::FOCUSABLE;
+            }
             let hit = ui.interact(rect, id, sense);
-            if hit.drag_started() && self.movable.is_some() {
+            if hit.drag_started() && movable {
                 dragging = Some(row.node.id.clone());
             }
-            let branch = row.node.is_branch();
+            let branch = row.trail.is_none() && row.node.is_branch();
             let expanded = branch && (matches.is_some() || self.open.contains(&row.node.id));
             let chosen = self.selected.has(&row.node.id);
+            let shut = self.unavailable.and_then(|why| why(row.node));
             // a chosen row is washed save in a tree of boxes, where its box is ticked
             let washed = chosen && !boxed;
             hit.widget_info(|| {
-                let mut info = egui::WidgetInfo::selected(egui::Role::TreeItem, true, chosen, &row.node.label);
+                let mut info =
+                    egui::WidgetInfo::selected(egui::Role::TreeItem, shut.is_none(), chosen, &row.node.label);
                 info.selected = Some(chosen);
                 info
             });
@@ -594,41 +1257,46 @@ impl<'a> Tree<'a> {
                 });
                 any_focus = Some(index);
             }
-            let painter = ui.painter();
+            // the dragged row fades in its place
+            let mut painter = ui.painter().clone();
+            if dragging.as_deref() == Some(row.node.id.as_str()) && ui.input(|i| i.pointer.is_decidedly_dragging()) {
+                painter.set_opacity(0.4);
+            }
             if washed {
                 let wash = if hit.hovered() { 0.18 } else { 0.12 };
                 painter.rect_filled(rect, radius, t.color_at("primary", wash));
             } else if hit.hovered() {
                 painter.rect_filled(rect, radius, t.color("hover"));
             }
-            super::focus_ring_inset(painter, &t, rect, radius, &hit);
-            let indent = rect.left() + (row.level - 1) as f32 * 16.0 + 4.0;
+            super::focus_ring_inset(&painter, &t, rect, radius, &hit);
             let mut x = indent;
-            let center = rect.center().y;
-            let muted = t.color("muted-foreground");
             if branch {
                 let chevron = egui::Rect::from_center_size(pos2(x + 10.0, center), vec2(20.0, 20.0));
-                let tap = ui.interact(chevron, id.with("chevron"), Sense::click());
-                let color = if tap.hovered() { t.color("foreground") } else { muted };
+                // out of the tab order: the row's Right and Left open and shut it
+                let tap = ui.interact(chevron, id.with("chevron"), Sense::CLICK);
+                let color = if tap.hovered() || hit.hovered() {
+                    t.color("foreground")
+                } else {
+                    muted
+                };
                 let icon = if expanded {
                     Icon::ChevronDown
                 } else {
                     Icon::ChevronRight
                 };
-                icons::paint(ui.painter(), chevron.center(), icon, 14.0, color);
+                icons::paint(&painter, chevron.center(), icon, 14.0, color);
                 if tap.clicked() && matches.is_none() {
                     toggles.push(row.node.id.clone());
                 }
             }
             x += 20.0 + 6.0;
-            let painter = ui.painter();
             let icon = if expanded {
                 row.node.open_icon.or(row.node.icon)
             } else {
                 row.node.icon
             };
             if let Some(icon) = icon {
-                icons::paint(painter, pos2(x + 8.0, center), icon, 16.0, muted);
+                icons::paint(&painter, pos2(x + 8.0, center), icon, 16.0, muted);
                 x += 16.0 + 6.0;
             }
             // the box: a press on it flips it, as Cmd (Ctrl) does
@@ -636,60 +1304,77 @@ impl<'a> Tree<'a> {
             if boxed {
                 let mark = egui::Rect::from_min_size(pos2(x, center - 8.0), vec2(16.0, 16.0));
                 let mixed = !chosen && holding.contains(&row.node.id);
-                super::choice::paint_check_box(painter, &t, mark, chosen || mixed, mixed, true);
+                super::choice::paint_check_box(&painter, &t, mark, chosen || mixed, mixed, shut.is_none() || chosen);
                 box_hit = hit.clicked() && hit.interact_pointer_pos().is_some_and(|p| mark.expand(2.0).contains(p));
                 x += 16.0 + 6.0;
             }
-            let menu = self.actions.and_then(|actions| actions(row.node));
+            let menu = if row.trail.is_none() {
+                self.actions.and_then(|actions| actions(row.node))
+            } else {
+                None
+            };
             let mut right = rect.right() - if menu.is_some() { 4.0 } else { 8.0 };
             let row_lit = hit.hovered() || hit.has_focus();
             if let Some(items) = &menu {
                 let button = egui::Rect::from_center_size(pos2(right - 12.0, center), vec2(24.0, 24.0));
-                let trigger = ui.interact(button, id.with("actions"), Sense::click());
+                // out of the tab order, as the web's; a right-click on the row opens the same menu
+                let trigger = ui.interact(button, id.with("actions"), Sense::CLICK);
                 trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.actions));
                 let open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
-                if hit.hovered() || trigger.hovered() || open {
+                if hit.hovered() || trigger.hovered() || open || hit.has_focus() {
                     if trigger.hovered() || open {
-                        ui.painter().rect_filled(button, t.radius("sm"), t.color("hover"));
+                        painter.rect_filled(button, t.radius("sm"), t.color("hover"));
                     }
-                    icons::paint(ui.painter(), button.center(), Icon::Ellipsis, 16.0, muted);
+                    icons::paint(&painter, button.center(), Icon::Ellipsis, 16.0, muted);
                 }
                 if let Some(chosen) = DropdownMenu::new(items).end(true).width(192.0).show(&trigger) {
                     response.action = Some((row.node.id.clone(), chosen));
                 }
+                if let Some(chosen) = DropdownMenu::new(items).width(192.0).context(true).show(&hit) {
+                    response.action = Some((row.node.id.clone(), chosen));
+                }
                 right -= 24.0 + 6.0;
             }
-            // the row's toggles, last first from its end: an unset one only while the row is lit
+            // the row's toggles, last first from its end: an unset one only while the row is lit;
+            // in the tab order on the focused row alone
             let side = t.density("control-xs");
-            for toggle in self.toggles.iter().rev() {
-                let on = (toggle.value)(row.node);
-                let place = egui::Rect::from_min_size(pos2(right - side, center - side / 2.0), vec2(side, side));
-                right -= side;
-                let tap = ui.interact(place, id.with(("toggle", toggle.id)), Sense::click());
-                tap.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, toggle.label));
-                if on || row_lit || tap.hovered() || tap.has_focus() {
-                    if tap.hovered() {
-                        ui.painter().rect_filled(place, t.radius("md"), t.color("hover"));
-                    }
-                    let glyph = if on {
-                        toggle.icon
+            if row.trail.is_none() {
+                for toggle in self.toggles.iter().rev() {
+                    let on = (toggle.value)(row.node);
+                    let place = egui::Rect::from_min_size(pos2(right - side, center - side / 2.0), vec2(side, side));
+                    right -= side;
+                    let tap_id = id.with(("toggle", toggle.id));
+                    let sense = if focusable || ui.memory(|m| m.has_focus(tap_id)) {
+                        Sense::click()
                     } else {
-                        toggle.icon_off.unwrap_or(toggle.icon)
+                        Sense::CLICK
                     };
-                    let ink = if tap.hovered() { t.color("foreground") } else { muted };
-                    icons::paint(ui.painter(), place.center(), glyph, 14.0, ink);
-                    super::focus_ring(ui.painter(), &t, place, t.radius("md"), &tap);
+                    let tap = ui.interact(place, tap_id, sense);
+                    tap.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, toggle.label));
+                    if on || row_lit || tap.hovered() || tap.has_focus() {
+                        if tap.hovered() {
+                            painter.rect_filled(place, t.radius("md"), t.color("hover"));
+                        }
+                        let glyph = if on {
+                            toggle.icon
+                        } else {
+                            toggle.icon_off.unwrap_or(toggle.icon)
+                        };
+                        let ink = if tap.hovered() { t.color("foreground") } else { muted };
+                        icons::paint(&painter, place.center(), glyph, 14.0, ink);
+                        super::focus_ring(&painter, &t, place, t.radius("md"), &tap);
+                    }
+                    if tap.clicked() {
+                        response.toggled = Some((row.node.id.clone(), toggle.id.to_owned(), !on));
+                    }
                 }
-                if tap.clicked() {
-                    response.toggled = Some((row.node.id.clone(), toggle.id.to_owned(), !on));
+                if !self.toggles.is_empty() {
+                    right -= 6.0;
                 }
-            }
-            if !self.toggles.is_empty() {
-                right -= 6.0;
             }
             if let Some((color, _)) = &row.node.dot {
                 right -= 6.0;
-                ui.painter().circle_filled(pos2(right + 3.0, center), 3.0, *color);
+                painter.circle_filled(pos2(right + 3.0, center), 3.0, *color);
                 right -= 6.0;
             }
             if let Some(meta) = &row.node.meta {
@@ -700,8 +1385,20 @@ impl<'a> Tree<'a> {
                     TextRole::Help.font(&t),
                 );
                 right -= galley.size().x;
-                ui.painter()
-                    .galley(pos2(right, center - galley.size().y / 2.0), galley, muted);
+                painter.galley(pos2(right, center - galley.size().y / 2.0), galley, muted);
+                right -= 6.0;
+            }
+            // a shut row's reason at its end, at most half the row
+            if let Some(reason) = &shut {
+                let room = ((right - x) / 2.0).max(1.0);
+                let galley = WidgetText::from(TextRole::Help.rich(&t, reason)).into_galley(
+                    ui,
+                    Some(TextWrapMode::Truncate),
+                    room,
+                    TextRole::Help.font(&t),
+                );
+                right -= galley.size().x;
+                painter.galley(pos2(right, center - galley.size().y / 2.0), galley, muted);
                 right -= 6.0;
             }
             let is_renaming = renaming.as_ref().is_some_and(|r| r.id == row.node.id);
@@ -742,29 +1439,53 @@ impl<'a> Tree<'a> {
                     }
                 }
             } else {
-                let mut label = TextRole::Body.rich(&t, &row.node.label);
-                if washed {
-                    label = label.variation("wght", t.weight(crate::Weight::Medium));
-                }
-                let galley = WidgetText::from(label).into_galley(
-                    ui,
-                    Some(TextWrapMode::Truncate),
-                    (right - x).max(1.0),
-                    TextRole::Body.font(&t),
-                );
-                // a label cut short gives its whole text on hover; one that fits gives none
-                if galley.elided {
-                    super::tooltip(hit.clone(), &row.node.label);
-                }
                 let ink = if washed {
                     t.color("primary-ink")
+                } else if shut.is_some() && !chosen {
+                    muted
                 } else {
                     t.color("foreground")
                 };
-                ui.painter()
-                    .galley(pos2(x, center - galley.size().y / 2.0), galley, ink);
+                let weight = washed.then(|| t.weight(crate::Weight::Medium));
+                let trail = row.trail.map(|trail| {
+                    trail
+                        .ancestors
+                        .iter()
+                        .map(|a| a.label.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                });
+                let room = (right - x).max(1.0);
+                let label_room = if trail.is_some() { room * 2.0 / 3.0 } else { room };
+                let label = Label {
+                    text: &row.node.label,
+                    needle: &needle,
+                    weight,
+                    ink,
+                };
+                let (drawn, mut short) = label.paint(ui, &t, &painter, pos2(x, center), label_room, self.cut);
+                if let Some(trail) = &trail {
+                    let left = x + drawn + 6.0;
+                    let galley = WidgetText::from(TextRole::Help.rich(&t, trail)).into_galley(
+                        ui,
+                        Some(TextWrapMode::Truncate),
+                        (right - left).max(1.0),
+                        TextRole::Help.font(&t),
+                    );
+                    short |= galley.elided;
+                    painter.galley(pos2(left, center - galley.size().y / 2.0), galley, muted);
+                }
+                // a label cut short gives its whole text on hover and keyboard focus; one that fits
+                // gives none
+                if short {
+                    let whole = match &trail {
+                        Some(trail) => format!("{} \u{2014} {trail}", row.node.label),
+                        None => row.node.label.clone(),
+                    };
+                    super::tooltip(hit.clone(), whole);
+                }
             }
-            if hit.double_clicked() && !is_renaming {
+            if hit.double_clicked() && !is_renaming && row.trail.is_none() {
                 rename_row = Some(index);
             }
             if hit.clicked() && !is_renaming {
@@ -777,10 +1498,7 @@ impl<'a> Tree<'a> {
                     } else {
                         RangePress::of(ui.input(|i| i.modifiers))
                     };
-                    pressed = Some((index, how));
-                    if branch && !expanded && matches.is_none() && !many {
-                        toggles.push(row.node.id.clone());
-                    }
+                    pressed = Some((index, how, true));
                 } else if branch && matches.is_none() {
                     toggles.push(row.node.id.clone());
                 }
@@ -811,61 +1529,119 @@ impl<'a> Tree<'a> {
             let said = ui.interact(place, self.id.with("refusal"), Sense::hover());
             said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, &reason));
         }
-        // a row dragged: where it would land, drawn as a line, and kept on release
-        if let (Some(from), Some(can_move)) = (dragging.clone(), self.movable) {
+        // the note under the rows: the search out or refused, or nothing matching
+        let search_again = note.is_some_and(|note| note_row(ui, &t, &self.words, note, self.id.with("note")));
+        let searching = matches.is_some() || remote;
+        let order = self.order;
+        let nodes = self.nodes;
+        // what is dragged over the tree: one of its rows, or a thing from another part
+        let outside = if self.drops && dragging.is_none() && !searching {
+            egui::DragAndDrop::payload::<DragData>(ui.ctx())
+                .map(|data| (*data).clone())
+                .filter(|data| self.accepts.is_none_or(|takes| takes(data)))
+        } else {
+            None
+        };
+        let moving: Option<Moving> = if let Some(from) = dragging.clone() {
+            Some(Moving::Node(from))
+        } else if let Some(data) = outside.clone() {
+            match self.node_of.and_then(|of| of(&data)) {
+                Some(id) if self.movable.is_some() && node_in(nodes, &id, loads).is_some() => Some(Moving::Node(id)),
+                Some(_) => None,
+                None => Some(Moving::Thing(data)),
+            }
+        } else {
+            None
+        };
+        let over_tree = |p: egui::Pos2| {
+            let (Some(first), Some(last)) = (rects.first(), rects.last()) else {
+                return false;
+            };
+            p.x >= first.left() && p.x <= first.right() && p.y >= first.top() && p.y <= last.bottom() + height
+        };
+        if let Some(moving) = moving.filter(|_| !searching) {
             let pointer = ui.input(|i| i.pointer.interact_pos());
-            let band_of = |node: &TreeNode| self.order.band.map(|band| band(node));
-            let dragged = tree_node(self.nodes, &from);
-            let band = dragged.and_then(band_of);
-            // the rows of a level the dragged node is counted among: its band's, itself left out
-            let peers = |into: Option<&str>| -> Vec<&TreeNode> {
-                let level: Vec<&TreeNode> = match into {
-                    None => self.nodes.iter().collect(),
-                    Some(p) => tree_node(self.nodes, p)
-                        .map(|n| n.children.iter().collect())
-                        .unwrap_or_default(),
-                };
-                level
-                    .into_iter()
-                    .filter(|n| n.id != from && (band.is_none() || band_of(n) == band))
-                    .collect()
+            let from: Option<&str> = match &moving {
+                Moving::Node(id) => Some(id.as_str()),
+                Moving::Thing(_) => None,
+            };
+            let band = band_of(nodes, from, &order, loads);
+            let allowed = |into: Option<&str>| match (from, self.movable) {
+                (Some(id), Some(can_move)) => can_move(id, into),
+                (Some(_), None) => false,
+                (None, _) => true,
             };
             // where it lands: into a branch at its end, beside a row in that row's level, or at the
             // top level's end on the tree's own ground under the rows
-            let landing = pointer.and_then(|p| {
+            let landing = pointer.filter(|p| over_tree(*p)).and_then(|p| {
                 let Some(at) = rects.iter().position(|r| r.contains(p)) else {
                     let last = rects.last()?;
-                    let ground = p.y > last.bottom() && p.x >= last.left() && p.x <= last.right();
-                    return (ground && can_move(&from, None)).then(|| (None, peers(None).len(), None));
+                    let target = (None, peers(nodes, from, band, &order).len());
+                    let fits = from.is_none_or(|id| can_move_to(nodes, id, &target, loads, &order));
+                    return (p.y > last.bottom() && allowed(None) && fits).then_some((target, None));
                 };
                 let onto = &rows[at];
-                if onto.node.id == from {
+                if onto.status.is_some() || from == Some(onto.node.id.as_str()) {
                     return None;
                 }
                 // a row the dragged one may go into takes a drop inside, as a branch does
-                let branch = onto.node.is_branch() || can_move(&from, Some(&onto.node.id));
+                let branch = onto.node.is_branch() || (from.is_some() && allowed(Some(&onto.node.id)));
                 let part = drop_part(p.y, rects[at].top(), rects[at].height(), branch);
                 let into = if part == TreeDropPart::Inside {
                     Some(onto.node.id.clone())
                 } else {
                     onto.parent.map(str::to_owned)
                 };
-                if !can_move(&from, into.as_deref()) {
+                if !allowed(into.as_deref()) {
                     return None;
                 }
-                let others = peers(into.as_deref());
+                let others = level_in(nodes, into.as_deref(), loads)
+                    .map(|level| peers(level, from, band, &order))
+                    .unwrap_or_default();
                 let index = if part == TreeDropPart::Inside {
                     others.len()
                 } else {
-                    if self.order.sorted {
+                    if order.sorted {
                         return None;
                     }
                     let place = others.iter().position(|n| n.id == onto.node.id)?;
                     if part == TreeDropPart::Before { place } else { place + 1 }
                 };
-                Some((into, index, Some((at, part))))
+                let target = (into, index);
+                if let Some(id) = from
+                    && !can_move_to(nodes, id, &target, loads, &order)
+                {
+                    return None;
+                }
+                Some((target, Some((at, part))))
             });
-            match landing.as_ref().map(|l| l.2) {
+            // a closed branch held inside opens after a moment
+            let hold_key = self.id.with("hold");
+            match landing.as_ref().and_then(|l| l.1) {
+                Some((at, TreeDropPart::Inside)) if !self.open.contains(&rows[at].node.id) => {
+                    let now = ui.input(|i| i.time);
+                    let held: Option<(String, f64)> = ui.data(|d| d.get_temp(hold_key));
+                    match held {
+                        Some((id, since)) if id == rows[at].node.id => {
+                            if now - since >= OPEN_AFTER {
+                                opens.push(id);
+                                ui.data_mut(|d| d.remove::<(String, f64)>(hold_key));
+                            } else {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(
+                                    OPEN_AFTER - (now - since),
+                                ));
+                            }
+                        }
+                        _ => {
+                            ui.data_mut(|d| d.insert_temp(hold_key, (rows[at].node.id.clone(), now)));
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_secs_f64(OPEN_AFTER));
+                        }
+                    }
+                }
+                _ => ui.data_mut(|d| d.remove::<(String, f64)>(hold_key)),
+            }
+            match landing.as_ref().map(|l| l.1) {
                 Some(Some((at, TreeDropPart::Inside))) => {
                     ui.painter().rect_stroke(
                         rects[at],
@@ -898,11 +1674,19 @@ impl<'a> Tree<'a> {
                 None => {}
             }
             if ui.input(|i| i.pointer.any_released()) {
-                if let Some((into, place, _)) = landing {
-                    response.moved = Some((from, into, place));
+                if let Some(((into, place), _)) = landing {
+                    match moving {
+                        Moving::Node(id) => response.moved = Some((id, into, place)),
+                        Moving::Thing(data) => response.dropped = Some((data, into, place)),
+                    }
+                    if outside.is_some() {
+                        egui::DragAndDrop::clear_payload(ui.ctx());
+                    }
                 }
                 dragging = None;
             }
+        } else if dragging.is_some() && ui.input(|i| i.pointer.any_released()) {
+            dragging = None;
         }
         ui.data_mut(|d| match &dragging {
             Some(id) => {
@@ -910,61 +1694,127 @@ impl<'a> Tree<'a> {
             }
             None => d.remove::<String>(drag_id),
         });
+        // a thing carried from the keyboard lands in a branch, or at the top level's end: the
+        // tree's own ground first, then each branch shown
+        if (self.drops || self.node_of.is_some()) && !searching && !rects.is_empty() {
+            let takes = |data: &DragData| self.accepts.is_none_or(|takes| takes(data));
+            let mut places: Vec<(Option<usize>, CarryAt)> =
+                vec![(None, carry_target(ui.ctx(), self.id.with("carry"), takes))];
+            for (index, row) in rows.iter().enumerate() {
+                if row.status.is_none() && row.node.is_branch() {
+                    places.push((
+                        Some(index),
+                        carry_target(ui.ctx(), self.id.with(("carry", &row.node.id)), takes),
+                    ));
+                }
+            }
+            for (at, carry) in places {
+                let into = at.map(|i| rows[i].node.id.clone());
+                if carry.over {
+                    let place = match at {
+                        Some(i) => rects[i],
+                        None => egui::Rect::from_min_max(rects[0].min, rects[rects.len() - 1].max),
+                    };
+                    ui.painter().rect_stroke(
+                        place,
+                        radius,
+                        egui::Stroke::new(2.0, t.color("ring")),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if let Some(data) = carry.dropped {
+                    let mine = self
+                        .node_of
+                        .and_then(|of| of(&data))
+                        .filter(|id| self.movable.is_some() && node_in(nodes, id, loads).is_some());
+                    let from = mine.as_deref();
+                    let band = band_of(nodes, from, &order, loads);
+                    let count = level_in(nodes, into.as_deref(), loads)
+                        .map(|level| peers(level, from, band, &order).len())
+                        .unwrap_or(0);
+                    let target = (into.clone(), count);
+                    match mine {
+                        Some(id) => {
+                            if can_move_to(nodes, &id, &target, loads, &order)
+                                && self.movable.is_some_and(|can| can(&id, into.as_deref()))
+                            {
+                                response.moved = Some((id, target.0, target.1));
+                            }
+                        }
+                        None if self.drops => response.dropped = Some((data, target.0, target.1)),
+                        None => {}
+                    }
+                }
+            }
+        }
         // the keys walk the row with the focus; a renaming row's field takes them
         let renaming_now = renaming.as_ref().map(|r| r.id.clone());
+        let mut key_move: Option<(usize, KeyMove)> = None;
         if let Some(index) = any_focus.filter(|i| renaming_now.as_deref() != Some(rows[*i].node.id.as_str())) {
             let row = &rows[index];
-            let branch = row.node.is_branch();
+            let at = items.iter().position(|i| *i == index).unwrap_or(0);
+            let next = items.get(at + 1).copied();
+            let before = at.checked_sub(1).map(|b| items[b]);
+            let branch = row.trail.is_none() && row.node.is_branch();
             let expanded = branch && (matches.is_some() || self.open.contains(&row.node.id));
+            let moves = self.movable.is_some() && row.trail.is_none() && !searching;
             ui.input_mut(|i| {
                 let none = Modifiers::NONE;
                 let shift = Modifiers::SHIFT;
-                if many && i.consume_key(shift, Key::ArrowDown) && index + 1 < rows.len() {
-                    focus_row = Some(index + 1);
-                    pressed = Some((
-                        index + 1,
-                        RangePress {
-                            range: true,
-                            toggle: false,
-                        },
-                    ));
-                    if anchor.as_deref().is_none_or(|a| !rows.iter().any(|r| r.node.id == a)) {
-                        anchor = Some(row.node.id.clone());
+                let run = RangePress {
+                    range: true,
+                    toggle: false,
+                };
+                let alt = [
+                    (Key::ArrowUp, KeyMove::Up),
+                    (Key::ArrowDown, KeyMove::Down),
+                    (Key::ArrowRight, KeyMove::In),
+                    (Key::ArrowLeft, KeyMove::Out),
+                ]
+                .into_iter()
+                .find(|(key, _)| moves && i.consume_key(Modifiers::ALT, *key));
+                if let Some((_, by)) = alt {
+                    key_move = Some((index, by));
+                } else if many && i.consume_key(shift, Key::ArrowDown) {
+                    if let Some(to) = next {
+                        focus_row = Some(to);
+                        pressed = Some((to, run, false));
+                        if anchor.as_deref().is_none_or(|a| !rows.iter().any(|r| r.node.id == a)) {
+                            anchor = Some(row.node.id.clone());
+                        }
                     }
-                } else if many && i.consume_key(shift, Key::ArrowUp) && index > 0 {
-                    focus_row = Some(index - 1);
-                    pressed = Some((
-                        index - 1,
-                        RangePress {
-                            range: true,
-                            toggle: false,
-                        },
-                    ));
-                    if anchor.as_deref().is_none_or(|a| !rows.iter().any(|r| r.node.id == a)) {
-                        anchor = Some(row.node.id.clone());
+                } else if many && i.consume_key(shift, Key::ArrowUp) {
+                    if let Some(to) = before {
+                        focus_row = Some(to);
+                        pressed = Some((to, run, false));
+                        if anchor.as_deref().is_none_or(|a| !rows.iter().any(|r| r.node.id == a)) {
+                            anchor = Some(row.node.id.clone());
+                        }
                     }
-                } else if i.consume_key(none, Key::ArrowDown) && index + 1 < rows.len() {
-                    focus_row = Some(index + 1);
-                } else if i.consume_key(none, Key::ArrowUp) && index > 0 {
-                    focus_row = Some(index - 1);
+                } else if i.consume_key(none, Key::ArrowDown) {
+                    focus_row = next.or(focus_row);
+                } else if i.consume_key(none, Key::ArrowUp) {
+                    focus_row = before.or(focus_row);
                 } else if i.consume_key(none, Key::Home) {
-                    focus_row = Some(0);
+                    focus_row = items.first().copied();
                 } else if i.consume_key(none, Key::End) {
-                    focus_row = Some(rows.len() - 1);
+                    focus_row = items.last().copied();
                 } else if i.consume_key(none, Key::ArrowRight) {
                     if branch && !expanded {
-                        toggles.push(row.node.id.clone());
-                    } else if expanded && index + 1 < rows.len() {
-                        focus_row = Some(index + 1);
+                        opens.push(row.node.id.clone());
+                    } else if expanded && let Some(to) = next.filter(|to| rows[*to].parent == Some(&row.node.id)) {
+                        focus_row = Some(to);
                     }
                 } else if i.consume_key(none, Key::ArrowLeft) {
                     if expanded && matches.is_none() {
                         toggles.push(row.node.id.clone());
                     } else if let Some(parent) = row.parent {
-                        focus_row = rows.iter().position(|r| r.node.id == parent);
+                        focus_row = items.iter().copied().find(|i| rows[*i].node.id == parent);
                     }
                 } else if i.consume_key(none, Key::F2) {
-                    rename_row = Some(index);
+                    if row.trail.is_none() {
+                        rename_row = Some(index);
+                    }
                 } else if many && i.consume_key(none, Key::Space) {
                     pressed = Some((
                         index,
@@ -972,35 +1822,119 @@ impl<'a> Tree<'a> {
                             range: false,
                             toggle: true,
                         },
+                        true,
                     ));
                 } else if i.consume_key(none, Key::Enter) || i.consume_key(none, Key::Space) {
-                    pressed = Some((index, RangePress::default()));
+                    pressed = Some((index, RangePress::default(), true));
                 }
             });
         }
-        if let Some((index, how)) = pressed.filter(|_| self.choosing) {
-            let id = rows[index].node.id.clone();
-            match &mut self.selected {
-                Chosen::One(one) => **one = Some(id.clone()),
-                Chosen::Many(many) => {
-                    let order: Vec<&str> = rows.iter().map(|r| r.node.id.as_str()).collect();
-                    let how = if boxed {
-                        RangePress {
-                            range: how.range,
-                            toggle: true,
+        // a move from the keyboard: the row keeps the focus, and where it went is said
+        if let Some((index, by)) = key_move
+            && let Some(can_move) = self.movable
+        {
+            let row = &rows[index];
+            let id = row.node.id.as_str();
+            if let Some(target) = key_target(nodes, id, by, loads, &order)
+                && can_move_to(nodes, id, &target, loads, &order)
+                && can_move(id, target.0.as_deref())
+            {
+                if let Some(into) = &target.0 {
+                    opens.push(into.clone());
+                }
+                let band = order.band.map(|b| b(row.node));
+                let level: Vec<&TreeNode> = level_in(nodes, target.0.as_deref(), loads)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|n| band.is_none() || order.band.map(|b| b(n)) == band)
+                    .collect();
+                let count = if level.iter().any(|n| n.id == id) {
+                    level.len()
+                } else {
+                    level.len() + 1
+                };
+                let into = match &target.0 {
+                    None => self.words.top_level.clone(),
+                    Some(into) => node_in(nodes, into, loads).map_or_else(|| into.clone(), |n| n.label.clone()),
+                };
+                response.said = Some(
+                    self.words
+                        .moved
+                        .replace("{item}", &row.node.label)
+                        .replace("{place}", &grouped(target.1 + 1))
+                        .replace("{count}", &grouped(count))
+                        .replace("{into}", &into),
+                );
+                response.moved = Some((id.to_owned(), target.0, target.1));
+                focus_row = Some(index);
+            }
+        }
+        // what a screen reader hears after a move from the keyboard: a polite live region
+        if let Some(words) = &response.said
+            && let Some(first) = rects.first()
+        {
+            let status = ui.interact(
+                egui::Rect::from_min_size(first.min, vec2(0.0, 0.0)),
+                self.id.with("said"),
+                Sense::hover(),
+            );
+            status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, words));
+            ui.ctx().accesskit_node_builder(status.id, |node| {
+                node.set_live(egui::accesskit::Live::Polite);
+            });
+        }
+        let mut reveal_trail: Option<TreeTrail> = None;
+        if let Some((index, how, choose)) = pressed.filter(|_| self.choosing) {
+            let row = &rows[index];
+            let id = row.node.id.clone();
+            if choose && let Some(trail) = row.trail {
+                reveal_trail = Some(trail.clone());
+            }
+            if choose
+                && self.open_on_choose
+                && matches.is_none()
+                && row.trail.is_none()
+                && row.node.is_branch()
+                && !self.open.contains(&id)
+            {
+                opens.push(id.clone());
+            }
+            let shut = |node: &TreeNode| self.unavailable.and_then(|why| why(node)).is_some();
+            // a shut row is never chosen
+            if !(shut(row.node) && !self.selected.has(&id)) {
+                match &mut self.selected {
+                    Chosen::One(one) => **one = Some(id.clone()),
+                    Chosen::Many(many) => {
+                        let order: Vec<&str> = items.iter().map(|i| rows[*i].node.id.as_str()).collect();
+                        let how = if boxed {
+                            RangePress {
+                                range: how.range,
+                                toggle: true,
+                            }
+                        } else {
+                            how
+                        };
+                        let (next, kept) = range_select(&order, many, anchor.as_deref(), &id, how);
+                        anchor = kept;
+                        // a run passes over the rows that cannot be chosen
+                        let next: Vec<String> = next
+                            .into_iter()
+                            .filter(|each| {
+                                many.contains(each)
+                                    || items
+                                        .iter()
+                                        .find(|i| rows[**i].node.id == *each)
+                                        .is_none_or(|i| !shut(rows[*i].node))
+                            })
+                            .collect();
+                        if next != **many {
+                            **many = next;
+                            response.changed = true;
                         }
-                    } else {
-                        how
-                    };
-                    let (next, kept) = range_select(&order, many, anchor.as_deref(), &id, how);
-                    anchor = kept;
-                    if next != **many {
-                        **many = next;
-                        response.changed = true;
                     }
                 }
+                response.chosen = Some(id);
             }
-            response.chosen = Some(id);
         }
         if let Some(index) = rename_row
             && self.rename.is_some()
@@ -1012,6 +1946,43 @@ impl<'a> Tree<'a> {
                 refusal: None,
                 fresh: true,
             });
+        }
+        // a search answer chosen, once the search is cleared and the tree has opened down to it,
+        // takes the focus
+        if !remote
+            && let Some(id) = reveal.clone()
+            && let Some(at) = items.iter().copied().find(|i| rows[*i].node.id == id)
+        {
+            focus_row = Some(at);
+            ui.scroll_to_rect(rects[at], None);
+            reveal = None;
+        }
+        let focus_id = focus_row.map(|to| rows[to].node.id.clone());
+        let focused_id = any_focus.map(|at| rows[at].node.id.clone());
+        // what follows changes the loads, the search and the open set the rows were drawn from
+        drop(rows);
+        if let Some(trail) = reveal_trail {
+            reveal = Some(trail.node.id.clone());
+            self.open.extend(trail.ancestors.iter().map(|a| a.id.clone()));
+            if let Some(search) = self.search.as_deref_mut() {
+                search.seen.retain(|seen| seen.node.id != trail.node.id);
+                search.seen.push(trail);
+            }
+        }
+        if search_again {
+            if let Some(search) = self.search.as_deref_mut() {
+                search.asked = None;
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some(loads) = self.loads.as_deref_mut() {
+            for id in retries {
+                loads.remove(&id);
+            }
+            for id in ask {
+                loads.insert(id.clone(), TreeLoad::Loading);
+                response.load.push(id);
+            }
         }
         ui.data_mut(|d| {
             match &renaming {
@@ -1026,17 +1997,257 @@ impl<'a> Tree<'a> {
                 }
                 None => d.remove::<String>(anchor_key),
             }
+            match &reveal {
+                Some(id) => {
+                    d.insert_temp(reveal_key, id.clone());
+                }
+                None => d.remove::<String>(reveal_key),
+            }
+            if let Some(id) = focus_id.as_ref().or(focused_id.as_ref()) {
+                d.insert_temp(current_key, id.clone());
+            }
         });
-        if let Some(to) = focus_row {
-            ui.memory_mut(|m| m.request_focus(self.id.with(&rows[to].node.id)));
+        if let Some(to) = focus_id {
+            ui.memory_mut(|m| m.request_focus(self.id.with(&to)));
         }
         ui.spacing_mut().item_spacing.y = spacing;
         for id in toggles {
             if !self.open.remove(&id) {
-                self.open.insert(id);
+                self.open.insert(id.clone());
+            } else if let Some(loads) = self.loads.as_deref_mut()
+                && matches!(loads.get(&id), Some(TreeLoad::Failed { .. }))
+            {
+                // a level that did not load, once closed, asks again when opened
+                loads.remove(&id);
             }
         }
+        self.open.extend(opens);
         response
+    }
+}
+
+/// A row's label on one line, the query's match marked in `primary/15` under `primary-ink`.
+struct Label<'t> {
+    text: &'t str,
+    needle: &'t str,
+    weight: Option<f32>,
+    ink: Color32,
+}
+
+impl Label<'_> {
+    /// The label's part from `range`, cut with an ellipsis at `width` when given.
+    fn galley(&self, ui: &Ui, t: &crate::Tokens, range: Range<usize>, width: Option<f32>) -> Arc<egui::Galley> {
+        let mut job = egui::text::LayoutJob::default();
+        let mut add = |piece: &str, on: bool| {
+            if piece.is_empty() {
+                return;
+            }
+            let mut rich = TextRole::Body.rich(t, piece);
+            if let Some(weight) = self.weight {
+                rich = rich.variation("wght", weight);
+            }
+            rich = if on {
+                rich.color(t.color("primary-ink"))
+                    .background_color(t.color_at("primary", 0.15))
+            } else {
+                rich.color(self.ink)
+            };
+            rich.append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
+        };
+        let mut at = range.start;
+        for mark in literal_ranges(self.text, self.needle) {
+            let (start, end) = (mark.start.max(range.start), mark.end.min(range.end));
+            if end <= start {
+                continue;
+            }
+            add(&self.text[at..start], false);
+            add(&self.text[start..end], true);
+            at = end;
+        }
+        add(&self.text[at..range.end], false);
+        job.wrap = match width {
+            Some(width) => egui::text::TextWrapping::truncate_at_width(width),
+            None => egui::text::TextWrapping::no_max_width(),
+        };
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    }
+
+    /// Paints the label from `at` (its start, centered on the row's middle) within `room`, cut at
+    /// its end or before its tail; how wide it was drawn, and whether it was cut short.
+    fn paint(
+        &self,
+        ui: &Ui,
+        t: &crate::Tokens,
+        painter: &egui::Painter,
+        at: egui::Pos2,
+        room: f32,
+        cut: TreeCut,
+    ) -> (f32, bool) {
+        let all = 0..self.text.len();
+        let whole = self.galley(ui, t, all.clone(), None);
+        let place = |painter: &egui::Painter, x: f32, galley: Arc<egui::Galley>| {
+            let size = galley.size();
+            painter.galley(pos2(x, at.y - size.y / 2.0), galley, self.ink);
+            size.x
+        };
+        if whole.size().x <= room {
+            return (place(painter, at.x, whole), false);
+        }
+        let split = if cut == TreeCut::Middle {
+            label_tail(self.text)
+        } else {
+            0
+        };
+        if split > 0 {
+            for from in tail_starts(self.text, split) {
+                let tail = self.galley(ui, t, from..self.text.len(), None);
+                if room < tail.size().x + HEAD_MIN {
+                    continue;
+                }
+                let head = self.galley(ui, t, 0..from, Some(room - tail.size().x));
+                // the head keeps at least a few characters, its ellipsis right before the tail
+                let kept = head.rows.first().map_or(0, |row| row.glyphs.len());
+                if head.elided && kept.saturating_sub(1) < HEAD_MIN_CHARS {
+                    continue;
+                }
+                let drawn = place(painter, at.x, head);
+                let tail_width = place(painter, at.x + drawn, tail);
+                return (drawn + tail_width, true);
+            }
+        }
+        let cut_end = self.galley(ui, t, all, Some(room));
+        let elided = cut_end.elided;
+        (place(painter, at.x, cut_end), elided)
+    }
+}
+
+/// A row under an open branch in place of its children: loading with a spinner, failed with a
+/// button to try again, or empty. The branch's id when its retry was pressed.
+fn status_row(
+    ui: &mut Ui,
+    t: &crate::Tokens,
+    words: &TreeWords,
+    rect: egui::Rect,
+    indent: f32,
+    status: TreeStatus,
+    id: Id,
+) -> bool {
+    let muted = t.color("muted-foreground");
+    let center = rect.center().y;
+    let text_at = indent + 20.0 + 6.0;
+    let line = |ui: &Ui, text: &str, color: Color32, room: f32| {
+        let galley = WidgetText::from(TextRole::Body.rich(t, text)).into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            room.max(1.0),
+            TextRole::Body.font(t),
+        );
+        let width = galley.size().x;
+        ui.painter()
+            .galley(pos2(text_at, center - galley.size().y / 2.0), galley, color);
+        width
+    };
+    match status {
+        TreeStatus::Loading => {
+            super::spinner(ui, ui.painter(), pos2(indent + 10.0, center), 5.5, muted);
+            line(ui, &words.loading, muted, rect.right() - 8.0 - text_at);
+            let said = ui.interact(rect, id, Sense::hover());
+            said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words.loading));
+            false
+        }
+        TreeStatus::Empty => {
+            line(ui, &words.empty_branch, muted, rect.right() - 8.0 - text_at);
+            false
+        }
+        TreeStatus::Failed => {
+            let (again, pressed) = retry_button(ui, t, words, rect.right() - 8.0, center, id.with("retry"));
+            line(ui, &words.failed, t.color("critical"), again.left() - 6.0 - text_at);
+            pressed
+        }
+    }
+}
+
+/// "Try again" with its turning arrow, its end at `right`: text.xs in `foreground`, underlined
+/// on hover, the focus outline on keyboard focus. Its rect, and whether it was pressed.
+fn retry_button(
+    ui: &mut Ui,
+    t: &crate::Tokens,
+    words: &TreeWords,
+    right: f32,
+    center: f32,
+    id: Id,
+) -> (egui::Rect, bool) {
+    let galley = WidgetText::from(TextRole::Help.rich(t, &words.retry)).into_galley(
+        ui,
+        Some(TextWrapMode::Extend),
+        f32::INFINITY,
+        TextRole::Help.font(t),
+    );
+    let width = 14.0 + 4.0 + galley.size().x;
+    let rect = egui::Rect::from_min_size(pos2(right - width, center - 10.0), vec2(width, 20.0));
+    let hit = ui.interact(rect, id, Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.retry));
+    let ink = t.color("foreground");
+    icons::paint(ui.painter(), pos2(rect.left() + 7.0, center), Icon::RotateCw, 14.0, ink);
+    let text_at = pos2(rect.left() + 18.0, center - galley.size().y / 2.0);
+    let text_rect = egui::Rect::from_min_size(text_at, galley.size());
+    ui.painter().galley(text_at, galley, ink);
+    if hit.hovered() {
+        ui.painter()
+            .hline(text_rect.x_range(), text_rect.bottom(), egui::Stroke::new(1.0, ink));
+    }
+    super::focus_ring(ui.painter(), t, rect, t.radius("sm"), &hit);
+    (rect, hit.clicked())
+}
+
+/// The note under the rows; true when its retry was pressed.
+fn note_row(ui: &mut Ui, t: &crate::Tokens, words: &TreeWords, note: Note, id: Id) -> bool {
+    let muted = t.color("muted-foreground");
+    match note {
+        Note::Empty => {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                ui.label(TextRole::Body.rich(t, &words.empty).color(muted));
+            });
+            ui.add_space(24.0);
+            false
+        }
+        Note::Searching => {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+            let center = rect.center().y;
+            super::spinner(ui, ui.painter(), pos2(rect.left() + 8.0 + 7.0, center), 5.5, muted);
+            let galley = WidgetText::from(TextRole::Body.rich(t, &words.searching)).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                (rect.width() - 40.0).max(1.0),
+                TextRole::Body.font(t),
+            );
+            ui.painter().galley(
+                pos2(rect.left() + 8.0 + 14.0 + 8.0, center - galley.size().y / 2.0),
+                galley,
+                muted,
+            );
+            let said = ui.interact(rect, id, Sense::hover());
+            said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, &words.searching));
+            false
+        }
+        Note::SearchFailed => {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+            let center = rect.center().y;
+            let (again, pressed) = retry_button(ui, t, words, rect.right() - 8.0, center, id.with("retry"));
+            let galley = WidgetText::from(TextRole::Body.rich(t, &words.search_failed)).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                (again.left() - 8.0 - rect.left() - 8.0).max(1.0),
+                TextRole::Body.font(t),
+            );
+            ui.painter().galley(
+                pos2(rect.left() + 8.0, center - galley.size().y / 2.0),
+                galley,
+                t.color("critical"),
+            );
+            pressed
+        }
     }
 }
 
@@ -1129,5 +2340,40 @@ mod moving {
         );
         let moved = move_tree_node(&nodes, "b", None, 0);
         assert_eq!(moved.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+    }
+}
+
+#[cfg(test)]
+mod cutting_and_keys {
+    use super::{KeyMove, TreeNode, TreeOrder, key_target, label_tail, tail_starts};
+
+    #[test]
+    fn a_middle_cut_keeps_the_part_after_the_last_separator_or_the_last_words() {
+        let label = "Harbor inventory count: Sheet 170";
+        assert_eq!(&label[label_tail(label)..], ": Sheet 170");
+        let words = "Quarterly stock count of every warehouse";
+        assert_eq!(&words[label_tail(words)..], " every warehouse");
+        assert_eq!(label_tail("Inbox"), 0);
+        assert_eq!(tail_starts(label, label_tail(label)), [22, 23, 29]);
+    }
+
+    #[test]
+    fn a_key_moves_a_node_a_place_in_and_out() {
+        let nodes = vec![
+            TreeNode::new("a", "A").children(vec![TreeNode::new("a1", "A1"), TreeNode::new("a2", "A2")]),
+            TreeNode::new("b", "B"),
+        ];
+        let order = TreeOrder::default();
+        assert_eq!(
+            key_target(&nodes, "a1", KeyMove::Down, None, &order),
+            Some((Some("a".into()), 1))
+        );
+        assert_eq!(key_target(&nodes, "a1", KeyMove::Up, None, &order), None);
+        assert_eq!(key_target(&nodes, "a2", KeyMove::Out, None, &order), Some((None, 1)));
+        assert_eq!(
+            key_target(&nodes, "b", KeyMove::In, None, &order),
+            Some((Some("a".into()), 2))
+        );
+        assert_eq!(key_target(&nodes, "a", KeyMove::In, None, &order), None);
     }
 }

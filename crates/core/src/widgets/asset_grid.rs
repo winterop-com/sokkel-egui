@@ -6,14 +6,28 @@ use egui::{
 };
 
 use super::{
-    Cell, Column, DataTable, FileKind, RangePress, Segmented, StackPlace, TableState, TableVariant, focus_ring,
-    range_select,
+    Cell, Column, DataTable, DragData, FileKind, RangePress, Segmented, StackPlace, TableState, TableVariant,
+    carried_from, carry_pick_up, carry_steer, focus_ring, range_select,
 };
 use crate::{Icon, TextRole, icons, tokens};
 
 /// The narrowest a tile gets, in px, before a row holds one fewer, unless `tile_size` says
 /// otherwise, as the web's `ASSET_TILE_SIZE`.
 pub const ASSET_TILE_SIZE: f32 = 88.0;
+
+/// The kind an asset dragged out carries, as the web's `ASSET_DRAG_KIND`.
+pub const ASSET_DRAG_KIND: &str = "asset";
+
+/// What an asset carries as it is dragged out, by the pointer (egui's drag payload) or from the
+/// keyboard: kind [`ASSET_DRAG_KIND`], its name, and its id as the value.
+pub fn asset_drag_data(item: &AssetItem) -> DragData {
+    DragData {
+        kind: ASSET_DRAG_KIND.to_owned(),
+        label: item.name.clone(),
+        duration: None,
+        value: item.id.clone(),
+    }
+}
 
 /// The room between tiles, and between the bar's controls.
 const GAP: f32 = 6.0;
@@ -175,8 +189,10 @@ pub fn grid_step(key: Key, at: usize, count: usize, columns: usize) -> Option<us
 
 /// One asset as a tile, as sokkel-ui's `AssetTile`: its picture, or its kind's icon on a wash where
 /// it has none, over its name. Chosen, it is washed and edged in the primary color; with
-/// `draggable` it drags out to a drop target as an [`AssetItem`] payload, a grip in its corner
-/// shown on hover or focus.
+/// `draggable` it drags out to a drop target as a [`DragData`] payload ([`asset_drag_data`]), a
+/// grip in its corner shown on hover or focus. Tab from the tile reaches the grip, which picks the
+/// asset up from the keyboard: Space or Enter, then the arrows to a drop target, Space or Enter to
+/// let it go there, Escape to put it back.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct AssetTile<'a> {
     item: &'a AssetItem,
@@ -211,8 +227,8 @@ impl<'a> AssetTile<'a> {
         self
     }
 
-    /// Drags the asset to a drop target elsewhere, as an [`AssetItem`] payload of egui's drag and
-    /// drop.
+    /// Drags the asset to a drop target elsewhere, as a [`DragData`] payload of egui's drag and
+    /// drop, or carried from the keyboard by its grip.
     pub fn draggable(mut self, draggable: bool) -> Self {
         self.draggable = draggable;
         self
@@ -251,10 +267,13 @@ impl Widget for AssetTile<'_> {
         let id = self.id.unwrap_or_else(|| ui.make_persistent_id(&item.id));
         let response = ui.interact(rect, id, sense);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, self.selected, &item.name));
-        let dragging = self.draggable && response.dragged();
-        if dragging {
-            response.dnd_set_drag_payload(item.clone());
+        let grip_id = response.id.with("grip");
+        let carried = self.draggable && carried_from(ui.ctx(), grip_id);
+        let pulled = self.draggable && (response.dragged() || ui.ctx().is_being_dragged(grip_id));
+        if pulled {
+            egui::DragAndDrop::set_payload(ui.ctx(), asset_drag_data(item));
         }
+        let dragging = pulled || carried;
         if !ui.is_rect_visible(rect) {
             return response;
         }
@@ -303,24 +322,48 @@ impl Widget for AssetTile<'_> {
         );
         focus_ring(&painter, &t, rect, radius, &response);
         if self.draggable {
-            // the grip in the top right corner, on a card wash, shown on hover or focus
-            if (response.hovered() || response.has_focus()) && !dragging {
+            // the grip in the top right corner, on a card wash, shown on hover or focus: Tab from
+            // the tile reaches it, and the keyboard picks the asset up by it
+            let grip_focused = ui.memory(|m| m.has_focus(grip_id));
+            let shown = response.hovered()
+                || response.has_focus()
+                || response.lost_focus()
+                || response.gained_focus()
+                || grip_focused
+                || carried
+                || ui.ctx().is_being_dragged(grip_id);
+            if shown && !pulled {
                 let side = 20.0;
                 let grip = Rect::from_min_size(pos2(rect.right() - 6.0 - side, rect.top() + 6.0), vec2(side, side));
                 let words = self.words.cloned().unwrap_or_default();
                 let said = words.drag.replace("{name}", &item.name);
-                let hit = ui.interact(grip, response.id.with("grip"), Sense::hover());
-                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
+                let hit = ui.interact(grip, grip_id, Sense::click_and_drag());
+                hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, carried, &said));
                 painter.add(t.shadow("elevation-surface").as_shape(grip, t.radius("md")));
                 painter.rect_filled(grip, t.radius("md"), t.color_at("card", 0.9));
-                let lit = if hit.hovered() {
+                let lit = if hit.hovered() || carried {
                     "foreground"
                 } else {
                     "muted-foreground"
                 };
                 icons::paint(&painter, grip.center(), Icon::GripVertical, 12.0, t.color(lit));
+                focus_ring(&painter, &t, grip, t.radius("md"), &hit);
+                if carried && !hit.has_focus() {
+                    // the focus gone elsewhere puts the asset back
+                    super::carry_cancel(ui.ctx());
+                } else if hit.has_focus() {
+                    if carried {
+                        carry_steer(ui, grip_id);
+                    } else if ui.input_mut(|i| {
+                        i.consume_key(egui::Modifiers::NONE, Key::Space)
+                            || i.consume_key(egui::Modifiers::NONE, Key::Enter)
+                    }) {
+                        carry_pick_up(ui.ctx(), grip_id, asset_drag_data(item));
+                        ui.ctx().request_repaint();
+                    }
+                }
             }
-            if dragging && let Some(pointer) = ui.ctx().pointer_interact_pos() {
+            if pulled && let Some(pointer) = ui.ctx().pointer_interact_pos() {
                 paint_drag_copy(ui, item, pointer);
             }
         }
@@ -490,7 +533,8 @@ impl<'a> AssetGrid<'a> {
         self
     }
 
-    /// Tiles drag out to a drop target as an [`AssetItem`] payload of egui's drag and drop.
+    /// Tiles, and the list's rows, drag out to a drop target as a [`DragData`] payload of egui's
+    /// drag and drop ([`asset_drag_data`]); a tile's grip carries its asset from the keyboard.
     pub fn draggable(mut self, draggable: bool) -> Self {
         self.draggable = draggable;
         self
@@ -552,7 +596,7 @@ impl<'a> AssetGrid<'a> {
             ui.add_space(GAP);
         }
         if state.view == AssetView::List {
-            list(ui, id, items, state, &words, &mut response);
+            list(ui, id, items, state, &words, draggable, &mut response);
             return response;
         }
         if items.is_empty() {
@@ -691,14 +735,16 @@ impl<'a> AssetGrid<'a> {
     }
 }
 
-/// The list view: a table's list variant with a box on each row, the name with its kind's icon and
-/// the kind's name.
+/// The list view: a table's list variant with a box on each row, the name with its picture 16
+/// across (or its kind's icon) and the kind's name; with `draggable` a row drags out as a tile
+/// does.
 fn list(
     ui: &mut Ui,
     id: Id,
     items: &[AssetItem],
     state: &mut AssetGridState,
     words: &AssetGridWords,
+    draggable: bool,
     response: &mut AssetGridResponse,
 ) {
     let columns = [
@@ -713,6 +759,7 @@ fn list(
                     icon: item.kind.icon(),
                     ink: item.kind.tone(),
                     name: item.name.clone(),
+                    picture: item.thumbnail.clone(),
                 },
                 Cell::Muted(words.kinds.of(item.kind).to_owned()),
             ]
@@ -728,6 +775,7 @@ fn list(
     DataTable::new(id.with("list"), &columns, &rows, &mut state.table)
         .variant(TableVariant::List)
         .selectable(true)
+        .drag_rows(draggable)
         .footer(false)
         .keys(items.iter().map(|item| item.id.as_str()))
         .empty(move |ui| {
@@ -747,6 +795,13 @@ fn list(
     }
     if let Some(row) = state.table.opened.take() {
         response.opened = items.get(row).map(|item| item.id.clone());
+    }
+    // a row dragged out carries its asset, as a tile does
+    if let Some(item) = state.table.dragged_out.and_then(|row| items.get(row)) {
+        egui::DragAndDrop::set_payload(ui.ctx(), asset_drag_data(item));
+        if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+            paint_drag_copy(ui, item, pointer);
+        }
     }
 }
 

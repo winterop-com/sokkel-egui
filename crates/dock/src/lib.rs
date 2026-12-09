@@ -7,7 +7,9 @@
 mod dock_layout;
 mod layout;
 
-pub use dock_layout::{DockLayout, DockLayoutResponse, DockLayoutWords, DockPanel, DockViewer};
+pub use dock_layout::{
+    DockBottomSpan, DockLayout, DockLayoutResponse, DockLayoutWords, DockPanel, DockViewer, dock_layout_storage_id,
+};
 pub use layout::{
     DOCK_SIDES, DockAction, DockLayoutInput, DockLayoutValue, DockPane, DockPaneInput, DockSide, dock_layout,
     dock_layout_reduce, dock_pane_min, dock_pane_size,

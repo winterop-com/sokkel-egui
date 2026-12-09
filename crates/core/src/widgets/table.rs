@@ -212,6 +212,9 @@ pub enum Cell {
         icon: Icon,
         ink: &'static str,
         name: String,
+        /// A picture 16 across, its corners `radius-sm`, in the icon's place, as an asset's list
+        /// row shows its thumbnail; the icon while it loads.
+        picture: Option<egui::ImageSource<'static>>,
     },
     /// A tag: the hash in the muted ink, then 4 on its name at medium weight.
     TagName(String),
@@ -476,6 +479,9 @@ pub struct TableState {
     /// The rows shown as cards in a grid, in a table that draws them (`DataTable::cards`), as the
     /// web's `view="grid"`.
     pub grid: bool,
+    /// The row being dragged out of a table that lets its rows drag (`DataTable::drag_rows`), by
+    /// its index in the rows given: the app sets its drag payload meanwhile.
+    pub dragged_out: Option<usize>,
     /// The branches whose children the table asked the app for (`TableOutput::load_children`),
     /// so each is asked once while it stays open and waits.
     asked: BTreeSet<usize>,
@@ -834,6 +840,7 @@ pub struct DataTable<'a> {
     rows: &'a [Vec<Cell>],
     state: &'a mut TableState,
     selectable: bool,
+    drag_rows: bool,
     variant: TableVariant,
     row_height: Option<f32>,
     chevron: bool,
@@ -1023,6 +1030,7 @@ impl<'a> DataTable<'a> {
             rows,
             state,
             selectable: false,
+            drag_rows: false,
             variant: TableVariant::Table,
             height: 360.0,
             search_placeholder: None,
@@ -1180,6 +1188,13 @@ impl<'a> DataTable<'a> {
     /// Whether the rows stand as cards now.
     fn gridded(&self) -> bool {
         self.cards.is_some() && self.state.grid
+    }
+
+    /// Rows that drag out to a target elsewhere, as the web's `dragKind`: while one is dragged
+    /// its index is in `TableState::dragged_out`, for the app to carry as egui's drag payload.
+    pub fn drag_rows(mut self, drag: bool) -> Self {
+        self.drag_rows = drag;
+        self
     }
 
     /// A check box on every row and one over them in the head.
@@ -3016,6 +3031,7 @@ impl<'a> DataTable<'a> {
     }
 
     fn show_stacked(mut self, ui: &mut Ui) -> TableOutput {
+        self.state.dragged_out = None;
         let t = tokens(ui.ctx());
         // a paged table is never grouped, as the web's `grouped` (groupBy without paging): its
         // rows are drawn, paged and ranged as one list
@@ -3705,7 +3721,15 @@ impl<'a> DataTable<'a> {
                         } else {
                             row_height + grown(self.state, index)
                         };
-                        let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+                        let sense = if self.drag_rows {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::click()
+                        };
+                        let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+                        if self.drag_rows && row.dragged() {
+                            self.state.dragged_out = Some(index);
+                        }
                         let expanded = self.detail.is_some() && self.state.expanded.contains(&index);
                         row_rects.push(rect);
                         // rows that each measure are all drawn: the one revealed asks its scroll to show it
@@ -4748,14 +4772,35 @@ fn paint_cell(
                 t.color("foreground"),
             );
         }
-        Cell::KindName { icon, ink, name } => {
-            icons::paint(
-                ui.painter(),
-                pos2(rect.left() + 8.0, rect.center().y),
-                *icon,
-                16.0,
-                t.color(ink),
-            );
+        Cell::KindName {
+            icon,
+            ink,
+            name,
+            picture,
+        } => {
+            let spot = Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), vec2(16.0, 16.0));
+            let mut drawn = false;
+            if let Some(picture) = picture {
+                let image = egui::Image::new(picture.clone())
+                    .corner_radius(t.radius("sm"))
+                    .show_loading_spinner(false);
+                if let Ok(egui::load::TexturePoll::Ready { texture }) = image.load_for_size(ui.ctx(), spot.size()) {
+                    // the picture covers its square, cut to it
+                    let aspect = texture.size.x / texture.size.y.max(1.0);
+                    let uv = if aspect > 1.0 {
+                        let cut = (1.0 - 1.0 / aspect) / 2.0;
+                        Rect::from_min_max(pos2(cut, 0.0), pos2(1.0 - cut, 1.0))
+                    } else {
+                        let cut = (1.0 - aspect) / 2.0;
+                        Rect::from_min_max(pos2(0.0, cut), pos2(1.0, 1.0 - cut))
+                    };
+                    image.uv(uv).paint_at(ui, spot);
+                    drawn = true;
+                }
+            }
+            if !drawn {
+                icons::paint(ui.painter(), spot.center(), *icon, 16.0, t.color(ink));
+            }
             let galley = WidgetText::from(TextRole::Body.rich(t, name)).into_galley(
                 ui,
                 Some(mode),
