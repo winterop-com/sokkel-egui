@@ -21,6 +21,9 @@ pub struct InspectorStory {
     pub angle: f64,
     pub rate: f64,
     pub fade: f64,
+    pub visible: bool,
+    pub mixed_range: f64,
+    pub mixed_position: [f64; 3],
     pub position: [f64; 3],
     pub offset: [f64; 2],
     pub rotation: [f64; 3],
@@ -57,6 +60,9 @@ impl Default for InspectorStory {
             angle: 30.0,
             rate: 44100.0,
             fade: 2.5,
+            visible: true,
+            mixed_range: 140.0,
+            mixed_position: [12.4, 0.0, -3.75],
             position: [12.4, 0.0, -3.75],
             offset: [0.5, 1.0],
             rotation: [0.0, 35.0, 0.0],
@@ -182,6 +188,29 @@ pub fn property_row(state: &mut State, ui: &mut Ui) {
                             .suffix("s"),
                     );
                 });
+        });
+        section(ui, "Mixed");
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Visible").show(ui, |ui| {
+                ui.add(Switch::new(&mut s.visible, "Visible"));
+            });
+            PropertyRow::new("Reach").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("mixed-reach", "Reach", &mut s.mixed_range)
+                        .bare(true)
+                        .scrub(true)
+                        .size(FieldSize::Sm)
+                        .min(0.0)
+                        .max(500.0)
+                        .suffix("m"),
+                );
+            });
+            PropertyRow::new("Position").show(ui, |ui| {
+                VectorField::new("mixed-position", "Position", &mut s.mixed_position)
+                    .size(FieldSize::Sm)
+                    .precision(2)
+                    .show(ui);
+            });
         });
     });
 }

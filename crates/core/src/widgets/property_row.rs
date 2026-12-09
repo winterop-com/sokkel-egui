@@ -124,10 +124,12 @@ impl PropertyRow {
             PropertyRowSize::Sm => "control-sm",
         });
         let gap = 8.0;
-        // below md a sm row stands its items at the start, its label a finger tall: beside the
-        // first line of a control that wraps
+        // below md a sm row stands its items at the start, its label a finger tall and its control
+        // centered in a column at least a finger tall: a one-line control on the label's line, a
+        // taller one with the label beside its first line
         let phone = self.size == PropertyRowSize::Sm && super::is_phone(ui.ctx());
         let finger = t.length("spacing-finger");
+        let column_least = if phone { finger.max(least) } else { least };
         let room = ui.available_rect_before_wrap();
         let width = room.width();
         let label_width = label_width.min(width);
@@ -174,14 +176,10 @@ impl PropertyRow {
                 .max_rect(control_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        // a control shorter than the row stands centered in it, by its height last frame
+        // a control shorter than its column stands centered in it, by its height last frame
         let control_key = id.with("control-tall");
         let control_tall: f32 = ui.data(|d| d.get_temp(control_key)).unwrap_or(least);
-        let offset = if phone {
-            0.0
-        } else {
-            ((least - control_tall) / 2.0).max(0.0).round()
-        };
+        let offset = ((column_least - control_tall) / 2.0).max(0.0).round();
         column.add_space(offset);
         let top = column.cursor().top();
         let out = control(&mut column);
@@ -193,7 +191,7 @@ impl PropertyRow {
         ui.data_mut(|d| {
             d.get_temp_mut_or_default::<Vec<Id>>(rows_id()).pop();
         });
-        let height = column.min_rect().height().max(least);
+        let height = column.min_rect().height().max(column_least);
         if height != tall {
             ui.data_mut(|d| d.insert_temp(id.with("tall"), height));
             ui.ctx().request_repaint();
