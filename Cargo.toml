@@ -13,6 +13,7 @@ sokkel-egui = { path = "crates/core" }
 sokkel-egui-charts = { path = "crates/charts" }
 sokkel-egui-maps = { path = "crates/maps" }
 sokkel-egui-graph = { path = "crates/graph" }
+sokkel-egui-dock = { path = "crates/dock" }
 sokkel-egui-media = { path = "crates/media" }
 sokkel-egui-dhis2 = { path = "crates/dhis2" }
 sokkel-egui-fhir = { path = "crates/fhir" }

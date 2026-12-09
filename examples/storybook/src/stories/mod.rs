@@ -40,6 +40,7 @@ mod tracks;
 mod video;
 mod wall;
 mod watching;
+mod workspace;
 
 pub struct Story {
     pub path: &'static str,
@@ -137,6 +138,8 @@ pub struct State {
     pub tool_maps: map_tools::Maps,
     /// Each call bar story's call, as its bar has left it.
     pub calls: std::collections::HashMap<&'static str, call::CallState>,
+    /// The pane tabs' and the dock layout's stories: their tabs, their layouts, the hierarchy.
+    pub workspace: workspace::Workspace,
 }
 
 impl Default for State {
@@ -223,6 +226,7 @@ impl Default for State {
             reaction_said: "Nothing given yet".into(),
             tool_maps: map_tools::Maps::default(),
             calls: std::collections::HashMap::new(),
+            workspace: Default::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -431,6 +435,56 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Calendar/Agenda empty days",
         doc: "The same two weeks with the empty days listed too, each saying so.",
         show: parts::agenda_empty_days,
+    },
+    Story {
+        path: "Patterns/Pane tabs",
+        doc: "A pane's own tab strip: the tabs in small capitals, the shown one over a line in the primary ink, then the pane's add and more buttons at its end. The arrows, Home and End move between the tabs and Enter or Space shows one.",
+        show: workspace::tabs,
+    },
+    Story {
+        path: "Patterns/Pane tabs/Add and close",
+        doc: "+ adds a closable Scene tab and shows it; its close button, a middle click, Delete or Backspace closes it.",
+        show: workspace::add_and_close,
+    },
+    Story {
+        path: "Patterns/Pane tabs/Sizes",
+        doc: "The three sizes, xs, sm and md (the default), each a pane over its content.",
+        show: workspace::sizes,
+    },
+    Story {
+        path: "Patterns/Pane tabs/Counts",
+        doc: "The tabs of a pane of findings: a count after a label in figures, and a disabled tab whose hint says why.",
+        show: workspace::counts,
+    },
+    Story {
+        path: "Patterns/Pane tabs/Bottom pane",
+        doc: "A bottom pane: the menu and the tooltips open upward, and the end holds the pane's own control, Open run, after the more button.",
+        show: workspace::bottom,
+    },
+    Story {
+        path: "Patterns/Pane tabs/Icons",
+        doc: "A narrow pane whose labels do not fit: every tab has an icon, so each stands as it, its label in its tooltip.",
+        show: workspace::icons,
+    },
+    Story {
+        path: "Patterns/Dock layout",
+        doc: "Panes on three sides around the documents, docked by egui_dock: drag a tab onto another pane, drag a pane's edge to resize it, double-click a tab to maximize its pane and Escape to restore it. The pane menu folds, maximizes, moves and closes; the add button brings a closed panel back.",
+        show: workspace::dock_panes,
+    },
+    Story {
+        path: "Patterns/Dock layout/Folded",
+        doc: "The left and the bottom pane folded to strips of their panels' icons; a press on one opens the pane at it.",
+        show: workspace::dock_folded,
+    },
+    Story {
+        path: "Patterns/Dock layout/Maximized",
+        doc: "The bottom pane maximized, given the whole workspace; Escape or the restore button gives the room back.",
+        show: workspace::dock_maximized,
+    },
+    Story {
+        path: "Patterns/Dock layout/Closed",
+        doc: "Scene and Console closed, the right and the bottom pane empty: the add button on the left brings them back.",
+        show: workspace::dock_closed,
     },
     Story {
         path: "Patterns/Repeat field",

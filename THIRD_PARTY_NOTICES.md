@@ -33,3 +33,6 @@
   sokkel-ui's `json-schema.ts` flattens it (its seven vocabulary meta-schemas merged into one
   object, every reference inside it), Copyright (c) 2022 JSON Schema Specification Authors, under
   the BSD 3-Clause License.
+- egui_dock 0.23.0, Copyright (c) 2022 Adam Gąsior, under the MIT license: the crate
+  `sokkel-egui-dock` (`crates/dock`) docks a dock layout's panes on it (its tab dragging between
+  panes and its resizable edges), drawn under the tokens.
