@@ -2,7 +2,8 @@
 
 use egui::{Id, Key, Modifiers, Rect, Response, Sense, Ui, Widget, pos2, vec2};
 
-use super::Input;
+use super::scrub::{ScrubRange, row_handle, scrub};
+use super::{FieldSize, Input};
 use crate::{Icon, icons, tokens};
 
 /// The words a number field says.
@@ -56,8 +57,9 @@ pub fn read_number(text: &str) -> Option<f64> {
 /// A labeled field of one number, its unit after it as a `suffix`, as sokkel-ui's `NumberField`:
 /// what is typed is read once the field is left and written again plainly; text that is not a
 /// number, or a number outside `min` and `max`, keeps the value and says so. Up and Down step it
-/// by `step`, ten steps with Shift, kept within the bounds; `stepper` adds buttons at the input's
-/// end that do the same.
+/// by `step`, ten steps with Shift or with Page Up and Page Down, kept within the bounds; `stepper`
+/// adds buttons at the input's end that do the same, and `scrub` makes the label a handle a drag
+/// sideways moves it with.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct NumberField<'a> {
     id: Id,
@@ -81,6 +83,12 @@ pub struct NumberField<'a> {
     min: Option<f64>,
     max: Option<f64>,
     stepper: bool,
+    scrub: bool,
+    size: FieldSize,
+    enabled: bool,
+    read_only: bool,
+    square_start: bool,
+    keep_emptied: bool,
 }
 
 /// How a number field writes its value, as the web's `format`.
@@ -147,7 +155,54 @@ impl<'a> NumberField<'a> {
             min: None,
             max: None,
             stepper: false,
+            scrub: false,
+            size: FieldSize::Md,
+            enabled: true,
+            read_only: false,
+            square_start: false,
+            keep_emptied: false,
         }
+    }
+
+    /// The label as a scrub handle, as the web's `scrub`: a drag sideways on it moves the number a
+    /// step a pixel to the right and back to the left, a tenth of a step with Shift, on the step
+    /// grid and within `min` and `max`, once the pointer has moved 3 pixels. Drawn `bare` in a
+    /// [`PropertyRow`](super::PropertyRow), the row's label is the handle. Off while disabled or
+    /// read only.
+    pub fn scrub(mut self, scrub: bool) -> Self {
+        self.scrub = scrub;
+        self
+    }
+
+    /// The frame's height, inset and text, as the web's `size`: `Md` in a form, `Sm` and `Xs` in a
+    /// dense row such as an inspector's.
+    pub fn size(mut self, size: FieldSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Off, as the web's `disabled`: faded, no buttons, no scrub.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// The number shown and never changed, as the web's `readOnly`: no buttons and no scrub.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// The frame's start corners square, for a field a tag stands before.
+    pub(crate) fn square_start(mut self, square: bool) -> Self {
+        self.square_start = square;
+        self
+    }
+
+    /// Emptied, the field keeps its number and writes it again once left, as a vector's axis does.
+    pub(crate) fn keep_emptied(mut self, keep: bool) -> Self {
+        self.keep_emptied = keep;
+        self
     }
 
     /// The least number it takes: one under it is kept in the field and said, never given.
@@ -314,17 +369,43 @@ impl Widget for NumberField<'_> {
         } else {
             self.error.clone()
         };
-        let stepper = self.stepper;
+        let stepper = self.stepper && !self.read_only;
+        let changes = self.enabled && !self.read_only;
+        let scrubs = self.scrub && changes;
+        let label_key = self.id.with("label");
         let words = self.words.clone();
         let input = |ui: &mut Ui, typing: &mut Typing, value: &mut Held<'_>, changed: &mut bool| {
+            // the label, or the row's, scrubs the number before the input writes it
+            let handle = match scrubs && ui.is_enabled() {
+                false => None,
+                true if self.bare => row_handle(ui),
+                true => ui.data(|d| d.get_temp::<Response>(label_key)),
+            };
+            if let Some(handle) = handle {
+                let range = ScrubRange { step, min, max };
+                if let Some(next) = scrub(ui, &handle, read(&typing.text).or(value.get()), range).value {
+                    value.set(Some(next));
+                    typing.text = write(next);
+                    typing.unreadable = false;
+                    *changed = true;
+                }
+            }
             let mut text = typing.text.clone();
-            let side = tokens(ui.ctx()).density("control-xs");
+            let side = if self.size == FieldSize::Xs {
+                16.0
+            } else {
+                tokens(ui.ctx()).density("control-xs")
+            };
             let scoped = ui.push_id(self.id, |ui| {
                 ui.add(
                     Input::new(&mut text)
                         .name(&self.label)
                         .width(width)
                         .mono(self.mono)
+                        .size(self.size)
+                        .square_start(self.square_start)
+                        .enabled(self.enabled)
+                        .read_only(self.read_only)
                         .suffix(self.suffix.trim())
                         .end_room(if stepper { 2.0 * side + 4.0 } else { 0.0 }),
                 )
@@ -357,7 +438,7 @@ impl Widget for NumberField<'_> {
                         pos2(right - side - index as f32 * (side + 4.0), y - side / 2.0),
                         vec2(side, side),
                     );
-                    let enabled = ui.is_enabled() && !stop;
+                    let enabled = ui.is_enabled() && self.enabled && !stop;
                     let hit = ui.interact(place, self.id.with(("step", index)), Sense::CLICK);
                     hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, word));
                     let lit = enabled && hit.hovered();
@@ -375,7 +456,7 @@ impl Widget for NumberField<'_> {
                     }
                 }
             }
-            if response.has_focus() {
+            if response.has_focus() && changes {
                 // the arrows step the value, ten steps with Shift
                 let steps = ui.input_mut(|i| {
                     let mut steps = 0.0;
@@ -386,6 +467,13 @@ impl Widget for NumberField<'_> {
                         if i.consume_key(modifiers, Key::ArrowDown) {
                             steps -= by;
                         }
+                    }
+                    // Page Up and Page Down step ten
+                    if i.consume_key(Modifiers::NONE, Key::PageUp) {
+                        steps += 10.0;
+                    }
+                    if i.consume_key(Modifiers::NONE, Key::PageDown) {
+                        steps -= 10.0;
                     }
                     steps
                 });
@@ -419,6 +507,13 @@ impl Widget for NumberField<'_> {
                         }
                         typing.unreadable = false;
                     }
+                    // emptied, a vector's axis keeps its number and writes it again once left
+                    None if empty && self.keep_emptied => {
+                        if response.lost_focus() {
+                            typing.text = value.get().map(write).unwrap_or_default();
+                        }
+                        typing.unreadable = false;
+                    }
                     None => typing.unreadable = response.lost_focus() || typing.unreadable,
                 }
             }
@@ -438,6 +533,9 @@ impl Widget for NumberField<'_> {
                 .issues(self.issues.clone());
             if let Some(description) = &self.description {
                 field = field.description(description);
+            }
+            if scrubs {
+                field = field.label_handle(label_key);
             }
             field.show(ui, |ui| input(ui, &mut typing, &mut self.value, &mut changed))
         };

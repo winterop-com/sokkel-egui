@@ -3,7 +3,7 @@
 use egui::{Key, Response, Sense, TextWrapMode, Ui, Widget, WidgetText, pos2, vec2};
 
 use super::media_slider::{SliderPaint, paint_slider};
-use super::take_key;
+use super::{FieldSize, NumberField, take_key};
 use crate::{TextRole, mono_font, mono_size, tokens};
 
 /// A horizontal slider over a number, after sokkel-ui's `primitives/slider`: a 4 tall round track on
@@ -144,7 +144,8 @@ impl Widget for Slider<'_> {
 /// A number chosen on a slider with its value written out in figures, after sokkel-ui's
 /// `SliderField`: the name in `text.label` and the value in the code face (`help` size, muted) on a
 /// line above the slider, an optional help line under it; `inline` drops the name and writes the
-/// value beside a 224 wide field instead.
+/// value 64 wide beside the slider, the two filling the row, 12 apart. `editable` makes the value a
+/// number box (96 wide at `Md`, 64 below it) that can be typed in, 8 from the slider.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct SliderField<'a> {
     label: String,
@@ -156,6 +157,8 @@ pub struct SliderField<'a> {
     format: Option<Box<dyn Fn(f64) -> String + 'a>>,
     help: Option<String>,
     inline: bool,
+    editable: bool,
+    size: FieldSize,
 }
 
 impl<'a> SliderField<'a> {
@@ -170,7 +173,23 @@ impl<'a> SliderField<'a> {
             format: None,
             help: None,
             inline: false,
+            editable: false,
+            size: FieldSize::Md,
         }
+    }
+
+    /// The value a number box that can be typed in, beside the slider, as the web's `editable`:
+    /// read within `min` and `max`, its unit as the box's suffix.
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// The number box's size with `editable`: `Md` in a form, `Sm` and `Xs` in a dense row such as
+    /// an inspector's.
+    pub fn size(mut self, size: FieldSize) -> Self {
+        self.size = size;
+        self
     }
 
     pub fn min(mut self, min: f64) -> Self {
@@ -231,23 +250,65 @@ impl Widget for SliderField<'_> {
         let spec = t.text("help");
         let mono = mono_font(ui.ctx(), mono_size(&t, spec.size), spec.weight);
         let muted = t.color("muted-foreground");
-        let slider = Slider::new(self.value, self.min, self.max, self.label.clone()).step(self.step);
+        let (min, max, step) = (self.min, self.max, self.step);
+        let label = self.label.clone();
+        let box_id = ui.scope_id().with(("sokkel-slider-value", &self.label));
+        let box_width = if self.size == FieldSize::Md { 96.0 } else { 64.0 };
+        let (editable, size, unit, format) = (self.editable, self.size, self.unit.clone(), self.format);
+        // the value written out, or the number box that takes it typed
+        let value_cell = |ui: &mut Ui, value: &mut f64, width: f32, line: f32| -> Response {
+            if editable {
+                let mut field = NumberField::new(box_id, label.clone(), value)
+                    .bare(true)
+                    .size(size)
+                    .min(min)
+                    .max(max)
+                    .step(step)
+                    .width(width);
+                if let Some(unit) = &unit {
+                    field = field.suffix(unit.clone());
+                }
+                if let Some(format) = &format {
+                    field = field.format(format);
+                }
+                ui.add(field)
+            } else {
+                let galley = ui.painter().layout_no_wrap(written.clone(), mono.clone(), muted);
+                let (rect, response) = ui.allocate_exact_size(vec2(width, line), Sense::hover());
+                ui.painter().galley(
+                    pos2(rect.right() - galley.size().x, rect.center().y - galley.size().y / 2.0),
+                    galley,
+                    muted,
+                );
+                response
+            }
+        };
         if self.inline {
+            // the slider fills the row, never under 80, the value 64 wide (or the box) after it;
+            // in a row of its own, such as a settings row's end, 224 in all
+            let width = if ui.layout().is_horizontal() {
+                224.0
+            } else {
+                ui.available_width()
+            };
+            let gap = if editable { 8.0 } else { 12.0 };
+            let written_width = if editable { box_width } else { 64.0 };
+            let slider_width = (width - gap - written_width).max(80.0);
+            let tall = if editable { size.height(ui.ctx(), &t) } else { 20.0 };
             return ui
                 .allocate_ui_with_layout(
-                    vec2(224.0, 20.0),
+                    vec2(slider_width + gap + written_width, tall),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        let r = ui.add(slider.width(224.0 - 64.0 - 12.0));
-                        let galley = ui.painter().layout_no_wrap(written, mono, muted);
-                        let (rect, _) = ui.allocate_exact_size(vec2(64.0, 20.0), Sense::hover());
-                        ui.painter().galley(
-                            pos2(rect.right() - galley.size().x, rect.center().y - galley.size().y / 2.0),
-                            galley,
-                            muted,
+                        ui.spacing_mut().item_spacing.x = gap;
+                        let r = ui.add(
+                            Slider::new(self.value, min, max, self.label.clone())
+                                .step(step)
+                                .width(slider_width),
                         );
-                        r
+                        let value = self.value;
+                        let typed = value_cell(ui, value, written_width, tall);
+                        if typed.changed() { typed } else { r }
                     },
                 )
                 .inner;
@@ -255,26 +316,50 @@ impl Widget for SliderField<'_> {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             let width = ui.available_width();
-            let label = WidgetText::from(TextRole::Label.rich(&t, &self.label)).into_galley(
+            let name = WidgetText::from(TextRole::Label.rich(&t, &self.label)).into_galley(
                 ui,
                 Some(TextWrapMode::Truncate),
-                width,
+                (width - if editable { box_width + 12.0 } else { 0.0 }).max(0.0),
                 TextRole::Label.font(&t),
             );
-            let value = ui.painter().layout_no_wrap(written, mono, muted);
-            let line = label.size().y.max(value.size().y);
-            let (head, _) = ui.allocate_exact_size(vec2(width, line), Sense::hover());
-            ui.painter().galley(head.min, label, t.color("foreground"));
-            ui.painter().galley(
-                pos2(head.right() - value.size().x, head.bottom() - value.size().y),
-                value,
-                muted,
-            );
-            let r = ui.add(slider);
+            let typed = if editable {
+                // the name and the box on one line, centered on each other
+                let tall = size.height(ui.ctx(), &t).max(name.size().y);
+                let (head, _) = ui.allocate_exact_size(vec2(width, tall), Sense::hover());
+                ui.painter().galley(
+                    pos2(head.left(), head.center().y - name.size().y / 2.0),
+                    name,
+                    t.color("foreground"),
+                );
+                let mut cell = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_max(
+                            pos2(head.right() - box_width, head.top()),
+                            head.max,
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                Some(value_cell(&mut cell, self.value, box_width, tall))
+            } else {
+                let value = ui.painter().layout_no_wrap(written.clone(), mono.clone(), muted);
+                let line = name.size().y.max(value.size().y);
+                let (head, _) = ui.allocate_exact_size(vec2(width, line), Sense::hover());
+                ui.painter().galley(head.min, name, t.color("foreground"));
+                ui.painter().galley(
+                    pos2(head.right() - value.size().x, head.bottom() - value.size().y),
+                    value,
+                    muted,
+                );
+                None
+            };
+            let r = ui.add(Slider::new(self.value, min, max, self.label.clone()).step(step));
             if let Some(help) = &self.help {
                 ui.label(TextRole::Help.rich(&t, help).color(muted));
             }
-            r
+            match typed {
+                Some(typed) if typed.changed() => typed,
+                _ => r,
+            }
         })
         .inner
     }

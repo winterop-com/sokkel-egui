@@ -5,7 +5,7 @@ use egui::{
     TextureHandle, TextureOptions, Ui, epaint::RectShape, pos2, vec2,
 };
 
-use super::Input;
+use super::{FieldSize, Input};
 use crate::{Icon, IssueTone, icons, tokens};
 
 /// A color as hue (0 to 360), saturation and value (each 0 to 1), the space a picker moves through.
@@ -45,10 +45,112 @@ pub fn read_color(text: &str) -> Option<String> {
     }
 }
 
-/// A `#rrggbb` color as egui paints it.
+/// The color in `text` with its alpha, as `#rrggbbaa` in lower case, or `None` when it is not one,
+/// as the web's `readColor` with `alpha`: besides what [`read_color`] reads, `#rgba`, `#rrggbbaa`,
+/// `rgba(r, g, b, a)` and `rgb(r g b / a)` (the alpha a fraction or a percent); a color written
+/// without an alpha is opaque.
+pub fn read_color_alpha(text: &str) -> Option<String> {
+    let typed = text.trim().to_lowercase();
+    let hex = typed.strip_prefix('#').unwrap_or(&typed);
+    if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        let full: String = if hex.len() <= 4 {
+            hex.chars().flat_map(|c| [c, c]).collect()
+        } else {
+            hex.to_owned()
+        };
+        let opaque = if full.len() == 6 { "ff" } else { "" };
+        return Some(format!("#{full}{opaque}"));
+    }
+    let (name, rest) = typed.split_once('(')?;
+    if name != "rgb" && name != "rgba" {
+        return None;
+    }
+    let inner = rest.strip_suffix(')')?.trim();
+    let (channels, opacity): (Vec<&str>, Option<&str>) = if inner.contains(',') {
+        let mut parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+        let opacity = (parts.len() == 4).then(|| parts.pop()).flatten();
+        (parts, opacity)
+    } else {
+        let mut halves = inner.split('/');
+        let channels = halves.next()?.split_whitespace().collect();
+        let opacity = halves.next().map(str::trim);
+        if halves.next().is_some() {
+            return None;
+        }
+        (channels, opacity)
+    };
+    let channels = channels
+        .iter()
+        .map(|part| {
+            (part.len() <= 3 && !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+                .then(|| part.parse::<u32>().ok())
+                .flatten()
+                .filter(|v| *v <= 255)
+        })
+        .collect::<Option<Vec<u32>>>()?;
+    let [r, g, b] = channels[..] else { return None };
+    let alpha = match opacity {
+        None => 1.0,
+        Some(text) => read_opacity(text)?,
+    };
+    Some(with_alpha(&format!("#{r:02x}{g:02x}{b:02x}"), alpha))
+}
+
+/// An alpha written as a fraction (`0.4`) or a percent (`40%`), within 0 and 1.
+fn read_opacity(text: &str) -> Option<f32> {
+    let value = match text.strip_suffix('%') {
+        Some(percent) => percent.parse::<f32>().ok()? / 100.0,
+        None if text.chars().all(|c| c.is_ascii_digit() || c == '.') => text.parse::<f32>().ok()?,
+        None => return None,
+    };
+    (0.0..=1.0).contains(&value).then_some(value)
+}
+
+/// A `#rrggbbaa` color's alpha, 0 to 1; 1 for a color written without one.
+pub fn alpha_of(hex: &str) -> f32 {
+    if hex.len() == 9 {
+        f32::from(u8::from_str_radix(&hex[7..9], 16).unwrap_or(255)) / 255.0
+    } else {
+        1.0
+    }
+}
+
+/// A color with its alpha set: `#rrggbbaa` from a `#rrggbb` or `#rrggbbaa` one.
+pub fn with_alpha(hex: &str, alpha: f32) -> String {
+    format!("{}{:02x}", &hex[..7], (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// A `#rrggbb` or `#rrggbbaa` color as egui paints it.
 fn color_of(hex: &str) -> Color32 {
     let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap_or(0);
-    Color32::from_rgb(channel(1), channel(3), channel(5))
+    let alpha = if hex.len() == 9 { channel(7) } else { 255 };
+    Color32::from_rgba_unmultiplied(channel(1), channel(3), channel(5), alpha)
+}
+
+/// A checkerboard of 4 squares in `border-strong` and `background` under a color that may be clear.
+fn paint_checker(painter: &egui::Painter, t: &crate::Tokens, rect: Rect) {
+    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    painter.rect_filled(rect, 0.0, t.color("background"));
+    let dark = t.color("border-strong");
+    let side = 4.0;
+    let (columns, rows) = (
+        (rect.width() / side).ceil() as i32,
+        (rect.height() / side).ceil() as i32,
+    );
+    for row in 0..rows {
+        for column in 0..columns {
+            if (row + column) % 2 == 0 {
+                painter.rect_filled(
+                    Rect::from_min_size(
+                        pos2(rect.left() + column as f32 * side, rect.top() + row as f32 * side),
+                        vec2(side, side),
+                    ),
+                    0.0,
+                    dark,
+                );
+            }
+        }
+    }
 }
 
 /// A `#rrggbb` color in hue, saturation and value.
@@ -123,6 +225,8 @@ pub struct ColorFieldWords {
     pub hue: String,
     /// The swatches (`colorPicker.swatches`).
     pub swatches: String,
+    /// The alpha strip, and the field's alpha percent (`colorPicker.alpha`).
+    pub alpha: String,
 }
 
 impl Default for ColorFieldWords {
@@ -136,6 +240,7 @@ impl Default for ColorFieldWords {
             area_value: "Saturation {saturation}%, brightness {brightness}%".into(),
             hue: "Hue".into(),
             swatches: "Swatches".into(),
+            alpha: "Alpha".into(),
         }
     }
 }
@@ -150,6 +255,8 @@ struct Held {
     /// The hue and saturation kept while the color is gray or black, which carry none.
     kept: Hsv,
     picker: Option<Rect>,
+    /// The alpha percent as typed, while its box has the focus.
+    percent: Option<String>,
 }
 
 /// A color field, as sokkel-ui's `ColorField`: a field as the other typed fields draw it, its
@@ -168,6 +275,9 @@ pub struct ColorField<'a> {
     hint: Option<String>,
     help: Option<String>,
     default_open: bool,
+    alpha: bool,
+    size: FieldSize,
+    bare: bool,
     words: ColorFieldWords,
 }
 
@@ -182,8 +292,34 @@ impl<'a> ColorField<'a> {
             hint: None,
             help: None,
             default_open: false,
+            alpha: false,
+            size: FieldSize::Md,
+            bare: false,
             words: ColorFieldWords::default(),
         }
+    }
+
+    /// The color carries its alpha as `#rrggbbaa`, as the web's `alpha`: the input writes the hex
+    /// alone with the alpha percent beside it, a color typed with an alpha sets both and one typed
+    /// without keeps the alpha it had, the swatch shows the color over a checkerboard, and the
+    /// picker gains the alpha strip.
+    pub fn alpha(mut self, alpha: bool) -> Self {
+        self.alpha = alpha;
+        self
+    }
+
+    /// The input alone, its label naming it to a screen reader only, as the web's `bare`: for a
+    /// row that says what it is, such as a property row.
+    pub fn bare(mut self, bare: bool) -> Self {
+        self.bare = bare;
+        self
+    }
+
+    /// The frame's height and text: `Md` in a form, `Sm` and `Xs` in a dense row such as a
+    /// property row's.
+    pub fn size(mut self, size: FieldSize) -> Self {
+        self.size = size;
+        self
     }
 
     /// Colors to pick with one press, each with its name.
@@ -227,8 +363,10 @@ impl<'a> ColorField<'a> {
             ..Held::default()
         });
         // a value set elsewhere shows as written
+        let alpha = self.alpha;
+        let write = move |color: &str| if alpha { color[..7].to_owned() } else { color.to_owned() };
         if held.from != *self.value {
-            held.text = self.value.clone().unwrap_or_default();
+            held.text = self.value.as_deref().map(write).unwrap_or_default();
             held.from = self.value.clone();
             held.unreadable = false;
         }
@@ -244,13 +382,34 @@ impl<'a> ColorField<'a> {
             )]);
         }
         let input_id = self.id.with("input");
-        let frame = field.show(ui, |ui| {
+        let bare = self.bare;
+        let mut control = |ui: &mut Ui, held: &mut Held| {
             let typed = held.text.clone();
+            let height = self.size.height(ui.ctx(), &t);
+            let side = 28.0_f32.min(height - 4.0);
+            // the alpha box's room: 6 in, three figures, the percent sign, 2 out
+            let percent_width = if self.alpha {
+                let figures =
+                    ui.painter()
+                        .layout_no_wrap("100%".into(), self.size.text(&t).font(), t.color("foreground"));
+                6.0 + figures.size().x + 4.0
+            } else {
+                0.0
+            };
+            let clears = !self.required && self.value.is_some();
+            let end_room = if self.alpha {
+                side + percent_width + if clears { side } else { 0.0 }
+            } else {
+                0.0
+            };
+            let kept = self.value.as_deref().map_or(1.0, alpha_of);
             let shown = ui.push_id(input_id, |ui| {
                 ui.add(
                     Input::new(&mut held.text)
                         .name(&self.label)
                         .placeholder("#rrggbb")
+                        .size(self.size)
+                        .end_room(end_room)
                         .invalid(held.unreadable),
                 )
             });
@@ -261,13 +420,22 @@ impl<'a> ColorField<'a> {
             }
             if held.text != typed || response.lost_focus() {
                 let empty = held.text.trim().is_empty();
-                match read_color(&held.text) {
+                // with alpha, a color typed without one keeps the alpha it had
+                let read = if self.alpha {
+                    match read_color(&held.text) {
+                        Some(color) => Some(with_alpha(&color, kept)),
+                        None => read_color_alpha(&held.text),
+                    }
+                } else {
+                    read_color(&held.text)
+                };
+                match read {
                     Some(color) => {
                         *self.value = Some(color.clone());
                         held.from = Some(color.clone());
                         held.unreadable = false;
                         if response.lost_focus() {
-                            held.text = color;
+                            held.text = write(&color);
                         }
                     }
                     None if empty && !self.required => {
@@ -282,9 +450,9 @@ impl<'a> ColorField<'a> {
             let rect = outer;
             // at the frame's end: the clear button (an optional field holding a color), then the swatch
             let swatch_button =
-                Rect::from_center_size(pos2(rect.right() - 4.0 - 14.0, rect.center().y), vec2(28.0, 28.0));
-            if !self.required && self.value.is_some() {
-                let clear = swatch_button.translate(vec2(-28.0, 0.0));
+                Rect::from_center_size(pos2(rect.right() - 4.0 - side / 2.0, rect.center().y), vec2(side, side));
+            if clears {
+                let clear = swatch_button.translate(vec2(-side, 0.0));
                 let hit = ui.interact(clear, self.id.with("clear"), Sense::click());
                 hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.clear));
                 if hit.hovered() {
@@ -299,6 +467,14 @@ impl<'a> ColorField<'a> {
                     held.unreadable = false;
                 }
             }
+            if self.alpha {
+                let end = swatch_button.left() - if clears { side } else { 0.0 };
+                let place = Rect::from_min_max(pos2(end - percent_width, rect.top()), pos2(end, rect.bottom()));
+                if let Some(next) = self.percent(ui, &t, place, held) {
+                    *self.value = Some(next.clone());
+                    held.from = Some(next);
+                }
+            }
             let hit = ui.interact(swatch_button, self.id.with("pick"), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, held.open, &self.words.pick));
             if hit.hovered() {
@@ -307,6 +483,9 @@ impl<'a> ColorField<'a> {
             }
             let square = Rect::from_center_size(swatch_button.center(), vec2(16.0, 16.0));
             let mini = CornerRadius::same(t.length("radius-mini").round() as u8);
+            if self.alpha {
+                paint_checker(ui.painter(), &t, square);
+            }
             if let Some(color) = self.value.as_deref() {
                 ui.painter().rect_filled(square, mini, color_of(color));
             }
@@ -321,13 +500,18 @@ impl<'a> ColorField<'a> {
                 held.open = !held.open;
             }
             rect
-        });
+        };
+        let frame = if bare {
+            control(ui, &mut held)
+        } else {
+            field.show(ui, |ui| control(ui, &mut held))
+        };
 
         if held.open {
             let shown = self.picker(ui, frame, &mut held);
             if let Some(color) = shown {
                 *self.value = Some(color.clone());
-                held.text = color.clone();
+                held.text = write(&color);
                 held.from = Some(color);
                 held.unreadable = false;
             }
@@ -349,10 +533,15 @@ impl<'a> ColorField<'a> {
     /// The picker under the frame: the area, the hue strip and the swatches; the color picked.
     fn picker(&self, ui: &Ui, frame: Rect, held: &mut Held) -> Option<String> {
         let t = tokens(ui.ctx());
-        let current = self.value.clone().unwrap_or_else(|| "#000000".into());
+        let current = self
+            .value
+            .clone()
+            .unwrap_or_else(|| if self.alpha { "#000000ff" } else { "#000000" }.into());
         let read = to_hsv(&current);
+        let mut alpha = alpha_of(&current);
+        let alpha_before = alpha;
         // the hue (and, on black, the saturation) kept while the color carries none of its own
-        let mut shown = if from_hsv(held.kept) == current {
+        let mut shown = if from_hsv(held.kept) == current[..7] {
             held.kept
         } else if read.v == 0.0 {
             Hsv {
@@ -375,15 +564,22 @@ impl<'a> ColorField<'a> {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     self.area(ui, &t, &mut shown);
                     self.hue(ui, &t, &mut shown);
+                    if self.alpha {
+                        self.alpha_strip(ui, &t, shown, &mut alpha);
+                    }
                     if !self.swatches.is_empty() {
                         self.swatch_grid(ui, &t, &current, &mut shown);
                     }
                 });
             });
         held.picker = Some(area.response.rect);
-        if shown != before {
+        if shown != before || alpha != alpha_before {
             held.kept = shown;
-            let next = from_hsv(shown);
+            let next = if self.alpha {
+                with_alpha(&from_hsv(shown), alpha)
+            } else {
+                from_hsv(shown)
+            };
             return (Some(&next) != self.value.as_ref()).then_some(next);
         }
         None
@@ -525,6 +721,168 @@ impl<'a> ColorField<'a> {
         }
     }
 
+    /// The alpha strip, 12 tall: the color from clear to opaque over a checkerboard, its thumb moved
+    /// by the pointer and the arrows a percent at a time, ten with Shift.
+    fn alpha_strip(&self, ui: &mut Ui, t: &crate::Tokens, shown: Hsv, alpha: &mut f32) {
+        let (control, response) = ui.allocate_exact_size(vec2(224.0, 16.0), Sense::click_and_drag());
+        let strip = Rect::from_center_size(control.center(), vec2(control.width(), 12.0));
+        paint_checker(ui.painter(), t, strip);
+        let opaque = color_of(&from_hsv(shown));
+        let clear = Color32::from_rgba_unmultiplied(opaque.r(), opaque.g(), opaque.b(), 0);
+        let mut mesh = egui::Mesh::default();
+        for (at, color) in [
+            (strip.left_top(), clear),
+            (strip.right_top(), opaque),
+            (strip.right_bottom(), opaque),
+            (strip.left_bottom(), clear),
+        ] {
+            mesh.colored_vertex(at, color);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        ui.painter().add(mesh);
+        let (start, end) = (control.left() + 8.0, control.right() - 8.0);
+        if let Some(at) = response.interact_pointer_pos()
+            && (response.dragged() || response.clicked() || response.drag_started())
+        {
+            *alpha = (((at.x - start) / (end - start)).clamp(0.0, 1.0) * 100.0).round() / 100.0;
+            response.request_focus();
+        }
+        if response.has_focus() {
+            let by = ui.input_mut(|i| {
+                let mut by = 0.0;
+                for (modifiers, step) in [(Modifiers::SHIFT, 10.0), (Modifiers::NONE, 1.0)] {
+                    if i.consume_key(modifiers, Key::ArrowLeft) || i.consume_key(modifiers, Key::ArrowDown) {
+                        by -= step;
+                    }
+                    if i.consume_key(modifiers, Key::ArrowRight) || i.consume_key(modifiers, Key::ArrowUp) {
+                        by += step;
+                    }
+                }
+                by
+            });
+            *alpha = ((*alpha * 100.0).round() + by).clamp(0.0, 100.0) / 100.0;
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+        }
+        let percent = (*alpha * 100.0).round();
+        response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, &self.words.alpha);
+            info.value = Some(f64::from(percent));
+            info.current_text_value = Some(format!("{percent}%"));
+            info
+        });
+        let at = pos2(start + *alpha * (end - start), control.center().y);
+        paint_dot(ui, t, at, 16.0, color_of(&with_alpha(&from_hsv(shown), *alpha)));
+        if response.has_focus() {
+            ui.painter().circle_stroke(
+                at,
+                8.0 + t.length("focus-ring-width") / 2.0,
+                Stroke::new(t.length("focus-ring-width"), t.color_at("ring", 0.5)),
+            );
+        }
+    }
+
+    /// The alpha as a whole percent typed beside the hex, after a rule in `input`: the arrows step
+    /// it by one, ten with Shift; what is not a percent from 0 to 100 is written back once left.
+    /// The color with its new alpha, when it changed.
+    fn percent(&self, ui: &mut Ui, t: &crate::Tokens, place: Rect, held: &mut Held) -> Option<String> {
+        // with no color the box stands empty and takes nothing
+        let color = self.value.clone();
+        let spec = self.size.text(t);
+        let shown = color
+            .as_deref()
+            .map(|color| ((alpha_of(color) * 100.0).round() as i32).to_string())
+            .unwrap_or_default();
+        let mut text = held.percent.clone().unwrap_or_else(|| shown.clone());
+        ui.painter().vline(
+            place.left(),
+            (place.top() + 1.0)..=(place.bottom() - 1.0),
+            Stroke::new(1.0, t.color("input")),
+        );
+        let sign = ui
+            .painter()
+            .layout_no_wrap("%".into(), spec.font(), t.color("muted-foreground"));
+        let sign_at = pos2(
+            place.right() - 2.0 - sign.size().x,
+            place.center().y - sign.size().y / 2.0,
+        );
+        let figures = Rect::from_min_max(
+            pos2(place.left() + 6.0, place.top() + 1.0),
+            pos2(sign_at.x, place.bottom() - 1.0),
+        );
+        ui.painter().galley(sign_at, sign, t.color("muted-foreground"));
+        // one line of the figures, centered on the frame, not egui's least height for a control
+        let response = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_center_size(
+                        figures.center(),
+                        vec2(figures.width(), spec.line_height),
+                    ))
+                    .layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)),
+                |ui| {
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .font(spec.font())
+                            .text_color(t.color("foreground"))
+                            .frame(egui::Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .align(egui::Align2::RIGHT_CENTER)
+                            .desired_width(figures.width())
+                            .interactive(color.is_some()),
+                    )
+                },
+            )
+            .inner;
+        let response = response.accessible_name(&self.words.alpha);
+        let mut next = None;
+        if response.has_focus() {
+            let steps = ui.input_mut(|i| {
+                let mut steps = 0;
+                for (modifiers, by) in [(Modifiers::SHIFT, 10), (Modifiers::NONE, 1)] {
+                    if i.consume_key(modifiers, Key::ArrowUp) {
+                        steps += by;
+                    }
+                    if i.consume_key(modifiers, Key::ArrowDown) {
+                        steps -= by;
+                    }
+                }
+                steps
+            });
+            if steps != 0 {
+                let at: i32 = text.trim().parse().unwrap_or_else(|_| shown.parse().unwrap_or(100));
+                text = (at + steps).clamp(0, 100).to_string();
+            }
+        }
+        let typed = text
+            .trim()
+            .trim_end_matches('%')
+            .parse::<f32>()
+            .ok()
+            .filter(|p| (0.0..=100.0).contains(p));
+        if let Some(percent) = typed
+            && let Some(color) = &color
+            && text != shown
+        {
+            let color = with_alpha(color, percent / 100.0);
+            if Some(&color) != self.value.as_ref() {
+                next = Some(color);
+            }
+        }
+        held.percent = response.has_focus().then_some(text);
+        next
+    }
+
     /// The swatches in a grid of eight, 6 apart; the one that is the value ringed.
     fn swatch_grid(&self, ui: &mut Ui, t: &crate::Tokens, current: &str, shown: &mut Hsv) {
         let side = (224.0 - 7.0 * 6.0) / 8.0;
@@ -546,7 +904,7 @@ impl<'a> ColorField<'a> {
             let Some(color) = read_color(&swatch.value) else {
                 continue;
             };
-            let chosen = self.value.is_some() && color == current;
+            let chosen = self.value.is_some() && color == current[..7];
             let hit = ui.interact(square, self.id.with(("swatch", index)), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &swatch.name));
             let radius = t.radius("control");
@@ -657,6 +1015,20 @@ mod tests {
         assert_eq!(read_color("rgb(256, 0, 0)"), None);
         assert_eq!(read_color("teal"), None);
         assert_eq!(read_color("#12345"), None);
+    }
+
+    #[test]
+    fn colors_with_alpha_are_read_as_the_web_reads_them() {
+        use super::{alpha_of, read_color_alpha, with_alpha};
+        assert_eq!(read_color_alpha("#1a8"), Some("#11aa88ff".into()));
+        assert_eq!(read_color_alpha("#1a88"), Some("#11aa8888".into()));
+        assert_eq!(read_color_alpha("#006aa066"), Some("#006aa066".into()));
+        assert_eq!(read_color_alpha("rgba(0, 106, 160, 0.4)"), Some("#006aa066".into()));
+        assert_eq!(read_color_alpha("rgb(0 106 160 / 40%)"), Some("#006aa066".into()));
+        assert_eq!(read_color_alpha("rgb(0 106 160 / 2)"), None);
+        assert_eq!(with_alpha("#006aa0", 0.4), "#006aa066");
+        assert!((alpha_of("#006aa066") - 0.4).abs() < 0.01);
+        assert_eq!(alpha_of("#006aa0"), 1.0);
     }
 
     #[test]

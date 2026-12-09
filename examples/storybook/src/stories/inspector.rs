@@ -1,0 +1,508 @@
+//! An inspector's parts: property rows, vector fields, component sections, and the number, slider
+//! and color fields as a dense row draws them; and the log's console bar.
+
+use eframe::egui::{Ui, vec2};
+use sokkel_egui::{
+    ColorField, ComponentSection, FieldSize, Icon, Inspector, LogLevel, LogLine, LogView, MenuItem, NumberField,
+    PropertyGroup, PropertyRow, PropertyRowSize, Select, SliderField, Switch, VectorAxes, VectorField,
+};
+
+use super::{State, section};
+
+/// What the inspector stories hold between frames.
+pub struct InspectorStory {
+    pub mass: f64,
+    pub drag: f64,
+    pub gravity: bool,
+    pub interpolate: usize,
+    pub range: f64,
+    pub angle: f64,
+    pub rate: f64,
+    pub fade: f64,
+    pub position: [f64; 3],
+    pub offset: [f64; 2],
+    pub rotation: [f64; 3],
+    pub quaternion: [f64; 4],
+    pub scale: [f64; 3],
+    pub intensity: f64,
+    pub fog: f64,
+    pub tint: Option<String>,
+    pub clip: usize,
+    pub interval: f64,
+    pub lit: bool,
+    pub sizes: [f64; 3],
+    pub exposure: f64,
+    pub volume: f64,
+    pub tints: [Option<String>; 3],
+    pub levels: Vec<LogLevel>,
+    pub query: String,
+    pub collapse: bool,
+    pub cleared: bool,
+}
+
+impl Default for InspectorStory {
+    fn default() -> Self {
+        Self {
+            mass: 1.0,
+            drag: 0.05,
+            gravity: true,
+            interpolate: 1,
+            range: 140.0,
+            angle: 30.0,
+            rate: 44100.0,
+            fade: 2.5,
+            position: [12.4, 0.0, -3.75],
+            offset: [0.5, 1.0],
+            rotation: [0.0, 35.0, 0.0],
+            quaternion: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0, 1.0, 1.0],
+            intensity: 2.4,
+            fog: 0.24,
+            tint: Some("#f2b84bcc".into()),
+            clip: 0,
+            interval: 30.0,
+            lit: true,
+            sizes: [140.0, 140.0, 140.0],
+            exposure: 0.8,
+            volume: 0.6,
+            tints: [Some("#f2b84bcc".into()), Some("#2f6fb04d".into()), None],
+            levels: LogLevel::ALL.to_vec(),
+            query: String::new(),
+            collapse: true,
+            cleared: false,
+        }
+    }
+}
+
+/// As wide as the web's `max-w-sm`.
+fn narrow<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui(vec2(384.0, ui.available_height()), show).inner
+}
+
+pub fn property_row(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    narrow(ui, |ui| {
+        section(ui, "Plain");
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Mass").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("row-mass", "Mass", &mut s.mass)
+                        .bare(true)
+                        .size(FieldSize::Sm)
+                        .min(0.0)
+                        .step(0.1),
+                );
+            });
+            PropertyRow::new("Drag").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("row-drag", "Drag", &mut s.drag)
+                        .bare(true)
+                        .size(FieldSize::Sm)
+                        .min(0.0)
+                        .step(0.01),
+                );
+            });
+            PropertyRow::new("Use gravity").show(ui, |ui| {
+                ui.add(Switch::new(&mut s.gravity, "Use gravity"));
+            });
+            PropertyRow::new("Interpolate").show(ui, |ui| {
+                ui.add(
+                    Select::new(
+                        &mut s.interpolate,
+                        ["None", "Interpolate", "Extrapolate"],
+                        "Interpolate",
+                    )
+                    .small(true)
+                    .width(ui.available_width()),
+                );
+            });
+        });
+        section(ui, "Scrub");
+        PropertyGroup::new().show(ui, |ui| {
+            PropertyRow::new("Range").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("row-range", "Range", &mut s.range)
+                        .bare(true)
+                        .scrub(true)
+                        .size(FieldSize::Sm)
+                        .min(0.0)
+                        .max(500.0)
+                        .suffix("m"),
+                );
+            });
+            PropertyRow::new("Spot angle").show(ui, |ui| {
+                ui.add(
+                    NumberField::new("row-angle", "Spot angle", &mut s.angle)
+                        .bare(true)
+                        .scrub(true)
+                        .size(FieldSize::Sm)
+                        .min(1.0)
+                        .max(179.0)
+                        .step(0.5)
+                        .suffix("\u{b0}"),
+                );
+            });
+        });
+        section(ui, "Small");
+        PropertyGroup::new().label_width(28.0).show(ui, |ui| {
+            PropertyRow::new("Sample rate")
+                .size(PropertyRowSize::Xs)
+                .show(ui, |ui| {
+                    ui.add(
+                        NumberField::new("row-rate", "Sample rate", &mut s.rate)
+                            .bare(true)
+                            .scrub(true)
+                            .size(FieldSize::Xs)
+                            .min(0.0)
+                            .step(100.0)
+                            .suffix("Hz"),
+                    );
+                });
+            PropertyRow::new("Fade out after")
+                .size(PropertyRowSize::Xs)
+                .show(ui, |ui| {
+                    ui.add(
+                        NumberField::new("row-fade", "Fade out after", &mut s.fade)
+                            .bare(true)
+                            .scrub(true)
+                            .size(FieldSize::Xs)
+                            .min(0.0)
+                            .step(0.1)
+                            .suffix("s"),
+                    );
+                });
+        });
+    });
+}
+
+/// The beam light's rows, as the vector field's inspector story and the lighthouse draw them.
+fn light_rows(s: &mut InspectorStory, ui: &mut Ui, id: &str) {
+    PropertyGroup::new().show(ui, |ui| {
+        PropertyRow::new("Position").show(ui, |ui| {
+            VectorField::new((id, "position"), "Position", &mut s.position)
+                .size(FieldSize::Sm)
+                .precision(2)
+                .show(ui);
+        });
+        PropertyRow::new("Rotation").show(ui, |ui| {
+            VectorField::new((id, "rotation"), "Rotation", &mut s.rotation)
+                .size(FieldSize::Sm)
+                .step(1.0)
+                .show(ui);
+        });
+        PropertyRow::new("Scale").show(ui, |ui| {
+            VectorField::new((id, "scale"), "Scale", &mut s.scale)
+                .size(FieldSize::Sm)
+                .step(0.01)
+                .show(ui);
+        });
+        PropertyRow::new("Range").show(ui, |ui| {
+            ui.add(
+                NumberField::new((id, "range"), "Range", &mut s.range)
+                    .bare(true)
+                    .scrub(true)
+                    .size(FieldSize::Sm)
+                    .min(0.0)
+                    .max(500.0)
+                    .suffix("m"),
+            );
+        });
+        PropertyRow::new("Intensity").show(ui, |ui| {
+            ui.add(
+                SliderField::new("Intensity", &mut s.intensity, 8.0)
+                    .step(0.1)
+                    .inline(true)
+                    .editable(true)
+                    .size(FieldSize::Sm),
+            );
+        });
+        PropertyRow::new("Fog").show(ui, |ui| {
+            ui.add(
+                SliderField::new("Fog", &mut s.fog, 1.0)
+                    .step(0.01)
+                    .inline(true)
+                    .editable(true)
+                    .size(FieldSize::Sm),
+            );
+        });
+        PropertyRow::new("Tint").show(ui, |ui| {
+            ColorField::new((id, "tint"), "Tint", &mut s.tint)
+                .bare(true)
+                .alpha(true)
+                .size(FieldSize::Sm)
+                .show(ui);
+        });
+    });
+}
+
+pub fn vector_field(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    narrow(ui, |ui| {
+        section(ui, "Plain");
+        VectorField::new("vector-position", "Position", &mut s.position)
+            .precision(2)
+            .show(ui);
+        section(ui, "Two and four axes, small and extra small");
+        VectorField::new("vector-offset", "Offset", &mut s.offset)
+            .axes(VectorAxes::Xy)
+            .size(FieldSize::Sm)
+            .show(ui);
+        ui.add_space(8.0);
+        VectorField::new("vector-quaternion", "Rotation", &mut s.quaternion)
+            .axes(VectorAxes::Xyzw)
+            .size(FieldSize::Xs)
+            .step(0.01)
+            .show(ui);
+        ui.add_space(8.0);
+        let mut fixed = [0.0, 1.0, 0.0];
+        VectorField::new("vector-up", "Up", &mut fixed).enabled(false).show(ui);
+        section(ui, "In an inspector");
+        light_rows(s, ui, "vector-light");
+    });
+}
+
+/// The reset, copy and remove a component's menu offers.
+fn component_menu() -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("Reset").icon(Icon::RotateCcw),
+        MenuItem::action("Copy values").icon(Icon::Copy),
+        MenuItem::Separator,
+        MenuItem::action("Remove").icon(Icon::Trash2).destructive(),
+    ]
+}
+
+/// The foghorn's audio source: its clip and how often it sounds.
+fn audio_source(s: &mut InspectorStory, ui: &mut Ui, id: &str, open: bool, on: bool) {
+    let menu = component_menu();
+    ComponentSection::new((id, "audio"), "Audio source")
+        .icon(Icon::AudioLines)
+        .default_open(open)
+        .default_enabled(on)
+        .menu(&menu)
+        .show(ui, |ui| {
+            PropertyGroup::new().show(ui, |ui| {
+                PropertyRow::new("Clip").show(ui, |ui| {
+                    ui.add(
+                        Select::new(&mut s.clip, ["foghorn", "gulls"], "Clip")
+                            .small(true)
+                            .width(ui.available_width()),
+                    );
+                });
+                PropertyRow::new("Interval").show(ui, |ui| {
+                    ui.add(
+                        NumberField::new((id, "interval"), "Interval", &mut s.interval)
+                            .bare(true)
+                            .scrub(true)
+                            .size(FieldSize::Sm)
+                            .min(0.0)
+                            .suffix("s"),
+                    );
+                });
+            });
+        });
+}
+
+pub fn component_section(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    narrow(ui, |ui| {
+        section(ui, "Folded");
+        audio_source(s, ui, "section-folded", false, true);
+        section(ui, "Open");
+        audio_source(s, ui, "section-open", true, true);
+        section(ui, "Off");
+        audio_source(s, ui, "section-off", true, false);
+    });
+}
+
+pub fn component_inspector(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let menu = component_menu();
+    Inspector::new("lighthouse", "Lighthouse")
+        .code("lighthouse")
+        .width(384.0)
+        .show(ui, 640.0, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ComponentSection::new("lighthouse-transform", "Transform")
+                .icon(Icon::Move3d)
+                .menu(&menu)
+                .show(ui, |ui| {
+                    PropertyGroup::new().show(ui, |ui| {
+                        PropertyRow::new("Position").show(ui, |ui| {
+                            VectorField::new("lighthouse-position", "Position", &mut s.position)
+                                .size(FieldSize::Sm)
+                                .show(ui);
+                        });
+                        PropertyRow::new("Rotation").show(ui, |ui| {
+                            VectorField::new("lighthouse-rotation", "Rotation", &mut s.rotation)
+                                .size(FieldSize::Sm)
+                                .step(1.0)
+                                .show(ui);
+                        });
+                    });
+                });
+            let title = if s.lit { "Beam light" } else { "Beam light (off)" };
+            ComponentSection::new("lighthouse-beam", title)
+                .icon(Icon::Lightbulb)
+                .enabled(&mut s.lit)
+                .menu(&menu)
+                .show(ui, |ui| {
+                    PropertyGroup::new().show(ui, |ui| {
+                        PropertyRow::new("Range").show(ui, |ui| {
+                            ui.add(
+                                NumberField::new("lighthouse-range", "Range", &mut s.range)
+                                    .bare(true)
+                                    .scrub(true)
+                                    .size(FieldSize::Sm)
+                                    .min(0.0)
+                                    .max(500.0)
+                                    .suffix("m"),
+                            );
+                        });
+                        PropertyRow::new("Intensity").show(ui, |ui| {
+                            ui.add(
+                                SliderField::new("Intensity", &mut s.intensity, 8.0)
+                                    .step(0.1)
+                                    .inline(true)
+                                    .editable(true)
+                                    .size(FieldSize::Sm),
+                            );
+                        });
+                    });
+                });
+            audio_source(s, ui, "lighthouse", true, true);
+            ComponentSection::new("lighthouse-sky", "Sky")
+                .icon(Icon::Sun)
+                .default_open(false)
+                .show(ui, |_| {});
+        });
+}
+
+pub fn number_field_sizes(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let [md, sm, xs] = &mut s.sizes;
+    narrow(ui, |ui| {
+        section(ui, "Medium, small and extra small");
+        for (value, size, id) in [
+            (md, FieldSize::Md, "size-md"),
+            (sm, FieldSize::Sm, "size-sm"),
+            (xs, FieldSize::Xs, "size-xs"),
+        ] {
+            ui.add(
+                NumberField::new(id, "Range", value)
+                    .size(size)
+                    .min(0.0)
+                    .max(500.0)
+                    .suffix("m")
+                    .stepper(true),
+            );
+            ui.add_space(12.0);
+        }
+        section(ui, "Scrubbed by its label");
+        ui.add(
+            NumberField::new("size-scrub", "Spot angle", &mut s.angle)
+                .scrub(true)
+                .min(1.0)
+                .max(179.0)
+                .step(0.5)
+                .suffix("\u{b0}")
+                .help(Some("Drag the label sideways; hold Shift for tenths of a step.")),
+        );
+    });
+}
+
+pub fn slider_field_editable(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    narrow(ui, |ui| {
+        section(ui, "Editable");
+        ui.add(
+            SliderField::new("Exposure", &mut s.exposure, 4.0)
+                .step(0.1)
+                .unit("EV")
+                .editable(true)
+                .help("Typed or dragged; a number past the ends is kept and not taken."),
+        );
+        section(ui, "Inline, filling the row");
+        ui.add(SliderField::new("Volume", &mut s.volume, 1.0).step(0.01).inline(true));
+        ui.add_space(8.0);
+        ui.add(
+            SliderField::new("Volume", &mut s.volume, 1.0)
+                .step(0.01)
+                .inline(true)
+                .editable(true)
+                .size(FieldSize::Sm),
+        );
+    });
+}
+
+pub fn color_field_alpha(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let [tint, wash, empty] = &mut s.tints;
+    narrow(ui, |ui| {
+        section(ui, "With alpha");
+        ColorField::new("alpha-tint", "Tint", tint).alpha(true).show(ui);
+        ui.add_space(16.0);
+        ColorField::new("alpha-wash", "Zone wash", wash)
+            .alpha(true)
+            .size(FieldSize::Sm)
+            .show(ui);
+        ui.add_space(16.0);
+        ColorField::new("alpha-empty", "Highlight", empty).alpha(true).show(ui);
+        section(ui, "Its picker, with the alpha strip");
+        ColorField::new("alpha-open", "Tint", &mut s.tint)
+            .alpha(true)
+            .default_open(true)
+            .show(ui);
+    });
+}
+
+pub fn log_console(state: &mut State, ui: &mut Ui) {
+    let s = &mut state.inspector;
+    let line = |at: &str, level: LogLevel, text: &str, source: &str| LogLine {
+        at: Some(at.into()),
+        level: Some(level),
+        source: Some(source.into()),
+        text: text.into(),
+        fields: Vec::new(),
+    };
+    let lines = if s.cleared {
+        Vec::new()
+    } else {
+        vec![
+            line("09:00:01", LogLevel::Info, "nightly-export started", "harbor"),
+            line("09:00:02", LogLevel::Debug, "reading the manifest", "harbor"),
+            line("09:00:03", LogLevel::Warning, "retrying the upload", "harbor"),
+            line("09:00:04", LogLevel::Warning, "retrying the upload", "harbor"),
+            line("09:00:05", LogLevel::Warning, "retrying the upload", "harbor"),
+            line("09:00:06", LogLevel::Info, "sync-inventory wrote 1,204 rows", "juniper"),
+            line(
+                "09:00:08",
+                LogLevel::Error,
+                "nightly-export failed at upload: connection reset",
+                "harbor",
+            ),
+            line("09:00:10", LogLevel::Info, "rebuild-index queued", "larkspur"),
+        ]
+    };
+    ui.set_max_width(720.0);
+    section(ui, "A console: clear, collapse, filter and levels");
+    let response = LogView::new("story-console", &lines)
+        .clear(true)
+        .collapse(&mut s.collapse)
+        .query(&mut s.query)
+        .filter(true)
+        .levels(&mut s.levels)
+        .height(200.0)
+        .show(ui);
+    if response.cleared {
+        s.cleared = true;
+    }
+    section(ui, "Errors only, none matching");
+    let mut errors = vec![LogLevel::Error];
+    let mut query = "timeout".to_owned();
+    LogView::new("story-console-none", &lines)
+        .query(&mut query)
+        .filter(true)
+        .levels(&mut errors)
+        .height(96.0)
+        .show(ui);
+}

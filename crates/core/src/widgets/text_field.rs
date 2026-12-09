@@ -1,4 +1,4 @@
-use egui::{Frame, Margin, Response, Stroke, TextEdit, Ui, Widget};
+use egui::{CornerRadius, Frame, Margin, Response, Stroke, TextEdit, Ui, Widget};
 
 use crate::{TextRole, tokens};
 
@@ -120,6 +120,49 @@ pub struct Input<'a> {
     tabular: bool,
     /// Room kept at the input's end for buttons drawn over it, 4 from its edge.
     end_room: f32,
+    /// Its height, inset and text, as the web's field `size`.
+    size: FieldSize,
+    /// Its start corners square, as a field joined to a tag before it.
+    square_start: bool,
+}
+
+/// How big a field's frame is, as sokkel-ui's `FieldSize`: `Md` in a form, a control tall with
+/// `text.sm`; `Sm` and `Xs` in a dense row such as an inspector's, `control-sm` and `control-xs`
+/// tall with `text.xs`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FieldSize {
+    Xs,
+    Sm,
+    #[default]
+    Md,
+}
+
+impl FieldSize {
+    /// The frame's height at the density, a finger tall on a phone at `Md` and `Sm`.
+    pub fn height(self, ctx: &egui::Context, t: &crate::Tokens) -> f32 {
+        match self {
+            Self::Md => super::finger_tall(ctx, t, t.density("control")),
+            Self::Sm => super::finger_tall(ctx, t, t.density("control-sm")),
+            Self::Xs => t.density("control-xs"),
+        }
+    }
+
+    /// The inset at the frame's sides: 10, 8 and 6.
+    pub fn pad_x(self) -> f32 {
+        match self {
+            Self::Md => 10.0,
+            Self::Sm => 8.0,
+            Self::Xs => 6.0,
+        }
+    }
+
+    /// The text: `text.sm` (the body's) at `Md`, `text.xs` below it.
+    pub fn text(self, t: &crate::Tokens) -> crate::TextSpec {
+        match self {
+            Self::Md => t.text("body"),
+            Self::Sm | Self::Xs => t.text("xs"),
+        }
+    }
 }
 
 impl<'a> Input<'a> {
@@ -137,7 +180,21 @@ impl<'a> Input<'a> {
             mono: false,
             tabular: false,
             end_room: 0.0,
+            size: FieldSize::Md,
+            square_start: false,
         }
+    }
+
+    /// Its height, inset and text, as the web's field `size`: `Md` by default.
+    pub fn size(mut self, size: FieldSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Its start corners square, for a field a tag stands before, as a vector field's axis.
+    pub fn square_start(mut self, square: bool) -> Self {
+        self.square_start = square;
+        self
     }
 
     /// Room kept at the input's end, `room` wide and 4 from its edge, for buttons the caller draws
@@ -212,7 +269,8 @@ impl<'a> Input<'a> {
 impl Widget for Input<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let body = TextRole::Body;
+        let body = self.size.text(&t);
+        let pad = self.size.pad_x();
         let ink = if self.enabled {
             t.color("foreground")
         } else {
@@ -233,24 +291,24 @@ impl Widget for Input<'_> {
             TextEdit::singleline(self.value)
         };
         let suffix = self.suffix.as_ref().map(|words| {
-            egui::WidgetText::from(body.rich(&t, words)).into_galley(
+            egui::WidgetText::from(body.rich(words)).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Extend),
                 f32::INFINITY,
-                body.font(&t),
+                body.font(),
             )
         });
         // the buttons' room past the padding the text keeps from the edge: 4 to them, 4 between
         let buttons = if self.end_room > 0.0 {
-            self.end_room + 4.0 + 4.0 - 10.0
+            self.end_room + 4.0 + 4.0 - pad
         } else {
             0.0
         };
         let room = suffix.as_ref().map_or(0.0, |g| g.size().x + 8.0) + buttons;
         let face = if self.mono {
-            crate::mono_font(ui.ctx(), crate::mono_size(&t, body.font(&t).size), 400.0)
+            crate::mono_font(ui.ctx(), crate::mono_size(&t, body.font().size), 400.0)
         } else {
-            body.font(&t)
+            body.font()
         };
         let figures = egui::TextFormat::simple(face.clone(), ink);
         let mut tabular = move |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
@@ -262,16 +320,22 @@ impl Widget for Input<'_> {
             .font(face)
             .text_color(ink)
             .frame(Frame::NONE)
-            .desired_width(width - 20.0 - room)
+            .desired_width(width - 2.0 * pad - room)
             .interactive(!self.read_only)
             .margin(Margin::symmetric(0, 0));
         if self.tabular {
             edit = edit.layouter(&mut tabular);
         }
         if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(body.rich(&t, placeholder).color(t.color("muted-foreground")));
+            edit = edit.hint_text(body.rich(placeholder).color(t.color("muted-foreground")));
         }
-        let height = super::finger_tall(ui.ctx(), &t, t.density("control"));
+        let height = self.size.height(ui.ctx(), &t);
+        let corners = if self.square_start {
+            let r = t.radius("control");
+            CornerRadius { nw: 0, sw: 0, ..r }
+        } else {
+            t.radius("control")
+        };
         let ground = match (self.enabled, t.dark) {
             _ if self.read_only => t.color("muted"),
             (true, _) => t.color("field"),
@@ -283,14 +347,14 @@ impl Widget for Input<'_> {
         let frame = Frame::new()
             .fill(ground)
             .stroke(Stroke::new(1.0, t.color("input")))
-            .corner_radius(t.radius("control"))
+            .corner_radius(corners)
             .inner_margin(if self.multiline {
                 Margin::symmetric(10, 8)
             } else {
                 // what is left of the control's height, less its edge, around one line of the text
                 Margin::symmetric(
-                    10,
-                    ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font(&t)))) / 2.0)
+                    pad as i8,
+                    ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font()))) / 2.0)
                         .floor()
                         .max(0.0) as i8,
                 )
@@ -305,7 +369,7 @@ impl Widget for Input<'_> {
         prepared.content_ui.spacing_mut().interact_size.y = 0.0;
         if !self.multiline {
             // the content as tall as leaves the control its height exactly, edge and all
-            let margin = ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font(&t)))) / 2.0)
+            let margin = ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font()))) / 2.0)
                 .floor()
                 .max(0.0);
             let inside = (height - 2.0 - 2.0 * margin).max(0.0);
@@ -336,12 +400,12 @@ impl Widget for Input<'_> {
         prepared.frame.stroke = Stroke::new(1.0, edge);
         if room > 0.0 {
             // the unit's room at the end, the frame as wide as without it: its padding and its edge
-            prepared.content_ui.set_min_width(width - 22.0);
+            prepared.content_ui.set_min_width(width - 2.0 * pad - 2.0);
         }
         let outer = prepared.end(ui);
         if let Some(suffix) = suffix {
             let at = egui::pos2(
-                outer.rect.right() - 10.0 - buttons - suffix.size().x,
+                outer.rect.right() - pad - buttons - suffix.size().x,
                 outer.rect.center().y - suffix.size().y / 2.0,
             );
             ui.painter().galley(at, suffix, t.color("muted-foreground"));
@@ -354,7 +418,7 @@ impl Widget for Input<'_> {
                 Stroke::new(1.0, t.color("ring"))
             };
             ui.painter()
-                .rect_stroke(outer.rect, t.radius("control"), ring, egui::StrokeKind::Outside);
+                .rect_stroke(outer.rect, corners, ring, egui::StrokeKind::Outside);
         }
         response
     }
