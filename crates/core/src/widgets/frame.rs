@@ -1613,6 +1613,8 @@ pub struct TopBar<'a> {
     start: Option<ShellBanner<'a>>,
     /// The crumbs before the last go somewhere when pressed.
     linked: bool,
+    /// What stands in the bar's middle, such as play controls.
+    center: Option<ShellBanner<'a>>,
 }
 
 /// The frame's top bar alone, for a screen without the shell, after sokkel-ui's `AppBar`: the
@@ -1688,7 +1690,15 @@ impl<'a> TopBar<'a> {
             start: None,
             codes: Vec::new(),
             linked: false,
+            center: None,
         }
+    }
+
+    /// What stands in the bar's middle, as the web's `center`: play controls or a mode switch,
+    /// centered on the bar whatever its start and end hold, in a row 2 apart.
+    pub fn center(mut self, center: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.center = Some(Box::new(center));
+        self
     }
 
     /// The crumbs before the last are links to their places, as the web's crumbs with an `href`:
@@ -1840,6 +1850,24 @@ impl<'a> TopBar<'a> {
                 });
             },
         );
+        if let Some(center) = self.center {
+            // centered by the width it took when last drawn; a new width lays the frame out again
+            let key = response.id.with("center-width");
+            let width: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(0.0);
+            let room = Rect::from_min_max(pos2(rect.center().x - width / 2.0, rect.top()), rect.max);
+            let mut row = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(room)
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            row.spacing_mut().item_spacing.x = 2.0;
+            center(&mut row);
+            let took = row.min_rect().width();
+            if (took - width).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(key, took));
+                ui.ctx().request_discard("the top bar's middle was measured");
+            }
+        }
         TopBarResponse {
             response,
             search: searched,
@@ -2272,6 +2300,8 @@ impl DesktopWindow {
 /// across the bottom, within the rect it is given.
 pub struct Shell<'a> {
     collapsed: bool,
+    /// Draws the rail; off, the top bar, the page and the status line span the window.
+    rail: bool,
     framed: bool,
     desktop: Option<DesktopWindow>,
     words: ShellWords,
@@ -2296,6 +2326,7 @@ impl<'a> Shell<'a> {
     pub fn new() -> Self {
         Self {
             collapsed: false,
+            rail: true,
             framed: false,
             desktop: None,
             words: ShellWords::default(),
@@ -2503,6 +2534,14 @@ impl<'a> Shell<'a> {
         self
     }
 
+    /// Whether the frame has a rail, as the web's `rail={null}` with `railMode="none"` leaves it
+    /// out: without one the top bar, the page and the status line span the window, no part is
+    /// asked for `ShellPart::Rail` or `ShellPart::RailFoot`, and a phone's top bar has no menu.
+    pub fn rail(mut self, rail: bool) -> Self {
+        self.rail = rail;
+        self
+    }
+
     /// Lay the frame out for a collapsed rail.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
@@ -2555,7 +2594,11 @@ impl<'a> Shell<'a> {
         let t = tokens(ui.ctx());
         let foot = t.length("spacing-shell-foot");
         let top = t.length("spacing-shell-top");
-        let rail_width = Rail::width_in(ui.ctx(), self.collapsed);
+        let rail_width = if self.rail {
+            Rail::width_in(ui.ctx(), self.collapsed)
+        } else {
+            0.0
+        };
         // the bottom strip across the window over the foot row, the rail and the column over it
         let floor = self.place_bottom(ui, rect.left(), rect.right(), rect.bottom() - foot);
         // the rail runs the window's height, its foot cell level with the status line under the page
@@ -2579,15 +2622,18 @@ impl<'a> Shell<'a> {
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         // the rail's foot cell on the rail's ground, whatever an app puts in it, or none
-        ui.painter()
-            .rect_filled(rail_foot, CornerRadius::ZERO, t.color("sidebar"));
-        for (which, area) in [
-            (ShellPart::Rail, rail),
-            (ShellPart::RailFoot, rail_foot),
+        if self.rail {
+            ui.painter()
+                .rect_filled(rail_foot, CornerRadius::ZERO, t.color("sidebar"));
+        }
+        let rail_parts = [(ShellPart::Rail, rail), (ShellPart::RailFoot, rail_foot)];
+        let parts = [
             (ShellPart::Top, top_bar),
             (ShellPart::Page, page_content),
             (ShellPart::Foot, foot_strip),
-        ] {
+        ];
+        let drawn = if self.rail { &rail_parts[..] } else { &[] };
+        for &(which, area) in drawn.iter().chain(parts.iter()) {
             ui.scope_builder(
                 UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
                 |ui| {
@@ -2632,18 +2678,23 @@ impl<'a> Shell<'a> {
             .rect_filled(top_bar, CornerRadius::ZERO, t.color("sidebar"));
         // after the window's buttons, where they stand over the bar
         let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
-        let menu = Rect::from_min_size(
-            pos2(top_bar.left() + start, top_bar.center().y - finger / 2.0),
-            vec2(finger, finger),
-        );
-        let menu_hit = ui.interact(menu, drawer_id().with("menu"), Sense::click());
-        menu_hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.menu));
-        // as the rail's head control looks, its focus outline inside it
-        phone_control(ui.painter(), &t, menu, &menu_hit, Icon::Menu);
-        if menu_hit.clicked() {
-            set_drawer(&ctx, |d| d.open = true);
-        }
-        let row = Rect::from_min_max(pos2(menu.right() + 8.0 - 12.0, top_bar.top()), top_bar.max);
+        // without a rail there is no drawer to open: the bar's own row starts where the menu would
+        let row = if self.rail {
+            let menu = Rect::from_min_size(
+                pos2(top_bar.left() + start, top_bar.center().y - finger / 2.0),
+                vec2(finger, finger),
+            );
+            let menu_hit = ui.interact(menu, drawer_id().with("menu"), Sense::click());
+            menu_hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.menu));
+            // as the rail's head control looks, its focus outline inside it
+            phone_control(ui.painter(), &t, menu, &menu_hit, Icon::Menu);
+            if menu_hit.clicked() {
+                set_drawer(&ctx, |d| d.open = true);
+            }
+            Rect::from_min_max(pos2(menu.right() + 8.0 - 12.0, top_bar.top()), top_bar.max)
+        } else {
+            Rect::from_min_max(pos2(top_bar.left() + start - 12.0, top_bar.top()), top_bar.max)
+        };
         for (which, area) in [
             (ShellPart::Top, row),
             (ShellPart::Page, page_content),
@@ -2664,7 +2715,7 @@ impl<'a> Shell<'a> {
         );
         ui.allocate_rect(rect, Sense::hover());
 
-        if !drawer(&ctx).open {
+        if !self.rail || !drawer(&ctx).open {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {

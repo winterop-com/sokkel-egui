@@ -4371,6 +4371,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene-editor"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui-wgpu",
+ "egui_kittest",
+ "serde",
+ "serde_json",
+ "sokkel-egui",
+ "sokkel-egui-dock",
+ "sokkel-egui-scene",
+ "tidevann-shared",
+ "time",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4883,6 +4899,7 @@ dependencies = [
  "egui-wgpu",
  "egui_kittest",
  "serde",
+ "serde_json",
  "sokkel-egui",
  "sokkel-egui-charts",
  "sokkel-egui-dhis2",

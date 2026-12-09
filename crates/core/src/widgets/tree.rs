@@ -20,6 +20,9 @@ pub struct TreeNode {
     pub label: String,
     /// A short fact at the row's right end: a count, a size.
     pub meta: Option<String>,
+    /// An icon at the row's right end in place of words, such as a script's mark, said to a
+    /// screen reader with its words.
+    pub meta_icon: Option<(Icon, String)>,
     pub children: Vec<TreeNode>,
     /// Has children not given in `children`, which the tree's lazy levels bring when the node is
     /// first opened ([`Tree::lazy`]), as the web's `hasChildren`; without lazy levels such a node
@@ -53,6 +56,13 @@ impl TreeNode {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// An icon at the row's end, 14 in the muted ink, as the web's `meta` given an icon: what the
+    /// row's thing carries, such as its script, said to a screen reader with `said`.
+    pub fn meta_icon(mut self, icon: Icon, said: impl Into<String>) -> Self {
+        self.meta_icon = Some((icon, said.into()));
         self
     }
 
@@ -1313,10 +1323,12 @@ impl<'a> Tree<'a> {
             } else {
                 None
             };
-            let mut right = rect.right() - if menu.is_some() { 4.0 } else { 8.0 };
+            // the menu's button stands over the row's end, 4 in; it takes room (the toggles moved
+            // 24 over for it, as the web's `mr-6`) only while it shows
+            let mut right = rect.right() - 8.0;
             let row_lit = hit.hovered() || hit.has_focus();
             if let Some(items) = &menu {
-                let button = egui::Rect::from_center_size(pos2(right - 12.0, center), vec2(24.0, 24.0));
+                let button = egui::Rect::from_center_size(pos2(rect.right() - 4.0 - 12.0, center), vec2(24.0, 24.0));
                 // out of the tab order, as the web's; a right-click on the row opens the same menu
                 let trigger = ui.interact(button, id.with("actions"), Sense::CLICK);
                 trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.actions));
@@ -1333,7 +1345,9 @@ impl<'a> Tree<'a> {
                 if let Some(chosen) = DropdownMenu::new(items).width(192.0).context(true).show(&hit) {
                     response.action = Some((row.node.id.clone(), chosen));
                 }
-                right -= 24.0 + 6.0;
+                if hit.hovered() || trigger.hovered() || open || hit.has_focus() {
+                    right -= 24.0;
+                }
             }
             // the row's toggles, last first from its end: an unset one only while the row is lit;
             // in the tab order on the focused row alone
@@ -1387,6 +1401,13 @@ impl<'a> Tree<'a> {
                 right -= galley.size().x;
                 painter.galley(pos2(right, center - galley.size().y / 2.0), galley, muted);
                 right -= 6.0;
+            }
+            if let Some((icon, said)) = &row.node.meta_icon {
+                let place = egui::Rect::from_min_size(pos2(right - 14.0, center - 7.0), vec2(14.0, 14.0));
+                icons::paint(&painter, place.center(), *icon, 14.0, muted);
+                ui.interact(place, id.with(("meta", &row.node.id)), Sense::hover())
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, said));
+                right -= 14.0 + 6.0;
             }
             // a shut row's reason at its end, at most half the row
             if let Some(reason) = &shut {

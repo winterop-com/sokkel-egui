@@ -10,13 +10,15 @@ use serde_json::Value;
 use super::map::{MapRow, blank_of, object_of, repeated_keys, rows_of};
 use super::mark::{MarkWords, Shown, fieldset_edge, issue_mark, mark_spot, paint_edge, worst};
 use super::read::{
-    Kind, field_schema, flag, get, given, initial, kind_of, label_of, lock, number_value, pointer, read_scalar, same,
-    scalar_union, short, shown, shown_default, shows_default, text, types, unset_choice, value_at,
+    Kind, SchemaWidget, accept_of, field_schema, flag, get, given, initial, kind_of, label_of, lock, number_value,
+    pointer, read_scalar, same, scalar_union, short, shown, shown_default, shows_default, text, types, unset_choice,
+    value_at, vector_length, widget_of,
 };
 use super::{IssueTone, MapEntry, MapState, Move, SchemaFormWords, SchemaPath, State};
 use crate::widgets::{
-    Banner, BannerTone, Button, ButtonSize, ButtonVariant, Checkbox, Field, IconButton, Input, Select, Switch,
-    SwitchField, read_number, write_number,
+    Banner, BannerTone, Button, ButtonSize, ButtonVariant, Checkbox, ColorField, ComponentSection, Field, FieldSize,
+    IconButton, Input, PropertyGroup, PropertyRow, Reference, ReferenceField, Select, Switch, SwitchField, VectorAxes,
+    VectorField, read_number, write_number,
 };
 use crate::{Icon, TextRole, Tokens, tokens};
 
@@ -38,6 +40,10 @@ pub(super) struct Cx<'a> {
     /// Fixes chosen this frame, put in once the form is drawn.
     pub fixes: Vec<(SchemaPath, Value)>,
     pub changed: bool,
+    /// The fields drawn as an inspector's rows (`SchemaFormLayout::Inline`).
+    pub inline: bool,
+    /// What a reference widget can point at.
+    pub references: &'a [Reference],
 }
 
 /// How a control is drawn where it stands.
@@ -50,6 +56,11 @@ struct Opts {
 }
 
 impl Cx<'_> {
+    /// The controls' size: small in an inspector's rows, as the web's `size`.
+    fn size(&self) -> FieldSize {
+        if self.inline { FieldSize::Sm } else { FieldSize::Md }
+    }
+
     fn shown(&self, at: &str) -> &[Shown] {
         self.shown.get(at).map_or(&[], Vec::as_slice)
     }
@@ -256,6 +267,14 @@ fn fields(ui: &mut Ui, cx: &mut Cx<'_>, value: &mut Value, path: &[String], raw:
         .into_iter()
         .filter(|(name, _)| opened || !folded.contains(name))
         .collect();
+    if cx.inline {
+        PropertyGroup::new().show(ui, |ui| {
+            for (name, child) in &visible {
+                property(ui, cx, value, &with(name), child, name, required.contains(name));
+            }
+        });
+        return;
+    }
     let wide = ui.available_width() >= 512.0;
     let half_of = |cx: &Cx<'_>, child: &Value| {
         let at = field_schema(child, cx.root);
@@ -361,6 +380,38 @@ fn property(
     let description = text(&at, "description").map(str::to_owned);
     let fallback = (cx.fallbacks && get(&at, "default").is_some_and(|d| !d.is_null()))
         .then(|| (cx.words.fallback)(get(&at, "default").unwrap_or(&Value::Null)));
+    let widget = widget_of(&at, cx.root);
+    if cx.inline {
+        // an inspector's row: the label beside the small control, as the web's `PropertyRow`
+        if widget.is_some()
+            || matches!(
+                kind,
+                Kind::Enum | Kind::Number | Kind::Boolean | Kind::Scalars | Kind::Text
+            )
+        {
+            let change = PropertyRow::new(&label).id_salt(cx.id.with(&place)).show(ui, |ui| {
+                let opts = Opts {
+                    label: label.clone(),
+                    required,
+                    empty: None,
+                };
+                control(ui, cx, path, &at, current.as_ref(), &opts)
+            });
+            if let Some(next) = change {
+                cx.set(value, path, next);
+            }
+            return;
+        }
+        if kind == Kind::Object {
+            let sub = if locked { lock(&at) } else { at.clone() };
+            let _ = ComponentSection::new(cx.id.with(("section", &place)), &label).show(ui, |ui| {
+                fields(ui, cx, value, path, &sub, false);
+            });
+            return;
+        }
+    }
+    // a built-in widget stands in a field as the form's own controls do
+    let kind = if widget.is_some() { Kind::Text } else { kind };
     match kind {
         Kind::Object => {
             let job = title_job(ui, &t, &label, hint.as_deref(), required);
@@ -926,6 +977,22 @@ fn control(
     let mut out = None;
     let mut top = false;
     let mut leave = false;
+    let size = cx.size();
+    if let Some(widget) = widget_of(at, cx.root) {
+        let (rect, next) = widget_control(ui, cx, widget, id, at, current, opts, locked, critical, size);
+        if let Some(tone) = tone {
+            paint_edge(ui, &t, rect, tone);
+        }
+        out = next;
+        if let Some(fix) = cx.mark(ui, path, mark_spot(&t, rect, false)) {
+            out = Some(Some(fix));
+        }
+        if out.is_some() {
+            let now = out.as_ref().map_or(current, Option::as_ref);
+            cx.touch(path, now);
+        }
+        return out;
+    }
     let rect = match kind {
         Kind::Enum => {
             let unset = unset_choice(at, opts.required, &cx.words.none, cx.words.use_default);
@@ -1004,6 +1071,7 @@ fn control(
             let scope = ui.push_id(id, |ui| {
                 ui.scope(|ui| {
                     let mut input = Input::new(&mut typing)
+                        .size(size)
                         .name(&opts.label)
                         .invalid(critical)
                         .read_only(locked);
@@ -1075,15 +1143,12 @@ fn control(
                 _ => get(at, "default") == Some(&Value::Bool(true)),
             };
             let width = ui.available_width();
-            let row = ui.allocate_ui_with_layout(
-                vec2(width, t.density("control")),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_min_size(vec2(width, t.density("control")));
-                    ui.push_id(id, |ui| ui.add(Switch::new(&mut on, &opts.label).enabled(!locked)))
-                        .inner
-                },
-            );
+            let tall = size.height(ui.ctx(), &t);
+            let row = ui.allocate_ui_with_layout(vec2(width, tall), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_size(vec2(width, tall));
+                ui.push_id(id, |ui| ui.add(Switch::new(&mut on, &opts.label).enabled(!locked)))
+                    .inner
+            });
             if row.inner.changed() {
                 out = Some(Some(Value::Bool(on)));
                 leave = true;
@@ -1128,6 +1193,7 @@ fn control(
             let scope = ui.push_id(id, |ui| {
                 ui.scope(|ui| {
                     let mut input = Input::new(&mut typing)
+                        .size(size)
                         .name(&opts.label)
                         .invalid(critical)
                         .read_only(locked)
@@ -1186,6 +1252,102 @@ fn control(
         cx.touch(path, now);
     }
     out
+}
+
+/// Whether a color field carries its alpha (`#rrggbbaa`): `x-alpha` says so, else a `pattern`
+/// that takes eight hex digits, as the web's `colorAlpha`.
+fn color_alpha(at: &Value) -> bool {
+    if let Some(Value::Bool(alpha)) = get(at, "x-alpha") {
+        return *alpha;
+    }
+    text(at, "pattern")
+        .and_then(|pattern| crate::widgets::regex::Regex::new(pattern, false))
+        .and_then(|regex| regex.is_match("#00000000"))
+        .unwrap_or(false)
+}
+
+/// A built-in widget's control: where it stands, and the value it now holds when changed (`None`
+/// inside for unset).
+#[allow(clippy::too_many_arguments)]
+fn widget_control(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    widget: SchemaWidget,
+    id: Id,
+    at: &Value,
+    current: Option<&Value>,
+    opts: &Opts,
+    locked: bool,
+    critical: bool,
+    size: FieldSize,
+) -> (Rect, Option<Option<Value>>) {
+    match widget {
+        SchemaWidget::Vector => {
+            let length = vector_length(at, cx.root).unwrap_or(3);
+            let start = get(at, "default").and_then(Value::as_array);
+            let shown = current.and_then(Value::as_array).or(start);
+            let mut numbers: Vec<f64> = (0..length)
+                .map(|axis| shown.and_then(|s| s.get(axis)).and_then(Value::as_f64).unwrap_or(0.0))
+                .collect();
+            let integer = get(at, "items")
+                .map(|items| types(&field_schema(items, cx.root)).0)
+                .is_some_and(|t| t.first().map(String::as_str) == Some("integer"));
+            let step = get(at, "multipleOf")
+                .and_then(Value::as_f64)
+                .unwrap_or(if integer { 1.0 } else { 0.1 });
+            let axes = match length {
+                2 => VectorAxes::Xy,
+                4 => VectorAxes::Xyzw,
+                _ => VectorAxes::Xyz,
+            };
+            let response = VectorField::new(id, &opts.label, &mut numbers)
+                .axes(axes)
+                .step(step)
+                .size(size)
+                .read_only(locked)
+                .show(ui);
+            let next = response
+                .changed()
+                .then(|| Some(Value::Array(numbers.iter().map(|n| number_value(*n)).collect())));
+            (response.rect, next)
+        }
+        SchemaWidget::Color => {
+            let mut color = current
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let scope = ui.scope(|ui| {
+                ColorField::new(id, &opts.label, &mut color)
+                    .bare(true)
+                    .size(size)
+                    .alpha(color_alpha(at))
+                    .required(opts.required)
+                    .show(ui)
+            });
+            let next = scope.inner.then(|| color.map(Value::String));
+            (scope.response.rect, next)
+        }
+        SchemaWidget::Reference => {
+            let mut chosen = current.and_then(Value::as_str).filter(|s| !s.is_empty()).map(|given| {
+                cx.references
+                    .iter()
+                    .find(|one| one.id == given)
+                    .cloned()
+                    .unwrap_or_else(|| Reference::new(given, given))
+            });
+            let accept = accept_of(at);
+            let mut field = ReferenceField::new(id, &opts.label, &mut chosen, cx.references)
+                .size(size)
+                .enabled(!locked)
+                .invalid(critical);
+            if let Some(kinds) = &accept {
+                field = field.accept(kinds);
+            }
+            let response = field.show(ui);
+            let next = response.changed().then(|| chosen.map(|one| Value::String(one.id)));
+            (response.rect, next)
+        }
+    }
 }
 
 #[cfg(test)]

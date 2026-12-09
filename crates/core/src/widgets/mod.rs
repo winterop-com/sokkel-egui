@@ -90,6 +90,7 @@ mod property_row;
 mod range_select;
 mod rating;
 mod reaction_bar;
+mod reference_field;
 mod repeat_field;
 mod run_timeline;
 pub(crate) mod scrub;
@@ -178,10 +179,10 @@ pub use carry::{CarryAt, carried, carried_from, carry_cancel, carry_pick_up, car
 pub use chat::{
     AnswerColumn, AnswerColumnResponse, AnswerColumnWords, AnswerState, AssistantReply, AssistantReplyResponse,
     AssistantReplyWords, AssistantState, AttachmentKind, Bubble, BubbleVariant, Composer, ComposerAttachment,
-    ComposerLayout, ComposerResponse, ComposerWords, Conversation, ConversationEntry, ConversationGroup,
-    ConversationHistory, ConversationHistoryResponse, ConversationHistoryWords, ReactionChips, ReactionChipsWords,
-    ReplyFeedback, UsageFigures, UsageLine, UsageLineWords, conversation_group, conversation_time, usage_count,
-    usage_speed, usage_time, word_count,
+    ComposerContext, ComposerLayout, ComposerResponse, ComposerWords, Conversation, ConversationEntry,
+    ConversationGroup, ConversationHistory, ConversationHistoryResponse, ConversationHistoryWords, ReactionChips,
+    ReactionChipsWords, ReplyFeedback, UsageFigures, UsageLine, UsageLineWords, conversation_group, conversation_time,
+    usage_count, usage_speed, usage_time, word_count,
 };
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};
@@ -326,15 +327,17 @@ pub use property_row::{PROPERTY_LABEL_WIDTH, PropertyGroup, PropertyRow, Propert
 pub use range_select::{RangePress, range_between, range_select};
 pub use rating::{Rating, RatingWords};
 pub use reaction_bar::{ReactionBar, ReactionBarSize, ReactionBarWords};
+pub use reference_field::{Reference, ReferenceField, ReferenceFieldWords, accepts_reference};
 pub use repeat_field::{
     RepeatField, RepeatFieldWords, RepeatFrequency, RepeatRule, WORKING_DAYS, describe_repeat, is_working_days,
     ordinal, repeat_days, repeat_line, weekday_of, weekdays_of,
 };
 pub use run_timeline::{RunTimeline, RunTimelineResponse, RunTimelineWords, TimelineLane, TimelineRun, format_shift};
 pub use schema_form::{
-    IssueSaid, IssueTone, MapEntry, MapRow, SchemaForm, SchemaFormResponse, SchemaFormWords, SchemaIssue,
-    SchemaIssueKind, SchemaPath, ServerIssue, ShownIssue, blank_item, initial_value, object_of, pointer, read_scalar,
-    repeated_keys, rows_of, say_issue, scalar_union, schema_issues, unset_choice, without_deferred,
+    IssueSaid, IssueTone, MapEntry, MapRow, SchemaForm, SchemaFormLayout, SchemaFormResponse, SchemaFormWords,
+    SchemaIssue, SchemaIssueKind, SchemaPath, SchemaWidget, ServerIssue, ShownIssue, accept_of, blank_item,
+    initial_value, object_of, pointer, read_scalar, repeated_keys, rows_of, say_issue, scalar_union, schema_issues,
+    unset_choice, vector_length, widget_of, without_deferred,
 };
 pub use search::{Search, SearchPreview, SearchResponse, SearchWords};
 pub use search_results::{

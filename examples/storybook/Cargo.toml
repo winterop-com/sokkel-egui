@@ -17,6 +17,7 @@ sokkel-egui-fhir.workspace = true
 sokkel-egui-scene.workspace = true
 eframe.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

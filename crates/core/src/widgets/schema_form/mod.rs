@@ -9,6 +9,11 @@
 //! here says it: a colored edge and a mark at the end of the control, which opens the message and
 //! a fix when one is plain. A field's issues show once it has been left with a value, or once the
 //! form has been submitted, and each goes the moment the value is put right.
+//!
+//! Some fields take a built-in widget, as the web's do: a list of two to four numbers of one
+//! length is a `VectorField`, a string of `format: "color"` a `ColorField`, and `x-widget` names
+//! one (`vector`, `color` or `reference`) where the schema fits it. `SchemaFormLayout::Inline`
+//! draws the fields as an inspector's compact rows.
 
 mod draw;
 mod issues;
@@ -24,6 +29,7 @@ use serde_json::Value;
 pub use issues::{IssueSaid, IssueTone, SchemaIssue, SchemaIssueKind, say_issue, schema_issues, without_deferred};
 pub use map::{MapRow, object_of, repeated_keys, rows_of};
 pub use read::{SchemaPath, blank_item, initial_value, pointer, read_scalar, scalar_union, unset_choice};
+pub use read::{SchemaWidget, accept_of, vector_length, widget_of};
 
 use self::mark::Shown;
 use self::read::{Kind, field_schema, kind_of, path_of, schema_at, title_at, types, value_at};
@@ -34,6 +40,18 @@ use super::IssueEntry;
 pub enum MapEntry<'a> {
     Key(&'a str),
     Row(usize),
+}
+
+/// How a schema form lays its fields out, as the web's `layout`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SchemaFormLayout {
+    /// A form's grid: each field's label over its control, short fields paired where it is wide.
+    #[default]
+    Grid,
+    /// An inspector's compact rows: a `PropertyGroup` of `PropertyRow`s (each scalar field's label
+    /// beside its small control) and each nested object a `ComponentSection` that folds. Lists,
+    /// maps, long text and JSON keep the grid's look.
+    Inline,
 }
 
 /// The words a schema form says, in English unless an app passes its own.
@@ -280,6 +298,8 @@ pub struct SchemaForm<'a> {
     fallbacks: bool,
     fold: bool,
     open: Option<SchemaPath>,
+    layout: SchemaFormLayout,
+    references: &'a [super::Reference],
 }
 
 impl<'a> SchemaForm<'a> {
@@ -295,7 +315,22 @@ impl<'a> SchemaForm<'a> {
             fallbacks: false,
             fold: false,
             open: None,
+            layout: SchemaFormLayout::Grid,
+            references: &[],
         }
+    }
+
+    /// How the fields are laid out: the form's grid (the default) or an inspector's rows.
+    pub fn layout(mut self, layout: SchemaFormLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// The things a `reference` widget (`x-widget: "reference"`) can point at, narrowed to its
+    /// `x-accept` kinds, each with its icon, as the web's `references` and `renderReferenceIcon`.
+    pub fn references(mut self, references: &'a [super::Reference]) -> Self {
+        self.references = references;
+        self
     }
 
     /// Leaves a value unchecked, and anything inside it, such as one holding a reference filled in
@@ -388,6 +423,8 @@ impl<'a> SchemaForm<'a> {
             drafted_now: BTreeSet::new(),
             fixes: Vec::new(),
             changed: false,
+            inline: self.layout == SchemaFormLayout::Inline,
+            references: self.references,
         };
         draw::form(ui, &mut cx, self.value, self.fold);
         for (path, fix) in std::mem::take(&mut cx.fixes) {
