@@ -148,30 +148,7 @@ impl Widget for Checkbox<'_> {
         };
         let mark = Rect::from_min_size(pos2(rect.left(), middle - 8.0), vec2(16.0, 16.0));
         let radius = t.radius("sm");
-        let (fill, edge) = if on {
-            (t.color("primary"), t.color("primary"))
-        } else if t.dark {
-            (t.color_at("input", 0.3), t.color("input"))
-        } else {
-            (Color32::TRANSPARENT, t.color("input"))
-        };
-        painter.rect(
-            mark,
-            radius,
-            dim(fill, self.enabled),
-            Stroke::new(1.0, dim(edge, self.enabled)),
-            StrokeKind::Inside,
-        );
-        if on {
-            let glyph = if self.indeterminate { Icon::Minus } else { Icon::Check };
-            icons::paint(
-                painter,
-                mark.center(),
-                glyph,
-                14.0,
-                dim(t.color("primary-foreground"), self.enabled),
-            );
-        }
+        paint_check_box(painter, &t, mark, on, self.indeterminate, self.enabled);
         focus_ring(painter, &t, mark, radius, &response);
         if let Some(galley) = galley {
             let ink = label_ink;
@@ -188,6 +165,43 @@ impl Widget for Checkbox<'_> {
             );
         }
         response
+    }
+}
+
+/// A checkbox's 16 square: ticked (or a dash, `indeterminate`) on `primary` while `on`, an
+/// `input` edge while not, faded while not `enabled`.
+pub(crate) fn paint_check_box(
+    painter: &egui::Painter,
+    t: &crate::Tokens,
+    mark: Rect,
+    on: bool,
+    indeterminate: bool,
+    enabled: bool,
+) {
+    let radius = t.radius("sm");
+    let (fill, edge) = if on {
+        (t.color("primary"), t.color("primary"))
+    } else if t.dark {
+        (t.color_at("input", 0.3), t.color("input"))
+    } else {
+        (Color32::TRANSPARENT, t.color("input"))
+    };
+    painter.rect(
+        mark,
+        radius,
+        dim(fill, enabled),
+        Stroke::new(1.0, dim(edge, enabled)),
+        StrokeKind::Inside,
+    );
+    if on {
+        let glyph = if indeterminate { Icon::Minus } else { Icon::Check };
+        icons::paint(
+            painter,
+            mark.center(),
+            glyph,
+            14.0,
+            dim(t.color("primary-foreground"), enabled),
+        );
     }
 }
 
@@ -315,6 +329,8 @@ pub struct Segmented<'a> {
     dots: Vec<Option<Color32>>,
     fill: bool,
     off: Vec<Option<String>>,
+    icons: Vec<Option<Icon>>,
+    icon_only: bool,
 }
 
 impl<'a> Segmented<'a> {
@@ -327,7 +343,22 @@ impl<'a> Segmented<'a> {
             dots: Vec::new(),
             fill: false,
             off: Vec::new(),
+            icons: Vec::new(),
+            icon_only: false,
         }
+    }
+
+    /// An icon before each option's label, 14 and 6 from it, as the web's option `icon`.
+    pub fn icons(mut self, icons: impl IntoIterator<Item = Option<Icon>>) -> Self {
+        self.icons = icons.into_iter().collect();
+        self
+    }
+
+    /// The options that have an icon show it alone, their label naming them to a screen reader and
+    /// in a tooltip, as the web's option `iconOnly`.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
+        self
     }
 
     /// Options that cannot be chosen now, each with what to do first (shown while it is pointed
@@ -409,7 +440,15 @@ impl Widget for Segmented<'_> {
                 )
             })
         };
+        let icon_of = |index: usize| self.icons.get(index).copied().flatten();
+        let bare = |index: usize| self.icon_only && icon_of(index).is_some();
         let face = |ui: &Ui, index: usize, label: f32| {
+            // an icon 14, then 6 on the label, or the icon alone
+            let label = match (icon_of(index), bare(index)) {
+                (Some(_), true) => 14.0,
+                (Some(_), false) => 14.0 + 6.0 + label,
+                (None, _) => label,
+            };
             let dot = if self.dots.get(index).copied().flatten().is_some() {
                 12.0
             } else {
@@ -495,6 +534,9 @@ impl Widget for Segmented<'_> {
             if let Some(hint) = &off {
                 hit = hit.on_hover_text(hint);
             }
+            if bare(index) && off.is_none() {
+                hit = hit.on_hover_text(&self.options[index]);
+            }
             if hit.clicked() && !chosen && off.is_none() {
                 *self.chosen = index;
                 response.mark_changed();
@@ -553,9 +595,15 @@ impl Widget for Segmented<'_> {
                 painter.circle_filled(pos2(fx + 3.0, option.center().y), 3.0, dot);
                 fx += 12.0;
             }
-            let label_width = galley.size().x;
-            painter.galley(pos2(fx, option.center().y - galley.size().y / 2.0), galley, ink);
-            fx += label_width;
+            if let Some(icon) = icon_of(index) {
+                icons::paint(&painter, pos2(fx + 7.0, option.center().y), icon, 14.0, ink);
+                fx += if bare(index) { 14.0 } else { 20.0 };
+            }
+            if !bare(index) {
+                let label_width = galley.size().x;
+                painter.galley(pos2(fx, option.center().y - galley.size().y / 2.0), galley, ink);
+                fx += label_width;
+            }
             if let Some(count) = count_galley(ui, index) {
                 painter.galley(
                     pos2(fx + 6.0, option.center().y - count.size().y / 2.0),
