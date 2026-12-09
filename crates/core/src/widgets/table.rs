@@ -206,6 +206,13 @@ pub enum Cell {
         icon: Icon,
         name: String,
     },
+    /// An icon in a color token's ink, then 8 on a plain name, as a file named by its kind's
+    /// icon (sokkel-ui's `FileTypeIcon` before a name).
+    KindName {
+        icon: Icon,
+        ink: &'static str,
+        name: String,
+    },
     /// A tag: the hash in the muted ink, then 4 on its name at medium weight.
     TagName(String),
     /// An 8 dot in a color token's color, the second the words a screen reader says for it, as a
@@ -368,9 +375,10 @@ impl Cell {
             | Cell::Person(text) => text.clone(),
             Cell::Lines { title, .. } => title.clone(),
             Cell::CodeLines { code, .. } => code.clone(),
-            Cell::NamedCode { name, .. } | Cell::NameThenCode { name, .. } | Cell::IconName { name, .. } => {
-                name.clone()
-            }
+            Cell::NamedCode { name, .. }
+            | Cell::NameThenCode { name, .. }
+            | Cell::IconName { name, .. }
+            | Cell::KindName { name, .. } => name.clone(),
             Cell::TagName(name) | Cell::Dot(_, name) => name.clone(),
             Cell::ChipNote { label, note, .. } => format!("{label} {note}"),
             Cell::Number { text, .. } | Cell::Marked { text, .. } | Cell::Swatch { text, .. } => text.clone(),
@@ -399,9 +407,10 @@ impl Cell {
             | Cell::Person(text) => text.clone(),
             Cell::Lines { title, .. } => title.clone(),
             Cell::CodeLines { code, .. } => code.clone(),
-            Cell::NamedCode { name, .. } | Cell::NameThenCode { name, .. } | Cell::IconName { name, .. } => {
-                name.clone()
-            }
+            Cell::NamedCode { name, .. }
+            | Cell::NameThenCode { name, .. }
+            | Cell::IconName { name, .. }
+            | Cell::KindName { name, .. } => name.clone(),
             Cell::TagName(name) | Cell::Dot(_, name) => name.clone(),
             Cell::ChipNote { label, note, .. } => format!("{label} {note}"),
             Cell::Check(on) | Cell::Switch { on, .. } => u8::from(*on).to_string(),
@@ -4739,6 +4748,26 @@ fn paint_cell(
                 t.color("foreground"),
             );
         }
+        Cell::KindName { icon, ink, name } => {
+            icons::paint(
+                ui.painter(),
+                pos2(rect.left() + 8.0, rect.center().y),
+                *icon,
+                16.0,
+                t.color(ink),
+            );
+            let galley = WidgetText::from(TextRole::Body.rich(t, name)).into_galley(
+                ui,
+                Some(mode),
+                (room - 24.0).max(1.0),
+                TextRole::Body.font(t),
+            );
+            ui.painter().galley(
+                pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                t.color("foreground"),
+            );
+        }
         Cell::NameThenCode { name, code } => {
             let mut job = egui::text::LayoutJob::default();
             TextRole::Body.rich(t, name).color(t.color("foreground")).append_to(
@@ -5038,6 +5067,7 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         Cell::NamedCode { name: label, .. }
         | Cell::NameThenCode { name: label, .. }
         | Cell::IconName { name: label, .. }
+        | Cell::KindName { name: label, .. }
         | Cell::TagName(label) => text(ui, TextRole::Help.rich(t, label), quiet, at.x, room),
         Cell::ChipNote { label, tone, .. } => super::chip::paint_at(ui, at.x, at.y, label, *tone),
         Cell::CodeLines { code: label, .. } | Cell::Code(label) => {
