@@ -110,6 +110,8 @@ pub struct Input<'a> {
     multiline: bool,
     /// Muted words after the text at the input's end, such as a unit.
     suffix: Option<String>,
+    /// Muted words before the text at the input's start, such as a currency.
+    prefix: Option<String>,
     /// What a screen reader calls it, where no label beside it says.
     name: Option<String>,
     /// Shown, never typed in, on the muted ground, as a worked-out value's `readOnly` input.
@@ -176,6 +178,7 @@ impl<'a> Input<'a> {
             width: None,
             multiline: false,
             suffix: None,
+            prefix: None,
             name: None,
             mono: false,
             tabular: false,
@@ -233,6 +236,14 @@ impl<'a> Input<'a> {
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         let suffix = suffix.into();
         self.suffix = (!suffix.is_empty()).then_some(suffix);
+        self
+    }
+
+    /// Muted words at the input's start, before the text and never selected, such as a currency:
+    /// `$`.
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        let prefix = prefix.into();
+        self.prefix = (!prefix.is_empty()).then_some(prefix);
         self
     }
 
@@ -304,6 +315,17 @@ impl Widget for Input<'_> {
         } else {
             0.0
         };
+        let prefix = self.prefix.as_ref().map(|words| {
+            egui::WidgetText::from(body.rich(words)).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                body.font(),
+            )
+        });
+        // the prefix and the frame's gap after it (4, 2 at xs) at the start
+        let gap = if self.size == FieldSize::Xs { 2.0 } else { 4.0 };
+        let lead = prefix.as_ref().map_or(0.0, |g| (g.size().x + gap).ceil());
         let room = suffix.as_ref().map_or(0.0, |g| g.size().x + 8.0) + buttons;
         let face = if self.mono {
             crate::mono_font(ui.ctx(), crate::mono_size(&t, body.font().size), 400.0)
@@ -320,7 +342,7 @@ impl Widget for Input<'_> {
             .font(face)
             .text_color(ink)
             .frame(Frame::NONE)
-            .desired_width(width - 2.0 * pad - room)
+            .desired_width(width - 2.0 * pad - room - lead)
             .interactive(!self.read_only)
             .margin(Margin::symmetric(0, 0));
         if self.tabular {
@@ -352,12 +374,15 @@ impl Widget for Input<'_> {
                 Margin::symmetric(10, 8)
             } else {
                 // what is left of the control's height, less its edge, around one line of the text
-                Margin::symmetric(
-                    pad as i8,
-                    ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font()))) / 2.0)
-                        .floor()
-                        .max(0.0) as i8,
-                )
+                let y = ((height - 2.0 - ui.fonts_mut(|f| f.row_height(&body.font()))) / 2.0)
+                    .floor()
+                    .max(0.0) as i8;
+                Margin {
+                    left: (pad + lead).min(127.0) as i8,
+                    right: pad as i8,
+                    top: y,
+                    bottom: y,
+                }
             });
         let mut prepared = frame.begin(ui);
         if self.multiline {
@@ -398,11 +423,15 @@ impl Widget for Input<'_> {
                 (false, false) => t.color("input"),
             });
         prepared.frame.stroke = Stroke::new(1.0, edge);
-        if room > 0.0 {
+        if room > 0.0 || lead > 0.0 {
             // the unit's room at the end, the frame as wide as without it: its padding and its edge
-            prepared.content_ui.set_min_width(width - 2.0 * pad - 2.0);
+            prepared.content_ui.set_min_width(width - 2.0 * pad - lead - 2.0);
         }
         let outer = prepared.end(ui);
+        if let Some(prefix) = prefix {
+            let at = egui::pos2(outer.rect.left() + pad, outer.rect.center().y - prefix.size().y / 2.0);
+            ui.painter().galley(at, prefix, t.color("muted-foreground"));
+        }
         if let Some(suffix) = suffix {
             let at = egui::pos2(
                 outer.rect.right() - pad - buttons - suffix.size().x,

@@ -142,6 +142,22 @@ pub(crate) fn row_handle(ui: &Ui) -> Option<Response> {
     ui.data(|d| d.get_temp::<Response>(row.with("label")))
 }
 
+/// Tells the property row a control is drawn in that the control takes a press on its label, and
+/// whether its label was pressed: the first such control in the row takes the focus, as the web's
+/// label does for the input it names. `false` outside a row.
+pub(crate) fn row_focus(ui: &Ui) -> bool {
+    let Some(row) = ui
+        .data(|d| d.get_temp::<Vec<Id>>(rows_id()))
+        .and_then(|rows| rows.last().copied())
+    else {
+        return false;
+    };
+    ui.data_mut(|d| {
+        d.insert_temp(row.with("focusable"), true);
+        d.remove_temp::<bool>(row.with("focus")).unwrap_or(false)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ScrubRange, scrub_by, scrubbed};

@@ -32,6 +32,8 @@ pub struct InspectorStory {
     pub lit: bool,
     pub sizes: [f64; 3],
     pub exposure: f64,
+    pub budget: f64,
+    pub reach: f64,
     pub volume: f64,
     pub tints: [Option<String>; 3],
     pub levels: Vec<LogLevel>,
@@ -64,6 +66,8 @@ impl Default for InspectorStory {
             lit: true,
             sizes: [140.0, 140.0, 140.0],
             exposure: 0.8,
+            budget: 1250.0,
+            reach: 140.0,
             volume: 0.6,
             tints: [Some("#f2b84bcc".into()), Some("#2f6fb04d".into()), None],
             levels: LogLevel::ALL.to_vec(),
@@ -74,9 +78,10 @@ impl Default for InspectorStory {
     }
 }
 
-/// As wide as the web's `max-w-sm`.
+/// As wide as the web's `max-w-sm`, or the room there is on a phone.
 fn narrow<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.allocate_ui(vec2(384.0, ui.available_height()), show).inner
+    ui.allocate_ui(vec2(384.0_f32.min(ui.available_width()), ui.available_height()), show)
+        .inner
 }
 
 pub fn property_row(state: &mut State, ui: &mut Ui) {
@@ -406,6 +411,24 @@ pub fn number_field_sizes(state: &mut State, ui: &mut Ui) {
                 .step(0.5)
                 .suffix("\u{b0}")
                 .help(Some("Drag the label sideways; hold Shift for tenths of a step.")),
+        );
+        section(ui, "Prefix, and a number past its bound");
+        ui.add(
+            NumberField::new("size-budget", "Monthly budget", &mut s.budget)
+                .prefix("$")
+                .min(0.0)
+                .step(50.0)
+                .stepper(true),
+        );
+        ui.add_space(12.0);
+        ui.add(
+            NumberField::new("size-reach", "Beam reach", &mut s.reach)
+                .min(0.0)
+                .max(500.0)
+                .suffix("m")
+                .help(Some(
+                    "A number past 500 is kept and said, with an action that puts 500 in.",
+                )),
         );
     });
 }

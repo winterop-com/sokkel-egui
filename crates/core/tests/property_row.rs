@@ -87,3 +87,57 @@ fn a_drag_on_the_label_scrubs_the_number() {
     harness.run();
     assert_eq!(harness.state().value, 160.0);
 }
+
+/// Whether the number field's input, named by the row's label too, holds the focus.
+fn input_focused(harness: &Harness<'static, Seen>) -> bool {
+    use egui_kittest::kittest::NodeT;
+    harness
+        .query_all_by_label("Range")
+        .any(|node| node.accesskit_node().is_focused())
+}
+
+#[test]
+fn a_press_on_the_label_focuses_the_control() {
+    for scrub in [false, true] {
+        let mut harness = harness(scrub);
+        harness.run_steps(3);
+        assert!(!input_focused(&harness));
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Label, "Range")
+            .click();
+        harness.run_steps(2);
+        assert!(input_focused(&harness), "scrub {scrub}");
+    }
+}
+
+#[test]
+fn the_press_that_ends_a_scrub_focuses_nothing() {
+    let mut harness = harness(true);
+    harness.run_steps(3);
+    let from = harness
+        .get_by_role_and_label(egui::accesskit::Role::Label, "Range")
+        .rect()
+        .center();
+    harness.hover_at(from);
+    harness.run();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    harness.run();
+    for x in 1..=4 {
+        harness.hover_at(from + vec2(x as f32, 0.0));
+        harness.run();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: from + vec2(4.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    harness.run_steps(2);
+    assert_eq!(harness.state().value, 144.0);
+    assert!(!input_focused(&harness));
+}

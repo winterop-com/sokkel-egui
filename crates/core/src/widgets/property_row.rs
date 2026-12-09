@@ -79,6 +79,7 @@ pub struct PropertyRow {
     label: String,
     size: PropertyRowSize,
     id: Option<Id>,
+    target: Option<Id>,
 }
 
 impl PropertyRow {
@@ -87,6 +88,7 @@ impl PropertyRow {
             label: label.into(),
             size: PropertyRowSize::Sm,
             id: None,
+            target: None,
         }
     }
 
@@ -98,6 +100,15 @@ impl PropertyRow {
     /// An id of its own, where two rows in one place share a label.
     pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
         self.id = Some(Id::unique(salt));
+        self
+    }
+
+    /// The control the label names, as the web's `htmlFor`: a press on the label focuses the
+    /// widget with this id. A [`NumberField`](super::NumberField) or a
+    /// [`VectorField`](super::VectorField) drawn in the row takes the press without it; without
+    /// either the label is text beside a group of controls.
+    pub fn label_for(mut self, id: Id) -> Self {
+        self.target = Some(id);
         self
     }
 
@@ -113,6 +124,10 @@ impl PropertyRow {
             PropertyRowSize::Sm => "control-sm",
         });
         let gap = 8.0;
+        // below md a sm row stands its items at the start, its label a finger tall: beside the
+        // first line of a control that wraps
+        let phone = self.size == PropertyRowSize::Sm && super::is_phone(ui.ctx());
+        let finger = t.length("spacing-finger");
         let room = ui.available_rect_before_wrap();
         let width = room.width();
         let label_width = label_width.min(width);
@@ -120,16 +135,30 @@ impl PropertyRow {
         let tall: f32 = ui.data(|d| d.get_temp(id.with("tall"))).unwrap_or(least);
         // a scrubbing field in the row last frame makes the label a handle
         let scrubs: bool = ui.data_mut(|d| d.remove_temp(id.with("scrubs"))).unwrap_or(false);
-        let label_rect = Rect::from_min_size(room.min, vec2(label_width, tall));
+        // a control in the row that takes a press on the label last frame, or the one it names
+        let focusable: bool =
+            self.target.is_some() || ui.data_mut(|d| d.remove_temp(id.with("focusable"))).unwrap_or(false);
+        let label_rect = Rect::from_min_size(room.min, vec2(label_width, if phone { finger } else { tall }));
         let label = ui.interact(
             label_rect,
             id.with("label"),
             if scrubs {
                 Sense::click_and_drag()
+            } else if focusable {
+                Sense::click()
             } else {
                 Sense::hover()
             },
         );
+        if label.clicked() {
+            match self.target {
+                Some(target) => ui.memory_mut(|m| m.request_focus(target)),
+                // the control drawn in the row takes it, unless the press ended a scrub
+                None => ui.data_mut(|d| {
+                    d.insert_temp(id.with("focus"), true);
+                }),
+            }
+        }
         label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &self.label));
         ui.data_mut(|d| {
             d.insert_temp(id.with("label"), label.clone());
@@ -148,7 +177,11 @@ impl PropertyRow {
         // a control shorter than the row stands centered in it, by its height last frame
         let control_key = id.with("control-tall");
         let control_tall: f32 = ui.data(|d| d.get_temp(control_key)).unwrap_or(least);
-        let offset = ((least - control_tall) / 2.0).max(0.0).round();
+        let offset = if phone {
+            0.0
+        } else {
+            ((least - control_tall) / 2.0).max(0.0).round()
+        };
         column.add_space(offset);
         let top = column.cursor().top();
         let out = control(&mut column);
@@ -177,12 +210,13 @@ impl PropertyRow {
             label_width,
             xs.font(),
         );
-        let top = row.center().y - galley.size().y / 2.0;
+        let middle = if phone { label_rect.center().y } else { row.center().y };
+        let top = middle - galley.size().y / 2.0;
         let text = Rect::from_min_size(pos2(row.left(), top), galley.size());
         ui.painter().galley(text.min, galley, ink);
         if scrubs {
             // underlined dotted in faint at 60 percent, 3 under the text
-            let y = row.center().y + xs.size / 2.0 + 3.0;
+            let y = middle + xs.size / 2.0 + 3.0;
             ui.painter().extend(Shape::dotted_line(
                 &[pos2(text.left(), y), pos2(text.right(), y)],
                 t.color_at("faint", 0.6),

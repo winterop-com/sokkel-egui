@@ -137,12 +137,20 @@ impl<'a> ComponentSection<'a> {
         let chevron = ui.interact(chevron_rect, self.id.with("fold"), Sense::click());
         chevron.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, shown, &self.title));
         let lit = chevron.hovered() && !chevron.has_focus();
-        icons::paint(
+        // the chevron points right while folded and turns down over motion-fast as it opens
+        let seconds = if ui.style().animation_time > 0.0 {
+            t.duration("motion-fast").unwrap_or(150.0) / 1000.0
+        } else {
+            0.0
+        };
+        let turn = ui.ctx().animate_bool_with_time(self.id.with("turn"), shown, seconds);
+        icons::paint_turned(
             ui.painter(),
             chevron_rect.center(),
-            if shown { Icon::ChevronDown } else { Icon::ChevronRight },
+            Icon::ChevronRight,
             14.0,
             t.color(if lit { "foreground" } else { "muted-foreground" }),
+            turn * std::f32::consts::FRAC_PI_2,
         );
         super::focus_ring(ui.painter(), &t, chevron_rect, t.radius("sm"), &chevron);
         x = chevron_rect.right() + 6.0;

@@ -56,7 +56,7 @@ pub(crate) struct MarkOutcome {
 pub(crate) struct MarkWords<'a> {
     pub critical: &'a str,
     pub warning: &'a str,
-    pub use_fix: fn(&Value) -> String,
+    pub use_fix: &'a dyn Fn(&Value) -> String,
 }
 
 /// Every issue spoken, each after "Error: " or "Warning: ", as the mark's name.
