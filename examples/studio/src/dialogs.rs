@@ -1,5 +1,5 @@
 //! The questions the studio asks in a dialog, as the web's `Dialogs.tsx`: a new file's name and
-//! place, a new name, whether to delete, and what to do with changes not saved.
+//! place, whether to delete, and what to do with changes not saved.
 
 use eframe::egui;
 use sokkel_egui::{ConfirmAnswer, ConfirmDialog, DialogShell, Segmented, Select, ShellAnswer, TextField, field};
@@ -35,17 +35,9 @@ impl StudioApp {
                 started: Some(key),
                 ..Default::default()
             };
-            match &asking {
-                Asking::New { project, kind } => {
-                    self.dialog.project = PROJECTS.iter().position(|p| p == project).unwrap_or(0);
-                    self.dialog.kind = KINDS.iter().position(|k| k.kind == *kind).unwrap_or(0);
-                }
-                Asking::Rename { id } => {
-                    if let Some(file) = self.backend.file(id) {
-                        self.dialog.name = stem(&file.name, file.kind).to_owned();
-                    }
-                }
-                _ => {}
+            if let Asking::New { project, kind } = &asking {
+                self.dialog.project = PROJECTS.iter().position(|p| p == project).unwrap_or(0);
+                self.dialog.kind = KINDS.iter().position(|k| k.kind == *kind).unwrap_or(0);
             }
         }
         let mut done = false;
@@ -103,47 +95,6 @@ impl StudioApp {
                         done = true;
                     }
                     None => {}
-                }
-            }
-            Asking::Rename { id } => {
-                let Some(file) = self.backend.file(id).cloned() else {
-                    self.backend.asking = None;
-                    return;
-                };
-                let own = stem(&file.name, file.kind).to_owned();
-                let taken: Vec<String> = self
-                    .backend
-                    .files
-                    .iter()
-                    .filter(|f| f.id != file.id && f.project == file.project && f.kind == file.kind)
-                    .map(|f| stem(&f.name, f.kind).to_owned())
-                    .collect();
-                let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
-                let typed = self.dialog.name.trim().to_owned();
-                let issue = if typed == own {
-                    Some("That is its name now.".to_owned())
-                } else {
-                    bad_name(&self.dialog.name, &taken)
-                };
-                let state = &mut self.dialog;
-                let mut entered = false;
-                let answer = DialogShell::new("rename-file", format!("Rename {}", file.name), "Rename")
-                    .width(SMALL)
-                    .why(issue.clone())
-                    .show(ctx, |ui| {
-                        let error = issue.clone().filter(|_| !typed.is_empty() && typed != own);
-                        let response = ui.add(TextField::new("Name", &mut state.name).error(error));
-                        if !ui.memory(|m| m.had_focus_last_frame(response.id)) && !response.has_focus() {
-                            response.request_focus();
-                        }
-                        entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    });
-                let go = answer == Some(true) || (answer.is_none() && entered && issue.is_none());
-                if go {
-                    self.backend.rename_file(id, &typed);
-                    done = true;
-                } else if answer == Some(false) {
-                    done = true;
                 }
             }
             Asking::Close { ids } => {

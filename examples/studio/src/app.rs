@@ -11,7 +11,7 @@ use sokkel_egui::{
 };
 
 use crate::backend::{Asking, Backend, SaveState, tab_href};
-use crate::model::{FileKind, KINDS, PROJECTS, Project, WorkFile, clock, counted, file_order, kind_of};
+use crate::model::{FileKind, KINDS, PROJECTS, Project, WorkFile, bad_name, clock, counted, file_order, kind_of, stem};
 use crate::sql::Table;
 use crate::tables::tables_with;
 
@@ -53,6 +53,7 @@ fn workspace_tree(
         .map(|project| {
             TreeNode::new(format!("project:{}", project.name()), project.name())
                 .icon(Icon::FolderOpen)
+                .renamable(false)
                 .children(
                     KINDS
                         .iter()
@@ -63,6 +64,7 @@ fn workspace_tree(
                                 .collect();
                             inside.sort_by(|a, b| file_order(a, b));
                             TreeNode::new(format!("group:{}:{}", project.name(), kind.kind.name()), kind.plural)
+                                .renamable(false)
                                 .children(
                                     inside
                                         .into_iter()
@@ -82,16 +84,20 @@ fn workspace_tree(
         })
         .collect();
     nodes.push(
-        TreeNode::new("tables", "Tables").icon(Icon::SquareTerminal).children(
-            tables
-                .iter()
-                .map(|table| {
-                    TreeNode::new(format!("table:{}", table.name), &table.name)
-                        .icon(Icon::Sheet)
-                        .meta(crate::js::locale_number(table.rows.len() as f64))
-                })
-                .collect(),
-        ),
+        TreeNode::new("tables", "Tables")
+            .icon(Icon::SquareTerminal)
+            .renamable(false)
+            .children(
+                tables
+                    .iter()
+                    .map(|table| {
+                        TreeNode::new(format!("table:{}", table.name), &table.name)
+                            .renamable(false)
+                            .icon(Icon::Sheet)
+                            .meta(crate::js::locale_number(table.rows.len() as f64))
+                    })
+                    .collect(),
+            ),
     );
     nodes
 }
@@ -326,6 +332,8 @@ impl StudioApp {
         let mut picked = (page == "work").then(|| tab.clone());
         let mut tree_chosen = None;
         let mut tree_action: Option<(String, usize)> = None;
+        let mut tree_renamed: Option<(String, String)> = None;
+        let mut tree_moved: Option<(String, Option<String>, usize)> = None;
         let mut new_file = false;
         let mut save_all = false;
         let mut account = None;
@@ -355,12 +363,18 @@ impl StudioApp {
                     })),
                     content: Box::new(|ui: &mut Ui| {
                         let menu = |node: &TreeNode| Some(row_actions(node, &backend_files, &dirty_now));
-                        let out = Tree::new("workspace-tree", &tree, &mut picked, open)
+                        let check = |id: &str, typed: &str| rename_refusal(&backend_files, id, typed);
+                        let can_move = |id: &str, into: Option<&str>| can_move(&backend_files, id, into);
+                        let out = Tree::new(WORKSPACE_TREE, &tree, &mut picked, open)
                             .query(&query)
                             .actions(&menu)
+                            .rename(&check)
+                            .movable(&can_move)
                             .show(ui);
                         tree_chosen = out.chosen;
                         tree_action = out.action;
+                        tree_renamed = out.renamed;
+                        tree_moved = out.moved;
                     }),
                 };
                 ui.add(
@@ -460,7 +474,21 @@ impl StudioApp {
             self.open_tab(&id);
         }
         if let Some((id, index)) = tree_action {
-            self.row_action(&id, index, now);
+            self.row_action(ui.ctx(), &tree, &id, index, now);
+        }
+        // dropped on a project, a file goes to the end of its kind's group there
+        if let Some((id, into, index)) = tree_moved
+            && let Some((project, kind)) = into.as_deref().and_then(place_of)
+        {
+            self.backend.move_file(&id, project, kind.map(|_| index));
+        }
+        if let Some((id, typed)) = tree_renamed
+            && let Some(file) = self.backend.file(&id)
+        {
+            let name = in_place_name(file, &typed);
+            if name != stem(&file.name, file.kind) {
+                self.backend.rename_file(&id, &name);
+            }
         }
         if new_file {
             self.backend.asking = Some(Asking::New { project, kind });
@@ -510,7 +538,7 @@ impl StudioApp {
     }
 
     /// An entry pressed in a tree row's menu, as `row_actions` lists them.
-    fn row_action(&mut self, id: &str, index: usize, now: i64) {
+    fn row_action(&mut self, ctx: &egui::Context, tree: &[TreeNode], id: &str, index: usize, now: i64) {
         if let Some((project, kind)) = place_of(id) {
             let kinds: Vec<FileKind> = match kind {
                 Some(kind) => vec![kind],
@@ -541,7 +569,10 @@ impl StudioApp {
         if next(1).is_some() {
             self.open_tab(id);
         } else if next(1).is_some() {
-            self.backend.asking = Some(Asking::Rename { id: id.to_owned() });
+            // the row's label opens as its rename field, as the web's `row.rename`
+            if let Some(node) = find_node(tree, id) {
+                Tree::begin_rename(ctx, WORKSPACE_TREE, node);
+            }
         } else if dirty && next(1).is_some() {
             self.backend.save(id, now);
         } else if next(1).is_some() {
@@ -552,6 +583,56 @@ impl StudioApp {
             self.backend.asking = Some(Asking::Delete { id: id.to_owned() });
         }
     }
+}
+
+/// The workspace tree's id, which a rename from a row's menu opens the field in.
+const WORKSPACE_TREE: &str = "workspace-tree";
+
+/// A node of the tree by its id, at any level.
+fn find_node<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+    nodes.iter().find_map(|node| {
+        if node.id == id {
+            Some(node)
+        } else {
+            find_node(&node.children, id)
+        }
+    })
+}
+
+/// Whether a file may be dropped into a tree row, as the web's `canMove`: it reorders within its
+/// kind's group, and moves into another project's, or onto that project.
+fn can_move(files: &[WorkFile], id: &str, into: Option<&str>) -> bool {
+    let (Some(moving), Some((project, kind))) = (files.iter().find(|f| f.id == id), into.and_then(place_of)) else {
+        return false;
+    };
+    match kind {
+        None => project != moving.project,
+        Some(kind) => kind == moving.kind,
+    }
+}
+
+/// The name a file renamed in its row takes: what was typed, its extension left off if typed.
+fn in_place_name(file: &WorkFile, typed: &str) -> String {
+    let extension = kind_of(file.kind).extension;
+    typed.strip_suffix(extension).unwrap_or(typed).to_owned()
+}
+
+/// Why a file renamed in its row cannot take the name typed, said under the field, as the web's
+/// `renameInPlace`: its extension is kept, and its own name back is no change.
+fn rename_refusal(files: &[WorkFile], id: &str, typed: &str) -> Option<String> {
+    let Some(file) = files.iter().find(|f| f.id == id) else {
+        return Some("That file is gone.".to_owned());
+    };
+    let name = in_place_name(file, typed);
+    if name == stem(&file.name, file.kind) {
+        return None;
+    }
+    let taken: Vec<&str> = files
+        .iter()
+        .filter(|other| other.id != id && other.project == file.project && other.kind == file.kind)
+        .map(|other| stem(&other.name, other.kind))
+        .collect();
+    bad_name(&name, &taken)
 }
 
 /// What a tree row offers in its menu, as the web's `rowActions`: a project or a group its New

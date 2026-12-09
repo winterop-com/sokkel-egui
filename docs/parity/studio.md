@@ -15,15 +15,23 @@ pipelines and the tables its queries read, on a simulated backend), ported one t
 - The frame: the rail's places over the workspace's tree (`RailBody::places_above`, new in the
   library; a place's empty count hidden, as the web's), each project's files by kind with a dot on
   one not saved (`TreeNode::dot`, new), and the tables with their rows; each row's menu (New in a
-  project or a group; Open, Rename, Save, Move to, Delete on a file); the trail with the file's
+  project or a group; Open, Rename, Save, Move to, Delete on a file); a file renamed in place in
+  its row (F2, a double-click or the menu's Rename; its extension kept, a name the workspace
+  refuses said under the field), the projects, groups and tables keeping their names; a file
+  dragged to another place in its group or into another project's; the trail with the file's
   name in the code face; Save all and New file; and the status line.
 - The work area: the open files and tables as tabs with their menu, over the editor the tab names.
 - A pipeline: its YAML checked against the pipeline schema with the `${...}` references left to
   the app (`CodeEditor::deferred`, new in the library), completed and described from the
   pipeline's own words, beside its steps on a graph that edits them (the graph add-on's
   `PipelineGraph` with its toolbar, picker, notices and undo), the chosen step's settings as a form
-  drawn from the schema (`SchemaForm`), the problems, and its last run's graph and log. Text, Both
-  or Graph; Run and Cancel; the editor pops out into a window with the reference beside it
+  drawn from the schema, the problems, and its last run's graph and log. Under the graph the step,
+  the problems (counted) and the log (off until a run, its run's head over it, Open run at the
+  strip's end) are the pane's tabs (`PaneTabs`, at the bottom, small). The step's settings are an
+  inspector's rows: its id in a `PropertyRow` (a mono small `Input`, taken on Enter or leaving,
+  put back by Escape, the reason it is refused under it) over `SchemaForm`'s inline layout. A step
+  chosen on the graph scrolls the text to it; on the graph alone a problem chooses its step. Text,
+  Both or Graph; Run and Cancel; the editor pops out into a window with the reference beside it
   (`WindowedPane`).
 - A schema: checked against JSON Schema 2020-12 (`json_schema_2020_12`, new in the library, BSD 3),
   beside a value tried against it, with the problems of either.
@@ -32,7 +40,7 @@ pipelines and the tables its queries read, on a simulated backend), ported one t
 - A table: its columns and what each holds over its rows, searched (`SplitPane::down`, new).
 - Runs and a run's page: every run newest first, searched; a run's state, its failure as a
   `Problem`, its steps live on a `RunGraph`, and its log with the failing step marked.
-- The dialogs: a new file's kind, project and name; a rename; a delete; and closing tabs with
+- The dialogs: a new file's kind, project and name; a delete; and closing tabs with
   changes not saved (`DialogShell::other`, new in the library: Save, Don't save, Cancel).
 - Settings over the page (the editor's text and its aids, the look with the studio's carried
   themes, the workspace's tabs and the demo's data), the palette and the file switcher (Mod-P);
@@ -50,13 +58,34 @@ taller than the web's 36, its title's row held to egui's least height for someth
 it is now `panel-head` tall, and the editors' text starts where the web's does. The empty runs
 page's lines had fallen by the page's 24 gap; `Empty` now keeps its own gaps wherever it stands.
 
+The example's changes up to sokkel-ui 13fa7c09 (#1000, #1001 and the renames before them) are
+ported, and three screens cover them beside the web's: `studio_pipeline_step` (the validate step
+chosen on the graph, its settings under it), `studio_rename` (the file renamed in its row to a name
+its group has, refused) and `studio_pipeline_log` (a run ended, its graph and its log shown). The
+manifest's steps may now type words (`type:words`). Bringing them level took the library with it:
+
+- `SchemaForm` leads with the gap its issue marks' strip keeps on the web (16, 8 inline), and an
+  inline form's number scrubs from its row's label, its figures tabular, as the web's small
+  `NumberField`.
+- An `Input` in the code face takes the text's own size (the web's input takes no mono share), and
+  a placeholder is drawn in the input's face, never at a line height of its own that stood the
+  field 2 taller than its text.
+- `Input::id` names the text for a label to focus (`PropertyRow::label_for`), and `PropertyRow::hint`
+  says what the property is on its name, as the web's label given a `title`.
+- A `Tree` row's rename field stands in the row's own height: it had stood 4 taller, its text
+  lower and the rows under it pushed down.
+
 ## Open
 
-- The web example has moved on since it was ported (c95b8911, sokkel-ui #1001 and before), and
-  the shots show it: a pipeline's step, problems and log sit under the graph as `PaneTabs` (the
-  problems counted, the log off until a run) where egui still draws a `Segmented`; a file is
-  renamed in place in its tree row rather than in a dialog; and the step settings changed. These
-  are the example's own changes, left for a port of them.
+- The step's kind and the line under it stand 2 higher than the web's, and the settings' section
+  with them: the code face's line in egui is a little shorter than the web's `text-sm` line.
+- A step chosen on the graph scrolls the text so its line is seen, and marks it; the web centers
+  it with only the caret there.
+- A run's log stands 2 lower under its head than the web's, and its times differ by a few tens of
+  milliseconds a step: the web's are measured on the browser's clock, its timers firing late,
+  and egui's on the simulated one.
+- A name being renamed in a tree row is drawn in the foreground ink; the web keeps the chosen
+  row's primary ink in the field.
 - In a table's rows a right-aligned figure stands against the next column: the web keeps its cell's
   12 of padding at the end (`4,000` then `send-digest` 24 apart, 13 in egui), and its columns are
   measured a little differently (the `id` column ends 10 narrower).

@@ -78,6 +78,7 @@ fn harness(value: Value) -> Harness<'static, Page> {
                 ui.set_max_width(316.0);
                 let _ = SchemaForm::new("thing", &page.schema, &mut page.value)
                     .layout(SchemaFormLayout::Inline)
+                    .marks(false)
                     .references(&page.references)
                     .show(ui);
             });

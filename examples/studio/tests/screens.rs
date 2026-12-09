@@ -36,6 +36,33 @@ fn every_screen() {
     }
 }
 
+/// The validate step chosen on the graph and its settings shown under it, the text scrolled to it;
+/// and the file renamed in its tree row to a name another pipeline has, refused.
+#[test]
+fn a_step_and_a_rename() {
+    let mut results = SnapshotResults::new();
+    let mut harness = render("file/harbor-nightly-export");
+    let view = harness
+        .state_mut()
+        .views
+        .entry("harbor-nightly-export".into())
+        .or_default();
+    view.selected = Some("validate".into());
+    view.below = 0;
+    view.reveal = Some(20);
+    harness.run_steps(4);
+    results.add(harness.try_snapshot("studio_pipeline_step"));
+    let mut harness = render("file/harbor-nightly-export");
+    let node = sokkel_egui::TreeNode::new("harbor-nightly-export", "nightly-export.yaml");
+    sokkel_egui::Tree::begin_rename(&harness.ctx, "workspace-tree", &node);
+    harness.run_steps(2);
+    harness.event(eframe::egui::Event::Text("import-orders".into()));
+    harness.run_steps(1);
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run_steps(4);
+    results.add(harness.try_snapshot("studio_rename"));
+}
+
 #[test]
 fn settings_dialogs_and_palettes() {
     use studio::backend::Asking;
@@ -70,6 +97,16 @@ fn a_run_going() {
     harness.run_steps(4);
     results.add(harness.try_snapshot("studio_pipeline_running"));
     harness.state_mut().wait(30_000);
+    // the run ended, its graph and its log shown as Run shows them
+    let view = harness
+        .state_mut()
+        .views
+        .entry("harbor-nightly-export".into())
+        .or_default();
+    view.graph = 1;
+    view.below = 2;
+    harness.run_steps(4);
+    results.add(harness.try_snapshot("studio_pipeline_log"));
     harness.state_mut().go(&format!("runs/{id}"));
     harness.run_steps(4);
     results.add(harness.try_snapshot("studio_run"));
