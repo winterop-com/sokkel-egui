@@ -16,16 +16,15 @@ pub const CARRIED: [&str; 4] = ["tidevann", "paper", "contrast", "ocean"];
 /// The speeds play can run at.
 pub const TIME_SCALES: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
 
-/// One snap step: a number in a range, kept only when it is one.
-/// `width` stands for the web's input's own size, as wide as its digits allow.
+/// One snap step: a number in a range, kept only when it is one, the input at its own size as
+/// the web's.
 fn step(ui: &mut egui::Ui, id: &str, label: &str, value: &mut f64, range: (f64, f64, f64), suffix: Option<&str>) {
     let (min, max, by) = range;
     let mut next = *value;
-    let width = match suffix {
-        Some(_) => 120.0,
-        None => 170.0,
-    };
-    let mut field = NumberField::new(id, label, &mut next).bare(true).step(by).width(width);
+    let mut field = NumberField::new(id, label, &mut next)
+        .bare(true)
+        .step(by)
+        .own_width(true);
     if let Some(suffix) = suffix {
         field = field.suffix(suffix);
     }

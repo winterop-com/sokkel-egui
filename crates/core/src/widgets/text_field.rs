@@ -126,6 +126,8 @@ pub struct Input<'a> {
     size: FieldSize,
     /// Its start corners square, as a field joined to a tag before it.
     square_start: bool,
+    /// As wide as the web's input at its own size, its prefix and suffix around it.
+    own_width: bool,
 }
 
 /// How big a field's frame is, as sokkel-ui's `FieldSize`: `Md` in a form, a control tall with
@@ -185,6 +187,7 @@ impl<'a> Input<'a> {
             end_room: 0.0,
             size: FieldSize::Md,
             square_start: false,
+            own_width: false,
         }
     }
 
@@ -269,12 +272,27 @@ impl<'a> Input<'a> {
         self
     }
 
+    /// As wide as the web's input laid at its own size, where nothing stretches it (a setting's
+    /// control): the room of the browser's 20 characters for the text, with the frame's padding
+    /// and edge, and its prefix and suffix each 4 from the text, as the web's frame grows around
+    /// them. A `width` given wins.
+    pub fn own_width(mut self, own: bool) -> Self {
+        self.own_width = own;
+        self
+    }
+
     /// A text area that grows with its text, at least 112 tall (`min-h-28`), as the web's
     /// `multiline` field.
     pub fn multiline(mut self, multiline: bool) -> Self {
         self.multiline = multiline;
         self
     }
+}
+
+/// The room a browser gives an input's text at its own size, 20 characters of the face's average
+/// width (Plex Sans: 0.536 of its size), so 150 at `text-sm`.
+fn own_text_room(size: f32) -> f32 {
+    (20.0 * 0.536 * size).round()
 }
 
 impl Widget for Input<'_> {
@@ -290,12 +308,44 @@ impl Widget for Input<'_> {
         // the room it is given down a column; in a row, where the room is everything after it,
         // 280 unless given a width
         let width = self.width.unwrap_or_else(|| {
-            if ui.layout().is_horizontal() {
+            if self.own_width {
+                let muted = |words: &Option<String>| {
+                    words.as_ref().map_or(0.0, |words| {
+                        let galley = egui::WidgetText::from(body.rich(words)).into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            body.font(),
+                        );
+                        galley.size().x + 4.0
+                    })
+                };
+                (2.0 + 2.0 * pad + own_text_room(body.font().size) + muted(&self.prefix) + muted(&self.suffix)).ceil()
+            } else if ui.layout().is_horizontal() {
                 280.0
             } else {
                 ui.available_width()
             }
         });
+        if ui.layout().horizontal_placement() != egui::Align::Min {
+            // laid from the end (a row from the right, a centered column), the field takes its
+            // width there and lays its own content from the start: otherwise its text would stand
+            // at the end, and the room kept for a unit would be added past it, widening the frame
+            let tall = if self.multiline {
+                0.0
+            } else {
+                self.size.height(ui.ctx(), &t)
+            };
+            let mut input = self;
+            input.width = Some(width);
+            return ui
+                .allocate_ui_with_layout(
+                    egui::vec2(width, tall),
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| ui.add(input),
+                )
+                .inner;
+        }
         let edit = if self.multiline {
             TextEdit::multiline(self.value).desired_rows(1)
         } else {
@@ -401,6 +451,12 @@ impl Widget for Input<'_> {
             prepared.content_ui.set_min_height(inside);
             prepared.content_ui.set_max_height(inside);
         }
+        if room > 0.0 || lead > 0.0 {
+            // the unit's room at the end, the frame as wide as without it: its padding and its
+            // edge. Set before the text is laid, from the content's start: set after it, the room
+            // would be counted from past the text, and the frame would grow by the text's width
+            prepared.content_ui.set_min_width(width - 2.0 * pad - lead - 2.0);
+        }
         let mut response = prepared.content_ui.add_enabled(self.enabled, edit);
         if let Some(name) = self.name.as_ref().or(self.placeholder.as_ref()) {
             response = response.accessible_name(name);
@@ -423,10 +479,6 @@ impl Widget for Input<'_> {
                 (false, false) => t.color("input"),
             });
         prepared.frame.stroke = Stroke::new(1.0, edge);
-        if room > 0.0 || lead > 0.0 {
-            // the unit's room at the end, the frame as wide as without it: its padding and its edge
-            prepared.content_ui.set_min_width(width - 2.0 * pad - lead - 2.0);
-        }
         let outer = prepared.end(ui);
         if let Some(prefix) = prefix {
             let at = egui::pos2(outer.rect.left() + pad, outer.rect.center().y - prefix.size().y / 2.0);

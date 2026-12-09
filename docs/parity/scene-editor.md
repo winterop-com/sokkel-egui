@@ -52,16 +52,18 @@ scene-editor`, and `tests/screens.rs` draws the same five.
   vector or color leaves the object as it was. The card is as tall as its fields
   (`Inspector::fit`, new). While the scene plays, it says to stop first.
 - Settings over the editor (`settings.rs`): editing (grid, move, rotate and scale snap), play (the
-  time scale), the look with the carried themes, and the demo's data.
+  time scale), the look with the carried themes, and the demo's data. The snap fields stand at the
+  web's input's own size, their unit after it (`NumberField::own_width`, new), each within a
+  pixel of the web's, the digits at the start. `Input` with a unit had kept the unit's room
+  counted from past the text, so the frame grew by the text's width, and in a row laid from the
+  end its text stood at the end; it now sets that room before the text and lays its content from
+  the start wherever it stands.
 - The palette: the scene's commands (play or pause, stop, undo, redo, new script, add each
   prefab, settings), the look, and the demo's data.
 
 ## Open
 
 - The inspector's rows stand a few pixels taller than the web's, so the card ends about 13 lower.
-- The settings' snap fields with a unit stand wider than the web's, and their digits sit at the
-  end: `Input` with a suffix in a row laid from the end takes more room than it is given. It was
-  left for its own change, since fixing it moved other dialogs.
 - The context chip in the composer is edged where the web's is a wash alone, and the composer
   stands about 12 taller.
 - The console's level column is wider than the web's.
