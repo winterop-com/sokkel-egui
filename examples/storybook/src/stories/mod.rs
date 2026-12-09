@@ -62,6 +62,8 @@ pub struct State {
     pub icon_size: f32,
     pub tab: usize,
     pub period: usize,
+    /// The segmented options story's choices: sizes, icons, icon-only, hints, off and disabled.
+    pub segments: [usize; 6],
     /// Which of the checked lines the markdown at a line is opened at.
     pub opened_line: usize,
     /// The thread story's letters that are open, by id.
@@ -161,6 +163,7 @@ impl Default for State {
             icon_size: 20.0,
             tab: 0,
             period: 1,
+            segments: [1, 0, 2, 0, 0, 1],
             opened_line: 1,
             letters_open: vec!["second"],
             checklist: frame::checklist_steps(),
@@ -895,6 +898,11 @@ pub const STORIES: &[Story] = &[
         show: inspector::log_console,
     },
     Story {
+        path: "Patterns/Log view marked",
+        doc: "A log searched without filter: every line stays, the query's matches marked on the terminal's accent, in any case, an error line's too.",
+        show: parts::log_view_marked,
+    },
+    Story {
         path: "Patterns/Component section",
         doc: "One component of what an inspector shows, after sokkel-ui's ComponentSection: folded, open and turned off by its box, each with its icon and its more menu.",
         show: inspector::component_section,
@@ -953,6 +961,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Segmented",
         doc: "One choice among a few options, all in view, in each of its four looks.",
         show: inputs::segmented,
+    },
+    Story {
+        path: "Patterns/Segmented options",
+        doc: "Segmented's sizes, sm and md (a grid two wide on a phone), options with icons, icon-only options as wide as their icon, a hint on an option that is not off, an off option with its reason, and the whole control disabled.",
+        show: inputs::segmented_options,
     },
     Story {
         path: "Patterns/Split pane",
