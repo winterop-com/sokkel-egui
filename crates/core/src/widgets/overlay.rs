@@ -35,6 +35,43 @@ pub fn tooltip_aside(response: Response, text: impl Into<String>, align: RectAli
     response
 }
 
+/// Say `text` in a tooltip with `keys`, the key that does the same, in a key cap after it (`Move`
+/// `W`), opening to the `align` side of the part, as the web's tooltip with a `Kbd` in it: the cap
+/// 20 tall and at least as wide, 4 in at its sides, `text.xs` medium in `background` on
+/// `background/20` (`/10` in dark), and the tooltip 6 in on its right rather than 12.
+pub fn tooltip_keys(response: Response, text: impl Into<String>, keys: &str, align: RectAlign) -> Response {
+    let t = tokens(&response.ctx);
+    let text = text.into();
+    let keys = keys.to_owned();
+    tooltip_framed(
+        &response,
+        false,
+        align,
+        Margin {
+            left: 12,
+            right: 6,
+            top: 6,
+            bottom: 6,
+        },
+        |ui| {
+            ui.set_max_width(320.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(TextRole::Help.rich(&t, &text).color(t.color("background")));
+                let ink = t.color("background");
+                let galley = super::keys_galley(ui, &t, TextRole::Badge, &keys, 0.0);
+                let size = vec2((galley.size().x + 8.0).max(20.0), 20.0);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let ground = t.color_at("background", if t.dark { 0.10 } else { 0.20 });
+                ui.painter().rect_filled(rect, t.radius("sm"), ground);
+                let at = rect.center() - galley.size() / 2.0;
+                ui.painter().galley(at, galley, ink);
+            });
+        },
+    );
+    response
+}
+
 fn show_tooltip(response: Response, text: String, always: bool) -> Response {
     let t = tokens(&response.ctx);
     tooltip_with(&response, always, RectAlign::BOTTOM, |ui| {
@@ -51,6 +88,16 @@ pub(crate) fn tooltip_with(
     response: &Response,
     always: bool,
     align: RectAlign,
+    add: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    tooltip_framed(response, always, align, Margin::symmetric(12, 6), add)
+}
+
+fn tooltip_framed(
+    response: &Response,
+    always: bool,
+    align: RectAlign,
+    margin: Margin,
     add: impl FnOnce(&mut egui::Ui),
 ) -> bool {
     let ctx = response.ctx.clone();
@@ -75,7 +122,7 @@ pub(crate) fn tooltip_with(
     let frame = Frame::new()
         .fill(super::ground(&t, "tooltip.base.rest.box", "foreground"))
         .corner_radius(t.radius("md"))
-        .inner_margin(Margin::symmetric(12, 6));
+        .inner_margin(margin);
     let shown = Popup::from_response(response)
         .kind(PopupKind::Tooltip)
         .open(show)

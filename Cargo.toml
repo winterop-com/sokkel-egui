@@ -17,11 +17,13 @@ sokkel-egui-dock = { path = "crates/dock" }
 sokkel-egui-media = { path = "crates/media" }
 sokkel-egui-dhis2 = { path = "crates/dhis2" }
 sokkel-egui-fhir = { path = "crates/fhir" }
+sokkel-egui-scene = { path = "crates/scene" }
 egui = "0.38.0"
 egui_extras = { version = "0.38.0", default-features = false, features = ["svg"] }
 lucide-icons = "1.73"
 walkers = { version = "0.68", features = ["mvt"] }
 eframe = { version = "0.38.0", features = ["persistence"] }
 egui_kittest = { version = "0.38.0", features = ["eframe", "snapshot", "wgpu"] }
+egui-wgpu = "0.38.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

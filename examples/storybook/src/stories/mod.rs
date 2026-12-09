@@ -34,6 +34,7 @@ mod portraits;
 mod primitives;
 mod reactions;
 mod runner;
+mod scene;
 pub mod settings;
 mod spec;
 mod table;
@@ -151,6 +152,8 @@ pub struct State {
     pub trees: trees::TreeStories,
     /// The inspector's parts' stories: their numbers, vectors, colors and the console's log.
     pub inspector: inspector::InspectorStory,
+    /// The scene stories' objects, selections and events.
+    pub scene: scene::SceneStories,
 }
 
 impl Default for State {
@@ -242,6 +245,7 @@ impl Default for State {
             assets: Default::default(),
             trees: Default::default(),
             inspector: inspector::InspectorStory::default(),
+            scene: Default::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -525,6 +529,101 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Dock layout/Remembered",
         doc: "The dock holds its layout itself, remembered under the name scene-editor in the storybook's storage, so a change outlasts a restart.",
         show: workspace::dock_remembered,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas",
+        doc: "The harbor of the Tidevann examples in a 3D viewport drawn on wgpu, nothing selected: a click picks an object, a drag turns the camera, a right drag pans and the wheel zooms.",
+        show: scene::harbor_canvas,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Empty",
+        doc: "No objects: the ground grid with the X axis and the Z axis drawn on it, in the theme's colors.",
+        show: scene::empty,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/No grid",
+        doc: "The harbor with the ground grid and its axes turned off.",
+        show: scene::no_grid,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Shapes",
+        doc: "Every kind of shape, left to right: box, sphere, cylinder, cone, a plane lying flat, a torus, a mesh the app gives as triangles (a pyramid) and a group of shapes.",
+        show: scene::shapes_canvas,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Selected",
+        doc: "The lighthouse selected, in its box and wearing the move handles; Q, W, E and R switch the tool.",
+        show: scene::selected,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Top view",
+        doc: "Looking down from above with the trawler selected and the rotate tool picked, the axis gizmo in the corner.",
+        show: scene::top_view,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Snapping",
+        doc: "Snapping on, with steps of a whole unit for move and 45 degrees for rotate: drag the buoy's handles.",
+        show: scene::snapping,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Playing",
+        doc: "The lighthouse's beam turned on every frame while playing; it starts paused, so the story renders the same, and Play runs it.",
+        show: scene::playing,
+    },
+    Story {
+        path: "Patterns/Scene/Scene canvas/Viewport",
+        doc: "The harbor in an editor's viewport with the tool bar, the axis gizmo and a view bar (space, snap, frame) over it, and beside it the events the canvas sends the app: drag a handle to see a change on every frame and one commit at the end.",
+        show: scene::viewport,
+    },
+    Story {
+        path: "Patterns/Scene/Axis gizmo",
+        doc: "In perspective, X, Y and Z toward the viewer and their far ends faint; press an end to look down it.",
+        show: scene::gizmo,
+    },
+    Story {
+        path: "Patterns/Scene/Axis gizmo/Views",
+        doc: "Looking down from above, front and back, and from the right: the view's name stands under each.",
+        show: scene::gizmo_views,
+    },
+    Story {
+        path: "Patterns/Scene/Axis gizmo/Turned",
+        doc: "Turned by an orientation, a camera's turn as a quaternion: a quarter turn about Y, and a tilt down.",
+        show: scene::gizmo_turned,
+    },
+    Story {
+        path: "Patterns/Scene/Axis gizmo/Small",
+        doc: "The small size, with the view's name hidden.",
+        show: scene::gizmo_small,
+    },
+    Story {
+        path: "Patterns/Scene/Transform tools",
+        doc: "All five tools down a column, move picked; each names itself and its key in a tooltip.",
+        show: scene::tools,
+    },
+    Story {
+        path: "Patterns/Scene/Transform tools/Fewer",
+        doc: "Fewer tools across a row: move, rotate and scale, with rotate picked.",
+        show: scene::tools_fewer,
+    },
+    Story {
+        path: "Patterns/Scene/Transform tools/Sizes",
+        doc: "The two sizes side by side, sm (a viewport bar's) and md, for the tools and the space switch.",
+        show: scene::tools_sizes,
+    },
+    Story {
+        path: "Patterns/Scene/Transform tools/Space",
+        doc: "The space switch in world and in local, which a press flips.",
+        show: scene::space,
+    },
+    Story {
+        path: "Patterns/Scene/Viewport overlay",
+        doc: "Every placement in one box: the four corners and the middle of each edge, each naming itself.",
+        show: scene::placements,
+    },
+    Story {
+        path: "Patterns/Scene/Viewport overlay/Bars",
+        doc: "Pieces as floating bars: a toolbar down the left edge with a label, and one turned down across the bottom edge.",
+        show: scene::bars,
     },
     Story {
         path: "Patterns/Repeat field",

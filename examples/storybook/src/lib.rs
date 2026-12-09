@@ -28,6 +28,10 @@ impl Storybook {
             .and_then(|s| eframe::get_value(s, APPEARANCE_KEY))
             .unwrap_or_default();
         let mut book = Self::with(appearance);
+        // the scene's pipelines on the GPU egui draws with
+        if let Some(render_state) = cc.wgpu_render_state.as_ref() {
+            sokkel_egui_scene::install(render_state);
+        }
         // tiles only in the running app: tests draw the map without the network
         sokkel_egui_maps::install(cc.wgpu_render_state.as_ref());
         book.state.map = sokkel_egui_maps::MapView::new(60.4, 11.5, 5.0).with_tiles(
