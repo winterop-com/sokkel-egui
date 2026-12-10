@@ -306,6 +306,8 @@ pub struct DateFieldWords {
     pub pick: String,
     /// Said of a day before `min`; `{}` the first day it takes, as the field writes it.
     pub under: String,
+    /// The clear button's label, on a field that is not required while it holds a day.
+    pub clear: String,
 }
 
 impl Default for DateFieldWords {
@@ -315,13 +317,16 @@ impl Default for DateFieldWords {
             example: "As in {}.".into(),
             pick: "Choose a date".into(),
             under: "Enter {} or later".into(),
+            clear: "Clear".into(),
         }
     }
 }
 
 /// A day typed as `YYYY-MM-DD`, with a button at its end opening a calendar to pick from, as
 /// sokkel-ui's `DateField`. Text that is not a date keeps the day as it was and is said under the
-/// field; an app's own refusal (`error`) is said there too. Picking a day closes the calendar.
+/// field; an app's own refusal (`error`) is said there too. Picking a day closes the calendar. A
+/// field that is not required empties with a clear button before the calendar's while it holds
+/// text.
 pub struct DateField<'a> {
     id: Id,
     label: String,
@@ -435,30 +440,69 @@ impl<'a> DateField<'a> {
         }
         field.show(ui, |ui| {
             let typed_before = held.text.clone();
-            let field = ui.add(
-                Input::new(&mut held.text)
-                    .name(&self.label)
-                    .placeholder("yyyy-mm-dd")
-                    .width(width)
-                    .invalid(issue.is_some()),
+            // the frame's buttons, each `control-xs` square, 4 (`pr-1`) inside its edge: the clear
+            // one while there is text to clear, then the calendar's
+            let side = t.density("control-xs");
+            let clearable = !self.required && !held.text.is_empty();
+            let scoped = ui.scope(|ui| {
+                ui.add(
+                    Input::new(&mut held.text)
+                        .name(&self.label)
+                        .placeholder("yyyy-mm-dd")
+                        .width(width)
+                        .invalid(issue.is_some())
+                        .end_room(if clearable { 2.0 * side } else { side }),
+                )
+            });
+            let field = scoped.response;
+            let button = Rect::from_min_size(
+                egui::pos2(
+                    field.rect.right() - 1.0 - 4.0 - side,
+                    field.rect.center().y - side / 2.0,
+                ),
+                vec2(side, side),
             );
-            let button = Rect::from_center_size(
-                egui::pos2(field.rect.right() - 4.0 - 14.0, field.rect.center().y),
-                vec2(28.0, 28.0),
-            );
+            if clearable {
+                let clear = button.translate(vec2(-side, 0.0));
+                let hit = ui.interact(clear, self.id.with("clear"), Sense::click());
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.clear));
+                if hit.hovered() {
+                    ui.painter().rect_filled(clear, t.radius("sm"), t.color("hover"));
+                }
+                let ink = t.color(if hit.hovered() {
+                    "foreground"
+                } else {
+                    "muted-foreground"
+                });
+                icons::paint(ui.painter(), clear.center(), Icon::X, 14.0, ink);
+                super::focus_ring(ui.painter(), &t, clear, t.radius("sm"), &hit);
+                if hit.clicked() {
+                    held.text.clear();
+                    held.from = None;
+                    if self.value.is_some() {
+                        *self.value = None;
+                        changed = true;
+                    }
+                    scoped.inner.request_focus();
+                }
+            }
             let hit = ui.interact(button, self.id.with("pick"), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.pick));
-            if hit.hovered() {
-                ui.painter().rect_filled(button, t.radius("md"), t.color("hover"));
+            if hit.hovered() || held.open {
+                ui.painter().rect_filled(button, t.radius("sm"), t.color("hover"));
             }
             icons::paint(
                 ui.painter(),
                 button.center(),
                 Icon::CalendarDays,
                 14.0,
-                t.color("muted-foreground"),
+                t.color(if hit.hovered() {
+                    "foreground"
+                } else {
+                    "muted-foreground"
+                }),
             );
-            super::focus_ring(ui.painter(), &t, button, t.radius("md"), &hit);
+            super::focus_ring(ui.painter(), &t, button, t.radius("sm"), &hit);
             if hit.clicked() {
                 held.open = !held.open;
             }
