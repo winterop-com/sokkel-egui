@@ -37,6 +37,9 @@ pub struct FileView {
     /// A line to scroll the editor to, and the try value's.
     pub reveal: Option<usize>,
     pub reveal_value: Option<usize>,
+    /// A range of the text to show, in bytes, as the pipeline's editor reveals a step's start or
+    /// a problem.
+    pub reveal_range: Option<(usize, usize)>,
     /// Which list stands under the side: 0, 1, 2 in each editor's own order.
     pub below: usize,
     /// The pipeline's graph shows its steps (0) or its last run (1).
@@ -45,7 +48,14 @@ pub struct FileView {
     pub selected: Option<String>,
     /// How many times the query ran, to key its results table.
     pub runs: u64,
+    /// The value tried against a schema as typed, and when it is kept: once typing has stopped
+    /// for [`KEEP_AFTER`] seconds, by egui's clock.
+    pub tried: Option<String>,
+    pub keep_at: Option<f64>,
 }
+
+/// How long typing stops before the tried value is kept, in seconds, as the web's `KEEP_AFTER`.
+pub const KEEP_AFTER: f64 = 0.5;
 
 /// A pane: its head with a title, a short note and its actions, and its content filling the rest.
 pub fn pane(

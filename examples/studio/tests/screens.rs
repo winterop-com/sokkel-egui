@@ -1,6 +1,7 @@
 //! The studio's screens at the web's routes, at 1440 by 900 on the parity day:
 //! `bun scripts/parity.ts board studio` puts them beside the web's.
 
+use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, SnapshotResults};
 use sokkel_egui::Appearance;
 use studio::StudioApp;
@@ -36,20 +37,38 @@ fn every_screen() {
     }
 }
 
-/// The validate step chosen on the graph and its settings shown under it, the text scrolled to it;
-/// and the file renamed in its tree row to a name another pipeline has, refused.
+/// The validate step chosen on the graph and its settings shown under it, the text scrolled to put
+/// its line in the middle with the caret at its start; and the file renamed in its tree row to a
+/// name another pipeline has, refused.
 #[test]
 fn a_step_and_a_rename() {
     let mut results = SnapshotResults::new();
     let mut harness = render("file/harbor-nightly-export");
+    let text = harness
+        .state_mut()
+        .backend
+        .doc_for("harbor-nightly-export")
+        .unwrap_or_default()
+        .to_owned();
+    let pipeline = studio::pipeline::read_pipeline(&text);
+    let from = pipeline
+        .steps
+        .iter()
+        .find(|step| step.id == "validate")
+        .map(|step| step.from)
+        .expect("the validate step");
     let view = harness
         .state_mut()
         .views
         .entry("harbor-nightly-export".into())
         .or_default();
     view.selected = Some("validate".into());
-    view.below = 0;
-    view.reveal = Some(20);
+    view.reveal_range = Some((from, from));
+    harness.run_steps(4);
+    // the Step tab pressed, as the web's screen is shot: the editor lets go of the keyboard
+    harness.get_by_label("Step").click();
+    harness.run_steps(1);
+    harness.event(eframe::egui::Event::PointerGone);
     harness.run_steps(4);
     results.add(harness.try_snapshot("studio_pipeline_step"));
     let mut harness = render("file/harbor-nightly-export");
