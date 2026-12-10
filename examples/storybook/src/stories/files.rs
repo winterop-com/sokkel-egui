@@ -49,4 +49,6 @@ pub fn attachment_list(_state: &mut State, ui: &mut Ui) {
     AttachmentList::new(&files).show(ui);
     section(ui, "Removable, as a field holds them");
     AttachmentList::new(&files[..1]).removable(true).show(ui);
+    section(ui, "Small, against the end, as a question sent with files");
+    AttachmentList::new(&files[..2]).small(true).end(true).show(ui);
 }

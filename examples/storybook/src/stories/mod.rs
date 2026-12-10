@@ -1813,7 +1813,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Display/Attachment list",
-        doc: "Files as cards in a row that wraps, after sokkel-ui's AttachmentList: each with its icon on a muted square, its name over its size, and a remove button where the list lets one go.",
+        doc: "Files as cards in a row that wraps, after sokkel-ui's AttachmentList: each with its icon on a muted square, its name over its size, and a remove button where the list lets one go; small and against the end as a message holds them.",
         show: files::attachment_list,
     },
 ];

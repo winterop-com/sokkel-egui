@@ -562,12 +562,15 @@ fn dashed(ui: &Ui, rect: Rect, stroke: Stroke) {
     ui.painter().extend(egui::Shape::dashed_line(&points, stroke, 4.0, 3.0));
 }
 
-/// A file in an attachment list: its name, a detail under it (its size) and its icon.
+/// A file in an attachment list: its name, a detail under it (its size) and its icon, or the
+/// picture an image shows in its place (the web's `image`).
 #[derive(Clone, Debug)]
 pub struct AttachmentFile {
     pub name: String,
     pub detail: Option<String>,
     pub icon: Icon,
+    /// The picture's texture and its size in pixels, cut to the tile's square.
+    pub picture: Option<(egui::TextureId, egui::Vec2)>,
 }
 
 impl AttachmentFile {
@@ -576,7 +579,14 @@ impl AttachmentFile {
             name: name.into(),
             detail: None,
             icon: Icon::FileText,
+            picture: None,
         }
+    }
+
+    /// The picture in the tile in place of the icon, as an image's.
+    pub fn picture(mut self, texture: &egui::TextureHandle) -> Self {
+        self.picture = Some((texture.id(), texture.size_vec2()));
+        self
     }
 
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
@@ -590,14 +600,17 @@ impl AttachmentFile {
     }
 }
 
-/// Files as cards in a row that wraps, 8 apart, as sokkel-ui's `AttachmentList` in its `md` size:
-/// each on the card with its edge, a 40 square of `muted` with the file's icon, its name in the
-/// body's type at medium weight over its detail in the help's muted, and a remove button when
-/// `removable`. At least 160 wide, as wide as its name, never wider than the row.
+/// Files as cards in a row that wraps, 8 apart, as sokkel-ui's `AttachmentList`: each on the card
+/// with its edge, a square of `muted` with the file's icon (or its picture), its name at medium
+/// weight over its detail in the help's muted, and a remove button when `removable`. In the `md`
+/// size the square is 40, 8 in, the name in the body's type; `small`, as the web's `sm`, 32, 6 in,
+/// 10 to the name in the help's. At least 160 wide, as wide as its name, never wider than the row.
 pub struct AttachmentList<'a> {
     files: &'a [AttachmentFile],
     removable: bool,
     remove: String,
+    small: bool,
+    end: bool,
 }
 
 impl<'a> AttachmentList<'a> {
@@ -606,7 +619,21 @@ impl<'a> AttachmentList<'a> {
             files,
             removable: false,
             remove: FileFieldWords::default().remove,
+            small: false,
+            end: false,
         }
+    }
+
+    /// The web's `size="sm"`: a 32 square 6 in, the name in the help's type.
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
+        self
+    }
+
+    /// The row against its end, as a message aligned to the end holds its files.
+    pub fn end(mut self, end: bool) -> Self {
+        self.end = end;
+        self
     }
 
     /// Each card with a button that takes it off, as the web's `onRemove`.
@@ -625,24 +652,34 @@ impl<'a> AttachmentList<'a> {
     pub fn show(self, ui: &mut Ui) -> Option<usize> {
         let t = tokens(ui.ctx());
         let mut removed = None;
-        ui.horizontal_wrapped(|ui| {
+        let (inset, square, gap, role) = if self.small {
+            (6.0, 32.0, 10.0, TextRole::Help)
+        } else {
+            (8.0, 40.0, 8.0, TextRole::Body)
+        };
+        let layout = if self.end {
+            egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true)
+        } else {
+            egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)
+        };
+        ui.with_layout(layout, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for (at, file) in self.files.iter().enumerate() {
-                // measured in the face it is drawn in, the body at medium weight
-                let name_width = egui::WidgetText::from(
-                    TextRole::Body
-                        .rich(&t, &file.name)
-                        .variation("wght", t.weight(Weight::Medium)),
-                )
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Extend),
-                    f32::INFINITY,
-                    TextRole::Body.font(&t),
-                )
-                .size()
-                .x
-                .ceil();
+            // against the end the row is laid from its end, so the files are taken last first
+            let order: Vec<usize> = if self.end {
+                (0..self.files.len()).rev().collect()
+            } else {
+                (0..self.files.len()).collect()
+            };
+            for at in order {
+                let file = &self.files[at];
+                let name_text =
+                    || egui::WidgetText::from(role.rich(&t, &file.name).variation("wght", t.weight(Weight::Medium)));
+                // measured in the face it is drawn in, at medium weight
+                let name_width = name_text()
+                    .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, role.font(&t))
+                    .size()
+                    .x
+                    .ceil();
                 let detail_width = file.detail.as_ref().map_or(0.0, |detail| {
                     ui.painter()
                         .layout_no_wrap(detail.clone(), TextRole::Help.font(&t), t.color("foreground"))
@@ -650,10 +687,10 @@ impl<'a> AttachmentList<'a> {
                         .x
                 });
                 let action = if self.removable { 8.0 + 24.0 } else { 0.0 };
-                let width = (8.0 + 40.0 + 8.0 + name_width.max(detail_width) + action + 8.0)
+                let width = (inset + square + gap + name_width.max(detail_width) + action + inset)
                     .max(160.0)
                     .min(ui.available_width().max(160.0));
-                let (card, _) = ui.allocate_exact_size(vec2(width, 8.0 + 40.0 + 8.0), Sense::hover());
+                let (card, _) = ui.allocate_exact_size(vec2(width, inset + square + inset), Sense::hover());
                 let painter = ui.painter();
                 painter.rect(
                     card,
@@ -662,17 +699,23 @@ impl<'a> AttachmentList<'a> {
                     Stroke::new(1.0, t.color("border")),
                     StrokeKind::Inside,
                 );
-                let media = Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(40.0, 40.0));
+                let media = Rect::from_min_size(card.min + vec2(inset, inset), vec2(square, square));
                 painter.rect_filled(media, t.radius("lg"), t.color("muted"));
-                icons::paint(painter, media.center(), file.icon, 16.0, t.color("foreground"));
-                let left = media.right() + 8.0;
-                let room = (card.right() - 8.0 - action - left).max(1.0);
-                let name = egui::WidgetText::from(
-                    TextRole::Body
-                        .rich(&t, &file.name)
-                        .variation("wght", t.weight(Weight::Medium)),
-                )
-                .into_galley(ui, Some(egui::TextWrapMode::Truncate), room, TextRole::Body.font(&t));
+                match file.picture {
+                    Some((texture, size)) if size.x > 0.0 && size.y > 0.0 => {
+                        // the picture cut to the square from its middle, as `object-cover`
+                        let side = size.x.min(size.y);
+                        let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(side / size.x, side / size.y));
+                        egui::Image::new((texture, media.size()))
+                            .uv(uv)
+                            .corner_radius(t.radius("lg"))
+                            .paint_at(ui, media);
+                    }
+                    _ => icons::paint(painter, media.center(), file.icon, 16.0, t.color("foreground")),
+                }
+                let left = media.right() + gap;
+                let room = (card.right() - inset - action - left).max(1.0);
+                let name = name_text().into_galley(ui, Some(egui::TextWrapMode::Truncate), room, role.font(&t));
                 let detail = file.detail.as_ref().map(|detail| {
                     egui::WidgetText::from(TextRole::Help.rich(&t, detail)).into_galley(
                         ui,
@@ -691,7 +734,7 @@ impl<'a> AttachmentList<'a> {
                 }
                 if self.removable {
                     let spot =
-                        Rect::from_center_size(pos2(card.right() - 8.0 - 12.0, card.center().y), vec2(24.0, 24.0));
+                        Rect::from_center_size(pos2(card.right() - inset - 12.0, card.center().y), vec2(24.0, 24.0));
                     let said = self.remove.replace("{}", &file.name);
                     let pressed = ui
                         .put(spot, super::IconButton::new(Icon::X, said).xs().glyph(16.0))
