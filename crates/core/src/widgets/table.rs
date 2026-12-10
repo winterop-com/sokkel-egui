@@ -236,6 +236,9 @@ pub enum Cell {
     },
     /// A code in the mono face at the body's size, as a `font-mono` cell in a `text-sm` row.
     Code(String),
+    /// A code in the mono face in small text, as a `font-mono text-xs` cell: at the small text's
+    /// size and line, the code face at its small share.
+    SmallCode(String),
     /// A code in the mono face at the body's size over a line of small muted words, as a kind's
     /// name over what it holds.
     CodeLines {
@@ -375,6 +378,7 @@ impl Cell {
             | Cell::Mono(text)
             | Cell::MutedCode(text)
             | Cell::Code(text)
+            | Cell::SmallCode(text)
             | Cell::Badge(text)
             | Cell::Chip(text, _)
             | Cell::Person(text) => text.clone(),
@@ -407,6 +411,7 @@ impl Cell {
             | Cell::Mono(text)
             | Cell::MutedCode(text)
             | Cell::Code(text)
+            | Cell::SmallCode(text)
             | Cell::Badge(text)
             | Cell::Chip(text, _)
             | Cell::Person(text) => text.clone(),
@@ -1422,7 +1427,9 @@ impl<'a> DataTable<'a> {
                 self.actions_width()
             } else {
                 0.0
-            };
+            }
+            // the chevron's end column counts as the web's `endWidth` does, with a list's gap before it
+            + if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
         // a table whose columns shrink to fit (`minWidth="auto"`) stacks below `stack_below` (480,
         // as the web's `stackDefault`) or once its columns no longer fit, whichever is wider
         width < columns.max(self.stack_below.unwrap_or(480.0))
@@ -4784,6 +4791,7 @@ fn paint_cell(
                 .galley(pos2(rect.left(), y + height), small, t.color("muted-foreground"));
         }
         Cell::Code(label) => text(ui, code_rich(ui, t, label, TextRole::Body), t.color("foreground")),
+        Cell::SmallCode(label) => text(ui, code_rich(ui, t, label, TextRole::Help), t.color("foreground")),
         Cell::TagName(name) => {
             icons::paint(
                 ui.painter(),
@@ -5167,7 +5175,7 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         | Cell::KindName { name: label, .. }
         | Cell::TagName(label) => text(ui, TextRole::Help.rich(t, label), quiet, at.x, room),
         Cell::ChipNote { label, tone, .. } => super::chip::paint_at(ui, at.x, at.y, label, *tone),
-        Cell::CodeLines { code: label, .. } | Cell::Code(label) => {
+        Cell::CodeLines { code: label, .. } | Cell::Code(label) | Cell::SmallCode(label) => {
             let rich = egui::RichText::new(label).font(crate::mono_font(
                 ui.ctx(),
                 crate::mono_small_size(t, TextRole::Help.font(t).size),
@@ -5372,6 +5380,7 @@ fn lead_width(ui: &Ui, t: &crate::Tokens, cell: &Cell, most: f32) -> f32 {
         Cell::Text(label) | Cell::Strong(label) | Cell::Muted(label) => TextRole::Body.rich(t, label),
         Cell::Mono(label) | Cell::MutedCode(label) => code_rich(ui, t, label, TextRole::Body),
         Cell::Code(label) => code_rich(ui, t, label, TextRole::Body),
+        Cell::SmallCode(label) => code_rich(ui, t, label, TextRole::Help),
         _ => return 16.0,
     };
     let width = WidgetText::from(rich)
@@ -5399,6 +5408,7 @@ fn cell_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, room: f32) -> f32 {
         | Cell::Number { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
         Cell::Mono(label) | Cell::MutedCode(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Code(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
+        Cell::SmallCode(label) => lay(code_rich(ui, t, label, TextRole::Help), TextRole::Help),
         Cell::Runs(runs) => {
             WidgetText::from(runs_job(ui, t, runs, TextRole::Body))
                 .into_galley(ui, Some(TextWrapMode::Wrap), room, TextRole::Body.font(t))

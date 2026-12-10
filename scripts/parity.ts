@@ -141,7 +141,7 @@ async function web() {
     for (const one of needs) execFileSync('bun', ['run', 'build'], { cwd: join(clone, 'packages', one), stdio: 'ignore' })
     execFileSync('bun', ['install'], { cwd: app, stdio: 'ignore' })
     execFileSync('bun', ['--bun', 'vite', 'build'], { cwd: app, stdio: 'ignore' })
-    const port = 6290
+    const port = Number(process.env.PARITY_PORT ?? '6290')
     const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', join(app, 'dist')], { stdio: 'ignore' })
     await new Promise((done) => setTimeout(done, 600))
     const { chromium } = createRequire(join(clone, 'package.json'))('@playwright/test') as typeof import('@playwright/test')

@@ -278,9 +278,10 @@ pub fn inspector_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
 
 /// A side panel's content, after sokkel-ui's `SidePanel`, filling the shell's panel column: its
 /// head as tall as the top bar with a rule under it, holding its tabs (or the one tab's title), 48
-/// clear at its end for the shell's toggle; under it the chosen tab's content, scrolling. When the
-/// tabs' labels do not fit that room and every tab has an icon, each tab stands as its icon, its
-/// label in a tooltip; tabs without icons keep their labels and scroll sideways.
+/// clear at its end for the shell's toggle; under it the chosen tab's content, scrolling. The tabs
+/// are a [`PaneTabs`](super::PaneTabs) strip as tall as the head: when their labels do not fit
+/// and every tab has an icon, each tab stands as its icon, its label in a tooltip; tabs without
+/// icons keep their labels and scroll sideways.
 pub struct SidePanel<'a> {
     id: egui::Id,
     tabs: &'a [&'a str],
@@ -336,80 +337,37 @@ impl<'a> SidePanel<'a> {
                 t.color("foreground"),
             );
         } else {
-            // the tabs take the head's room before the toggle's 48, 8 in from the start
+            // the tabs are the web's `PaneTabs` in the head's room before the toggle's 48, 8 in
+            // from the start, as tall as the head over its rule
             let room_rect = Rect::from_min_max(
                 pos2(head.left() + 8.0, head.top()),
-                pos2(head.right() - 48.0, head.bottom()),
+                pos2(head.right() - 48.0, head.bottom() - 1.0),
             );
-            let label_galley = |ui: &Ui, label: &str, on: bool| {
-                let rich = if on {
-                    TextRole::Body
-                        .rich(&t, label)
-                        .variation("wght", t.weight(crate::Weight::Medium))
-                } else {
-                    TextRole::Body.rich(&t, label)
-                };
-                WidgetText::from(rich).into_galley(
-                    ui,
-                    Some(TextWrapMode::Extend),
-                    f32::INFINITY,
-                    TextRole::Body.font(&t),
-                )
-            };
-            let labels_width = self
+            let tabs: Vec<super::PaneTab> = self
                 .tabs
                 .iter()
-                .map(|label| label_galley(ui, label, false).size().x + 20.0)
-                .sum::<f32>()
-                + 4.0 * self.tabs.len().saturating_sub(1) as f32;
-            let as_icons = labels_width > room_rect.width() && self.icons.len() == self.tabs.len();
+                .enumerate()
+                .map(|(index, label)| {
+                    let tab = super::PaneTab::new(index.to_string(), *label);
+                    match self.icons.get(index) {
+                        Some(icon) if self.icons.len() == self.tabs.len() => tab.icon(*icon),
+                        _ => tab,
+                    }
+                })
+                .collect();
+            let mut value = self.active.to_string();
             let mut strip = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(room_rect)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
-            egui::ScrollArea::horizontal()
-                .id_salt(self.id.with("tabs"))
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .auto_shrink([false, true])
-                .show(&mut strip, |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.set_min_height(room_rect.height());
-                    for (index, label) in self.tabs.iter().enumerate() {
-                        let on = *self.active == index;
-                        let galley = (!as_icons).then(|| label_galley(ui, label, on));
-                        let width = galley.as_ref().map_or(32.0, |g| g.size().x + 20.0);
-                        let (tab, hit) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
-                        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, *label));
-                        let ink = if on || hit.hovered() {
-                            t.color("foreground")
-                        } else {
-                            t.color("muted-foreground")
-                        };
-                        if on {
-                            ui.painter().rect_filled(tab, t.radius("md"), t.color("secondary"));
-                        } else if hit.hovered() {
-                            ui.painter().rect_filled(tab, t.radius("md"), t.color("hover"));
-                        }
-                        let hit = match galley {
-                            Some(galley) => {
-                                ui.painter().galley(
-                                    pos2(tab.left() + 10.0, tab.center().y - galley.size().y / 2.0),
-                                    galley,
-                                    ink,
-                                );
-                                hit
-                            }
-                            None => {
-                                icons::paint(ui.painter(), tab.center(), self.icons[index], 16.0, ink);
-                                super::tooltip(hit, *label)
-                            }
-                        };
-                        if hit.clicked() {
-                            *self.active = index;
-                        }
-                    }
-                });
+            let response = super::PaneTabs::new(self.id.with("tabs"), &tabs, &mut value)
+                .side(super::PaneSide::Right)
+                .in_head(room_rect.height())
+                .show(&mut strip, |_| {});
+            if let Some(chosen) = response.value_change.and_then(|id| id.parse().ok()) {
+                *self.active = chosen;
+            }
         }
         let active = (*self.active).min(self.tabs.len().saturating_sub(1));
         egui::ScrollArea::vertical()

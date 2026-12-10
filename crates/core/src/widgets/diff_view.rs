@@ -222,7 +222,13 @@ impl<'a> DiffView<'a> {
         // leading-relaxed
         let line_height = (size * 1.625).round();
         let pad = if self.small { 10.0 } else { 12.0 };
-        let mono = crate::mono_font(ui.ctx(), crate::mono_size(&t, size), 400.0);
+        // the code face at the share its text takes: the small one inside `text-xs`
+        let mono_share = if self.small {
+            crate::mono_small_size(&t, size)
+        } else {
+            crate::mono_size(&t, size)
+        };
+        let mono = crate::mono_font(ui.ctx(), mono_share, 400.0);
         let sans = egui::FontId::proportional(size);
         let head = if self.title.is_some() { line_height + pad } else { 0.0 };
         let width = ui.available_width();
@@ -304,15 +310,17 @@ impl<'a> DiffView<'a> {
         }
 
         // the counts: in the head beside the title, or floating at the block's top end
+        // the counts in the code face at `text-xs` whatever the block's size, as the web's
+        let figures = crate::mono_font(ui.ctx(), crate::mono_small_size(&t, t.text("xs").size), 400.0);
         let counts: Vec<(String, egui::Color32, egui::FontId)> = if added == 0 && removed == 0 {
             vec![(self.words.unchanged.clone(), t.color("muted-foreground"), sans.clone())]
         } else {
             let mut out = Vec::new();
             if added > 0 {
-                out.push((format!("+{added}"), t.color("good"), mono.clone()));
+                out.push((format!("+{added}"), t.color("good"), figures.clone()));
             }
             if removed > 0 {
-                out.push((format!("-{removed}"), t.color("critical"), mono.clone()));
+                out.push((format!("-{removed}"), t.color("critical"), figures.clone()));
             }
             out
         };

@@ -243,12 +243,9 @@ impl Widget for Button {
         });
         let tail =
             if self.trailing.is_some() { gap + glyph } else { 0.0 } + note.as_ref().map_or(0.0, |n| gap + n.size().x);
-        // an icon draws the padding in, as `has-[>svg]:px-2`; a dot is no icon and keeps it
-        let pad = if (lead > 0.0 && self.dot.is_none()) || tail > 0.0 {
-            pad - 2.0
-        } else {
-            pad
-        };
+        // a trailing icon draws the padding in, as the web's `has-data-[icon=inline-end]`; a
+        // leading one keeps it, as the web's plain icon before the words (no `data-icon`)
+        let pad = if tail > 0.0 { pad - 2.0 } else { pad };
         let radius = CornerRadius::same(control.min(cap).floor() as u8);
         let shown = if unseen_label { "" } else { self.label.as_str() };
         let galley = WidgetText::from(role.rich(&t, shown)).into_galley(

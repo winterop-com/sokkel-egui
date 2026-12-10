@@ -95,13 +95,41 @@ pub enum MenuItem {
         artwork: Option<RowArtwork>,
         /// The artwork's tile round, as a person's picture.
         round: bool,
+        /// A radio or checkbox item's state, as the web's `DropdownMenuRadioItem`: the label 28
+        /// in, a check 6 in while on, in the icon's place.
+        checked: Option<bool>,
     },
     /// A label over the items after it.
     Label(String),
     Separator,
+    /// A row opening its own items beside the menu, as the web's `DropdownMenuSub`: its label,
+    /// its icon and a chevron at its end. In the index a menu answers with, its items follow it,
+    /// counted in order as if they stood in the menu after it.
+    Submenu {
+        label: String,
+        icon: Option<Icon>,
+        items: Vec<MenuItem>,
+    },
 }
 
 impl MenuItem {
+    /// A row opening `items` beside the menu, as the web's `DropdownMenuSub`.
+    pub fn submenu(label: impl Into<String>, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        MenuItem::Submenu {
+            label: label.into(),
+            icon: None,
+            items: items.into_iter().collect(),
+        }
+    }
+
+    /// How many indexes the item takes in a menu's answer: one, and a submenu's items after it.
+    pub fn span(&self) -> usize {
+        match self {
+            MenuItem::Submenu { items, .. } => 1 + items.iter().map(MenuItem::span).sum::<usize>(),
+            _ => 1,
+        }
+    }
+
     pub fn action(label: impl Into<String>) -> Self {
         MenuItem::Action {
             label: label.into(),
@@ -127,6 +155,7 @@ impl MenuItem {
             next: None,
             artwork: None,
             round: false,
+            checked: None,
         }
     }
 
@@ -293,8 +322,17 @@ impl MenuItem {
         self
     }
 
+    /// A radio or checkbox item, `on` while chosen: a check before its label, as the web's
+    /// `DropdownMenuRadioItem` and `DropdownMenuCheckboxItem`.
+    pub fn checked(mut self, on: bool) -> Self {
+        if let MenuItem::Action { checked, .. } = &mut self {
+            *checked = Some(on);
+        }
+        self
+    }
+
     pub fn icon(mut self, glyph: Icon) -> Self {
-        if let MenuItem::Action { icon, .. } = &mut self {
+        if let MenuItem::Action { icon, .. } | MenuItem::Submenu { icon, .. } = &mut self {
             *icon = Some(glyph);
         }
         self
@@ -387,6 +425,7 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         hint,
         reason,
         mono,
+        checked,
         ..
     } = item
     else {
@@ -424,7 +463,13 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         !*disabled,
     );
     let mut x = row.left() + pad;
-    if let Some(glyph) = icon {
+    if let Some(on) = checked {
+        // a radio or checkbox item: the check 16 across 6 in while on, the label 28 in
+        if *on {
+            icons::paint(painter, pos2(x + 8.0, row.center().y), Icon::Check, 16.0, ink);
+        }
+        x = row.left() + 28.0;
+    } else if let Some(glyph) = icon {
         icons::paint(
             painter,
             pos2(x + 8.0, row.center().y),
@@ -1126,6 +1171,10 @@ impl<'a> DropdownMenu<'a> {
                 }
                 MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge),
                 MenuItem::Separator => 0.0,
+                // the icon, the label and the chevron 16 across, 6 after it
+                MenuItem::Submenu { label, icon, .. } => {
+                    16.0 + measure(label, TextRole::Body) + if icon.is_some() { 24.0 } else { 0.0 } + 22.0
+                }
             })
             .fold(0.0, f32::max);
         let width = widest.max(trigger.rect.width()).max(128.0).max(self.width);
@@ -1152,37 +1201,122 @@ impl<'a> DropdownMenu<'a> {
             .show(|ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (index, item) in self.items.iter().enumerate() {
-                    match item {
-                        MenuItem::Separator => {
-                            ui.add_space(4.0);
-                            let rect = ui.available_rect_before_wrap();
-                            ui.painter().hline(
-                                (rect.left() - 4.0)..=(rect.right() + 4.0),
-                                rect.top(),
-                                Stroke::new(1.0, t.color("border")),
-                            );
-                            ui.add_space(5.0);
-                        }
-                        MenuItem::Label(label) => {
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.add_space(6.0);
-                                ui.label(TextRole::Badge.rich(&t, label).color(t.color("muted-foreground")));
-                            });
-                            ui.add_space(4.0);
-                        }
-                        action => {
-                            let (_, clicked) = action_row(ui, &t, popup_id.with(index), action, false);
-                            if clicked {
-                                pressed = Some(index);
-                                ui.close();
-                            }
-                        }
-                    }
-                }
+                pressed = menu_entries(ui, &t, popup_id, self.items, 0);
             });
         pressed
+    }
+}
+
+/// A menu's entries drawn in its popup: separators, labels, actions and submenus, `first` the
+/// index the first stands at. Returns the index of the action pressed, a submenu's items counted
+/// after it ([`MenuItem::span`]); a press closes the menu, a submenu's the whole menu.
+pub(crate) fn menu_entries(ui: &mut Ui, t: &Tokens, id: Id, items: &[MenuItem], first: usize) -> Option<usize> {
+    let mut pressed = None;
+    let mut index = first;
+    for item in items {
+        match item {
+            MenuItem::Separator => {
+                ui.add_space(4.0);
+                let rect = ui.available_rect_before_wrap();
+                ui.painter().hline(
+                    (rect.left() - 4.0)..=(rect.right() + 4.0),
+                    rect.top(),
+                    Stroke::new(1.0, t.color("border")),
+                );
+                ui.add_space(5.0);
+            }
+            MenuItem::Label(label) => {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(TextRole::Badge.rich(t, label).color(t.color("muted-foreground")));
+                });
+                ui.add_space(4.0);
+            }
+            MenuItem::Submenu { label, icon, items } => {
+                let open_id = egui::containers::menu::SubMenu::id_from_widget_id(id.with(index));
+                let open = Popup::is_id_open(ui.ctx(), open_id);
+                let mut row_item = MenuItem::action(label.clone());
+                if let Some(glyph) = icon {
+                    row_item = row_item.icon(*glyph);
+                }
+                // the row stays lit while its items are open, its chevron at its end
+                let (row, _) = action_row(ui, t, id.with(index), &row_item, open);
+                let ink = if open || row.hovered() {
+                    t.color("accent-foreground")
+                } else {
+                    t.color("popover-foreground")
+                };
+                icons::paint(
+                    ui.painter(),
+                    pos2(row.rect.right() - 6.0 - 8.0, row.rect.center().y),
+                    Icon::ChevronRight,
+                    16.0,
+                    ink,
+                );
+                let config = egui::containers::menu::MenuConfig::new()
+                    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+                    .style(submenu_style(t));
+                let inner = index + 1;
+                let widest = items
+                    .iter()
+                    .map(|one| {
+                        let (label, lead) = match one {
+                            MenuItem::Action {
+                                label,
+                                checked: Some(_),
+                                ..
+                            } => (label, 22.0),
+                            MenuItem::Action { label, icon, .. } | MenuItem::Submenu { label, icon, .. } => {
+                                (label, if icon.is_some() { 24.0 } else { 0.0 })
+                            }
+                            _ => return 0.0,
+                        };
+                        let text = ui.fonts_mut(|f| {
+                            f.layout_no_wrap(label.clone(), TextRole::Body.font(t), egui::Color32::WHITE)
+                                .size()
+                                .x
+                        });
+                        16.0 + text * 1.04 + lead
+                    })
+                    .fold(96.0, f32::max);
+                let shown = egui::containers::menu::SubMenu::new()
+                    .config(config)
+                    .show(ui, &row, |ui| {
+                        ui.set_width(widest);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        menu_entries(ui, t, id, items, inner)
+                    });
+                if let Some(chosen) = shown.and_then(|shown| shown.inner) {
+                    pressed = Some(chosen);
+                }
+            }
+            action => {
+                let (_, clicked) = action_row(ui, t, id.with(index), action, false);
+                if clicked {
+                    pressed = Some(index);
+                    ui.close();
+                }
+            }
+        }
+        index += item.span();
+    }
+    pressed
+}
+
+/// A submenu's look: the popup's ground, edge, corners and shadow, padded 4, as the menu beside it.
+fn submenu_style(t: &Tokens) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
+    let ground = super::ground(t, "dropdown-menu.base.rest.popup", "popover");
+    let edge = super::edge(t, "dropdown-menu.base.rest.popup", "border-strong");
+    let radius = t.radius("surface");
+    let shadow = t.shadow("elevation-pop");
+    move |style: &mut egui::Style| {
+        style.visuals.window_fill = ground;
+        style.visuals.panel_fill = ground;
+        style.visuals.window_stroke = Stroke::new(1.0, edge);
+        style.visuals.menu_corner_radius = radius;
+        style.visuals.popup_shadow = shadow;
+        style.spacing.menu_margin = egui::Margin::same(4);
     }
 }
 
