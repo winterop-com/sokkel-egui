@@ -234,6 +234,8 @@ pub struct Select<'a> {
     quiet: bool,
     codes: Option<Vec<String>>,
     placeholder: Option<String>,
+    groups: Vec<(usize, String)>,
+    listed: Option<Vec<(String, String)>>,
 }
 
 impl<'a> Select<'a> {
@@ -257,7 +259,31 @@ impl<'a> Select<'a> {
             quiet: false,
             codes: None,
             placeholder: None,
+            groups: Vec::new(),
+            listed: None,
         }
+    }
+
+    /// The options in groups, each named over its first option, as the web's `SelectGroup` with its
+    /// `SelectLabel`: `(first, name)` pairs, `first` the index of the group's first option. A name
+    /// stands in a 24 row (4 over and under) in the help's role and the muted ink, in line with the
+    /// options' words.
+    pub fn groups(mut self, groups: impl IntoIterator<Item = (usize, impl Into<String>)>) -> Self {
+        self.groups = groups.into_iter().map(|(first, name)| (first, name.into())).collect();
+        self
+    }
+
+    /// How each option is listed in the popup, where it differs from its label in the trigger: a
+    /// name in the code face and a muted detail after it, 8 apart, as an item's two spans in the
+    /// web's `SelectItem` (a model's name and its rounding).
+    pub fn listed(mut self, listed: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Self {
+        self.listed = Some(
+            listed
+                .into_iter()
+                .map(|(name, detail)| (name.into(), detail.into()))
+                .collect(),
+        );
+        self
     }
 
     /// A code after each option's label, small in the code face and quiet, as a period's id
@@ -542,6 +568,20 @@ impl Widget for Select<'_> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let row_height = super::choice_row_height(ui.ctx(), &t);
                 for (index, option) in self.options.iter().enumerate() {
+                    if let Some((_, name)) = self.groups.iter().find(|(first, _)| *first == index) {
+                        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                        let galley = WidgetText::from(TextRole::Help.rich(&t, name)).into_galley(
+                            ui,
+                            Some(TextWrapMode::Truncate),
+                            head.width() - 16.0,
+                            TextRole::Help.font(&t),
+                        );
+                        ui.painter().galley(
+                            pos2(head.left() + 8.0 + lead, head.center().y - galley.size().y / 2.0),
+                            galley,
+                            t.color("muted-foreground"),
+                        );
+                    }
                     let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
                     let chosen = index == *self.chosen;
                     hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, option));
@@ -574,12 +614,34 @@ impl Widget for Select<'_> {
                             swatches.get(index).copied().flatten(),
                         );
                     }
-                    let galley = WidgetText::from(role.rich(&t, option)).into_galley(
-                        ui,
-                        Some(TextWrapMode::Truncate),
-                        row.width() - 40.0 - lead,
-                        role.font(&t),
-                    );
+                    let listed = self.listed.as_ref().and_then(|l| l.get(index));
+                    let galley = match listed {
+                        // the name in the code face, then the detail muted, 8 after it
+                        Some((name, detail)) => {
+                            let font = role.font(&t);
+                            let code = crate::mono_font(ui.ctx(), crate::mono_size(&t, font.size), 400.0);
+                            let mut job = egui::text::LayoutJob::default();
+                            // the two spans centered on each other, as the web's flex row of them
+                            let center = |font, color| egui::TextFormat {
+                                valign: Align::Center,
+                                ..egui::TextFormat::simple(font, color)
+                            };
+                            job.append(name, 0.0, center(code, ink));
+                            if !detail.is_empty() {
+                                // a lit row's words all take its ink, as the web's `focus:**:text-accent-foreground`
+                                let quiet = if lit { ink } else { t.color("muted-foreground") };
+                                job.append(detail, 8.0, center(font, quiet));
+                            }
+                            job.wrap = egui::text::TextWrapping::truncate_at_width(row.width() - 40.0 - lead);
+                            ui.fonts_mut(|f| f.layout_job(job))
+                        }
+                        None => WidgetText::from(role.rich(&t, option)).into_galley(
+                            ui,
+                            Some(TextWrapMode::Truncate),
+                            row.width() - 40.0 - lead,
+                            role.font(&t),
+                        ),
+                    };
                     let option_width = galley.size().x;
                     ui.painter().galley(
                         pos2(row.left() + 8.0 + lead, row.center().y - galley.size().y / 2.0),

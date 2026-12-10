@@ -854,3 +854,200 @@ impl<'a> SortableGrid<'a> {
         out
     }
 }
+
+/// A row's drag in progress: the item taken and the place it would land.
+#[derive(Clone, Copy, Debug)]
+struct RowDrag {
+    from: usize,
+    to: usize,
+    cancelled: bool,
+}
+
+/// Items of their own widths standing along the row the app gives (a wrapped row, as the web's
+/// `SortableGroup` with `layout="grid"` over a `Row wrap`), put in order by their grips, after
+/// sokkel-ui's `Sortable`. Each item is drawn by `item` and draws its grip with
+/// [`SortableRow::grip`]. A grip dragged takes its item: the item stands at 40 percent where it
+/// will land, the others moving aside, and letting go moves it; Escape puts it back. With a grip
+/// focused the arrows move its item a place, the focus following it; a screen reader hears each
+/// move. The app draws whatever follows the items (an Add button) after it in the same row.
+pub struct SortableRow<'a> {
+    id: egui::Id,
+    count: usize,
+    label: String,
+    item_label: Option<Box<dyn Fn(usize) -> String + 'a>>,
+    words: SortableWords,
+}
+
+impl<'a> SortableRow<'a> {
+    pub fn new(id: impl egui::AsIdSalt, count: usize, label: impl Into<String>) -> Self {
+        Self {
+            id: egui::Id::unique(id),
+            count,
+            label: label.into(),
+            item_label: None,
+            words: SortableWords::default(),
+        }
+    }
+
+    /// What a screen reader and a grip call the item at an index.
+    pub fn item_label(mut self, label: impl Fn(usize) -> String + 'a) -> Self {
+        self.item_label = Some(Box::new(label));
+        self
+    }
+
+    pub fn words(mut self, words: SortableWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    /// The grip of the item at `index` in the row made from `id` (the same salt the row takes): a
+    /// grip glyph, 16, taking the grab and the keys, named `label`, as [`SortableGrid::grip`].
+    pub fn grip(ui: &mut Ui, id: impl egui::AsIdSalt, index: usize, label: &str) -> Response {
+        SortableGrid::grip(ui, id, index, label)
+    }
+
+    fn label_of(&self, index: usize) -> String {
+        self.item_label
+            .as_ref()
+            .map_or_else(|| (index + 1).to_string(), |label| label(index))
+    }
+
+    pub fn show(self, ui: &mut Ui, mut item: impl FnMut(&mut Ui, usize)) -> SortableOutcome {
+        let drag_id = self.id.with("dragging");
+        let places_id = self.id.with("places");
+        let refocus_id = self.id.with("refocus");
+        let said_id = self.id.with("said");
+        let mut drag: Option<RowDrag> = ui.data(|d| d.get_temp(drag_id));
+        // where each place stood last frame, for the pointer to land on
+        let places: Vec<Rect> = ui.data(|d| d.get_temp(places_id)).unwrap_or_default();
+        let refocus: Option<usize> = ui.data_mut(|d| d.remove_temp(refocus_id));
+        let mut said: Option<String> = ui.data(|d| d.get_temp(said_id));
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        if let (Some(d), Some(p)) = (drag.as_mut(), pointer)
+            && !d.cancelled
+            && let Some(place) = places.iter().position(|rect| rect.contains(p))
+        {
+            d.to = place.min(self.count.saturating_sub(1));
+        }
+        // the order drawn: the dragged item moved to where it lands, the others aside
+        let mut order: Vec<usize> = (0..self.count).collect();
+        if let Some(d) = drag.filter(|d| !d.cancelled && d.from < self.count) {
+            let taken = order.remove(d.from);
+            order.insert(d.to.min(order.len()), taken);
+        }
+        let mut out = SortableOutcome::default();
+        let mut drawn = Vec::with_capacity(self.count);
+        let mut grips = Vec::with_capacity(self.count);
+        for &index in &order {
+            let lifted = drag.is_some_and(|d| d.from == index && !d.cancelled);
+            let response = ui
+                .scope_builder(egui::UiBuilder::new().id_salt(self.id.with(index)), |ui| {
+                    if lifted {
+                        ui.set_opacity(0.4);
+                    }
+                    item(ui, index);
+                })
+                .response;
+            drawn.push(response.rect);
+            let grip_id = self.id.with(("grip", index));
+            grips.push((index, grip_id));
+            if let Some(grip) = ui.ctx().read_response(grip_id)
+                && grip.drag_started()
+            {
+                drag = Some(RowDrag {
+                    from: index,
+                    to: index,
+                    cancelled: false,
+                });
+            }
+        }
+        if drag.is_some_and(|d| !d.cancelled) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            ui.ctx().request_repaint();
+        }
+        // Escape puts a dragged item back; letting go moves it where it lands
+        if let Some(d) = drag.as_mut() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                d.cancelled = true;
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                if !d.cancelled && d.to != d.from {
+                    out.moved = Some((d.from, d.to));
+                    said = Some((self.words.moved)(&self.label_of(d.from), d.to + 1, self.count));
+                }
+                drag = None;
+            }
+        }
+        // the arrows, on a focused grip
+        let focused = grips
+            .iter()
+            .find(|(_, id)| ui.memory(|m| m.has_focus(*id)))
+            .map(|(index, id)| (*index, *id));
+        if let Some((at, id)) = focused {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let none = egui::Modifiers::NONE;
+            let (back, on) = ui.input_mut(|i| {
+                (
+                    i.consume_key(none, egui::Key::ArrowUp) || i.consume_key(none, egui::Key::ArrowLeft),
+                    i.consume_key(none, egui::Key::ArrowDown) || i.consume_key(none, egui::Key::ArrowRight),
+                )
+            });
+            let step = if back && at > 0 {
+                Some(at - 1)
+            } else if on && at + 1 < self.count {
+                Some(at + 1)
+            } else {
+                None
+            };
+            if let Some(to) = step {
+                out.moved = Some((at, to));
+                said = Some((self.words.moved)(&self.label_of(at), to + 1, self.count));
+                ui.data_mut(|d| d.insert_temp(refocus_id, to));
+            }
+        }
+        if let Some(index) = refocus {
+            ui.memory_mut(|m| m.request_focus(self.id.with(("grip", index))));
+        }
+        // what a screen reader hears after a move: a polite live region
+        if let Some(words) = &said
+            && let Some(first) = drawn.first()
+        {
+            let status = ui.interact(
+                Rect::from_min_size(first.min, vec2(0.0, 0.0)),
+                self.id.with("status"),
+                Sense::hover(),
+            );
+            status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, words));
+            ui.ctx().accesskit_node_builder(status.id, |node| {
+                node.set_live(egui::accesskit::Live::Polite);
+            });
+        }
+        // the items as one list, named as the app names it
+        if let Some(all) = drawn.iter().copied().reduce(|a, b| a.union(b)) {
+            let list = ui.interact(all, self.id.with("list"), Sense::hover());
+            list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, &self.label));
+        }
+        ui.data_mut(|d| {
+            d.insert_temp(places_id, drawn);
+            match drag {
+                Some(state) => {
+                    d.insert_temp(drag_id, state);
+                }
+                None => d.remove::<RowDrag>(drag_id),
+            }
+            if let Some(words) = &said {
+                d.insert_temp(said_id, words.clone());
+            }
+        });
+        out
+    }
+}

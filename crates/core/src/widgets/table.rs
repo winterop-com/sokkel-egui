@@ -1865,8 +1865,9 @@ impl<'a> DataTable<'a> {
                 });
             }
         }
-        // a failed read, or the first rows on their way, have nothing to count
-        if self.failing() || (self.loading && self.rows.is_empty()) {
+        // a failed read, the first rows on their way, or no rows at all (the table says so in its
+        // own words) have nothing to count, as the web's bar adds no count of nothing
+        if self.failing() || self.rows.is_empty() {
             return;
         }
         let count = self.rows.len();
