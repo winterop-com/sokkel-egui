@@ -70,8 +70,25 @@ shot into `parity/notes/web/` by `bun scripts/parity.ts web notes`.
   field with the highlighted note's text beside it and a way to the search page (`Search`, new in
   the library: the arrows, Enter, Escape twice, and a press outside).
 
+- Ported again at 13fa7c09: a note's frontmatter is read as the vault writes it, left out of the
+  page (or drawn as YAML code above it with Settings' Show properties) and listed in the panel's
+  Properties tab (`split_frontmatter` and `frontmatter_properties`, new in the library, in a small
+  `DescriptionList` with its terms as wide as the longest); HTML and `%%` comments are hidden,
+  `==words==` are highlighted, a callout's marker carries its title and folds with `-` or `+`
+  (the further markers, `question` and the like, drawn as the nearest of the five), and
+  `![[Note#Heading]]` alone on its lines embeds that part of the note one level deep
+  (`Markdown::embed`, `Markdown::frontmatter`, `markdown_section`, new in the library). Rename in
+  the tree's menus renames the row in place (`Tree::rename` and `Tree::begin_rename`), the vault's
+  refusal said under the field.
+- A side panel's tabs are the pane's own tab strip (`PaneTabs`), in small capitals over a line in
+  the primary ink, as the web's `SidePanel` draws them since it took `PaneTabs`; in every example.
+- A note is dragged from a listing by its row's grip onto a folder of the rail's tree
+  (`DataTable::drag_grip`, new in the library, carrying egui's drag payload to `Tree::drops`, whose
+  `node_of` moves it as the tree's own row); within the listing the same grip reorders while the
+  vault's order is manual. A listing's Changed column is muted (`Cell::MutedNumber`, new).
+
 ## Open
 
-- A note dragged from a listing onto the tree's folder (the web's `DragDrop` across parts); rows
-  move within the tree.- The web's note editor draws in the sans face at c95b8911; that is a sokkel-ui bug (its lean
-  stylesheet dropped `--font-mono`), so the egui editor keeps the mono face.
+- A long `[[link]]` breaks at its hyphen in the web's editor and page (`[[send-` over
+  `digest]]`); egui's text layout takes the line's last space over a later hyphen, so the link
+  moves whole to the next line (an engine limit).

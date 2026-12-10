@@ -76,15 +76,25 @@ in memory, on a simulated backend), ported one to one as `examples/models`. Its 
   Conversation history, Chat, Primitives/Display/Progress, Patterns/Check list, Patterns/Stat
   state, Primitives/Inputs/Select quiet, Patterns/Data table cells, Charts/Treemap.
 
+- Closed since the port, with the web shot again at 13fa7c09: the comparison's models put in order
+  by their grips (`SortableRow`, new in the core: items of their own widths along a wrapped row,
+  dragged by a grip or moved by the arrows, as the web's `SortableGroup`); the model select's
+  options under their formats' names and listed as a name in the code face with the rounding muted
+  (`Select::groups` and `Select::listed`, after the web's `SelectGroup`, `SelectLabel` and its
+  items); the treemap laid out and painted as ECharts' (`TreemapPanel`: its squarify with the golden
+  ratio, the top groups 2 apart, a group's name in a 22 band on its color 30 percent into the card,
+  the leaves 1 apart on the card at 78 percent with their figure in the code face, siblings a shade
+  lighter each, the map 224 tall in a frame of its own height, `TreemapPanel::frame_height`); and
+  a table with no rows adds no count to its bar, as the web's (Downloads). A table's first and end
+  columns stand ruled off, as the web's, since the core's pinned rules.
+
+- The composer's attach button opens the system's file dialog (`rfd`, as the web's file input with
+  its `accept`), each file read as the web's `readFile` (a text file's text and its lines, an image
+  by its kind and size, any other by its name and size; `attach.rs`); the files a question was
+  sent with stand over it as the web's small attachment cards against the message's end, an
+  image's picture in its tile (`AttachmentList::small`, `::end` and `AttachmentFile::picture`,
+  new in the library).
+
 ## Open
 
-- The composer's attach button opens no file picker: egui has none without a native dialog, so
-  files cannot be sent; the attachments a conversation already holds are listed by name over the
-  question rather than as the web's attachment cards.
-- The comparison's models are not dragged into another order: each stands with its grip, but the
-  grip does not move it.
-- A select lists its options without the web's format groups and their labels.
-- The treemap is the add-on's own squarified layout, not ECharts': its bands and colors differ.
-- As in every example, a table's first column is not ruled off from the others as the web's is, and
-  a table with only hideable columns shows its row count in the bar where the web shows the
-  columns' button alone (Downloads).
+- Nothing of the models example's own.

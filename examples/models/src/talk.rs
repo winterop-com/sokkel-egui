@@ -6,12 +6,12 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::AttachmentKind as ComposerKind;
 use sokkel_egui::{
-    AnswerColumn, AnswerState, AssistantReply, AssistantReplyWords, AssistantState, Bubble, BubbleVariant, Button,
-    ButtonSize, ButtonVariant, Columns, Composer, ComposerAttachment, ComposerLayout, ComposerWords,
-    Conversation as ConversationPane, ConversationEntry, ConversationHistory, DescriptionList, Empty, Gap, Icon,
-    IconButton, Item, ItemSize, ItemVariant, NumberField, Page, PageHeader, PageState, PaneHeader, ReactionChips,
-    ReplyFeedback, Section, Select, ShowMore, SidePanel, SliderField, SplitPane, Stack, TextField, TextRole,
-    UsageFigures, panel_section, tokens,
+    AnswerColumn, AnswerState, AssistantReply, AssistantReplyWords, AssistantState, AttachmentFile, AttachmentList,
+    Bubble, BubbleVariant, Button, ButtonSize, ButtonVariant, Columns, Composer, ComposerAttachment, ComposerLayout,
+    ComposerWords, Conversation as ConversationPane, ConversationEntry, ConversationHistory, DescriptionList, Empty,
+    Gap, Icon, IconButton, Item, ItemSize, ItemVariant, NumberField, Page, PageHeader, PageState, PaneHeader,
+    ReactionChips, ReplyFeedback, Section, Select, ShowMore, SidePanel, SliderField, SortableRow, SplitPane, Stack,
+    TextField, TextRole, UsageFigures, panel_section, tokens,
 };
 
 use crate::data::model::{
@@ -45,13 +45,35 @@ pub fn model_select(ui: &mut Ui, label: &str, models: &[Model], value: &str, qui
         .layout_no_wrap(said.to_owned(), role.font(&t), t.color("foreground"));
     // the words, then 6 and the 16 chevron, padded 10 and 8 (quiet: 8 and 6), as the trigger fits them
     let width = galley.size().x + 6.0 + 16.0 + if quiet { 14.0 } else { 18.0 } + 2.0;
+    let (groups, listed) = grouped(&ordered);
     ui.add(
         Select::new(&mut chosen, options, label)
+            .groups(groups)
+            .listed(listed)
             .small(true)
             .quiet(quiet)
             .width(width.ceil()),
     );
     (Some(chosen) != was && chosen < ordered.len()).then(|| ordered[chosen].id.clone())
+}
+
+/// A model as the select lists it: its name, and its rounding after it.
+type NameAndDetail = (String, String);
+
+/// The formats' names over the first of each one's models in `ordered`, as the web's `SelectGroup`s,
+/// and each model listed as its name and rounding, as its `SelectItem`.
+fn grouped(ordered: &[&Model]) -> (Vec<(usize, String)>, Vec<NameAndDetail>) {
+    let mut groups: Vec<(usize, String)> = Vec::new();
+    for (at, model) in ordered.iter().enumerate() {
+        if at == 0 || ordered[at - 1].format != model.format {
+            groups.push((at, model.format.key().to_owned()));
+        }
+    }
+    let listed = ordered
+        .iter()
+        .map(|model| (model.name.clone(), model.quant.clone()))
+        .collect();
+    (groups, listed)
 }
 
 /// The library's models as a select across its room, as the panel's `ModelSelect className="w-full"`.
@@ -67,7 +89,14 @@ pub fn model_select_wide(ui: &mut Ui, label: &str, models: &[Model], value: &str
     let was = ordered.iter().position(|model| model.id == value);
     let mut chosen = was.unwrap_or(usize::MAX);
     let width = ui.available_width();
-    ui.add(Select::new(&mut chosen, options, label).small(true).width(width));
+    let (groups, listed) = grouped(&ordered);
+    ui.add(
+        Select::new(&mut chosen, options, label)
+            .groups(groups)
+            .listed(listed)
+            .small(true)
+            .width(width),
+    );
     (Some(chosen) != was && chosen < ordered.len()).then(|| ordered[chosen].id.clone())
 }
 
@@ -334,15 +363,21 @@ pub fn chat_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut Vie
                     }
                     match message {
                         Message::User(question) => {
-                            let t = tokens(ui.ctx());
-                            for file in &question.attachments {
-                                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                                    ui.label(
-                                        TextRole::Help
-                                            .rich(&t, format!("{} \u{b7} {}", file.name, file.detail))
-                                            .color(t.color("muted-foreground")),
-                                    );
-                                });
+                            if !question.attachments.is_empty() {
+                                // the files over the question as the web's small cards, an image's
+                                // picture in its tile
+                                let files: Vec<AttachmentFile> = question
+                                    .attachments
+                                    .iter()
+                                    .map(|file| {
+                                        let card = AttachmentFile::new(&file.name).detail(&file.detail);
+                                        match crate::attach::picture(ui.ctx(), &file.id) {
+                                            Some(texture) => card.picture(&texture),
+                                            None => card,
+                                        }
+                                    })
+                                    .collect();
+                                AttachmentList::new(&files).small(true).end(true).show(ui);
                             }
                             if !question.text.is_empty() {
                                 ui.add(Bubble::new(&question.text).variant(BubbleVariant::Secondary).end(true));
@@ -459,6 +494,20 @@ pub fn chat_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut Vie
                 }
                 if let Some(gone) = out.removed {
                     views.files.retain(|one| one.id != gone);
+                }
+                if out.attach {
+                    // the system's dialog, as the web's file input, its files read as they come
+                    let ctx = ui.ctx().clone();
+                    later.push(Act::new(move |app| {
+                        let now = app.now();
+                        for path in crate::attach::pick() {
+                            let (file, picture) = crate::attach::read_file(&path, &mut app.backend.ids, now);
+                            if let Some(picture) = picture {
+                                crate::attach::keep_picture(&ctx, &file.id, picture);
+                            }
+                            app.views.files.push(file);
+                        }
+                    }));
                 }
                 if out.stop {
                     let id = talk.id.clone();
@@ -643,33 +692,34 @@ pub fn compare_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut 
                     Stack::new(Gap::Lg).show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                            for (index, model) in draft.models.iter().enumerate() {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
-                                    let t = tokens(ui.ctx());
-                                    let (rect, _) = ui.allocate_exact_size(egui::vec2(24.0, 28.0), egui::Sense::drag());
-                                    sokkel_egui::icons::paint(
-                                        ui.painter(),
-                                        rect.center(),
-                                        Icon::GripVertical,
-                                        16.0,
-                                        t.color("muted-foreground"),
-                                    );
-                                    let label = format!("Model {}", index + 1);
-                                    if let Some(next) = model_select(ui, &label, models, model, false) {
-                                        let mut changed = draft.clone();
-                                        changed.models[index] = next;
-                                        change(acts, changed);
-                                    }
-                                    if said.can_remove {
-                                        let label = format!("Take model {} away", index + 1);
-                                        if ui.add(IconButton::new(Icon::X, label)).clicked() {
+                            let name_of = |index: usize| draft.models.get(index).cloned().unwrap_or_default();
+                            let moved = SortableRow::new("compare-models", draft.models.len(), "Models")
+                                .item_label(name_of)
+                                .show(ui, |ui, index| {
+                                    let model = &draft.models[index];
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        SortableRow::grip(ui, "compare-models", index, &format!("Move {model}"));
+                                        let label = format!("Model {}", index + 1);
+                                        if let Some(next) = model_select(ui, &label, models, model, false) {
                                             let mut changed = draft.clone();
-                                            changed.models.remove(index);
+                                            changed.models[index] = next;
                                             change(acts, changed);
                                         }
-                                    }
+                                        if said.can_remove {
+                                            let label = format!("Take model {} away", index + 1);
+                                            if ui.add(IconButton::new(Icon::X, label)).clicked() {
+                                                let mut changed = draft.clone();
+                                                changed.models.remove(index);
+                                                change(acts, changed);
+                                            }
+                                        }
+                                    });
                                 });
+                            if let Some((from, to)) = moved.moved {
+                                let mut changed = draft.clone();
+                                sokkel_egui::move_item(&mut changed.models, from, to);
+                                change(acts, changed);
                             }
                             if said.can_add {
                                 let add = Button::new("Add a model")

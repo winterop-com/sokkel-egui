@@ -49,13 +49,14 @@ are shot into `parity/music/web/` by `bun scripts/parity.ts web music`.
   (`palette.rs`). The library is kept with eframe's storage.
 - No sound plays: the playhead moves on with the clock at the speed chosen, the next song starts
   as one ends (or crossfades in), and radio keeps making the next.
+- The menus' "Add to playlist" is a submenu beside its row (`MenuItem::submenu`, new in the
+  library), 208 wide, its new playlist over a rule and the playlists under it; the album page's own
+  Add to playlist opens the same items without a heading. The search's results show an artist's
+  round picture and an album's cover (`SearchResult::artwork` and `round`, new in the library), a
+  song its note.
 
 ## Open
 
-- The menus' "Add to playlist" is a submenu on the web; here its items stand in the menu under an
-  "Add to playlist" heading, the library's `DropdownMenu` having no submenus yet.
-- The search's results show the kind's icon where the web shows the cover or the artist's round
-  picture: the core's `SearchResult` has no picture of the app's own.
 - The downloads' table writes the album and its state as words: the web's cells hold the cover and
   a `DownloadButton`, which the core's `DataTable` cells cannot hold yet.
 - A playlist's line under its name is edited under the header rather than in its place: the

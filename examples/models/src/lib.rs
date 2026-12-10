@@ -17,6 +17,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod attach;
 pub mod data;
 pub mod engine;
 pub use tidevann_shared::js;

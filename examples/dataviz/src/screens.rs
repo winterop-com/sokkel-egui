@@ -5,9 +5,9 @@
 
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Cell, Column, CommandGroup, DataTable, DropdownMenu, Editor, Empty, Field,
-    FilterBar, FormBar, Icon, IconButton, ItemCard, MenuItem, Page, PageHeader, PageState, PanelAsked, Section,
-    Segmented, Select, SplitPane, SwitchField, TableState, TableVariant, Tabs, TextRole, WeekStart, tokens,
+    Button, ButtonSize, ButtonVariant, Cell, Column, CommandGroup, DataTable, DropdownMenu, EditPreview, Editor, Empty,
+    Field, FilterBar, FormBar, Icon, IconButton, ItemCard, MenuItem, Page, PageHeader, PageState, PanelAsked, Section,
+    Segmented, Select, SwitchField, TableState, TableVariant, Tabs, TextRole, WeekStart, tokens,
 };
 
 use crate::act::{Act, Asking};
@@ -24,6 +24,12 @@ use crate::views::{VIEWS, view_label};
 use crate::visualizer::{Frame, Page as Route};
 
 /// An ISO time as milliseconds since 1970.
+/// A table column's width for the web's track `web`: the core's table holds 12 of each cell's
+/// padding outside the width it is given.
+pub fn cell(web: f32) -> f32 {
+    web - 12.0
+}
+
 pub fn ms_of(iso: &str) -> f64 {
     let days = crate::js::day_number(iso.get(..10).unwrap_or("")).unwrap_or(0);
     let part = |from: usize, to: usize| iso.get(from..to).and_then(|one| one.parse::<f64>().ok()).unwrap_or(0.0);
@@ -90,12 +96,12 @@ fn datasets_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut Vi
             });
         let shown = datasets::search(frame.datasets, &views.datasets_query);
         let columns = [
-            Column::new("Name", 224.0).fill_share(2.0),
-            Column::new("Columns", 192.0).fill_share(2.0).sortable(false),
-            Column::new("Rows", 96.0).numeric(),
-            Column::new("Charts", 96.0).numeric(),
-            Column::new("Source", 128.0),
-            Column::new("Changed", 128.0),
+            Column::new("Name", cell(224.0)).fill_share(2.0),
+            Column::new("Columns", cell(192.0)).fill_share(2.0).sortable(false),
+            Column::new("Rows", cell(96.0)).numeric(),
+            Column::new("Charts", cell(96.0)).numeric(),
+            Column::new("Source", cell(128.0)),
+            Column::new("Changed", cell(128.0)),
         ];
         let rows: Vec<Vec<Cell>> = shown
             .iter()
@@ -130,7 +136,7 @@ fn datasets_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut Vi
             .words(rows_words("dataset", "datasets"))
             .actions(|_| {
                 vec![
-                    MenuItem::action("New chart").icon(Icon::ChartColumn),
+                    MenuItem::action("New chart").icon(Icon::ChartColumn).inline(true),
                     MenuItem::action("Download CSV").icon(Icon::Download),
                     MenuItem::Separator,
                     MenuItem::action("Delete").icon(Icon::Trash2).destructive(),
@@ -235,6 +241,8 @@ fn dataset_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, id: &str, views
             dataset::charts_tab(one, frame.charts).trim().to_owned(),
         ];
         ui.add(Tabs::new(&mut view.tab, tabs));
+        // the tab's content 8 under the list, as the web's `Tabs` keeps its `gap-2`
+        ui.add_space(8.0 - ui.spacing().item_spacing.y);
         match view.tab {
             0 => dataset_rows(ui, one, &prefs, view, acts),
             1 => dataset_columns(ui, one, &prefs, view, frame, acts),
@@ -295,9 +303,9 @@ fn dataset_rows(
         .iter()
         .map(|column| {
             let base = match column.kind {
-                ColumnType::Number => Column::new(dataset::header(column), 144.0).numeric(),
-                ColumnType::Date => Column::new(dataset::header(column), 144.0),
-                _ => Column::new(dataset::header(column), 144.0).fill(),
+                ColumnType::Number => Column::new(dataset::header(column), cell(144.0)).numeric(),
+                ColumnType::Date => Column::new(dataset::header(column), cell(144.0)),
+                _ => Column::new(dataset::header(column), cell(144.0)).fill(),
             };
             base.editable(match column.kind {
                 ColumnType::Date => Editor::Date(WeekStart::Monday),
@@ -335,12 +343,19 @@ fn dataset_rows(
     let keys: Vec<&str> = shown.iter().map(|line| line.id.as_str()).collect();
     let mut filters = view.filters.clone();
     let mut add_row = false;
+    let mut bulk: Option<std::collections::BTreeSet<usize>> = None;
     let empty = dataset::empty_rows(!view.filters.is_empty() || !view.query.trim().is_empty());
     let out = DataTable::new("dataset-rows", &columns, &rows, &mut view.rows)
         .keys(keys)
         .search(&mut view.query)
         .search_placeholder("Search")
         .selectable(true)
+        .bulk(|ui, chosen| {
+            let said = format!("Delete {}", chosen.len());
+            if ui.add(small(&said, Some(Icon::Trash2), false)).clicked() {
+                bulk = Some(chosen.clone());
+            }
+        })
         .actions_on_hover(true)
         .stretch(true)
         .footer(false)
@@ -361,6 +376,17 @@ fn dataset_rows(
         .show(ui);
     view.filters = filters;
     let id = one.id.clone();
+    // Delete N: the rows chosen deleted and the choice cleared, as the web's bulk action
+    if let Some(chosen) = bulk {
+        let ids: Vec<String> = chosen
+            .iter()
+            .filter_map(|at| shown.get(*at))
+            .map(|line| line.id.clone())
+            .collect();
+        view.rows.selected.clear();
+        let id = id.clone();
+        acts.push(Act::change(move |backend| backend.remove_rows(&id, &ids)));
+    }
     if add_row {
         acts.push(Act::change(move |backend| backend.add_row(&id)));
     }
@@ -397,13 +423,13 @@ fn dataset_columns(
 ) {
     let typed = typed_rows(one);
     let columns = [
-        Column::new("Column", 160.0).fill().editable(Editor::Text),
-        Column::new("Type", 128.0).editable(Editor::Select(
+        Column::new("Column", cell(160.0)).fill().editable(Editor::Text),
+        Column::new("Type", cell(128.0)).editable(Editor::Select(
             ColumnType::ALL.iter().map(|kind| kind.label().to_owned()).collect(),
         )),
-        Column::new("Values", 160.0).fill_share(1.2),
-        Column::new("Empty", 80.0).numeric(),
-        Column::new("Unread", 88.0).numeric(),
+        Column::new("Values", cell(160.0)).fill_share(1.2),
+        Column::new("Empty", cell(80.0)).numeric(),
+        Column::new("Unread", cell(88.0)).numeric(),
     ];
     let rows: Vec<Vec<Cell>> = one
         .columns
@@ -538,14 +564,19 @@ fn builder_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut Vie
             }
             let download = ui.add(small("Download", Some(Icon::Download), false).trailing(Icon::ChevronDown));
             let items = [
-                MenuItem::action("Chart as PNG").icon(Icon::FileImage).disabled(true),
+                MenuItem::action("Chart as PNG")
+                    .icon(Icon::FileImage)
+                    .disabled(!charted),
                 MenuItem::action("Data as CSV").icon(Icon::FileSpreadsheet),
             ];
-            if DropdownMenu::new(&items).end(true).width(208.0).show(&download) == Some(1) {
-                let (builder, datasets) = (builder.clone(), datasets.to_vec());
-                acts.push(Act::change(move |backend| builder.download_csv(backend, &datasets)));
+            match DropdownMenu::new(&items).end(true).width(208.0).show(&download) {
+                Some(0) => download_chart(ui.ctx(), &builder.title()),
+                Some(1) => {
+                    let (builder, datasets) = (builder.clone(), datasets.to_vec());
+                    acts.push(Act::change(move |backend| builder.download_csv(backend, &datasets)));
+                }
+                _ => {}
             }
-            let _ = charted;
         });
         if header.back {
             let back = match &builder.chart {
@@ -561,24 +592,26 @@ fn builder_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut Vie
         let shared = std::cell::RefCell::new(&mut *builder);
         ui.allocate_ui(vec2(width, room), |ui| {
             ui.set_min_height(room);
-            SplitPane::new("dataviz-builder")
-                .default_share(0.62)
-                .min_share(0.4)
-                .max_share(0.75)
-                .scroll(true)
-                .show(
-                    ui,
-                    |ui| {
-                        padded(ui, |ui| {
-                            builder_preview(ui, &mut shared.borrow_mut(), &dataset, &prefs, maps)
+            // the options edited beside the preview they make, as the web's `EditPreview` in its
+            // pane variant with the preview flush
+            EditPreview::new("dataviz-builder").flush_preview(true).show(
+                ui,
+                |ui| {
+                    eframe::egui::ScrollArea::vertical()
+                        .id_salt("dataviz-builder-options")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            padded(ui, |ui| {
+                                builder_options(ui, &mut shared.borrow_mut(), datasets, &dataset, &prefs)
+                            });
                         });
-                    },
-                    |ui| {
-                        padded(ui, |ui| {
-                            builder_options(ui, &mut shared.borrow_mut(), datasets, &dataset, &prefs)
-                        });
-                    },
-                );
+                },
+                |ui| {
+                    padded(ui, |ui| {
+                        builder_preview(ui, &mut shared.borrow_mut(), &dataset, &prefs, maps)
+                    });
+                },
+            );
         });
         FormBar::new().note(builder.note()).show(ui, |ui| {
             let mut save = small("Save", None, true);
@@ -633,7 +666,9 @@ fn builder_preview(
         mode: Mode::Page(320.0),
         large: false,
     };
-    chart_view(ui, &drawn, Vec::new(), map, &mut table);
+    keep_chart_place(ui, |ui| {
+        chart_view(ui, &drawn, Vec::new(), map, &mut table);
+    });
     if let Some(note) = builder.preview_note(std::slice::from_ref(dataset)) {
         ui.label(TextRole::Help.rich(&t, note).color(t.color("muted-foreground")));
     }
@@ -645,8 +680,15 @@ fn builder_preview(
         .description("Other ways to draw the columns picked. Pick one to try it; Save keeps it.")
         .show(ui, |ui| {
             let mut picked = None;
+            // the cards as tall as the tallest, as the web's grid stretches its row's items; the
+            // height is the last frame's, for these suggestions at this width
+            let titles: Vec<&str> = suggestions.iter().map(|one| one.title.as_str()).collect();
+            let tall_id =
+                ui.make_persistent_id(("dataviz-suggestions-tall", titles, ui.available_width().round() as i32));
+            let tall: f32 = ui.data(|d| d.get_temp(tall_id)).unwrap_or(0.0);
+            let mut tallest = 0.0_f32;
             sokkel_egui::Columns::new(4)
-                .min(192.0)
+                .min(160.0)
                 .gap(12.0)
                 .show(ui, suggestions.len(), |ui, index, width| {
                     let one = &suggestions[index];
@@ -667,10 +709,16 @@ fn builder_preview(
                             });
                         });
                     }
-                    if card.show(ui, width, 0.0).clicked() {
+                    let shown = card.show(ui, width, tall);
+                    tallest = tallest.max(shown.rect.height());
+                    if shown.clicked() {
                         picked = Some(one.spec.clone());
                     }
                 });
+            if tallest != tall {
+                ui.data_mut(|d| d.insert_temp(tall_id, tallest));
+                ui.ctx().request_repaint();
+            }
             if let Some(spec) = picked {
                 builder.set_spec(|draft| *draft = spec);
             }
@@ -715,17 +763,17 @@ fn builder_options(
     });
     Section::new("View").show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 12.0;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for view in VIEWS {
-                let pressed = spec.view == view.value;
-                let button = small(view.label, Some(view_icon(view.value)), false).pressed(pressed);
-                let response = sokkel_egui::tooltip(ui.add(button), view.description);
-                if response.clicked() && !pressed {
-                    builder.set_view(std::slice::from_ref(dataset), view.value);
-                }
-            }
-        });
+        let mut at = VIEWS.iter().position(|view| view.value == spec.view).unwrap_or(0);
+        let was = at;
+        ui.add(
+            Segmented::new(&mut at, VIEWS.iter().map(|view| view.label))
+                .label("View")
+                .icons(VIEWS.iter().map(|view| Some(view_icon(view.value))))
+                .hints(VIEWS.iter().map(|view| Some(view.description.to_owned()))),
+        );
+        if at != was {
+            builder.set_view(std::slice::from_ref(dataset), VIEWS[at].value);
+        }
     });
     Section::new("Columns").show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 12.0;
@@ -866,6 +914,25 @@ fn builder_options(
     });
 }
 
+/// Where a page's chart stood on the last frame, for its picture.
+fn chart_place_id() -> eframe::egui::Id {
+    eframe::egui::Id::unique("dataviz-chart-place")
+}
+
+/// Draws a page's chart, keeping where it stands for Download's picture of it.
+fn keep_chart_place(ui: &mut Ui, chart: impl FnOnce(&mut Ui)) {
+    let rect = ui.scope(chart).response.rect;
+    ui.ctx().data_mut(|d| d.insert_temp(chart_place_id(), rect));
+}
+
+/// The page's chart saved as a PNG named for `title`, as the web's chart's `png` with its title and
+/// legend on the card's ground: a picture of the chart's frame as it is drawn.
+fn download_chart(ctx: &eframe::egui::Context, title: &str) {
+    if let Some(rect) = ctx.data(|d| d.get_temp::<eframe::egui::Rect>(chart_place_id())) {
+        sokkel_egui::download_picture(ctx, rect, format!("{}.png", crate::parse::file_name(title)));
+    }
+}
+
 /// A pane's content 4 in from its edges, as the web's `p-1`.
 fn padded(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     eframe::egui::Frame::new().inner_margin(4).show(ui, |ui| {
@@ -911,11 +978,11 @@ fn charts_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut View
             });
         let shown = charts::search(frame.charts, frame.datasets, &views.charts_query);
         let columns = [
-            Column::new("Name", 224.0).fill_share(2.0),
-            Column::new("View", 112.0),
-            Column::new("Dataset", 160.0).fill(),
-            Column::new("Boards", 128.0).fill().sortable(false),
-            Column::new("Saved", 128.0),
+            Column::new("Name", cell(224.0)).fill_share(2.0),
+            Column::new("View", cell(112.0)),
+            Column::new("Dataset", cell(160.0)).fill(),
+            Column::new("Boards", cell(128.0)).fill().sortable(false),
+            Column::new("Saved", cell(128.0)),
         ];
         let rows: Vec<Vec<Cell>> = shown
             .iter()
@@ -1046,10 +1113,10 @@ fn boards_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut View
             });
         let shown = views.boards.shown(&frame.boards);
         let columns = [
-            Column::new("Name", 192.0).fill(),
-            Column::new("Description", 224.0).fill_share(2.0).sortable(false),
-            Column::new("Charts", 96.0).numeric(),
-            Column::new("Changed", 128.0),
+            Column::new("Name", cell(192.0)).fill(),
+            Column::new("Description", cell(224.0)).fill_share(2.0).sortable(false),
+            Column::new("Charts", cell(96.0)).numeric(),
+            Column::new("Changed", cell(128.0)),
         ];
         let rows: Vec<Vec<Cell>> = shown
             .iter()
@@ -1076,7 +1143,7 @@ fn boards_page(ui: &mut Ui, app: &VisualizerApp, frame: &Frame, views: &mut View
             .words(rows_words("board", "boards"))
             .actions(|_| {
                 vec![
-                    MenuItem::action("Present").icon(Icon::Presentation),
+                    MenuItem::action("Present").icon(Icon::Presentation).inline(true),
                     MenuItem::action("Edit details").icon(Icon::PencilLine),
                     MenuItem::Separator,
                     MenuItem::action("Delete").icon(Icon::Trash2).destructive(),
@@ -1159,7 +1226,6 @@ fn board_page(
     };
     let Some(page) = views.board.as_mut() else { return };
     let maps = &mut views.maps;
-    let _ = presenting;
     Page::scroll(ui, |ui| {
         let arranging = page.arranging();
         let items = page.items(one);
@@ -1236,120 +1302,138 @@ fn board_page(
             }
             return;
         }
-        let placed = page.placed(one, frame.charts, frame.datasets);
-        if !items.is_empty() {
-            let used = board::BoardPage::used(&placed);
-            let specs = board::board_fields(&used);
-            let fields = filter_fields_of(&specs);
-            let mut filters = page.filters.clone();
-            let t = tokens(ui.ctx());
-            let mut changed = false;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                changed = FilterBar::new("board-filters", &fields, &mut filters).show(ui);
-                ui.label(
-                    TextRole::Help
-                        .rich(&t, page.filter_note())
-                        .color(t.color("muted-foreground")),
-                );
-            });
-            // the grid 12 under the filters, as the web's `Stack gap="md"`
-            ui.add_space(12.0 - t.density("page-gap"));
-            if changed {
-                page.filters = filters.clone();
-                let id = one.id.clone();
-                acts.push(Act::change(move |backend| backend.set_board_filters(&id, &filters)));
-            }
-        }
-        let mut layout = items.clone();
-        let label = |item: &BoardItem| {
-            placed
-                .iter()
-                .find(|entry| entry.item.id == item.id)
-                .and_then(|entry| entry.chart)
-                .map_or_else(|| "A deleted chart".to_owned(), |chart| chart.name.clone())
+        // the filters and the grid in the board's page, or presented in a window over
+        // everything with the screen taken, as the web's `WindowedPane fullscreen`
+        let mut open = presenting;
+        let words = sokkel_egui::WindowedPaneWords {
+            close: "Stop presenting".to_owned(),
+            away: "Presented full screen.".to_owned(),
+            ..Default::default()
         };
-        let palette: Vec<sokkel_egui::DashboardWidget> = page
-            .palette(one, frame.charts)
-            .into_iter()
-            .map(|chart| {
-                sokkel_egui::DashboardWidget::new(&chart.id, &chart.name)
-                    .icon(view_icon(chart.spec.view))
-                    .span(sokkel_egui::PanelSpan::Half)
-            })
-            .collect();
-        let spans = [
-            sokkel_egui::PanelSpan::Third,
-            sokkel_egui::PanelSpan::Half,
-            sokkel_egui::PanelSpan::TwoThirds,
-            sokkel_egui::PanelSpan::Full,
-        ];
-        let mut asked: Option<(String, &'static str)> = None;
-        let mut tables: std::collections::HashMap<String, TableState> = std::collections::HashMap::new();
-        let arranged = sokkel_egui::DashboardArrange::new(("board", &one.id), &mut layout, &label)
-            .arranging(arranging)
-            .palette(&palette)
-            .spans(&spans)
-            .words(sokkel_egui::DashboardArrangeWords {
-                end: "Drop a chart here to add it at the end".to_owned(),
-                ..Default::default()
-            })
-            .show(ui, |ui, item| {
-                let Some(entry) = placed.iter().find(|entry| entry.item.id == item.id) else {
-                    return;
-                };
-                let (menu, names) = panel_menu(entry, arranging);
-                if let Some(PanelAsked::Item(index)) = board_panel(ui, page, entry, &prefs, menu, maps, &mut tables)
-                    && let Some(name) = names.get(index)
-                {
-                    asked = Some((item.id.clone(), name));
-                }
-            });
-        if arranging && (arranged.changed || layout != items) {
-            page.change(layout.clone());
-        }
-        if let Some((chart, at)) = arranged.added {
-            let (mut next, board) = (page.clone(), one.clone());
-            acts.push(Act::change(move |backend| {
-                next.add(backend, &board, &chart, PanelSpan::Half, at)
-            }));
-        }
-        if let Some((item, name)) = asked
-            && let Some(entry) = placed.iter().find(|entry| entry.item.id == item)
-        {
-            match Some(name) {
-                Some("edit-chart") => acts.push(Act::Go(format!("charts/{}", entry.item.chart_id))),
-                Some("csv") => {
-                    let (page, entry) = (page.clone(), entry.clone());
-                    let (chart, dataset) = (entry.chart.cloned(), entry.dataset.cloned());
-                    let item = entry.item.clone();
-                    acts.push(Act::change(move |backend| {
-                        let placed = board::Placed {
-                            item,
-                            chart: chart.as_ref(),
-                            dataset: dataset.as_ref(),
-                        };
-                        page.download_csv(backend, &placed);
-                    }));
-                }
-                Some("edit-board") => page.edit(one),
-                Some("remove") => {
-                    if arranging {
-                        page.change(items.iter().filter(|one| one.id != entry.item.id).cloned().collect());
-                    } else {
-                        let (board, items, item, chart) = (
-                            one.clone(),
-                            items.clone(),
-                            entry.item.id.clone(),
-                            entry.chart.map(|chart| chart.name.clone()),
+        sokkel_egui::WindowedPane::new(("board-present", &one.id), &one.name)
+            .fullscreen(true)
+            .words(words)
+            .show(ui, &mut open, |ui, place| {
+                let large = place == sokkel_egui::WindowedPaneWhere::Window;
+                let placed = page.placed(one, frame.charts, frame.datasets);
+                if !items.is_empty() {
+                    let used = board::BoardPage::used(&placed);
+                    let specs = board::board_fields(&used);
+                    let fields = filter_fields_of(&specs);
+                    let mut filters = page.filters.clone();
+                    let t = tokens(ui.ctx());
+                    let mut changed = false;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        changed = FilterBar::new("board-filters", &fields, &mut filters).show(ui);
+                        ui.label(
+                            TextRole::Help
+                                .rich(&t, page.filter_note())
+                                .color(t.color("muted-foreground")),
                         );
-                        acts.push(Act::change(move |backend| {
-                            backend.take_off(&board, &items, &item, chart.as_deref());
-                        }));
+                    });
+                    // the grid 12 under the filters, as the web's `Stack gap="md"`
+                    ui.add_space(12.0 - t.density("page-gap"));
+                    if changed {
+                        page.filters = filters.clone();
+                        let id = one.id.clone();
+                        acts.push(Act::change(move |backend| backend.set_board_filters(&id, &filters)));
                     }
                 }
-                _ => {}
-            }
+                let mut layout = items.clone();
+                let label = |item: &BoardItem| {
+                    placed
+                        .iter()
+                        .find(|entry| entry.item.id == item.id)
+                        .and_then(|entry| entry.chart)
+                        .map_or_else(|| "A deleted chart".to_owned(), |chart| chart.name.clone())
+                };
+                let palette: Vec<sokkel_egui::DashboardWidget> = page
+                    .palette(one, frame.charts)
+                    .into_iter()
+                    .map(|chart| {
+                        sokkel_egui::DashboardWidget::new(&chart.id, &chart.name)
+                            .icon(view_icon(chart.spec.view))
+                            .span(sokkel_egui::PanelSpan::Half)
+                    })
+                    .collect();
+                let spans = [
+                    sokkel_egui::PanelSpan::Third,
+                    sokkel_egui::PanelSpan::Half,
+                    sokkel_egui::PanelSpan::TwoThirds,
+                    sokkel_egui::PanelSpan::Full,
+                ];
+                let mut asked: Option<(String, &'static str)> = None;
+                let mut tables: std::collections::HashMap<String, TableState> = std::collections::HashMap::new();
+                let arranged = sokkel_egui::DashboardArrange::new(("board", &one.id), &mut layout, &label)
+                    .arranging(arranging)
+                    .palette(&palette)
+                    .spans(&spans)
+                    .words(sokkel_egui::DashboardArrangeWords {
+                        end: "Drop a chart here to add it at the end".to_owned(),
+                        ..Default::default()
+                    })
+                    .show(ui, |ui, item| {
+                        let Some(entry) = placed.iter().find(|entry| entry.item.id == item.id) else {
+                            return;
+                        };
+                        let (menu, names) = panel_menu(entry, arranging);
+                        if let Some(PanelAsked::Item(index)) =
+                            board_panel(ui, page, entry, &prefs, menu, maps, &mut tables, large)
+                            && let Some(name) = names.get(index)
+                        {
+                            asked = Some((item.id.clone(), name));
+                        }
+                    });
+                if arranging && (arranged.changed || layout != items) {
+                    page.change(layout.clone());
+                }
+                if let Some((chart, at)) = arranged.added {
+                    let (mut next, board) = (page.clone(), one.clone());
+                    acts.push(Act::change(move |backend| {
+                        next.add(backend, &board, &chart, PanelSpan::Half, at)
+                    }));
+                }
+                if let Some((item, name)) = asked
+                    && let Some(entry) = placed.iter().find(|entry| entry.item.id == item)
+                {
+                    match Some(name) {
+                        Some("edit-chart") => acts.push(Act::Go(format!("charts/{}", entry.item.chart_id))),
+                        Some("csv") => {
+                            let (page, entry) = (page.clone(), entry.clone());
+                            let (chart, dataset) = (entry.chart.cloned(), entry.dataset.cloned());
+                            let item = entry.item.clone();
+                            acts.push(Act::change(move |backend| {
+                                let placed = board::Placed {
+                                    item,
+                                    chart: chart.as_ref(),
+                                    dataset: dataset.as_ref(),
+                                };
+                                page.download_csv(backend, &placed);
+                            }));
+                        }
+                        Some("edit-board") => page.edit(one),
+                        Some("remove") => {
+                            if arranging {
+                                page.change(items.iter().filter(|one| one.id != entry.item.id).cloned().collect());
+                            } else {
+                                let (board, items, item, chart) = (
+                                    one.clone(),
+                                    items.clone(),
+                                    entry.item.id.clone(),
+                                    entry.chart.map(|chart| chart.name.clone()),
+                                );
+                                acts.push(Act::change(move |backend| {
+                                    backend.take_off(&board, &items, &item, chart.as_deref());
+                                }));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        if presenting && !open {
+            acts.push(Act::Go(format!("boards/{}", one.id)));
         }
     });
 }
@@ -1382,6 +1466,7 @@ fn panel_menu(entry: &board::Placed, arranging: bool) -> (Vec<MenuItem>, Vec<&'s
     (menu, names)
 }
 
+#[expect(clippy::too_many_arguments)]
 fn board_panel(
     ui: &mut Ui,
     page: &board::BoardPage,
@@ -1390,6 +1475,7 @@ fn board_panel(
     menu: Vec<MenuItem>,
     maps: &mut std::collections::HashMap<String, sokkel_egui_maps::MapView>,
     tables: &mut std::collections::HashMap<String, TableState>,
+    large: bool,
 ) -> Option<PanelAsked> {
     match page.panel(entry) {
         board::Panel::Chart {
@@ -1409,7 +1495,7 @@ fn board_panel(
                 prefs,
                 filters: &filters,
                 mode: Mode::Panel,
-                large: false,
+                large,
             };
             let map = maps.entry(format!("item-{}", entry.item.id)).or_insert_with(new_map);
             let table = tables.entry(entry.item.id.clone()).or_default();
@@ -1452,6 +1538,11 @@ fn shared_page(ui: &mut Ui, app: &VisualizerApp, payload: &str, views: &mut View
                         let dataset = dataset.clone();
                         acts.push(Act::change(move |backend| datasets::download(backend, &dataset)));
                     }
+                    if crate::chart_view::is_charted(shared.spec.view)
+                        && ui.add(small("PNG", Some(Icon::Download), false)).clicked()
+                    {
+                        download_chart(ui.ctx(), &shared.name);
+                    }
                 });
             let map = views.maps.entry("shared".to_owned()).or_insert_with(new_map);
             let mut table = TableState::default();
@@ -1465,7 +1556,9 @@ fn shared_page(ui: &mut Ui, app: &VisualizerApp, payload: &str, views: &mut View
                 mode: Mode::Page(384.0),
                 large: false,
             };
-            chart_view(ui, &drawn, Vec::new(), map, &mut table);
+            keep_chart_place(ui, |ui| {
+                chart_view(ui, &drawn, Vec::new(), map, &mut table);
+            });
             Section::new("Data")
                 .meta(counted(dataset.rows.len(), "row"))
                 .description(&dataset.description)
@@ -1476,9 +1569,9 @@ fn shared_page(ui: &mut Ui, app: &VisualizerApp, payload: &str, views: &mut View
                         .iter()
                         .map(|column| {
                             if column.kind == ColumnType::Number {
-                                Column::new(&column.name, 128.0).numeric()
+                                Column::new(&column.name, cell(128.0)).numeric()
                             } else {
-                                Column::new(&column.name, 144.0).fill()
+                                Column::new(&column.name, cell(144.0)).fill()
                             }
                         })
                         .collect();

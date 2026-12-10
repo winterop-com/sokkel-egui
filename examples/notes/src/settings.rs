@@ -74,6 +74,18 @@ impl NotesApp {
                         });
                         setting_row_found_by(
                             ui,
+                            "Show properties",
+                            "The properties at the top of a note, between its two --- lines, shown above its page.",
+                            &["frontmatter", "yaml", "metadata"],
+                            |ui| {
+                                let mut on = prefs.properties.unwrap_or(false);
+                                if ui.add(Switch::new(&mut on, "Show properties")).changed() {
+                                    prefs.properties = Some(on);
+                                }
+                            },
+                        );
+                        setting_row_found_by(
+                            ui,
                             "Open notes in",
                             "What a note shows when it is opened: the editor, both side by side, or the page to read.",
                             &["preview", "reading", "split"],
@@ -197,6 +209,7 @@ impl NotesApp {
                         prefs.wrap = defaults.wrap;
                         prefs.line_numbers = defaults.line_numbers;
                         prefs.default_view = defaults.default_view;
+                        prefs.properties = defaults.properties;
                     }
                     "daily" => {
                         prefs.daily_folder = defaults.daily_folder;

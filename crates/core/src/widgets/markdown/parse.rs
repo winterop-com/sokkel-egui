@@ -1,7 +1,9 @@
 //! The blocks of a markdown text, as GitHub-flavored markdown reads them: headings (`#` and
 //! underlined), paragraphs, bullet, numbered and task lists whose items hold blocks of their own,
 //! quotes and the callouts written as quotes, fenced code, rules and tables. Math and raw HTML are
-//! read as paragraphs.
+//! read as paragraphs. Linked notes are read as their vaults write them: a YAML frontmatter block at
+//! the top and every HTML or `%%` comment are left out, a callout's marker may carry a title and
+//! fold, and a `![[Note]]` alone on its lines embeds the note.
 
 /// One block of a markdown text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,7 +13,9 @@ pub enum Block {
     /// A list's items, numbered from the first's number when `Some`.
     List(Option<u32>, Vec<ListItem>),
     /// A quote's blocks; a callout when its first line is `[!NOTE]`, `[!TIP]` and so on.
-    Quote(Option<Callout>, Vec<Block>),
+    Quote(Option<CalloutHead>, Vec<Block>),
+    /// A `![[Note#Heading]]` standing alone: the note it names, and the heading after its `#`.
+    Embed(String, Option<String>),
     /// A fenced block of code: the language its fence names (empty when none) and its text.
     Code(String, String),
     /// A horizontal rule.
@@ -58,6 +62,259 @@ pub enum Callout {
     Caution,
 }
 
+/// A callout's head: its kind, the title its marker's line gives (or a further marker's own word),
+/// and, when the marker is followed by `-` or `+`, whether it starts open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalloutHead {
+    pub kind: Callout,
+    pub title: Option<String>,
+    pub fold: Option<bool>,
+}
+
+/// The kind each callout marker draws, as sokkel-ui's `CALLOUT_MARKERS`: GitHub's five as
+/// themselves, and the further markers notes use as the one of the five nearest it.
+fn callout_kind(marker: &str) -> Option<Callout> {
+    Some(match marker {
+        "note" | "info" | "todo" | "abstract" | "summary" | "tldr" | "example" | "quote" | "cite" => Callout::Note,
+        "tip" | "hint" | "success" | "check" | "done" => Callout::Tip,
+        "important" | "question" | "help" | "faq" => Callout::Important,
+        "warning" | "attention" => Callout::Warning,
+        "caution" | "danger" | "error" | "failure" | "fail" | "missing" | "bug" => Callout::Caution,
+        _ => return None,
+    })
+}
+
+/// A text's YAML frontmatter, as sokkel-ui's `splitFrontmatter`: `---` on the first line, lines
+/// that read as properties, closed by `---` or `...` on a line of its own. Its YAML (`None` when
+/// there is none) and the text after it.
+pub fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
+    let Some(first) = text.lines().next() else {
+        return (None, text);
+    };
+    if first.trim_end() != "---" {
+        return (None, text);
+    }
+    let mut at = first.len()
+        + text[first.len()..]
+            .chars()
+            .take_while(|c| *c == '\r' || *c == '\n')
+            .take(1)
+            .count();
+    if text[first.len()..].starts_with("\r\n") {
+        at = first.len() + 2;
+    }
+    let start = at;
+    while at <= text.len() {
+        let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+        let line = text[at..end].trim_end_matches('\r');
+        if line.trim_end() == "---" || line.trim_end() == "..." {
+            let yaml = text[start..at].trim_end_matches(['\n', '\r']);
+            if !yaml.trim().is_empty() && !yaml.lines().all(property_line) {
+                return (None, text);
+            }
+            let after = (end + 1).min(text.len());
+            return (Some(yaml), &text[after..]);
+        }
+        if end >= text.len() {
+            break;
+        }
+        at = end + 1;
+    }
+    (None, text)
+}
+
+/// A line that reads as YAML properties: blank, a comment, indented, a list item, or a key of up
+/// to four words and a colon, as sokkel-ui's `PROPERTY_LINE`.
+fn property_line(line: &str) -> bool {
+    if line.trim().is_empty() || line.starts_with(char::is_whitespace) || line.starts_with('#') {
+        return true;
+    }
+    if line == "-" || line.starts_with("- ") {
+        return true;
+    }
+    let keyed = |key: &str| {
+        let words: Vec<&str> = key.split(' ').collect();
+        words.len() <= 4
+            && words
+                .iter()
+                .all(|w| !w.is_empty() && w.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c)))
+    };
+    let Some((key, rest)) = line.split_once(':') else {
+        return false;
+    };
+    let rest_ok = rest.is_empty() || rest.starts_with(char::is_whitespace);
+    let quoted = (key.starts_with('"') && key.ends_with('"') && key.len() > 1)
+        || (key.starts_with('\'') && key.ends_with('\'') && key.len() > 1);
+    rest_ok && (quoted || keyed(key))
+}
+
+/// A frontmatter's properties in order, each value as one line, as the web reads them with its
+/// YAML reader: a list (`[a, b]` or `- a` lines under the key) joined by commas, a quoted scalar
+/// without its quotes, anything else as written.
+pub fn frontmatter_properties(yaml: &str) -> Vec<(String, String)> {
+    fn scalar(value: &str) -> String {
+        let value = value.trim();
+        let value = match value.find(" #") {
+            Some(at) if !value.starts_with(['"', '\'']) => value[..at].trim_end(),
+            _ => value,
+        };
+        if value.len() > 1
+            && ((value.starts_with('"') && value.ends_with('"')) || (value.starts_with('\'') && value.ends_with('\'')))
+        {
+            return value[1..value.len() - 1].to_owned();
+        }
+        if value == "~" || value == "null" {
+            return "null".into();
+        }
+        value.to_owned()
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut items: Option<Vec<String>> = None;
+    for line in yaml.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if let Some(list) = items.as_mut()
+            && (trimmed == "-" || trimmed.starts_with("- "))
+        {
+            list.push(scalar(trimmed.trim_start_matches('-')));
+            continue;
+        }
+        if let Some(list) = items.take()
+            && let Some(last) = out.last_mut()
+        {
+            last.1 = list.join(", ");
+        }
+        if line.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = scalar(key);
+        let value = value.trim();
+        if value.is_empty() {
+            out.push((key, "null".into()));
+            items = Some(Vec::new());
+        } else if value.starts_with('[') && value.ends_with(']') {
+            let inner = &value[1..value.len() - 1];
+            let list: Vec<String> = inner.split(',').map(scalar).filter(|v| !v.is_empty()).collect();
+            out.push((key, list.join(", ")));
+        } else {
+            out.push((key, scalar(value)));
+        }
+    }
+    if let Some(list) = items
+        && !list.is_empty()
+        && let Some(last) = out.last_mut()
+    {
+        last.1 = list.join(", ");
+    }
+    out
+}
+
+/// The part of a text under the heading `heading` names, as sokkel-ui's `markdownSection`: from
+/// the line after that heading (its words, or its id) to the next heading of its level or higher;
+/// `None` when no heading has that name.
+pub fn markdown_section(text: &str, heading: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let wanted = heading_id(heading);
+    let mut fenced = false;
+    let mut found: Option<(usize, usize)> = None;
+    for (at, line) in lines.iter().enumerate() {
+        if fence_open(line).is_some() {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if let Some((level, words)) = atx(line) {
+            match found {
+                None if words.trim() == heading.trim() || heading_id(&words) == wanted => {
+                    found = Some((at + 1, level as usize));
+                }
+                Some((start, of)) if (level as usize) <= of => {
+                    return Some(lines[start..at].join("\n").trim().to_owned());
+                }
+                _ => {}
+            }
+        }
+    }
+    found.map(|(start, _)| lines[start..].join("\n").trim().to_owned())
+}
+
+/// The lines with the frontmatter and every comment (`<!-- ... -->`, `%% ... %%`) blanked outside
+/// fenced code, keeping each line where it stood.
+fn uncommented(text: &str) -> Vec<String> {
+    let (yaml, _) = split_frontmatter(text);
+    let skip = yaml.map_or(0, |yaml| yaml.lines().count() + 2);
+    let mut out = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    // the comment open across lines: its closing mark
+    let mut open: Option<&str> = None;
+    for (at, line) in text.lines().enumerate() {
+        if at < skip {
+            out.push(String::new());
+            continue;
+        }
+        if open.is_none() {
+            if let Some((mark, count)) = fence {
+                if fence_close(line, mark, count) {
+                    fence = None;
+                }
+                out.push(line.to_owned());
+                continue;
+            }
+            if let Some((_, mark, count, _)) = fence_open(line) {
+                fence = Some((mark, count));
+                out.push(line.to_owned());
+                continue;
+            }
+        }
+        let mut kept = String::new();
+        let mut rest = line;
+        loop {
+            if let Some(close) = open {
+                match rest.find(close) {
+                    Some(end) => {
+                        rest = &rest[end + close.len()..];
+                        open = None;
+                    }
+                    None => break,
+                }
+            } else {
+                let html = rest.find("<!--");
+                let percent = rest.find("%%");
+                let first = match (html, percent) {
+                    (Some(h), Some(p)) => Some(if h <= p { (h, "-->", 4) } else { (p, "%%", 2) }),
+                    (Some(h), None) => Some((h, "-->", 4)),
+                    (None, Some(p)) => Some((p, "%%", 2)),
+                    (None, None) => None,
+                };
+                match first {
+                    Some((from, close, len)) => {
+                        kept.push_str(&rest[..from]);
+                        rest = &rest[from + len..];
+                        open = Some(close);
+                    }
+                    None => {
+                        kept.push_str(rest);
+                        break;
+                    }
+                }
+            }
+        }
+        // a line that held only a comment is blank, so it parts no paragraph
+        if kept.trim().is_empty() && kept.len() != line.len() {
+            kept.clear();
+        }
+        out.push(kept);
+    }
+    out
+}
+
 /// The blocks of a markdown text.
 pub fn blocks(text: &str) -> Vec<Block> {
     lined(text).0
@@ -74,7 +331,10 @@ pub struct Lines {
 
 /// The blocks of a markdown text and the lines each was written on.
 pub fn lined(text: &str) -> (Vec<Block>, Vec<Lines>) {
-    let lines: Vec<String> = text.lines().map(|line| line.replace('\t', "    ")).collect();
+    let lines: Vec<String> = uncommented(text)
+        .into_iter()
+        .map(|line| line.replace('\t', "    "))
+        .collect();
     parse(&lines, 1)
 }
 
@@ -326,19 +586,47 @@ fn starts_block(line: &str) -> bool {
     fence_open(line).is_some() || atx(line).is_some() || rule(line) || quote_line(line) || list_marker(line).is_some()
 }
 
-/// A callout's marker at the start of a quote's first paragraph, and the text after it.
-fn callout(text: &str) -> Option<(Callout, &str)> {
+/// A callout's marker at the start of a quote's first line: its head, the rest of the line its
+/// title, `-` or `+` after the marker folding it.
+fn callout(text: &str) -> Option<CalloutHead> {
     let rest = text.strip_prefix("[!")?;
     let close = rest.find(']')?;
-    let kind = match rest[..close].to_ascii_lowercase().as_str() {
-        "note" => Callout::Note,
-        "tip" => Callout::Tip,
-        "important" => Callout::Important,
-        "warning" => Callout::Warning,
-        "caution" => Callout::Caution,
-        _ => return None,
+    let named = rest[..close].to_lowercase();
+    let kind = callout_kind(&named)?;
+    let mut after = &rest[close + 1..];
+    let fold = match after.chars().next() {
+        Some('-') => Some(false),
+        Some('+') => Some(true),
+        _ => None,
     };
-    Some((kind, rest[close + 1..].trim_start()))
+    if fold.is_some() {
+        after = &after[1..];
+    }
+    let title = after.trim();
+    let title = if !title.is_empty() {
+        Some(title.to_owned())
+    } else if !matches!(named.as_str(), "note" | "tip" | "important" | "warning" | "caution") {
+        let mut chars = named.chars();
+        chars.next().map(|first| first.to_uppercase().chain(chars).collect())
+    } else {
+        None
+    };
+    Some(CalloutHead { kind, title, fold })
+}
+
+/// A paragraph that is only an embed, `![[Note#Heading]]`: the note and the heading.
+fn embed(text: &str) -> Option<(String, Option<String>)> {
+    let inner = text.trim().strip_prefix("![[")?.strip_suffix("]]")?;
+    if inner.contains("]]") || inner.contains("[[") {
+        return None;
+    }
+    let target = inner.split('|').next().unwrap_or(inner);
+    let (note, heading) = match target.split_once('#') {
+        Some((note, heading)) => (note, Some(heading.trim().to_owned())),
+        None => (target, None),
+    };
+    let note = note.trim();
+    (!note.is_empty()).then(|| (note.to_owned(), heading))
 }
 
 /// The blocks of `lines`, the first of which is line `base` of the text, and the lines of each.
@@ -355,7 +643,11 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
     };
     let flush = |paragraph: &mut Vec<String>, out: &mut Vec<Block>, spans: &mut Vec<Lines>, from: usize| {
         if !paragraph.is_empty() {
-            out.push(Block::Paragraph(paragraph.join(" ")));
+            let text = paragraph.join(" ");
+            out.push(match embed(&text) {
+                Some((note, heading)) => Block::Embed(note, heading),
+                None => Block::Paragraph(text),
+            });
             spans.push(span(from, from + paragraph.len() - 1));
             paragraph.clear();
         }
@@ -445,28 +737,11 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
                 }
                 i += 1;
             }
-            let (mut read, mut held) = parse(&inner, base + opened);
-            let mut kind = None;
-            if let Some(Block::Paragraph(first)) = read.first_mut()
-                && let Some((found, rest)) = callout(first)
-            {
-                kind = Some(found);
-                if rest.is_empty() {
-                    read.remove(0);
-                    held.remove(0);
-                } else {
-                    *first = rest.to_owned();
-                    // a marker alone on its line leaves the paragraph to start on the next
-                    if inner
-                        .first()
-                        .and_then(|line| callout(line.trim()))
-                        .is_some_and(|(_, after)| after.is_empty())
-                        && let Some(lines) = held.first_mut()
-                    {
-                        lines.first = (lines.first + 1).min(lines.last);
-                    }
-                }
-            }
+            // a callout's marker and title take the quote's first line
+            let head = inner.first().and_then(|line| callout(line.trim()));
+            let skip = usize::from(head.is_some());
+            let (read, held) = parse(&inner[skip..], base + opened + skip);
+            let kind = head;
             out.push(Block::Quote(kind, read));
             spans.push(Lines {
                 inner: held,
@@ -663,7 +938,11 @@ mod tests {
                     ]
                 ),
                 Block::Quote(
-                    Some(Callout::Warning),
+                    Some(CalloutHead {
+                        kind: Callout::Warning,
+                        title: None,
+                        fold: None
+                    }),
                     vec![Block::Paragraph("Never retry twice.".into())]
                 ),
                 Block::Quote(None, vec![Block::Paragraph("Said once".into())]),
@@ -702,5 +981,41 @@ mod tests {
         assert_eq!(ids.take(heading_id("Start here!")), "start-here");
         assert_eq!(ids.take(heading_id("Start  here")), "start-here-1");
         assert_eq!(ids.take(heading_id("Start here")), "start-here-2");
+    }
+
+    #[test]
+    fn a_vaults_notes_read_as_the_web_reads_them() {
+        let text = "---\nowner: grace\napplies-to: [nightly-export, import-orders]\n---\n# Retry\n\n<!-- hidden -->\n\nA ==mark== %%gone%% here.\n\n> [!question]- Why?\n> Because.\n\n![[Retry a run#Steps]]\n";
+        let (yaml, body) = split_frontmatter(text);
+        assert_eq!(yaml, Some("owner: grace\napplies-to: [nightly-export, import-orders]"));
+        assert!(body.starts_with("# Retry"));
+        assert_eq!(
+            frontmatter_properties(yaml.unwrap_or("")),
+            [
+                ("owner".to_owned(), "grace".to_owned()),
+                ("applies-to".to_owned(), "nightly-export, import-orders".to_owned())
+            ]
+        );
+        assert_eq!(
+            blocks(text),
+            [
+                Block::Heading(1, "Retry".into()),
+                Block::Paragraph("A ==mark==  here.".into()),
+                Block::Quote(
+                    Some(CalloutHead {
+                        kind: Callout::Important,
+                        title: Some("Why?".into()),
+                        fold: Some(false)
+                    }),
+                    vec![Block::Paragraph("Because.".into())]
+                ),
+                Block::Embed("Retry a run".into(), Some("Steps".into())),
+            ]
+        );
+        assert_eq!(split_frontmatter("---\nA sentence, not properties.\n---\n").0, None);
+        assert_eq!(
+            markdown_section("# A\n\n## Steps\n\n1. one\n\n## After\n\nno", "Steps").as_deref(),
+            Some("1. one")
+        );
     }
 }

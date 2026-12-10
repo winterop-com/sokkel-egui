@@ -783,7 +783,7 @@ fn disk_page(ui: &mut Ui, app: &ModelsApp, views: &mut Views, acts: &mut Vec<Act
             sokkel_egui_charts::TreemapPanel::new("Every model", &rows, &["source", "format", "name"], "size")
                 .subtitle("by source, then format, sized by what it takes")
                 .format(write_gb)
-                .height(307.0)
+                .frame_height(384.0)
                 .show(ui);
             let mut section = Section::new("Kept more than once")
                 .description(

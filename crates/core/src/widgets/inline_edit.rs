@@ -62,6 +62,7 @@ pub struct InlineEdit {
     display: Option<Display>,
     multiline: bool,
     weight: Option<f32>,
+    ink: Option<egui::Color32>,
 }
 
 /// How a value reads at rest.
@@ -81,6 +82,7 @@ impl InlineEdit {
             display: None,
             multiline: false,
             weight: None,
+            ink: None,
         }
     }
 
@@ -112,6 +114,13 @@ impl InlineEdit {
     /// The value at rest at this weight, as the web's inherits the heading's it stands in.
     pub fn weight(mut self, weight: f32) -> Self {
         self.weight = Some(weight);
+        self
+    }
+
+    /// The value at rest in this ink, as the web's inherits the text it stands in: a page's
+    /// description is muted. Its editor keeps the foreground's.
+    pub fn ink(mut self, ink: egui::Color32) -> Self {
+        self.ink = Some(ink);
         self
     }
 
@@ -233,7 +242,11 @@ impl InlineEdit {
                     },
             );
             let text_rect = Rect::from_min_size(text_at, galley.size());
-            let ink = if empty { t.color("muted-foreground") } else { ink };
+            let ink = if empty {
+                t.color("muted-foreground")
+            } else {
+                self.ink.unwrap_or(ink)
+            };
             ui.painter().galley(text_at, galley, ink);
             if hovered || (response.has_focus() && !self.disabled) {
                 let size = if title { 16.0 } else { 14.0 };

@@ -15,6 +15,7 @@ mod chat;
 mod dhis2;
 mod display;
 mod fhir;
+mod files;
 mod filters;
 mod foundations;
 mod frame;
@@ -431,6 +432,11 @@ pub const STORIES: &[Story] = &[
         show: menus::dropdown,
     },
     Story {
+        path: "Primitives/Menus/Dropdown menu/Submenus",
+        doc: "Submenus open two levels deep, open with the story: Move to holds the projects as radio items and an Archived submenu of its own; a submenu opens beside its row when pointed at.",
+        show: menus::dropdown_submenus,
+    },
+    Story {
         path: "Primitives/Navigation/Tabs",
         doc: "A tab list on a muted track with the chosen tab raised, or with a line under it.",
         show: inputs::tabs,
@@ -684,6 +690,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Command palette/Two lines",
         doc: "Records as two-line rows: albums with a drawn cover, people with their picture, round, and a job with its icon on a tile.",
         show: menus::palette_two_lines,
+    },
+    Story {
+        path: "Patterns/Command palette/Search results",
+        doc: "A pasted run id no command holds: the app's own search finds the run, listed under the commands as a search lists it, each result's picture or icon on its tile and its quiet fact at the end.",
+        show: menus::palette_search_results,
     },
     Story {
         path: "Patterns/Command palette/Summaries",
@@ -1736,6 +1747,11 @@ pub const STORIES: &[Story] = &[
         show: runner::select_quiet,
     },
     Story {
+        path: "Primitives/Inputs/Select groups",
+        doc: "A select's options in groups, each named over its first, and listed as a name in the code face with a muted detail, as the models' select by format.",
+        show: runner::select_groups,
+    },
+    Story {
         path: "Patterns/Data table cells",
         doc: "A table's quiet badge in the code face and a cell the app draws itself (a pull's button), as the models' library and discover tables have them.",
         show: runner::table_cells,
@@ -1799,6 +1815,16 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Prompt dialog secret",
         doc: "A prompt for a secret, masked with its reveal: empty, so Submit is shut and says why.",
         show: spec::prompt_secret,
+    },
+    Story {
+        path: "Primitives/Inputs/File field",
+        doc: "A field that takes files, after sokkel-ui's FileField: the dashed zone with what it takes and its limits and Choose at its end (the app opens the system's dialog), files dropped on the window checked against the limits, a refused one said under it with why, and the file taken as a card.",
+        show: files::file_field,
+    },
+    Story {
+        path: "Primitives/Display/Attachment list",
+        doc: "Files as cards in a row that wraps, after sokkel-ui's AttachmentList: each with its icon on a muted square, its name over its size, and a remove button where the list lets one go; small and against the end as a message holds them.",
+        show: files::attachment_list,
     },
 ];
 
