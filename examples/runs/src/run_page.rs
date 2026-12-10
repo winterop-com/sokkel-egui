@@ -3,8 +3,8 @@
 
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, ChipTone, Columns, DescriptionList, Empty, Gap, Icon, JsonTree, LogView,
-    PageHeader, Problem, ProblemTone, Section, Stack, TextRole, Timeline, tokens,
+    Button, ButtonSize, ButtonVariant, ChipTone, Columns, DescriptionList, Empty, Gap, Icon, JsonTree, LogLevel,
+    LogView, PageHeader, Problem, ProblemTone, Section, Stack, TextRole, Timeline, tokens,
 };
 use sokkel_egui_graph::{GraphCanvas, GraphLink, GraphNode, GraphWords};
 
@@ -208,11 +208,21 @@ impl RunsApp {
                 log = log.meta("following");
             }
             log.show(ui, |ui| {
+                // the bar's filter field and its level toggles, each counting its lines, as the
+                // web's `filter`, `defaultQuery` and `defaultLevels`: held for the run's page
+                let held = ui.make_persistent_id(("run-page-log-bar", &run.run.id));
+                let (mut query, mut levels) = ui
+                    .data(|d| d.get_temp::<(String, Vec<LogLevel>)>(held))
+                    .unwrap_or_else(|| (String::new(), LogLevel::ALL.to_vec()));
                 LogView::new(("run-page-log", &run.run.id), &lines)
                     .follow(prefs.follow_log)
                     .framed(false)
                     .fit(true)
+                    .filter(true)
+                    .query(&mut query)
+                    .levels(&mut levels)
                     .show(ui);
+                ui.data_mut(|d| d.insert_temp(held, (query, levels)));
             });
             let name = job.as_ref().map(|j| j.name.clone());
             Columns::new(3)
