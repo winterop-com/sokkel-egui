@@ -10,6 +10,8 @@ publish.workspace = true
 egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 egui_extras.workspace = true
 lucide-icons.workspace = true
+# A chart's picture written as a PNG; the version egui's painter already carries.
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 unicode-general-category = "1.1"

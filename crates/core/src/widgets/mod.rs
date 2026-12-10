@@ -44,6 +44,7 @@ mod edit_preview;
 mod emoji_picker;
 mod empty;
 mod fields;
+mod file_field;
 mod file_preview;
 mod filter_chip;
 mod filters;
@@ -242,6 +243,10 @@ pub(crate) use fields::search_field;
 pub use fields::{
     DueState, DueText, Field, FieldWords, FormBar, QuickAdd, SaveBar, SaveBarResponse, SaveBarWords, SearchField,
     SwitchField, due_state, field, form_bar, pane_toolbar, toolbar,
+};
+pub use file_field::{
+    AttachmentFile, AttachmentList, FileField, FileFieldResponse, FileFieldState, FileFieldWords, FileLimits,
+    FileRefusal, PickedFile, RefusalReason, check_files,
 };
 pub use file_preview::{FileKind, FilePreview, FilePreviewWords, format_size, parse_csv};
 pub use filter_chip::{FilterChip, FilterChipResponse, FilterChipWords, said_options};

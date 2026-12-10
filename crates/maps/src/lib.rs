@@ -110,6 +110,54 @@ fn worn_id(map: egui::Id) -> egui::Id {
     map.with("sokkel-map-worn")
 }
 
+/// Where a map's legend keeps the corner it took on the last frame, by the map's response's id.
+fn legend_corner_id(map: egui::Id) -> egui::Id {
+    map.with("sokkel-map-legend-corner")
+}
+
+/// A corner of the map an overlay takes, as the web's `cornerBoxes`: how far it reaches in from
+/// the map's side and from its top or bottom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct CornerBox {
+    left: bool,
+    top: bool,
+    width: f32,
+    height: f32,
+}
+
+/// The room kept around framed data, as the web's `FIT_MARGIN`.
+const FIT_MARGIN: f32 = 24.0;
+
+/// The padding at each side (left, right, top, bottom) that frames data in a map `size` large
+/// largest while keeping clear of every corner in `boxes`, as the web's `fitCamera`: each corner is
+/// cleared either sideways or vertically, whichever leaves the data bigger. `scale` is how many
+/// points the bounds take at zoom 0, across and down.
+fn fit_padding(size: Vec2, boxes: &[CornerBox], scale: (f64, f64)) -> [f32; 4] {
+    let mut best: Option<(f64, [f32; 4])> = None;
+    for mask in 0..1_u32 << boxes.len() {
+        let mut pad = [FIT_MARGIN; 4];
+        for (index, corner) in boxes.iter().enumerate() {
+            if (mask >> index) & 1 == 1 {
+                let side = if corner.left { 0 } else { 1 };
+                pad[side] = pad[side].max(corner.width + 8.0);
+            } else {
+                let side = if corner.top { 2 } else { 3 };
+                pad[side] = pad[side].max(corner.height + 8.0);
+            }
+        }
+        if pad[0] + pad[1] >= size.x - 16.0 || pad[2] + pad[3] >= size.y - 16.0 {
+            continue;
+        }
+        let zoom = (f64::from(size.x - pad[0] - pad[1]) / scale.0)
+            .log2()
+            .min((f64::from(size.y - pad[2] - pad[3]) / scale.1).log2());
+        if best.is_none_or(|(most, _)| zoom > most) {
+            best = Some((zoom, pad));
+        }
+    }
+    best.map_or([FIT_MARGIN; 4], |(_, pad)| pad)
+}
+
 /// The page's theme in a scheme, read in a child of `ui` so the page's layout keeps no room for it.
 fn in_scheme(ui: &mut Ui, theme: &str, dark: bool) -> std::sync::Arc<Tokens> {
     let mut aside = ui.new_child(egui::UiBuilder::new());
@@ -185,6 +233,7 @@ impl MapLegend {
     pub fn show(self, ui: &Ui, map: &Response) {
         let painter = ui.ctx().layer_painter(map.layer_id).with_clip_rect(map.rect);
         let worn = worn_id(map.id);
+        let map_id = map.id;
         let map = map.rect;
         let t = ui
             .ctx()
@@ -215,6 +264,14 @@ impl MapLegend {
             pos2(map.left() + 12.0, map.bottom() - 12.0 - height),
             vec2(width, height),
         );
+        // the corner it takes, which the map keeps clear of when it frames its data
+        let corner = CornerBox {
+            left: true,
+            top: false,
+            width: card.right() - map.left(),
+            height: map.bottom() - card.top(),
+        };
+        ui.ctx().data_mut(|d| d.insert_temp(legend_corner_id(map_id), corner));
         painter.rect(
             card,
             t.radius("surface"),
@@ -441,6 +498,12 @@ pub struct MapView {
     /// The size and zoom the bounds were last framed at: a map the reader has not moved since is
     /// framed again when its size changes, as a grid settles its widths.
     fitted: Option<(Vec2, f64)>,
+    /// The corners the overlays took when the bounds were last framed, and on the last frame: a
+    /// map framed before its legend was drawn is framed again clear of it.
+    fitted_corners: Vec<CornerBox>,
+    corners: Vec<CornerBox>,
+    /// The map's response's id on the last frame, which its legend keeps its corner under.
+    last_id: Option<egui::Id>,
     /// Drawn over the whole window, as the web's full screen.
     pub full: bool,
     /// The layer the map was drawn in on the last frame, which its legend and card draw in too.
@@ -489,6 +552,9 @@ impl MapView {
             room: Rect::NOTHING,
             bounds: None,
             fitted: None,
+            fitted_corners: Vec::new(),
+            corners: Vec::new(),
+            last_id: None,
             full: false,
             layer: egui::LayerId::background(),
             dark_ground: false,
@@ -518,7 +584,9 @@ impl MapView {
         self.bounds = bounds;
     }
 
-    /// Look at `bounds` within a map `size` large: their middle, at the deepest zoom that shows them whole.
+    /// Look at `bounds` within a map `size` large at the deepest zoom that shows them whole, 24 in
+    /// from its edges and clear of the corners its overlays (the controls, a legend) took on the
+    /// last frame, as the web's `fitCamera`: the bounds' middle in the middle of the room left.
     fn fit(&mut self, bounds: [f64; 4], size: Vec2) {
         let [west, south, east, north] = bounds;
         let y = |lat: f64| {
@@ -528,18 +596,24 @@ impl MapView {
         let (top, bottom) = (y(north), y(south));
         let wide = ((east - west) / 360.0).max(1e-6);
         let tall = (bottom - top).max(1e-6);
-        // 24 of room around the bounds, as the web's `FIT_MARGIN` frames its data
-        let room = |side: f32| f64::from((side - 48.0).max(side * 0.5));
-        let zoom = (room(size.x) / (wide * 256.0))
+        let corners = self.corners.clone();
+        let [left, right, over, under] = fit_padding(size, &corners, (wide * 256.0, tall * 256.0));
+        let room = |side: f32, pad: f32| f64::from((side - pad).max(side * 0.5));
+        let zoom = (room(size.x, left + right) / (wide * 256.0))
             .log2()
-            .min((room(size.y) / (tall * 256.0)).log2())
+            .min((room(size.y, over + under) / (tall * 256.0)).log2())
             .clamp(0.0, 18.0);
-        let middle = (top + bottom) / 2.0;
+        // the bounds' middle moved by half the difference of the padding either side, in the
+        // world's units at that zoom
+        let world = 256.0 * 2f64.powf(zoom);
+        let x = ((west + east) / 2.0 + 180.0) / 360.0 - f64::from(left - right) / 2.0 / world;
+        let middle = (top + bottom) / 2.0 - f64::from(over - under) / 2.0 / world;
         let lat = (std::f64::consts::PI * (1.0 - 2.0 * middle)).sinh().atan().to_degrees();
-        self.home = lat_lon(lat, (west + east) / 2.0);
+        self.home = lat_lon(lat, x * 360.0 - 180.0);
         self.memory = MapMemory::default();
         let _ = self.memory.set_zoom(zoom);
         self.fitted = Some((size, self.memory.zoom()));
+        self.fitted_corners = corners;
         self.camera.land();
     }
 
@@ -673,12 +747,20 @@ impl MapView {
         let dark = ui.visuals().dark_mode;
         let shown = self.shown(dark);
         let has_tiles = self.source.is_some() && shown != Basemap::Blank;
+        // the corners the overlays took on the last frame: the controls', and a legend's
+        let legend = self
+            .last_id
+            .and_then(|id| ui.ctx().data_mut(|d| d.remove_temp::<CornerBox>(legend_corner_id(id))));
+        self.corners.retain(|corner| !(corner.left && !corner.top));
+        self.corners.extend(legend);
         match self.pending.take() {
             Some(Some(bounds)) => self.fit(bounds, size),
             Some(None) => self.reset(),
             None => {
                 let unmoved = self.fitted.is_some_and(|(at, zoom)| {
-                    at != size && self.memory.detached().is_none() && self.memory.zoom() == zoom
+                    (at != size || self.fitted_corners != self.corners)
+                        && self.memory.detached().is_none()
+                        && self.memory.zoom() == zoom
                 });
                 if unmoved && let Some(bounds) = self.bounds {
                     self.fit(bounds, size);
@@ -887,6 +969,16 @@ impl MapView {
         };
         let credits = has_tiles && shown.credits().is_some();
         self.camera.corners(controls_bottom - rect.top(), credits);
+        // the controls' corner, 10 in from the top right, the stack 28 wide; the legend's is
+        // kept by the legend under this frame's id
+        self.corners.retain(|corner| !(!corner.left && corner.top));
+        self.corners.push(CornerBox {
+            left: false,
+            top: true,
+            width: 10.0 + 28.0,
+            height: controls_bottom - 8.0 - rect.top(),
+        });
+        self.last_id = Some(response.id);
         response
     }
 
