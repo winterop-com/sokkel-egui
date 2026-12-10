@@ -1,13 +1,13 @@
-//! The editor, as the web's `editor/EditorPage.tsx`: the media bin, the preview with its transport
-//! and the inspector over the timeline. Every change is a step of undo and is saved a moment after
+//! The editor, as the web's `editor/EditorPage.tsx`: the preview with its transport amid the docked
+//! panes, the media bin on the left, the inspector on the right and the timeline across the bottom. Every change is a step of undo and is saved a moment after
 //! it is made, and once more as the editor closes; the keys play, step, cut and zoom.
 
 use eframe::egui::{self, Key, Modifiers, Ui};
 use sokkel_egui::{
     Button, ButtonSize, ButtonVariant, CLIP_TIMELINE_ZOOM_MAX, CLIP_TIMELINE_ZOOM_MIN, ClipTimeline, ClipTimelineWords,
-    ClipTrackKind, Icon, IconButton, PageHeader, PaneHeader, PaneHeaderVariant, SplitPane, TimelineClip, TimelineTrack,
-    Toast, ToastKind, zoom_step,
+    ClipTrackKind, Icon, PageHeader, PaneAction, TimelineClip, TimelineTrack, Toast, ToastKind, zoom_step,
 };
+use sokkel_egui_dock::{DockBottomSpan, DockLayout, DockLayoutInput, DockPaneInput, DockPanel, DockViewer};
 
 use crate::backend::{Backend, Notice, SAVE_AFTER};
 use crate::editor::{
@@ -321,60 +321,38 @@ impl EditorView {
         }
     }
 
-    /// The timeline's pane: its head with the cut, delete and zoom buttons over the timeline.
-    fn timeline(&mut self, ui: &mut Ui, prefs: &Prefs, ids: &mut ClipIds, now: i64) {
+    /// The timeline's buttons in its pane's header: cut at the playhead, delete, ripple delete and
+    /// the zoom, as the web's `timelineActions`.
+    fn timeline_actions(&self) -> Vec<PaneAction> {
         let words = ClipTimelineWords::default();
         let pixels = self.zoom.unwrap_or(self.fit);
         let under = chosen_under(self.edit(), &self.selected, self.playback.playhead);
         let none = self.selected.is_empty();
-        let (mut split, mut delete, mut ripple, mut out, mut into, mut fit) =
-            (false, false, false, false, false, false);
-        PaneHeader::new()
-            .title("Timeline")
-            .variant(PaneHeaderVariant::Panel)
-            .show(ui, |ui| {
-                fit = ui
-                    .add_enabled(self.zoom.is_some(), IconButton::new(Icon::Maximize2, &words.zoom_fit))
-                    .clicked();
-                into = ui
-                    .add_enabled(
-                        pixels < CLIP_TIMELINE_ZOOM_MAX,
-                        IconButton::new(Icon::ZoomIn, &words.zoom_in),
-                    )
-                    .clicked();
-                out = ui
-                    .add_enabled(
-                        pixels > CLIP_TIMELINE_ZOOM_MIN,
-                        IconButton::new(Icon::ZoomOut, &words.zoom_out),
-                    )
-                    .clicked();
-                ripple = ui
-                    .add_enabled(!none, IconButton::new(Icon::ListX, "Ripple delete"))
-                    .clicked();
-                delete = ui.add_enabled(!none, IconButton::new(Icon::Trash2, "Delete")).clicked();
-                split = ui
-                    .add_enabled(under, IconButton::new(Icon::Scissors, "Split at the playhead"))
-                    .clicked();
-            });
-        if split {
-            self.split(ids, now);
-        }
-        if delete {
-            self.remove(prefs.ripple_by_default, now);
-        }
-        if ripple {
-            self.remove(true, now);
-        }
-        if out {
-            self.zoom_by(-1);
-        }
-        if into {
-            self.zoom_by(1);
-        }
-        if fit {
-            self.zoom = None;
-        }
+        vec![
+            PaneAction::new("split", "Split at the playhead", Icon::Scissors).disabled(!under),
+            PaneAction::new("delete", "Delete", Icon::Trash2).disabled(none),
+            PaneAction::new("ripple", "Ripple delete", Icon::ListX).disabled(none),
+            PaneAction::new("zoom-out", words.zoom_out, Icon::ZoomOut).disabled(pixels <= CLIP_TIMELINE_ZOOM_MIN),
+            PaneAction::new("zoom-in", words.zoom_in, Icon::ZoomIn).disabled(pixels >= CLIP_TIMELINE_ZOOM_MAX),
+            PaneAction::new("zoom-fit", words.zoom_fit, Icon::Maximize2).disabled(self.zoom.is_none()),
+        ]
+    }
 
+    /// What a press on one of the timeline's buttons does.
+    fn timeline_action(&mut self, action: &str, prefs: &Prefs, ids: &mut ClipIds, now: i64) {
+        match action {
+            "split" => self.split(ids, now),
+            "delete" => self.remove(prefs.ripple_by_default, now),
+            "ripple" => self.remove(true, now),
+            "zoom-out" => self.zoom_by(-1),
+            "zoom-in" => self.zoom_by(1),
+            "zoom-fit" => self.zoom = None,
+            _ => {}
+        }
+    }
+
+    /// The timeline's pane: the timeline, 8 in from the pane's edges.
+    fn timeline(&mut self, ui: &mut Ui, prefs: &Prefs, ids: &mut ClipIds, now: i64) {
         let edit = self.edit().clone();
         let tracks = timeline_tracks(&edit);
         let clips = timeline_clips(&edit);
@@ -471,8 +449,45 @@ impl EditorView {
     }
 }
 
+/// The editor's panes, as the web's `CUT_LAYOUT`: the media on the left, the inspector on the right
+/// and the timeline across the bottom, under all three.
+pub fn layout() -> DockLayoutInput {
+    DockLayoutInput {
+        left: Some(DockPaneInput::with(["media"]).size(320.0)),
+        right: Some(DockPaneInput::with(["inspector"]).size(320.0)),
+        bottom: Some(DockPaneInput::with(["timeline"]).size(360.0)),
+        ..Default::default()
+    }
+}
+
+/// The dock's documents and panes, drawn from the editor: the preview amid the bin, the inspector
+/// and the timeline.
+struct Viewer<'a> {
+    view: &'a mut EditorView,
+    prefs: &'a Prefs,
+    ids: &'a mut ClipIds,
+    now: i64,
+    /// What the bin asked this frame.
+    bin: crate::bin_pane::BinAsked,
+}
+
+impl DockViewer for Viewer<'_> {
+    fn documents(&mut self, ui: &mut Ui) {
+        crate::preview::preview(ui, self.view, self.now);
+    }
+
+    fn panel(&mut self, panel: &str, ui: &mut Ui) {
+        match panel {
+            "media" => self.bin = crate::bin_pane::bin_pane(ui),
+            "inspector" => crate::inspector::inspector(ui, self.view, self.now),
+            "timeline" => self.view.timeline(ui, self.prefs, self.ids, self.now),
+            _ => {}
+        }
+    }
+}
+
 /// The editor's page: its header with undo, redo, the project's own actions and Export, over the
-/// bin, the preview and the inspector, over the timeline.
+/// docked panes around the preview.
 pub fn editor_page(
     ui: &mut Ui,
     view: &mut EditorView,
@@ -527,52 +542,43 @@ pub fn editor_page(
                 .unwrap_or(0),
         });
     }
-    let bin_asked = std::cell::Cell::new(crate::bin_pane::BinAsked::default());
-    // the panes are drawn by closures each of which may change the edit
-    let view = std::cell::RefCell::new(view);
-    let ids = std::cell::RefCell::new(ids);
-    SplitPane::new("cut-rows")
-        .down(true)
-        .default_share(0.52)
-        .min_share(0.35)
-        .max_share(0.8)
-        .show(
-            ui,
-            |ui| {
-                SplitPane::new("cut-bin")
-                    .default_share(0.24)
-                    .min_share(0.15)
-                    .max_share(0.4)
-                    .narrow_below(720.0)
-                    .show(
-                        ui,
-                        |ui| bin_asked.set(crate::bin_pane::bin_pane(ui)),
-                        |ui| {
-                            SplitPane::new("cut-inspector")
-                                .default_share(0.66)
-                                .min_share(0.45)
-                                .max_share(0.8)
-                                .narrow_below(720.0)
-                                .show(
-                                    ui,
-                                    |ui| crate::preview::preview(ui, &mut view.borrow_mut(), now),
-                                    |ui| {
-                                        crate::inspector::inspector(
-                                            ui,
-                                            &mut view.borrow_mut(),
-                                            &mut ids.borrow_mut(),
-                                            now,
-                                        )
-                                    },
-                                );
-                        },
-                    );
-            },
-            |ui| view.borrow_mut().timeline(ui, prefs, &mut ids.borrow_mut(), now),
-        );
-    let view = view.into_inner();
-    let ids = ids.into_inner();
-    let bin = bin_asked.take();
+    let panels = [
+        DockPanel::new("media", "Media")
+            .icon(Icon::Clapperboard)
+            .actions(vec![PaneAction::new(
+                "title",
+                "Add a title at the playhead",
+                Icon::Type,
+            )]),
+        DockPanel::new("inspector", "Inspector")
+            .icon(Icon::SlidersHorizontal)
+            .actions(crate::inspector::clip_actions(view)),
+        DockPanel::new("timeline", "Timeline")
+            .icon(Icon::ChartGantt)
+            .actions(view.timeline_actions()),
+    ];
+    let mut viewer = Viewer {
+        view: &mut *view,
+        prefs,
+        ids: &mut *ids,
+        now,
+        bin: crate::bin_pane::BinAsked::default(),
+    };
+    let out = DockLayout::own("cut-editor", &panels)
+        .default_value(layout())
+        .bottom_span(DockBottomSpan::Full)
+        .show(ui, &mut viewer);
+    let mut bin = viewer.bin;
+    match out.action {
+        Some((panel, action)) if panel == "media" && action == "title" => bin.title = true,
+        Some((panel, action)) if panel == "inspector" => match action.as_str() {
+            "split" => view.split(ids, now),
+            "delete" => view.remove(false, now),
+            _ => {}
+        },
+        Some((panel, action)) if panel == "timeline" => view.timeline_action(&action, prefs, ids, now),
+        _ => {}
+    }
     if let Some(source) = bin.add {
         view.place(&ctx, source, Place::Playhead, ids, now);
     }

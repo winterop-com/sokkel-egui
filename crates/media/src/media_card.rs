@@ -7,7 +7,10 @@ use egui::{
     TextWrapMode, Ui, pos2, text::LayoutJob, text::TextWrapping, vec2,
 };
 
-use sokkel_egui::{DragData, DropdownMenu, Icon, MenuItem, TextRole, Tokens, icons, mono_font, mono_size, tokens};
+use sokkel_egui::{
+    DragData, DropdownMenu, Icon, MenuItem, TextRole, Tokens, carried_from, carry_cancel, carry_pick_up, carry_steer,
+    icons, mono_font, mono_size, tokens,
+};
 
 use crate::artwork::{Artwork, PicturePaint};
 
@@ -73,7 +76,9 @@ pub struct MediaCardResponse {
 /// carry its length on the frame's corner (`badge`, in the code face on `shade/70`) and how much was
 /// watched along its foot. `menu` adds a `More actions` button beside the title. A card with no
 /// `cover` wears one drawn from `placeholder_seed`, the title by default; `cover` paints the app's
-/// own picture into the frame.
+/// own picture into the frame. A card that `drag`s has a grip beside its title, shown while it is
+/// pointed at or focused, which drags it too and picks it up from the keyboard (Space or Enter,
+/// then the arrows to a drop target).
 #[must_use = "show it with `.show(ui)`"]
 pub struct MediaCard<'a> {
     id_salt: Id,
@@ -226,21 +231,35 @@ impl<'a> MediaCard<'a> {
         } else {
             width
         };
-        // the words' column, less the menu's 28 that stands 6 past the card's end
-        let text_width = (words_width - if has_menu { 28.0 - 6.0 + 4.0 } else { 0.0 }).max(0.0);
+        // the words' column, less the menu's 28 that stands 6 past the card's end, and the drag
+        // grip's 28 before it, 6 over its neighbour likewise, each 4 from what stands before it
+        let has_grip = self.drag.is_some();
+        let button = 28.0 - 6.0 + 4.0;
+        let text_width = (words_width - f32::from(u8::from(has_menu) + u8::from(has_grip)) * button).max(0.0);
         let title = clamped(ui, &t, &self.title, text_width, lines);
         let title_clamped = title.elided;
         let subtitle = self.subtitle.as_ref().map(|s| {
-            egui::WidgetText::from(TextRole::Help.rich(&t, s)).into_galley(
-                ui,
-                Some(if row {
-                    TextWrapMode::Wrap
-                } else {
-                    TextWrapMode::Truncate
-                }),
-                text_width,
-                TextRole::Help.font(&t),
-            )
+            if row {
+                return egui::WidgetText::from(TextRole::Help.rich(&t, s)).into_galley(
+                    ui,
+                    Some(TextWrapMode::Wrap),
+                    text_width,
+                    TextRole::Help.font(&t),
+                );
+            }
+            // one line cut a letter at a time where its room ends, the ellipsis within it, as the
+            // browser's `truncate`
+            let mut job = LayoutJob::default();
+            TextRole::Help
+                .rich(&t, s)
+                .append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
+            job.wrap = TextWrapping {
+                max_width: text_width,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('\u{2026}'),
+            };
+            ui.fonts_mut(|f| f.layout_job(job))
         });
         let words_height = title.galley.size().y + subtitle.as_ref().map_or(0.0, |s| s.size().y);
         let height = if row {
@@ -290,9 +309,39 @@ impl<'a> MediaCard<'a> {
             out.play = r.clicked();
             play_response = Some(r.on_hover_text(self.words.play.clone()));
         }
+        // the menu's button and the grip stand at the words' top, as the web's row of them `items-start`
+        let mut grip_response = None;
+        if let Some(data) = &self.drag {
+            let end = rect.right() + 6.0 - if has_menu { button } else { 0.0 };
+            let grip = Rect::from_min_size(pos2(end - 28.0, words_top), vec2(28.0, 28.0));
+            let grip_id = id.with("grip");
+            let r = ui.interact(grip, grip_id, Sense::click_and_drag());
+            let label = self.words.drag.replace("{title}", &self.title);
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+            if r.drag_started() {
+                DragAndDrop::set_payload(ui.ctx(), data.clone());
+            }
+            out.dragging |= r.dragged() && DragAndDrop::has_payload_of_type::<DragData>(ui.ctx());
+            // the keyboard picks the card up by its grip: Space or Enter, then the arrows carry it
+            if r.has_focus() {
+                if carried_from(ui.ctx(), grip_id) {
+                    carry_steer(ui, grip_id);
+                } else if ui.input_mut(|i| {
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                        || i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                }) {
+                    carry_pick_up(ui.ctx(), grip_id, data.clone());
+                    ui.ctx().request_repaint();
+                }
+            } else if carried_from(ui.ctx(), grip_id) {
+                // the focus gone elsewhere puts the card back
+                carry_cancel(ui.ctx());
+            }
+            grip_response = Some(r.on_hover_text(label));
+        }
         let mut menu_response = None;
         if has_menu {
-            let trigger = Rect::from_min_size(pos2(rect.right() + 6.0 - 28.0, words_top - 4.0), vec2(28.0, 28.0));
+            let trigger = Rect::from_min_size(pos2(rect.right() + 6.0 - 28.0, words_top), vec2(28.0, 28.0));
             let r = ui.interact(trigger, id.with("menu"), Sense::click());
             let label = format!("{}: {}", self.words.menu, self.title);
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
@@ -375,6 +424,7 @@ impl<'a> MediaCard<'a> {
             );
         }
 
+        let menu_hovered = menu_response.as_ref().is_some_and(Response::hovered);
         let title_ink = if self.playing {
             t.color("primary-ink")
         } else {
@@ -400,6 +450,29 @@ impl<'a> MediaCard<'a> {
                 t.color("muted-foreground")
             };
             icons::paint(painter, r.rect.center(), Icon::Ellipsis, 16.0, ink);
+            if r.has_focus() {
+                painter.rect_stroke(
+                    r.rect.expand(t.length("focus-ring-offset")),
+                    t.radius("md"),
+                    Stroke::new(t.length("focus-ring-width"), t.color("ring")),
+                    StrokeKind::Outside,
+                );
+            }
+        }
+        // the grip shows while the card is pointed at or the grip holds the focus
+        if let Some(r) = &grip_response
+            && (response.hovered() || r.hovered() || r.has_focus() || r.dragged() || menu_hovered)
+        {
+            let hot = r.hovered() || r.dragged();
+            if hot {
+                painter.rect_filled(r.rect, t.radius("md"), t.color("hover"));
+            }
+            let ink = if hot {
+                t.color("foreground")
+            } else {
+                t.color("muted-foreground")
+            };
+            icons::paint(painter, r.rect.center(), Icon::GripVertical, 12.0, ink);
             if r.has_focus() {
                 painter.rect_stroke(
                     r.rect.expand(t.length("focus-ring-offset")),
@@ -456,19 +529,41 @@ struct Clamped {
 
 /// The title in `text.label` on at most `lines` lines, cut with an ellipsis, as `line-clamp` does.
 fn clamped(ui: &Ui, t: &Tokens, title: &str, width: f32, lines: usize) -> Clamped {
-    let mut job = LayoutJob::default();
-    TextRole::Label
-        .rich(t, title)
-        .append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
-    job.wrap = TextWrapping {
-        max_width: width,
-        max_rows: lines,
-        break_anywhere: false,
-        overflow_character: Some('\u{2026}'),
+    let lay = |text: &str, rows: usize, anywhere: bool| {
+        let mut job = LayoutJob::default();
+        TextRole::Label
+            .rich(t, text)
+            .append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
+        job.wrap = TextWrapping {
+            max_width: width,
+            max_rows: rows,
+            break_anywhere: anywhere,
+            overflow_character: Some('\u{2026}'),
+        };
+        ui.fonts_mut(|f| f.layout_job(job))
     };
-    let galley = ui.fonts_mut(|f| f.layout_job(job));
-    let elided = galley.elided;
-    Clamped { galley, elided }
+    let whole = lay(title, usize::MAX, false);
+    let lines = lines.max(1);
+    if whole.rows.len() <= lines {
+        return Clamped {
+            galley: whole,
+            elided: false,
+        };
+    }
+    // the rows before the last wrap at words; the last is cut wherever its room ends, a letter
+    // at a time, as the browser's `truncate` and `line-clamp` cut it
+    let head: usize = whole.rows[..lines - 1]
+        .iter()
+        .map(|row| row.char_count_including_newline().0)
+        .sum();
+    let rest: String = title.chars().skip(head).collect();
+    let last = lay(&rest, 1, true);
+    let cut = last.rows.first().map(|row| row.text()).unwrap_or_default();
+    let shown: String = title.chars().take(head).chain(cut.chars()).collect();
+    Clamped {
+        galley: lay(&shown, lines, false),
+        elided: true,
+    }
 }
 
 /// Media cards in a grid that fills its width, after sokkel-ui-media's `MediaGrid`: as many columns

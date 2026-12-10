@@ -460,6 +460,9 @@ impl Widget for Input<'_> {
             // at least 112 tall with its edge, as the web's `min-h-28`, growing with its text
             prepared.content_ui.set_min_height(112.0 - 16.0 - 2.0);
         }
+        // egui inks a text edit's hint in the weak text color, whatever color the hint is given:
+        // the web's input writes its placeholder in `muted-foreground`
+        prepared.content_ui.visuals_mut().weak_text_color = Some(t.color("muted-foreground"));
         // the line alone sets the field's height, not egui's least height for something to press,
         // nor the height of a row it stands in
         prepared.content_ui.spacing_mut().interact_size.y = 0.0;

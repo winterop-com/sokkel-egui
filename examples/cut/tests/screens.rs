@@ -1,6 +1,6 @@
 //! The editor's screens at the web's routes, at 1440 by 900 on the parity day (`parity/cut.json`):
-//! `bun scripts/parity.ts board cut` puts them beside the web's. Then the dialogs, a clip chosen
-//! with the inspector on it, and the palette.
+//! `bun scripts/parity.ts board cut` puts them beside the web's, as it does a clip and a sound
+//! chosen with the inspector on them. Then the dialogs and the palette.
 
 use cut::CutApp;
 use cut::app::DEMO_START;
@@ -54,13 +54,14 @@ fn the_dialogs_a_chosen_clip_and_the_palette() {
     harness.run_steps(4);
     results.add(harness.try_snapshot("cut_export"));
 
-    // the lighthouse chosen, the playhead inside it
+    // the lighthouse chosen, as the web's `cut_clip` presses it: the playhead at the start, outside it
     let mut harness = render("p/harbor");
-    {
-        let view = harness.state_mut().editor.as_mut().expect("the editor is open");
-        view.selected = vec!["harbor-v2".into()];
-        view.playback.seek(10.5, 0.0);
-    }
+    harness
+        .state_mut()
+        .editor
+        .as_mut()
+        .expect("the editor is open")
+        .selected = vec!["harbor-v2".into()];
     harness.run_steps(4);
     results.add(harness.try_snapshot("cut_clip"));
 

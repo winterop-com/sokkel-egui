@@ -41,7 +41,7 @@ impl EditorView {
             .description(export_description(&named(&state.file)))
             .why(Some(why))
             .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 24.0;
+                ui.spacing_mut().item_spacing.y = 16.0; // the web's `Stack gap="lg"`, gap-4
                 field(ui, "File name", None, |ui| {
                     let width = ui.available_width();
                     ui.add(Input::new(&mut state.file).mono(true).name("File name").width(width));
