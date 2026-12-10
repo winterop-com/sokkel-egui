@@ -59,6 +59,11 @@ player along the foot), ported one to one as `examples/podcast`. Its manifest is
   each has a story (Media/Chapter list, Media/Transcript, Media/Sleep timer, Media/Speak button).
   A boxed `Section`'s actions now stand centered in its head, and `BarList` measures the chosen
   label at its own weight so it is not cut short.
+- A reordered list's row (the queue's) is carried by its grip onto the queue, Starred or Downloads in
+  the rail as the web's (`ReorderableTrackList::kind`). `SpeakButton`'s labeled form takes a press
+  while it loads, cancelling, as the web's (a test holds it). The media add-on's `MediaBar` measures
+  a chapter's own timeline when asked (`MediaTimeline::Chapter`, the story Media/Chapter timeline),
+  which the podcast, as the web's, does not ask for.
 - The search's results and the palette's shows and episodes show the show's cover
   (`SearchResult::artwork`, new in the library, and `MenuItem::artwork`); the sleep timer's menu
   opens over its moon, its end at the moon's, as the web's `side="top" align="end"`.
@@ -69,6 +74,3 @@ player along the foot), ported one to one as `examples/podcast`. Its manifest is
   rows of two, a narrow slot of its own rather than a design.
 - The row controls stand 30 apart where the web's stand 34, and card titles are cut a letter or two
   sooner.
-- `SpeakButton`'s labeled form takes no press while loading (the core's busy `Button` takes none);
-  the example never loads, since its voice is made at once.
-- The bar has no chapter timeline (`timeline="chapter"` on the web), which the podcast does not use.

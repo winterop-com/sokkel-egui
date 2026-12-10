@@ -15,7 +15,9 @@ use sokkel_egui::{
 use crate::artwork::{Artwork, ArtworkCover};
 use crate::bar_growth::{LINE, PHONE, TALL, WIDE, glow, grows, panel_growth, rows_growth, stage_growth};
 pub use crate::bar_growth::{MediaBarLayout, Tier, rows_height_for};
-use crate::chapters::{chapter_index, next_chapter_start, previous_chapter_start, seek_point};
+use crate::chapters::{
+    chapter_index, chapter_span, next_chapter_start, previous_chapter_start, seek_point, waveform_span,
+};
 use crate::queue::RepeatMode;
 use crate::track_list::one_line;
 
@@ -128,6 +130,15 @@ impl Default for MediaBarWords {
     }
 }
 
+/// What the scrubber and its times measure: the whole item, or, with chapters, the chapter
+/// playing (the web's `timeline`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MediaTimeline {
+    #[default]
+    Whole,
+    Chapter,
+}
+
 /// What the player was asked this frame; each is what the web's handler of the same name hears.
 #[derive(Clone, Debug, Default)]
 pub struct MediaBarResponse {
@@ -210,6 +221,7 @@ pub struct MediaBar<'a> {
     repeat: Option<RepeatMode>,
     skip: Option<MediaSkip>,
     chapters: Option<&'a [f64]>,
+    timeline: MediaTimeline,
     linked: bool,
     extra: Option<Draw<'a>>,
     layout: MediaBarLayout,
@@ -260,6 +272,7 @@ impl<'a> MediaBar<'a> {
             repeat: None,
             skip: None,
             chapters: None,
+            timeline: MediaTimeline::Whole,
             linked: false,
             extra: None,
             layout: MediaBarLayout::Rows,
@@ -416,6 +429,15 @@ impl<'a> MediaBar<'a> {
         self
     }
 
+    /// What the scrubber and its times measure: the whole item (the default) or, with `chapters`,
+    /// [`MediaTimeline::Chapter`]: the chapter playing, its times its own from its start and its
+    /// waveform and buffered ranges cut to it. A seek and a scrub still come back in seconds from
+    /// the start of the whole.
+    pub fn timeline(mut self, timeline: MediaTimeline) -> Self {
+        self.timeline = timeline;
+        self
+    }
+
     /// The title and the subtitle in the one-line bar as links, as the web's anchors: under the
     /// pointer they are underlined, and a press comes back as the response's `title` or `subtitle`.
     pub fn linked(mut self, linked: bool) -> Self {
@@ -547,6 +569,36 @@ impl<'a> MediaBar<'a> {
                 None => words.track.replace("{number}", &n.to_string()),
             }),
         };
+        // on a chapter's timeline the scrubber spans the chapter, and its positions are the chapter's own
+        let span = match self.chapters.filter(|starts| !starts.is_empty()) {
+            Some(starts) if self.timeline == MediaTimeline::Chapter => {
+                let index = chapter_index(starts, self.position);
+                (index >= 0).then(|| chapter_span(starts, index as usize, self.duration))
+            }
+            _ => None,
+        };
+        let (start, end) = span.unwrap_or((0.0, self.duration));
+        let position = self.position - start;
+        let duration = end - start;
+        let cut: Vec<MediaRange> = match span {
+            Some(_) => self
+                .buffered
+                .iter()
+                .map(|range| MediaRange {
+                    start: range.start.max(start) - start,
+                    end: range.end.min(end) - start,
+                })
+                .filter(|range| range.end > range.start)
+                .collect(),
+            None => Vec::new(),
+        };
+        let buffered: &[MediaRange] = if span.is_some() { &cut } else { self.buffered };
+        let waveform = match span {
+            Some(_) => self
+                .waveform
+                .map(|levels| waveform_span(levels, self.duration, start, end)),
+            None => self.waveform,
+        };
         let mut deck = Deck {
             id,
             words,
@@ -559,15 +611,15 @@ impl<'a> MediaBar<'a> {
             artwork: self.artwork,
             seed: self.placeholder_seed,
             playing: self.playing,
-            at: if self.duration > 0.0 {
-                self.position.clamp(0.0, self.duration)
+            at: if duration > 0.0 {
+                position.clamp(0.0, duration)
             } else {
-                self.position.max(0.0)
+                position.max(0.0)
             },
-            duration: self.duration,
+            duration,
             live: self.live,
-            buffered: self.buffered,
-            waveform: self.waveform,
+            buffered,
+            waveform,
             level: if self.muted { 0.0 } else { self.volume },
             muted: self.muted,
             mutable: self.mutable,
@@ -686,6 +738,11 @@ impl<'a> MediaBar<'a> {
                 }
                 deck.out.visualizer_option = Some(option);
             }
+        }
+        // the chapter's own times back to the whole's
+        if start != 0.0 {
+            deck.out.seek = deck.out.seek.map(|at| at + start);
+            deck.out.scrub = deck.out.scrub.map(|at| at + start);
         }
         if let Some(starts) = marked {
             let duration = self.duration;
