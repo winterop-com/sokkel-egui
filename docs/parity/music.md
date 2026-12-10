@@ -47,6 +47,13 @@ are shot into `parity/music/web/` by `bun scripts/parity.ts web music`.
   themes; a setting with no description, as Volume, now stands as its title alone); the palette
   with playback, the places, a new playlist, the look and the library's search; the player's keys
   (`palette.rs`). The library is kept with eframe's storage.
+- The downloads' table as the web's: each album's cover beside its title and its `DownloadButton`
+  drawn in the cells (`Cell::Slot`), the count in the bar over the head, the tracks the web's
+  widths; a playlist's line under its name edited in place in the header
+  (`PageHeader::description_edit`, new in the library); a row of the queue or of a playlist dragged
+  by its grip onto a playlist in the rail (`ReorderableTrackList::kind`, new in the library). The
+  queue is the media add-on's `Queue`, which now takes the web's numbers as the web's does
+  (`music::queue` re-exports it). The downloads and a playlist are shot on both sides too.
 - No sound plays: the playhead moves on with the clock at the speed chosen, the next song starts
   as one ends (or crossfades in), and radio keeps making the next.
 
@@ -56,14 +63,7 @@ are shot into `parity/music/web/` by `bun scripts/parity.ts web music`.
   "Add to playlist" heading, the library's `DropdownMenu` having no submenus yet.
 - The search's results show the kind's icon where the web shows the cover or the artist's round
   picture: the core's `SearchResult` has no picture of the app's own.
-- The downloads' table writes the album and its state as words: the web's cells hold the cover and
-  a `DownloadButton`, which the core's `DataTable` cells cannot hold yet.
-- A playlist's line under its name is edited under the header rather than in its place: the
-  header's description takes words alone.
-- Rows of the queue and of a playlist are reordered but not dragged onto a playlist in the rail:
-  `ReorderableTrackList` carries no `DragData` kind as the web's does.
-- `music::queue` stays the example's own: the media add-on's `Queue` keeps its place as an
-  `Option<usize>` and takes whole numbers where the web's (and `tests/web.rs`) hand it JavaScript's
-  numbers (a start and a seed as floats, an order read back from storage as signed numbers), so the
-  same inputs would not give the web's answers.
-- The pages' content stands within a pixel or two of the web's; the rail's rows sit a pixel lower.
+- The rail's second lines (an entry's description) and its group label stand a pixel or two under
+  the web's while the labels over them stand where the web's do: egui centers a line's glyphs by
+  their row's height where the browser lays them by the face's ascent and half-leading, a rounding
+  of text alone.
