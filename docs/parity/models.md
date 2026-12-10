@@ -88,8 +88,13 @@ in memory, on a simulated backend), ported one to one as `examples/models`. Its 
   a table with no rows adds no count to its bar, as the web's (Downloads). A table's first and end
   columns stand ruled off, as the web's, since the core's pinned rules.
 
+- The composer's attach button opens the system's file dialog (`rfd`, as the web's file input with
+  its `accept`), each file read as the web's `readFile` (a text file's text and its lines, an image
+  by its kind and size, any other by its name and size; `attach.rs`); the files a question was
+  sent with stand over it as the web's small attachment cards against the message's end, an
+  image's picture in its tile (`AttachmentList::small`, `::end` and `AttachmentFile::picture`,
+  new in the library).
+
 ## Open
 
-- The composer's attach button opens no file picker: egui has none without a native dialog, so
-  files cannot be sent; the attachments a conversation already holds are listed by name over the
-  question rather than as the web's attachment cards.
+- Nothing of the models example's own.
