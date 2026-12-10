@@ -427,7 +427,7 @@ pub fn queue(_: &mut State, ui: &mut Ui) {
         Queue::new(
             queue_songs(),
             QueueOptions {
-                start: Some(1),
+                start: Some(1.0),
                 ..Default::default()
             },
         )
@@ -464,7 +464,7 @@ pub fn queue(_: &mut State, ui: &mut Ui) {
         q = q.play(next[i].index);
     }
     if let Some(i) = ui.data_mut(|d| d.remove_temp::<usize>(Id::unique(("players-story", "queue-remove")))) {
-        q = q.remove(&[next[i].index]);
+        q = q.remove(&[next[i].index as i64]);
     }
     ui.add_space(16.0);
     let a = bar_for(ui, &q, &now);

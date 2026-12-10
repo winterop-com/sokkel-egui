@@ -121,6 +121,7 @@ fn queue_tab(ui: &mut Ui, here: &Here, acts: &mut Vec<Act>) {
                         }
                     }),
             )
+            .kind(crate::app::SONG_DRAG[1])
             .show(ui);
             if let Some(index) = removed {
                 acts.push(Act::Dequeue(next[index].1));

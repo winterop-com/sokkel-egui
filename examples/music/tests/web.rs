@@ -23,7 +23,7 @@ use music::look::{EFFECTS, LOOKS, RAMPS, look_props};
 use music::lrc::{ParsedLyrics, lyric_line_at, parse_lyrics};
 use music::lyrics::lyrics_of;
 use music::player::{Place, PlayFrom, Player};
-use music::queue::{Queue, QueueOptions, QueueSeed, RepeatMode, create_queue, seeded_random, shuffled_order};
+use music::queue::{Queue, QueueOptions, QueueWhere, RepeatMode, Seed, ShuffleOptions, seeded_random, shuffled_order};
 use music::search::{GroupKind, find, search_groups};
 use music::synth::{Seeded, Style, bars_of, length_of, render, wav, waveform_of};
 use music::themes::CARRIED;
@@ -377,10 +377,10 @@ fn lyrics_are_the_webs() {
     same(&Value::Array(lrc), &web["lrc"], "lrc");
 }
 
-fn seed_of(value: &Value) -> Option<QueueSeed> {
+fn seed_of(value: &Value) -> Option<Seed> {
     match value {
-        Value::String(text) => Some(QueueSeed::Text(text.clone())),
-        Value::Number(number) => number.as_f64().map(QueueSeed::Number),
+        Value::String(text) => Some(Seed::Text(text.clone())),
+        Value::Number(number) => number.as_f64().map(Seed::Number),
         _ => None,
     }
 }
@@ -399,13 +399,14 @@ fn queues_are_the_webs() {
             shuffle: given["shuffle"].as_bool(),
             repeat: given
                 .get("repeat")
-                .map(|mode| serde_json::from_value(mode.clone()).expect("a mode")),
+                .map(|mode| serde_json::from_value(mode.clone()).expect("a mode"))
+                .unwrap_or_default(),
             seed: seed_of(&given["seed"]),
             order: given["order"]
                 .as_array()
                 .map(|order| order.iter().map(|index| index.as_i64().expect("an index")).collect()),
         };
-        let mut queue: Queue<String> = create_queue(items, options);
+        let mut queue: Queue<String> = Queue::new(items, options);
         let mut ours = vec![to_json(&queue)];
         for op in script["ops"].as_array().expect("ops") {
             let name = op[0].as_str().expect("an op");
@@ -414,7 +415,13 @@ fn queues_are_the_webs() {
                 "previous" => queue.previous(),
                 "ended" => queue.ended(),
                 "play" => Some(queue.play(op[1].as_u64().expect("an index") as usize)),
-                "shuffle" => Some(queue.shuffled(op[1].as_bool().expect("on"), seed_of(&op[2]).as_ref(), None, None)),
+                "shuffle" => Some(queue.shuffled(
+                    op[1].as_bool().expect("on"),
+                    ShuffleOptions {
+                        seed: seed_of(&op[2]),
+                        order: None,
+                    },
+                )),
                 "repeat" => Some(queue.repeating(serde_json::from_value::<RepeatMode>(op[1].clone()).expect("a mode"))),
                 "add" => {
                     let fresh: Vec<String> = (0..op[1].as_u64().expect("a count"))
@@ -423,7 +430,14 @@ fn queues_are_the_webs() {
                             format!("a{added}")
                         })
                         .collect();
-                    Some(queue.add(&fresh, op[2] == "next"))
+                    Some(queue.add(
+                        &fresh,
+                        if op[2] == "next" {
+                            QueueWhere::Next
+                        } else {
+                            QueueWhere::End
+                        },
+                    ))
                 }
                 "remove" => {
                     let indexes: Vec<i64> = op[1]
@@ -452,10 +466,8 @@ fn queues_are_the_webs() {
         .expect("shuffles")
         .iter()
         .map(|one| {
-            let mut random = seeded_random(&seed_of(&one[2]).expect("a seed"));
-            let order = shuffled_order(one[0].as_u64().expect("a count") as usize, f(&one[1]), &mut || {
-                random.next_f64()
-            });
+            let mut random = seeded_random(seed_of(&one[2]).expect("a seed"));
+            let order = shuffled_order(one[0].as_u64().expect("a count") as usize, f(&one[1]), &mut random);
             json!(order)
         })
         .collect();

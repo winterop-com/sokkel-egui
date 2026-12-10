@@ -35,7 +35,9 @@ fn every_screen() {
         ("music_artists", "artists"),
         ("music_artist", "artists/eelgrass"),
         ("music_tracks", "tracks"),
+        ("music_downloads", "downloads"),
         ("music_playlists", "playlists"),
+        ("music_playlist", "playlists/morning-run"),
         ("music_radio", "radio"),
         ("music_settings", "settings"),
     ] {

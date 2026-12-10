@@ -8,7 +8,7 @@ use eframe::egui::{self, Ui};
 use sokkel_egui::{
     Button, ButtonSize, ButtonVariant, Cell, Column, ConfirmAnswer, ConfirmDialog, DataTable, DownloadAsked,
     DownloadButton, DownloadState, DropdownMenu, Icon, IconButton, InlineEdit, MenuItem, MetaLine, Page, PageHeader,
-    SearchField, Section, Segmented, StarButton, relative_time, toolbar,
+    SearchField, Section, Segmented, StarButton, TextRole, relative_time, tokens, toolbar,
 };
 use sokkel_egui_media::{
     Artwork, DraggableTrackList, MediaCard, MediaGrid, MediaShape, ReorderableTrackList, Track, TrackList, cover_for,
@@ -757,40 +757,92 @@ fn downloads_page(ui: &mut Ui, here: &Here, views: &mut Views, acts: &mut Vec<Ac
         }
         return;
     }
+    // each the web's track less the 12 its cell pads it by
     let columns = [
-        Column::new("Album", 224.0).fill_share(1.4),
-        Column::new("Artist", 128.0).fill(),
-        Column::new("Size", 96.0).numeric(),
-        Column::new("Kept", 128.0),
-        Column::new("State", 176.0),
+        Column::new("Album", 224.0 - 12.0).fill_share(1.4),
+        Column::new("Artist", 128.0 - 12.0).fill(),
+        Column::new("Size", 96.0 - 12.0).numeric(),
+        Column::new("Kept", 128.0 - 12.0),
+        Column::new("State", 176.0 - 12.0),
     ];
     let rows: Vec<Vec<Cell>> = lines
         .iter()
         .map(|(row, album)| {
             let kept = row.state == Kept::Kept;
             vec![
-                Cell::Strong(album.title.clone()),
+                // the cover and the title, drawn by the slot below
+                Cell::Slot {
+                    words: album.title.clone(),
+                },
                 Cell::Text(artist_name(&album.artist)),
-                Cell::Text(if kept {
-                    format_bytes(row.bytes)
-                } else {
-                    "\u{2026}".into()
-                }),
+                Cell::Number {
+                    value: row.bytes,
+                    text: if kept {
+                        format_bytes(row.bytes)
+                    } else {
+                        "\u{2026}".into()
+                    },
+                },
                 Cell::Text(if kept {
                     relative_time((row.at - here.now) as f64)
                 } else {
                     "Now".into()
                 }),
-                Cell::Muted(if kept {
-                    format!("On this device, {}", format_bytes(row.bytes))
-                } else {
-                    format!("{} of {}", row.done, row.total)
-                }),
+                // its download button, drawn by the slot below
+                Cell::Slot {
+                    words: if kept {
+                        format!("On this device, {}", format_bytes(row.bytes))
+                    } else {
+                        format!("{} of {}", row.done, row.total)
+                    },
+                },
             ]
         })
         .collect();
+    let asked = std::cell::RefCell::new(None);
     let out = DataTable::new("downloads", &columns, &rows, &mut views.table)
+        // the count in the bar over the head, as the web's table has it, and none under it
+        .bar(true)
+        .footer(false)
         .keys(lines.iter().map(|(_, album)| album.id.clone()))
+        .slot(|ui, index, column| {
+            let Some((row, album)) = lines.get(index) else {
+                return;
+            };
+            if column == 0 {
+                // a cover 32 across, then 8 on the title, cut to the room
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.add(Artwork::of(album.cover).size(egui::vec2(32.0, 32.0)));
+                    ui.add(
+                        egui::Label::new(TextRole::Body.rich(&tokens(ui.ctx()), &album.title))
+                            .truncate()
+                            .selectable(false),
+                    );
+                });
+                return;
+            }
+            let state = match row.state {
+                Kept::Running => DownloadState::Running,
+                Kept::Kept => DownloadState::Kept,
+            };
+            let mut button = DownloadButton::new(("downloads-state", &album.id), state)
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::Sm)
+                .cancellable()
+                .removable()
+                .parts(row.done, row.total);
+            if row.state == Kept::Kept {
+                button = button.kept_detail(format!("On this device, {}", format_bytes(row.bytes)));
+            }
+            match button.show(ui).asked {
+                Some(DownloadAsked::Download) => *asked.borrow_mut() = Some(Act::Download(album.id.clone())),
+                Some(DownloadAsked::Cancel | DownloadAsked::Remove) => {
+                    *asked.borrow_mut() = Some(Act::RemoveDownload(album.id.clone()));
+                }
+                _ => {}
+            }
+        })
         .actions(|index| {
             let kept = lines.get(index).is_some_and(|(row, _)| row.state == Kept::Kept);
             vec![
@@ -801,6 +853,7 @@ fn downloads_page(ui: &mut Ui, here: &Here, views: &mut Views, acts: &mut Vec<Ac
             ]
         })
         .show(ui);
+    acts.extend(asked.into_inner());
     if let Some((index, action)) = out.action
         && let Some((_, album)) = lines.get(index)
     {
@@ -1025,6 +1078,14 @@ fn playlist_page(ui: &mut Ui, here: &Here, id: &str, acts: &mut Vec<Act>) {
         .edit_title("Name", |name| {
             name.trim().is_empty().then(|| "Give it a name".to_owned())
         })
+        .description_edit(
+            InlineEdit::new(
+                ("playlist-description", &playlist.id),
+                "Description",
+                &playlist.description,
+            )
+            .placeholder("What it is for"),
+        )
         .meta_line(
             MetaLine::new([
                 line_of(here, playlist),
@@ -1060,16 +1121,8 @@ fn playlist_page(ui: &mut Ui, here: &Here, id: &str, acts: &mut Vec<Act>) {
     if let Some(name) = header.renamed {
         acts.push(Act::Rename(playlist.id.clone(), name));
     }
-    // what it is for, edited in place under the header
-    if let Some(description) = InlineEdit::new(
-        ("playlist-description", &playlist.id),
-        "Description",
-        &playlist.description,
-    )
-    .placeholder("What it is for")
-    .show(ui)
-    {
-        acts.push(Act::Describe(playlist.id.clone(), description));
+    if let Some(description) = header.described {
+        acts.push(Act::Describe(playlist.id.clone(), description.trim().to_owned()));
     }
     if entries.is_empty() {
         if nothing(
@@ -1121,6 +1174,7 @@ fn playlist_page(ui: &mut Ui, here: &Here, id: &str, acts: &mut Vec<Act>) {
                 }
             }),
     )
+    .kind(crate::app::SONG_DRAG[2])
     .show(ui);
     acts.extend(row_acts);
     if let Some((from, to)) = out.moved {
