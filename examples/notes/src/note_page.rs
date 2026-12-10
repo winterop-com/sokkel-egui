@@ -5,7 +5,7 @@ use eframe::egui::{self, Ui};
 use sokkel_egui::{
     CodeEditor, CodeLanguage, CodeSize, CodeVariant, DocumentTab, DocumentTabs, DocumentTabsWords, DropdownMenu,
     EditPreview, EditPreviewView, Icon, IconButton, InlineEdit, Markdown, MarkdownScale, MenuItem, PaneHeader,
-    Segmented, section_title_weight,
+    Segmented, markdown_section, section_title_weight, split_frontmatter,
 };
 
 use crate::app::NotesApp;
@@ -143,6 +143,7 @@ impl NotesApp {
         let reveal = self.reveal.take();
         let mut followed = None;
         let body = text.clone();
+        let backend = &self.backend;
         let view_shown = match set_view.unwrap_or(view) {
             View::Edit => EditPreviewView::Edit,
             View::Both => EditPreviewView::Both,
@@ -171,10 +172,24 @@ impl NotesApp {
             },
             |ui| {
                 let exists = |target: &str| vault.resolve(target).is_some();
+                // an embedded note is drawn one level deep: its own embeds stay links
+                let embed = |target: &str, heading: Option<&str>| {
+                    let embedded = vault.resolve(target)?;
+                    let text = backend
+                        .draft(&embedded.id)
+                        .map_or_else(|| embedded.body.clone(), str::to_owned);
+                    let body = split_frontmatter(&text).1;
+                    match heading {
+                        None => Some(body.to_owned()),
+                        Some(heading) => markdown_section(body, heading),
+                    }
+                };
                 let out = Markdown::new(&body)
                     .scale(MarkdownScale::Document)
                     .anchors(true)
                     .links(&exists)
+                    .embed(&embed)
+                    .frontmatter(prefs.properties == Some(true))
                     .tags(true)
                     .reveal(reveal.as_deref())
                     .show(ui);

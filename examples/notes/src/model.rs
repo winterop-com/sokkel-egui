@@ -117,6 +117,10 @@ pub struct Prefs {
     /// as `Manual`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<Order>,
+    /// Whether a note's page shows its frontmatter properties; prefs kept before there was a
+    /// choice have none, and hide them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<bool>,
 }
 
 /// The text a new daily note starts from.
@@ -140,6 +144,7 @@ impl Default for Prefs {
             template: TEMPLATE.to_owned(),
             orphans: true,
             order: Some(Order::Manual),
+            properties: Some(false),
         }
     }
 }
