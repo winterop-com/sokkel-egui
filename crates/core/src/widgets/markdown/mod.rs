@@ -16,7 +16,10 @@ use egui::{
 };
 
 pub use inline::{Run, RunLink, runs};
-pub use parse::{Block, Callout, ListItem, blocks, heading_id};
+pub use parse::{
+    Block, Callout, CalloutHead, ListItem, blocks, frontmatter_properties, heading_id, markdown_section,
+    split_frontmatter,
+};
 
 use crate::{Icon, IconButton, TextRole, Tokens, icons, mono_font, mono_size, tokens};
 use inline::Reading;
@@ -128,6 +131,10 @@ struct Opened {
     at: f64,
 }
 
+/// The text an embedded note draws, by the note's name and the heading after its `#`, as the web's
+/// `links.embed`; `None` draws the embed as its link.
+pub type MarkdownEmbed<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<String>;
+
 /// Text written in markdown, as sokkel-ui's `Markdown`: paragraphs and lists 8 apart, list items
 /// 2, the room between blocks the larger of theirs as the web's margins collapse; headings from a
 /// detail title down at the `message` scale, from a page title down at `document`.
@@ -149,6 +156,8 @@ pub struct Markdown<'a> {
     people: &'a [crate::mentions::MentionPerson],
     me: Option<&'a str>,
     mention_opens: bool,
+    embed: Option<MarkdownEmbed<'a>>,
+    frontmatter: bool,
 }
 
 impl<'a> Markdown<'a> {
@@ -171,7 +180,24 @@ impl<'a> Markdown<'a> {
             people: &[],
             me: None,
             mention_opens: false,
+            embed: None,
+            frontmatter: false,
         }
+    }
+
+    /// Draws each `![[Note]]` standing alone as the text `embed` gives for the note and the heading
+    /// after its `#` (as [`markdown_section`] cuts it), one level deep, as the web's `links.embed`;
+    /// `None`, or no `embed`, draws the embed as its link in a frame.
+    pub fn embed(mut self, embed: MarkdownEmbed<'a>) -> Self {
+        self.embed = Some(embed);
+        self
+    }
+
+    /// Draws the YAML frontmatter as code above the text, as the web's `frontmatter="show"`; it is
+    /// left out by default.
+    pub fn frontmatter(mut self, shown: bool) -> Self {
+        self.frontmatter = shown;
+        self
     }
 
     /// Holds paragraphs, lists, quotes and headings to the `reading-measure` token (68 of the
@@ -337,6 +363,16 @@ impl<'a> Markdown<'a> {
                     draw.sentence(ui, &text, &style);
                 } else {
                     let pane = ui.available_width();
+                    let mut read = read;
+                    if self.frontmatter
+                        && let (Some(yaml), _) = split_frontmatter(self.text)
+                    {
+                        read.insert(0, Block::Code("yaml".into(), yaml.to_owned()));
+                        // the block for `line` moves down one with the frontmatter over it
+                        if let Some(first) = draw.target.as_mut().and_then(|path| path.first_mut()) {
+                            *first += 1;
+                        }
+                    }
                     draw.blocks(ui, &read, t.color("foreground"), None);
                     // measured, the view is the pane's width whatever its column's, as the web's is
                     if self.measure {
@@ -416,6 +452,7 @@ fn flat(read: &[Block]) -> String {
             Block::Heading(_, text) | Block::Paragraph(text) => out.push(text.clone()),
             Block::List(_, items) => out.extend(items.iter().map(|item| flat(&item.blocks))),
             Block::Quote(_, inner) => out.push(flat(inner)),
+            Block::Embed(note, _) => out.push(note.clone()),
             Block::Code(_, code) => out.push(format!("`{}`", code.replace('`', ""))),
             Block::Rule => {}
             Block::Table(_, head, rows) => {
@@ -450,6 +487,8 @@ const QUOTE: Room = (8.0, 8.0);
 /// `my-3`: callouts and code blocks.
 const CALLOUT: Room = (12.0, 12.0);
 const CODE: Room = (12.0, 12.0);
+/// An embedded note's room, `my-3`.
+const EMBED: Room = (12.0, 12.0);
 /// `my-4`: rules.
 const RULE: Room = (16.0, 16.0);
 /// `my-0.5`: list items.
@@ -598,6 +637,7 @@ impl Draw<'_> {
         match block {
             Block::Heading(level, _) => self.metrics.heading(*level).1,
             Block::Paragraph(_) | Block::List(..) => paragraph,
+            Block::Embed(..) => EMBED,
             Block::Quote(None, _) => QUOTE,
             Block::Quote(Some(_), _) => CALLOUT,
             Block::Code(..) | Block::Table(..) => CODE,
@@ -709,7 +749,8 @@ impl Draw<'_> {
                     t.color("border-strong"),
                 );
             }
-            Block::Quote(Some(kind), inner) => self.callout(ui, *kind, inner),
+            Block::Quote(Some(head), inner) => self.callout(ui, head, inner),
+            Block::Embed(note, heading) => self.embed(ui, note, heading.as_deref(), ink),
             Block::Code(language, code) => self.code(ui, language, code),
             Block::Rule => {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
@@ -937,11 +978,13 @@ impl Draw<'_> {
     }
 
     /// A quote whose first line names a callout: a framed block in the kind's tint, its icon and
-    /// title in the kind's ink, then the quote's blocks 4 apart.
-    fn callout(&mut self, ui: &mut Ui, kind: Callout, inner: &[Block]) {
+    /// title in the kind's ink, then the quote's blocks 4 apart. The title is the marker line's,
+    /// or the kind's word; a callout that folds (`-` or `+` after its marker) is pressed open and
+    /// shut by its title, a chevron at its end turning, its blocks under the title 26 in.
+    fn callout(&mut self, ui: &mut Ui, head: &CalloutHead, inner: &[Block]) {
         let t = self.t.clone();
         let words = &self.md.words;
-        let (icon, tone, ink, frame, title) = match kind {
+        let (icon, tone, ink, frame, word) = match head.kind {
             Callout::Note => (Icon::Info, "info", "info-ink", 0.45, &words.note),
             Callout::Tip => (Icon::Lightbulb, "good", "good-ink", 0.45, &words.tip),
             Callout::Important => (
@@ -954,8 +997,14 @@ impl Draw<'_> {
             Callout::Warning => (Icon::TriangleAlert, "warning", "warning-ink", 0.5, &words.warning),
             Callout::Caution => (Icon::CircleAlert, "critical", "critical-ink", 0.45, &words.caution),
         };
-        let title = title.clone();
+        let title = head.title.clone().unwrap_or_else(|| word.clone());
+        self.count += 1;
+        let fold_id = self.base.with(("callout", self.count));
+        let open = head
+            .fold
+            .map(|start| ui.data(|d| d.get_temp::<bool>(fold_id)).unwrap_or(start));
         let text_ink = t.color("foreground");
+        let mut pressed = false;
         Frame::NONE
             .fill(t.color_at(tone, 0.08))
             .stroke(Stroke::new(1.0, t.color_at(tone, frame)))
@@ -981,14 +1030,107 @@ impl Draw<'_> {
                             ink: t.color(ink),
                             line_height: Some(self.metrics.relaxed),
                         };
-                        self.sentence(ui, &title.replace(['*', '_', '`', '[', '#'], ""), &style);
-                        if !inner.is_empty() {
-                            ui.add_space(4.0);
-                            self.blocks(ui, inner, text_ink, Some((4.0, 4.0)));
+                        if let Some(open) = open {
+                            // the title's line, its chevron at the end, pressed to fold
+                            let room = ui.available_width();
+                            let top = ui.cursor().top();
+                            ui.scope_builder(
+                                egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                                    ui.cursor().min,
+                                    vec2((room - 26.0).max(0.0), f32::INFINITY),
+                                )),
+                                |ui| self.sentence(ui, &title.replace(['*', '_', '`', '[', '#'], ""), &style),
+                            );
+                            let line = Rect::from_min_max(
+                                pos2(ui.min_rect().left(), top),
+                                pos2(ui.min_rect().left() + room, ui.min_rect().bottom()),
+                            );
+                            let hit = ui.interact(line, fold_id.with("title"), Sense::click());
+                            hit.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, &title));
+                            if hit.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            pressed = hit.clicked();
+                            icons::paint(
+                                ui.painter(),
+                                pos2(line.right() - 8.0, top + 2.0 + 8.0),
+                                if open { Icon::ChevronDown } else { Icon::ChevronRight },
+                                16.0,
+                                t.color(ink),
+                            );
+                            if open && !inner.is_empty() {
+                                ui.add_space(4.0);
+                                self.blocks(ui, inner, text_ink, Some((4.0, 4.0)));
+                            }
+                        } else {
+                            self.sentence(ui, &title.replace(['*', '_', '`', '[', '#'], ""), &style);
+                            if !inner.is_empty() {
+                                ui.add_space(4.0);
+                                self.blocks(ui, inner, text_ink, Some((4.0, 4.0)));
+                            }
                         }
                     });
                 });
             });
+        if pressed && let Some(open) = open {
+            ui.data_mut(|d| d.insert_temp(fold_id, !open));
+        }
+    }
+
+    /// A `![[Note]]` embed standing alone: what the app's `embed` gives for it drawn one level deep,
+    /// a 2 wide rule in `border-strong` at its start and 12 in, as the web's `border-l-2 pl-3`; or,
+    /// with nothing given, its link in a frame of its own.
+    fn embed(&mut self, ui: &mut Ui, note: &str, heading: Option<&str>, ink: Color32) {
+        let t = self.t.clone();
+        let drawn = self.md.embed.and_then(|embed| embed(note, heading));
+        match drawn {
+            Some(text) => {
+                let shown = Frame::NONE
+                    .inner_margin(Margin {
+                        left: 14,
+                        ..Margin::ZERO
+                    })
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        let mut inner = Markdown::new(&text)
+                            .scale(self.md.scale)
+                            .tags(self.md.tags)
+                            .live(self.md.live);
+                        if let Some(exists) = self.md.exists {
+                            inner = inner.links(exists);
+                        }
+                        inner.show(ui)
+                    });
+                let rect = shown.response.rect;
+                ui.painter().rect_filled(
+                    Rect::from_min_size(rect.min, vec2(2.0, rect.height())),
+                    0.0,
+                    t.color("border-strong"),
+                );
+                let inner = shown.inner;
+                self.opened = self.opened.take().or(inner.opened);
+                self.tag = self.tag.take().or(inner.tag);
+                self.url = self.url.take().or(inner.url);
+            }
+            None => {
+                let link = match heading {
+                    Some(heading) => format!("[[{note}#{heading}]]"),
+                    None => format!("[[{note}]]"),
+                };
+                let style = Style {
+                    role: TextRole::Body,
+                    wght: 0.0,
+                    ink,
+                    line_height: Some(self.metrics.relaxed),
+                };
+                let shown = Frame::NONE
+                    .stroke(Stroke::new(1.0, t.color("border")))
+                    .corner_radius(t.radius("sm"))
+                    .inner_margin(Margin::symmetric(4, 0))
+                    .show(ui, |ui| self.sentence(ui, &link, &style));
+                let _ = shown;
+            }
+        }
     }
 
     /// Fenced code in the code face on the editor's ground, framed, scrolled sideways when wide,
@@ -1188,6 +1330,9 @@ impl Draw<'_> {
                     Some((t.color_at("primary", 0.12), t.radius("sm"), MENTION_PAD))
                 } else if marked {
                     Some((t.color_at("primary", 0.15), t.radius("mini"), 0.0))
+                } else if run.marked {
+                    // `==words==`: `bg-warning/25`, in the text's own ink
+                    Some((t.color_at("warning", 0.25), t.radius("mini"), 0.0))
                 } else {
                     None
                 };

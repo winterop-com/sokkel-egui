@@ -459,6 +459,39 @@ impl Backend {
         folder
     }
 
+    /// Why a note may not take `title`, as `rename_note` would refuse it; `None` when it may, or
+    /// when the name is its own.
+    pub fn title_refusal(&self, id: &str, title: &str) -> Option<String> {
+        let note = self.vault.note(id)?;
+        if trim(title) == note.title {
+            return None;
+        }
+        let taken: Vec<&str> = self
+            .vault
+            .notes
+            .iter()
+            .filter(|n| n.id != id)
+            .map(|n| n.title.as_str())
+            .collect();
+        bad_title(title, &taken)
+    }
+
+    /// Why a folder may not take `name`, as `rename_folder` would refuse it.
+    pub fn folder_name_refusal(&self, id: &str, name: &str) -> Option<String> {
+        let trimmed = trim(name).to_owned();
+        if trimmed.is_empty() {
+            return Some("A folder needs a name.".to_owned());
+        }
+        let parent = self.vault.folder(id).map(|folder| folder.parent.clone());
+        let lower = trimmed.to_lowercase();
+        let taken = self
+            .vault
+            .folders
+            .iter()
+            .any(|one| Some(&one.parent) == parent.as_ref() && one.id != id && one.name.to_lowercase() == lower);
+        taken.then(|| format!("A folder named {trimmed} is already there."))
+    }
+
     /// Renames a folder; refused for a blank name or one a folder beside it has.
     pub fn rename_folder(&mut self, id: &str, name: &str) -> Result<(), String> {
         let trimmed = trim(name).to_owned();

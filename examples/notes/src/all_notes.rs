@@ -3,14 +3,17 @@
 
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Cell, Column, DataTable, Icon, IconButton, MenuItem, PageHeader, QuickAdd,
-    StackLayout, TableState, TableVariant, relative_time_short,
+    Button, ButtonSize, ButtonVariant, Cell, Column, DataTable, DragData, Icon, IconButton, MenuItem, PageHeader,
+    QuickAdd, StackLayout, TableState, TableVariant, relative_time_short,
 };
 
 use crate::app::NotesApp;
 use crate::backend::{Asking, NewNote};
 use crate::model::{Note, Order};
 use crate::vault::{Vault, folder_and_below, notes_in_order};
+
+/// What a note dragged from a listing is to the vault's tree, which takes it into a folder.
+pub const NOTE_KIND: &str = "note";
 
 /// The name column's sort: newest change first, as the web's default sort.
 const CHANGED: usize = 4;
@@ -46,7 +49,7 @@ pub fn note_cells(vault: &Vault, note: &Note, now: i64) -> Vec<Cell> {
             value: vault.backlinks(&note.id).len() as f64,
             text: vault.backlinks(&note.id).len().to_string(),
         },
-        Cell::Number {
+        Cell::MutedNumber {
             value: note.updated as f64,
             text: relative_time_short((note.updated - now) as f64),
         },
@@ -147,11 +150,24 @@ impl NotesApp {
             .stack_layout(StackLayout::Compact)
             .keys(keys.iter())
             .reorder(manual)
+            .drag_grip(true)
             .actions(|_| note_menu())
             .height(f32::INFINITY)
             .footer(false)
             .show(ui);
         let opened = state.opened.take();
+        // a row carried by its grip is a note to the rail's tree, which takes it into a folder
+        if let Some(note) = state.dragged_out.and_then(|row| inside.get(row)) {
+            eframe::egui::DragAndDrop::set_payload(
+                ui.ctx(),
+                DragData {
+                    kind: NOTE_KIND.into(),
+                    label: note.title.clone(),
+                    value: note.id.clone(),
+                    ..DragData::default()
+                },
+            );
+        }
         if let Some(title) = made.filter(|t| !t.trim().is_empty()) {
             let note = self.backend.create_note(
                 NewNote {

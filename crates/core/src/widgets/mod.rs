@@ -286,7 +286,10 @@ pub use log_view::{
     LogLevel, LogLine, LogView, LogViewResponse, LogViewWords, ShownLogLine, log_level_counts, log_query_ranges,
     shown_log_lines,
 };
-pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, heading_id};
+pub use markdown::{
+    Markdown, MarkdownEmbed, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, frontmatter_properties,
+    heading_id, markdown_section, split_frontmatter,
+};
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
     TransportButton, TransportGlyph, TransportSize, VolumeControl, VolumeResponse, VolumeWords, format_rate,
