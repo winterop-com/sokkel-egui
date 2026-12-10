@@ -594,23 +594,35 @@ impl VideoApp {
         }
         if self.picture_in_picture && !self.fullscreen {
             let mut acts = Vec::new();
-            let rect = ctx.content_rect();
-            let width = 384.0;
-            let at = rect.right_bottom() - egui::vec2(width + 24.0, width * 9.0 / 16.0 + 24.0 + 46.0);
-            egui::Area::new(egui::Id::unique("video-picture-in-picture"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(at)
-                .show(ctx, |ui| {
-                    ui.set_width(width);
-                    let t = sokkel_egui::tokens(ctx);
-                    egui::Frame::new()
-                        .shadow(t.shadow("elevation-pop"))
-                        .corner_radius(t.radius("surface"))
-                        .show(ui, |ui| {
-                            ui.set_width(width);
-                            crate::watch_page::player(ui, self, None, &mut acts);
-                        });
-                });
+            let title = self
+                .watching
+                .as_ref()
+                .map_or("Picture in picture", |watching| watching.video.title);
+            // a window of its own over every other, as the browser's floating player; where the
+            // backend draws one window alone, small in the window's corner
+            let window = egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([384.0, 216.0])
+                .with_always_on_top()
+                .with_resizable(true);
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("video-picture-in-picture"),
+                window,
+                |ctx, class| {
+                    if class == egui::ViewportClass::EmbeddedWindow {
+                        self.picture_in_corner(ctx, &mut acts);
+                        return;
+                    }
+                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                        let height = ui.available_height();
+                        crate::watch_page::player(ui, self, Some(height), &mut acts);
+                    });
+                    // closing the window brings the video back into the page
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        acts.push(Act::PictureInPicture(false));
+                    }
+                },
+            );
             for act in acts {
                 self.apply(ctx, act);
             }
@@ -634,6 +646,28 @@ impl VideoApp {
         for act in acts {
             self.apply(ctx, act);
         }
+    }
+
+    /// The player small in the window's corner, for picture in picture where no window of its own
+    /// can be opened.
+    fn picture_in_corner(&self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        let rect = ctx.content_rect();
+        let width = 384.0;
+        let at = rect.right_bottom() - egui::vec2(width + 24.0, width * 9.0 / 16.0 + 24.0 + 46.0);
+        egui::Area::new(egui::Id::unique("video-picture-in-picture"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(at)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                let t = sokkel_egui::tokens(ctx);
+                egui::Frame::new()
+                    .shadow(t.shadow("elevation-pop"))
+                    .corner_radius(t.radius("surface"))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        crate::watch_page::player(ui, self, None, acts);
+                    });
+            });
     }
 
     /// The questions asked before what cannot be undone.

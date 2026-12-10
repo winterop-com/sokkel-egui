@@ -31,15 +31,38 @@ pub fn toolbar(ui: &mut Ui, start: impl FnOnce(&mut Ui), end: impl FnOnce(&mut U
         );
         return;
     }
+    // as tall as the start stood the frame before (a segmented control wrapped onto two lines in
+    // the search slot), so the end stands centered on it, as the web's `items-center` row
+    let id = ui.scope_id().with("toolbar-start");
+    let tall = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(height).max(height);
     ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), height),
+        vec2(ui.available_width(), tall),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            start(ui);
+            let stood = ui.scope(|ui| start(ui)).response.rect.height();
+            if (stood.max(height) - tall).abs() > 0.5 {
+                ui.ctx().data_mut(|d| d.insert_temp(id, stood.max(height)));
+                ui.ctx().request_discard("the toolbar's start changed its height");
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), end);
         },
     );
+}
+
+/// The toolbar's search slot, as the web's `Toolbar` `search`: 256 wide from `@md/toolbar` and
+/// the whole row below it, whatever it holds: a search field, or a segmented control that wraps
+/// onto more lines in it.
+pub fn toolbar_search(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let t = tokens(ui.ctx());
+    let width = if ui.layout().main_justify {
+        ui.available_width()
+    } else {
+        256.0_f32.min(ui.available_width())
+    };
+    // as tall as the toolbar's row, which takes the height of what stood here the frame before
+    let height = ui.available_height().max(t.density("control"));
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Center), add);
 }
 
 /// Why what is typed is refused, or none to take it.

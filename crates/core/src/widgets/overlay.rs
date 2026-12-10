@@ -234,6 +234,9 @@ pub struct Select<'a> {
     quiet: bool,
     codes: Option<Vec<String>>,
     placeholder: Option<String>,
+    icon: Option<Icon>,
+    fit: bool,
+    end: bool,
     groups: Vec<(usize, String)>,
     listed: Option<Vec<(String, String)>>,
 }
@@ -259,9 +262,32 @@ impl<'a> Select<'a> {
             quiet: false,
             codes: None,
             placeholder: None,
+            icon: None,
+            fit: false,
+            end: false,
             groups: Vec::new(),
             listed: None,
         }
+    }
+
+    /// A Lucide icon of 16 before the chosen value, 6 from it, as a trigger's own
+    /// `<SlidersHorizontal />` beside its `SelectValue`.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// As wide as the chosen value, as the web's trigger is (`w-fit`), rather than the width given;
+    /// its list then at least 144 wide (`min-w-36`).
+    pub fn fit(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// The list lined up with the trigger's end, as `align="end"`, for a select at a bar's end.
+    pub fn end(mut self, end: bool) -> Self {
+        self.end = end;
+        self
     }
 
     /// The options in groups, each named over its first option, as the web's `SelectGroup` with its
@@ -437,9 +463,31 @@ impl Widget for Select<'_> {
         } else {
             TextRole::Body
         };
+        let (pad, end, chevron) = if self.quiet {
+            (8.0, 6.0, 16.0)
+        } else if self.small && self.bare {
+            (8.0, 6.0, 14.0)
+        } else {
+            (10.0, 8.0, 16.0)
+        };
+        // the icon before the value and its gap (`gap-1.5`)
+        let icon_room = if self.icon.is_some() { 16.0 + 6.0 } else { 0.0 };
+        let lead = self.lead() + icon_room;
         // across the row it is given where that row asks it to fill (a setting's control under its words)
         let width = if ui.layout().main_justify {
             ui.available_width()
+        } else if self.fit {
+            let shown = self
+                .options
+                .get(*self.chosen)
+                .cloned()
+                .or_else(|| self.placeholder.clone())
+                .unwrap_or_default();
+            let words = WidgetText::from(role.rich(&t, shown))
+                .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, role.font(&t))
+                .size()
+                .x;
+            pad + lead + words + 6.0 + chevron + end
         } else {
             self.width
         };
@@ -492,7 +540,15 @@ impl Widget for Select<'_> {
         let current = self.options.get(*self.chosen).cloned();
         let unset = current.is_none();
         let current = current.unwrap_or_else(|| self.placeholder.clone().unwrap_or_default());
-        let lead = self.lead();
+        if let Some(icon) = self.icon {
+            icons::paint(
+                painter,
+                pos2(rect.left() + pad + 8.0, rect.center().y),
+                icon,
+                16.0,
+                t.color("foreground"),
+            );
+        }
         if let Some(dot) = self.dots.as_ref().and_then(|d| d.get(*self.chosen)) {
             painter.circle_filled(pos2(rect.left() + 10.0 + 5.0, rect.center().y), 5.0, *dot);
         }
@@ -507,13 +563,6 @@ impl Widget for Select<'_> {
                 swatches.get(*self.chosen).copied().flatten(),
             );
         }
-        let (pad, end, chevron) = if self.quiet {
-            (8.0, 6.0, 16.0)
-        } else if self.small && self.bare {
-            (8.0, 6.0, 14.0)
-        } else {
-            (10.0, 8.0, 16.0)
-        };
         let galley = WidgetText::from(role.rich(&t, current)).into_galley(
             ui,
             Some(TextWrapMode::Truncate),
@@ -556,13 +605,24 @@ impl Widget for Select<'_> {
             focus_ring(painter, &t, rect, radius, &response);
         }
 
+        // the rows hold no icon: only the dots or swatches lead them
+        let lead = self.lead();
         let frame = super::popup_frame(&t).inner_margin(Margin::same(4));
         let mut picked = None;
         Popup::menu(&response)
             .id(popup_id)
             .frame(frame)
             .gap(4.0)
-            .width(rect.width())
+            .width(if self.fit {
+                rect.width().max(144.0)
+            } else {
+                rect.width()
+            })
+            .align(if self.end {
+                egui::RectAlign::BOTTOM_END
+            } else {
+                egui::RectAlign::BOTTOM_START
+            })
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;

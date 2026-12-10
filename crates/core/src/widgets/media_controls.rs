@@ -616,7 +616,13 @@ impl<'a> Position<'a> {
         } else {
             (t.text("xs"), 44.0, 8.0)
         };
-        let font = mono_font(ui.ctx(), mono_size(&t, spec.size), 400.0);
+        // mono as tall in x-height as small text sets it (`text-xs`), or body text (`text-sm`)
+        let size = if self.large {
+            mono_size(&t, spec.size)
+        } else {
+            crate::mono_small_size(&t, spec.size)
+        };
+        let font = mono_font(ui.ctx(), size, 400.0);
         let (ink, rest_ink) = match self.tone {
             MediaTone::Surface => (t.color("muted-foreground"), t.color("muted-foreground")),
             MediaTone::Overlay => (t.color("terminal-foreground"), t.color("terminal-muted")),
@@ -734,8 +740,9 @@ impl<'a> RateMenu<'a> {
                 TransportSize::Md
             },
         );
+        // a button's medium weight in mono at small text's x-height (`font-mono text-xs`)
         let spec = t.text("xs");
-        let font = mono_font(ui.ctx(), mono_size(&t, spec.size), 400.0);
+        let font = mono_font(ui.ctx(), crate::mono_small_size(&t, spec.size), 500.0);
         let written = format_rate(self.rate);
         let galley = ui.painter().layout_no_wrap(written.clone(), font, Color32::PLACEHOLDER);
         let width = (galley.size().x + 12.0).max(32.0);

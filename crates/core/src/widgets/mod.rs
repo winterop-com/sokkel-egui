@@ -164,7 +164,7 @@ pub use board_item_panel::{
     BoardChecklist, BoardChecklistWords, BoardItemPanel, BoardItemPanelResponse, BoardItemPanelWords, ChecklistChange,
     ChecklistStep, SayCount,
 };
-pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
+pub use button::{Button, ButtonSize, ButtonVariant, GroupPlace, IconButton};
 pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
 pub use call_bar::{
     CALL_BAR_MID_ROOM, CALL_BAR_NARROW_ROOM, CALL_BAR_SHORTCUTS, CallBar, CallBarItem, CallBarMenu, CallBarPlacement,
@@ -242,7 +242,7 @@ pub use empty::Empty;
 pub(crate) use fields::search_field;
 pub use fields::{
     DueState, DueText, Field, FieldWords, FormBar, QuickAdd, SaveBar, SaveBarResponse, SaveBarWords, SearchField,
-    SwitchField, due_state, field, form_bar, pane_toolbar, toolbar,
+    SwitchField, due_state, field, form_bar, pane_toolbar, toolbar, toolbar_search,
 };
 pub use file_field::{
     AttachmentFile, AttachmentList, FileField, FileFieldResponse, FileFieldState, FileFieldWords, FileLimits,

@@ -9,6 +9,40 @@ use crate::{Icon, TextRole, icons, tokens};
 /// A dot before a button's words, as the web's small `Dot`.
 const DOT: f32 = 6.0;
 
+/// The border every button has, `border border-transparent`: drawn in an outlined button's edge
+/// ink, and in the others transparent with the ground kept inside it (`bg-clip-padding`).
+const BORDER: f32 = 1.0;
+
+/// Where a button stands in a joined group, as the web's `ButtonGroup`: the first keeps its start
+/// corners, the last its end corners, one between neither, and every one after the first leaves
+/// out its start border (`border-l-0`) so the edges between them are one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupPlace {
+    First,
+    Middle,
+    Last,
+}
+
+impl GroupPlace {
+    fn corners(self, radius: u8) -> CornerRadius {
+        match self {
+            Self::First => CornerRadius {
+                nw: radius,
+                sw: radius,
+                ne: 0,
+                se: 0,
+            },
+            Self::Middle => CornerRadius::ZERO,
+            Self::Last => CornerRadius {
+                nw: 0,
+                sw: 0,
+                ne: radius,
+                se: radius,
+            },
+        }
+    }
+}
+
 /// How a button looks, as sokkel-ui's `Button` `variant`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -82,6 +116,10 @@ pub struct Button {
     on_picture: bool,
     /// A small dot before the words, and whether it breathes with the live pulse.
     dot: Option<(Color32, bool)>,
+    /// Its place in a joined group of buttons.
+    grouped: Option<GroupPlace>,
+    /// Pressed is said to a screen reader and not drawn as the muted ground.
+    quiet_press: bool,
 }
 
 impl Button {
@@ -108,7 +146,17 @@ impl Button {
             spinning: false,
             on_picture: false,
             dot: None,
+            grouped: None,
+            quiet_press: false,
         }
+    }
+
+    /// One of a joined group of buttons, as the web's `ButtonGroup`: its corners at the group's
+    /// ends only, the control's whatever its size, and after the first its start border left out,
+    /// so the buttons are laid side by side with no gap between them.
+    pub fn grouped(mut self, place: GroupPlace) -> Self {
+        self.grouped = Some(place);
+        self
     }
 
     /// A 6 dot in `color` before the words, as the web's `<Dot size="sm" />` as a button's first
@@ -129,6 +177,14 @@ impl Button {
     /// `aria-pressed`, and says so to a screen reader.
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = Some(pressed);
+        self
+    }
+
+    /// A toggle whose state its icon shows (a like's thumb filled): on or off said to a screen
+    /// reader, as the web's `aria-pressed`, with no ground of its own.
+    pub fn pressed_quietly(mut self, pressed: bool) -> Self {
+        self.pressed = Some(pressed);
+        self.quiet_press = true;
         self
     }
 
@@ -185,8 +241,9 @@ impl Button {
         self
     }
 
-    /// The play or pause icon filled in the ink, as the web's `<Play className="fill-current" />`
-    /// on a Play button; other icons are drawn as lines whatever this says.
+    /// The icon filled in the ink, as the web's `fill-current` on a Play button's glyph, a saved
+    /// bookmark or a held like; an icon with no filled form ([`icons::paint_filled`]) is drawn as
+    /// its lines whatever this says.
     pub fn filled_icon(mut self, filled: bool) -> Self {
         self.filled_icon = filled;
         self
@@ -196,6 +253,17 @@ impl Button {
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
         self
+    }
+}
+
+/// A corner's radius `by` smaller, for the ground inside a border.
+fn shrunk(radius: CornerRadius, by: f32) -> CornerRadius {
+    let less = |r: u8| (f32::from(r) - by).max(0.0) as u8;
+    CornerRadius {
+        nw: less(radius.nw),
+        ne: less(radius.ne),
+        sw: less(radius.sw),
+        se: less(radius.se),
     }
 }
 
@@ -244,9 +312,14 @@ impl Widget for Button {
         let tail =
             if self.trailing.is_some() { gap + glyph } else { 0.0 } + note.as_ref().map_or(0.0, |n| gap + n.size().x);
         // a trailing icon draws the padding in, as the web's `has-data-[icon=inline-end]`; a
-        // leading one keeps it, as the web's plain icon before the words (no `data-icon`)
-        let pad = if tail > 0.0 { pad - 2.0 } else { pad };
-        let radius = CornerRadius::same(control.min(cap).floor() as u8);
+        // leading one keeps it, as the web's plain icon before the words (no `data-icon`); the
+        // padding stands inside the border every variant has, transparent where it is not drawn
+        let pad = if tail > 0.0 { pad - 2.0 } else { pad } + BORDER;
+        let radius = match self.grouped {
+            // in a group every size keeps the control's corner, and only the group's outer ones
+            Some(place) => place.corners(control.floor() as u8),
+            None => CornerRadius::same(control.min(cap).floor() as u8),
+        };
         let shown = if unseen_label { "" } else { self.label.as_str() };
         let galley = WidgetText::from(role.rich(&t, shown)).into_galley(
             ui,
@@ -254,11 +327,13 @@ impl Widget for Button {
             f32::INFINITY,
             role.font(&t),
         );
+        // after a group's first button its start border is left out
+        let joined = matches!(self.grouped, Some(GroupPlace::Middle | GroupPlace::Last));
         let size = if square {
             vec2(height, height)
         } else {
             vec2(galley.size().x + lead + tail + pad * 2.0, height)
-        };
+        } - vec2(if joined { BORDER } else { 0.0 }, 0.0);
         // a busy button, and one disabled with a reason, keep their place in the tab order so the
         // reason can be read; a plain disabled button leaves it
         let sense = if self.still {
@@ -342,7 +417,7 @@ impl Widget for Button {
             ),
             None => (ground, border, ink),
         };
-        let ground = if self.pressed == Some(true) {
+        let ground = if self.pressed == Some(true) && !self.quiet_press {
             t.color("muted")
         } else if self.on_picture {
             if hot {
@@ -355,11 +430,18 @@ impl Widget for Button {
         };
         let border = if self.on_picture { none } else { border };
         let painter = ui.painter();
-        painter.rect(
-            rect,
+        // the border left out at a joined button's start: its neighbour's end border stands there
+        let drawn = if joined {
+            rect.with_min_x(rect.min.x - BORDER)
+        } else {
+            rect
+        };
+        // the ground inside the border (`bg-clip-padding`), the border over its edge
+        painter.rect_filled(drawn.shrink(BORDER), shrunk(radius, BORDER), dim(ground, enabled));
+        painter.rect_stroke(
+            drawn,
             radius,
-            dim(ground, enabled),
-            Stroke::new(1.0, dim(border, enabled)),
+            Stroke::new(BORDER, dim(border, enabled)),
             StrokeKind::Inside,
         );
         focus_ring(painter, &t, rect, radius, &response);
@@ -390,11 +472,10 @@ impl Widget for Button {
         } else if let Some(icon) = self.icon {
             let icon_ink = self.icon_ink.map_or(ink, |own| dim(own, enabled));
             let at = pos2(x + glyph / 2.0, rect.center().y);
-            match icon {
-                Icon::Play if self.filled_icon => super::paint_play(painter, at, glyph, icon_ink),
-                Icon::Pause if self.filled_icon => super::paint_pause(painter, at, glyph, icon_ink),
-                Icon::Square if self.filled_icon => super::speak_button::paint_square(painter, at, glyph, icon_ink),
-                _ => icons::paint(painter, at, icon, glyph, icon_ink),
+            if self.filled_icon {
+                icons::paint_filled(painter, at, icon, glyph, icon_ink);
+            } else {
+                icons::paint(painter, at, icon, glyph, icon_ink);
             }
         } else if let Some((color, live)) = self.dot {
             let breath = if live { super::freshness::live_pulse(ui) } else { 1.0 };

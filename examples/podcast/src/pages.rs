@@ -5,7 +5,7 @@ use eframe::egui::{self, Ui, vec2};
 use sokkel_egui::{
     BarList, BarListItem, Button, ButtonSize, ButtonVariant, ChipBar, Columns, Gap, Icon, Markdown, MetaLine, Page,
     PageHeader, SearchField, Section, Segmented, SpeakButton, SpeakState, Stack, StarButton, Stat, TextRole,
-    format_time, tokens, toolbar,
+    format_time, tokens, toolbar, toolbar_search,
 };
 use sokkel_egui_media::{
     Artwork, ChapterList, MediaCard, MediaGrid, MediaShape, TrackListVariant, TrackProgress, Transcript,
@@ -568,7 +568,10 @@ fn show_page(ui: &mut Ui, here: &Here, show: &Show, views: &mut Views, acts: &mu
         toolbar(
             ui,
             |ui| {
-                ui.add(Segmented::new(&mut shown, SHOWN));
+                // in the toolbar's search slot, where its four options wrap two to a line
+                toolbar_search(ui, |ui| {
+                    ui.add(Segmented::new(&mut shown, SHOWN));
+                });
             },
             |ui| {
                 if ui

@@ -68,9 +68,13 @@ player along the foot), ported one to one as `examples/podcast`. Its manifest is
   (`SearchResult::artwork`, new in the library, and `MenuItem::artwork`); the sleep timer's menu
   opens over its moon, its end at the moon's, as the web's `side="top" align="end"`.
 
+- Closed since: the show's filter stands in the toolbar's search slot, 256 wide
+  (`toolbar_search`), where its four options wrap two to a line as the web's; the row controls
+  stand 34 apart, the compact download button as wide as the web's now that every `Button` counts
+  its border and keeps its padding; a card's one-line title is cut where its room ends, as
+  `truncate`, rather than after its last whole word.
+
 ## Open
 
-- The show's filter is one row of four; the web's toolbar squeezes the segmented control into two
-  rows of two, a narrow slot of its own rather than a design.
-- The row controls stand 30 apart where the web's stand 34, and card titles are cut a letter or two
-  sooner.
+- One card title, "A wreck at the river mouth", fits its 167 here where the browser cuts it a
+  letter short: egui measures the line a fraction of a point narrower than the browser does.

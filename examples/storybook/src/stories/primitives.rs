@@ -1,7 +1,7 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Chip, ChipHue, ChipMenuAlign, ChipSize, ChipTone, ChipWords, Icon, MenuItem,
-    Switch, SwitchField, TextField, TextRole, tokens,
+    Button, ButtonSize, ButtonVariant, Chip, ChipHue, ChipMenuAlign, ChipSize, ChipTone, ChipWords, GroupPlace, Icon,
+    MenuItem, Switch, SwitchField, TextField, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -65,6 +65,45 @@ pub fn button(_: &mut State, ui: &mut Ui) {
                     .size(size)
                     .square(true),
             );
+        }
+    });
+    section(ui, "Joined in a group, a held one's icon filled");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add(
+            Button::new("2.4K")
+                .icon(Icon::ThumbsUp)
+                .filled_icon(true)
+                .pressed_quietly(true)
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .grouped(GroupPlace::First),
+        );
+        ui.add(
+            Button::new("Dislike")
+                .icon(Icon::ThumbsDown)
+                .pressed_quietly(false)
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm)
+                .square(true)
+                .grouped(GroupPlace::Last),
+        );
+        ui.add_space(8.0);
+        ui.add(
+            Button::new("Saved")
+                .icon(Icon::Bookmark)
+                .filled_icon(true)
+                .pressed(true)
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm),
+        );
+        ui.add_space(8.0);
+        for (label, place) in [
+            ("Day", GroupPlace::First),
+            ("Week", GroupPlace::Middle),
+            ("Month", GroupPlace::Last),
+        ] {
+            ui.add(Button::new(label).variant(ButtonVariant::Outline).grouped(place));
         }
     });
     section(ui, "States");

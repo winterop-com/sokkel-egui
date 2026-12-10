@@ -4,7 +4,9 @@
 use egui::{Align, Layout, Ui, vec2};
 
 use sokkel_egui::numbers::compact_number;
-use sokkel_egui::{Button, ButtonSize, ButtonVariant, DropdownMenu, Icon, IconButton, MenuItem, TextRole, tokens};
+use sokkel_egui::{
+    Button, ButtonSize, ButtonVariant, DropdownMenu, GroupPlace, Icon, IconButton, MenuItem, TextRole, tokens,
+};
 
 /// What the viewer thinks of what plays: liked or disliked; neither is `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,8 @@ type Render<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 pub struct MediaAction<'a> {
     pub label: String,
     pub icon: Option<Icon>,
+    /// The icon filled in its ink, as `fill-current` on a saved bookmark.
+    pub filled: bool,
     pub disabled: bool,
     /// On or off, for an action that toggles, such as Saved: pressed in the row, checked in More.
     pub pressed: Option<bool>,
@@ -51,6 +55,7 @@ impl<'a> MediaAction<'a> {
         Self {
             label: label.into(),
             icon: None,
+            filled: false,
             disabled: false,
             pressed: None,
             render: None,
@@ -64,6 +69,12 @@ impl<'a> MediaAction<'a> {
 
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = Some(pressed);
+        self
+    }
+
+    /// The icon filled in its ink, as the web's `<Bookmark className="fill-current" />` while saved.
+    pub fn filled(mut self, filled: bool) -> Self {
+        self.filled = filled;
         self
     }
 
@@ -144,8 +155,8 @@ impl<'a> MediaActions<'a> {
         self
     }
 
-    /// A small outlined button's width: its label in `text.badge`, the icon's 14 and 4, and 8 or 10
-    /// at each side.
+    /// A small outlined button's width: its label in `text.badge`, the icon's 14 and 4, and 10 and
+    /// the border's 1 at each side.
     fn width_of(ui: &Ui, label: &str, icon: bool) -> f32 {
         let t = tokens(ui.ctx());
         let galley = egui::WidgetText::from(TextRole::Badge.rich(&t, label)).into_galley(
@@ -154,11 +165,7 @@ impl<'a> MediaActions<'a> {
             f32::INFINITY,
             TextRole::Badge.font(&t),
         );
-        if icon {
-            galley.size().x + 14.0 + 4.0 + 16.0
-        } else {
-            galley.size().x + 20.0
-        }
+        galley.size().x + if icon { 14.0 + 4.0 } else { 0.0 } + 2.0 * (10.0 + 1.0)
     }
 
     pub fn show(self, ui: &mut Ui) -> MediaActionsResponse {
@@ -216,20 +223,31 @@ impl<'a> MediaActions<'a> {
             let mut actions = self.actions;
             let mut folded_actions: Vec<(usize, MediaAction)> = Vec::new();
             if self.rated {
+                // joined, as the web's `ButtonGroup`: the dislike leaves out its start border
                 ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = -1.0;
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     let liked = self.rating == Some(MediaRating::Like);
                     let disliked = self.rating == Some(MediaRating::Dislike);
                     let like = Button::new(count.clone().unwrap_or_default())
                         .icon(Icon::ThumbsUp)
+                        .filled_icon(liked)
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Sm)
-                        .pressed(liked);
+                        .grouped(GroupPlace::First)
+                        .pressed_quietly(liked);
                     let pressed = ui.add(like).on_hover_text(&self.words.like);
                     if pressed.clicked() {
                         out.rating = Some(if liked { None } else { Some(MediaRating::Like) });
                     }
-                    let dislike = ui.add(IconButton::new(Icon::ThumbsDown, &self.words.dislike).outline());
+                    let dislike = Button::new(&self.words.dislike)
+                        .icon(Icon::ThumbsDown)
+                        .filled_icon(disliked)
+                        .square(true)
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Sm)
+                        .grouped(GroupPlace::Last)
+                        .pressed_quietly(disliked);
+                    let dislike = ui.add(dislike);
                     if dislike.clicked() {
                         out.rating = Some(if disliked { None } else { Some(MediaRating::Dislike) });
                     }
@@ -248,7 +266,7 @@ impl<'a> MediaActions<'a> {
                             .size(ButtonSize::Sm)
                             .enabled(!action.disabled);
                         if let Some(icon) = action.icon {
-                            button = button.icon(icon);
+                            button = button.icon(icon).filled_icon(action.filled);
                         }
                         if let Some(on) = action.pressed {
                             button = button.pressed(on);
