@@ -454,8 +454,7 @@ struct Clamped {
     elided: bool,
 }
 
-/// The title in `text.label` on at most `lines` lines, cut with an ellipsis: one line cut where
-/// its room ends, as `truncate` does, more clamped after their last whole word, as `line-clamp`.
+/// The title in `text.label` on at most `lines` lines, cut with an ellipsis, as `line-clamp` does.
 fn clamped(ui: &Ui, t: &Tokens, title: &str, width: f32, lines: usize) -> Clamped {
     let mut job = LayoutJob::default();
     TextRole::Label
@@ -464,7 +463,7 @@ fn clamped(ui: &Ui, t: &Tokens, title: &str, width: f32, lines: usize) -> Clampe
     job.wrap = TextWrapping {
         max_width: width,
         max_rows: lines,
-        break_anywhere: lines == 1,
+        break_anywhere: false,
         overflow_character: Some('\u{2026}'),
     };
     let galley = ui.fonts_mut(|f| f.layout_job(job));
