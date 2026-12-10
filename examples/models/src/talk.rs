@@ -6,12 +6,12 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::AttachmentKind as ComposerKind;
 use sokkel_egui::{
-    AnswerColumn, AnswerState, AssistantReply, AssistantReplyWords, AssistantState, Bubble, BubbleVariant, Button,
-    ButtonSize, ButtonVariant, Columns, Composer, ComposerAttachment, ComposerLayout, ComposerWords,
-    Conversation as ConversationPane, ConversationEntry, ConversationHistory, DescriptionList, Empty, Gap, Icon,
-    IconButton, Item, ItemSize, ItemVariant, NumberField, Page, PageHeader, PageState, PaneHeader, ReactionChips,
-    ReplyFeedback, Section, Select, ShowMore, SidePanel, SliderField, SortableRow, SplitPane, Stack, TextField,
-    TextRole, UsageFigures, panel_section, tokens,
+    AnswerColumn, AnswerState, AssistantReply, AssistantReplyWords, AssistantState, AttachmentFile, AttachmentList,
+    Bubble, BubbleVariant, Button, ButtonSize, ButtonVariant, Columns, Composer, ComposerAttachment, ComposerLayout,
+    ComposerWords, Conversation as ConversationPane, ConversationEntry, ConversationHistory, DescriptionList, Empty,
+    Gap, Icon, IconButton, Item, ItemSize, ItemVariant, NumberField, Page, PageHeader, PageState, PaneHeader,
+    ReactionChips, ReplyFeedback, Section, Select, ShowMore, SidePanel, SliderField, SortableRow, SplitPane, Stack,
+    TextField, TextRole, UsageFigures, panel_section, tokens,
 };
 
 use crate::data::model::{
@@ -363,15 +363,21 @@ pub fn chat_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut Vie
                     }
                     match message {
                         Message::User(question) => {
-                            let t = tokens(ui.ctx());
-                            for file in &question.attachments {
-                                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                                    ui.label(
-                                        TextRole::Help
-                                            .rich(&t, format!("{} \u{b7} {}", file.name, file.detail))
-                                            .color(t.color("muted-foreground")),
-                                    );
-                                });
+                            if !question.attachments.is_empty() {
+                                // the files over the question as the web's small cards, an image's
+                                // picture in its tile
+                                let files: Vec<AttachmentFile> = question
+                                    .attachments
+                                    .iter()
+                                    .map(|file| {
+                                        let card = AttachmentFile::new(&file.name).detail(&file.detail);
+                                        match crate::attach::picture(ui.ctx(), &file.id) {
+                                            Some(texture) => card.picture(&texture),
+                                            None => card,
+                                        }
+                                    })
+                                    .collect();
+                                AttachmentList::new(&files).small(true).end(true).show(ui);
                             }
                             if !question.text.is_empty() {
                                 ui.add(Bubble::new(&question.text).variant(BubbleVariant::Secondary).end(true));
@@ -488,6 +494,20 @@ pub fn chat_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut Vie
                 }
                 if let Some(gone) = out.removed {
                     views.files.retain(|one| one.id != gone);
+                }
+                if out.attach {
+                    // the system's dialog, as the web's file input, its files read as they come
+                    let ctx = ui.ctx().clone();
+                    later.push(Act::new(move |app| {
+                        let now = app.now();
+                        for path in crate::attach::pick() {
+                            let (file, picture) = crate::attach::read_file(&path, &mut app.backend.ids, now);
+                            if let Some(picture) = picture {
+                                crate::attach::keep_picture(&ctx, &file.id, picture);
+                            }
+                            app.views.files.push(file);
+                        }
+                    }));
                 }
                 if out.stop {
                     let id = talk.id.clone();
