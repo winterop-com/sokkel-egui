@@ -313,6 +313,12 @@ pub enum Cell {
         value: f64,
         text: String,
     },
+    /// Words in the muted ink sorted by a number, as a `text-muted-foreground` time that sorts by
+    /// its moment.
+    MutedNumber {
+        value: f64,
+        text: String,
+    },
     Empty,
 }
 
@@ -386,7 +392,10 @@ impl Cell {
             | Cell::KindName { name, .. } => name.clone(),
             Cell::TagName(name) | Cell::Dot(_, name) => name.clone(),
             Cell::ChipNote { label, note, .. } => format!("{label} {note}"),
-            Cell::Number { text, .. } | Cell::Marked { text, .. } | Cell::Swatch { text, .. } => text.clone(),
+            Cell::Number { text, .. }
+            | Cell::MutedNumber { text, .. }
+            | Cell::Marked { text, .. }
+            | Cell::Swatch { text, .. } => text.clone(),
             Cell::Due { date, .. } => date.map(|d| d.to_string()).unwrap_or_default(),
             Cell::Tags(tags) | Cell::OutlineTags(tags) => tags.join(" "),
             Cell::Relative { at, now } => super::relative_time(at - now),
@@ -427,7 +436,7 @@ impl Cell {
             Cell::Trend(values, _) => format!("{:024.3}", values.last().copied().unwrap_or(0.0) + 1e18),
             // lifted by 1e12 so a negative figure still sorts as a word, small enough that an f64
             // read back keeps every digit
-            Cell::Number { value, .. } => format!("{:024.6}", value + 1e12),
+            Cell::Number { value, .. } | Cell::MutedNumber { value, .. } => format!("{:024.6}", value + 1e12),
             Cell::Marked { text, .. } | Cell::Swatch { text, .. } => text.clone(),
             Cell::Runs(runs) => runs_text(runs),
             Cell::Slot { words } => words.clone(),
@@ -843,6 +852,7 @@ pub struct DataTable<'a> {
     state: &'a mut TableState,
     selectable: bool,
     drag_rows: bool,
+    drag_grip: bool,
     variant: TableVariant,
     row_height: Option<f32>,
     chevron: bool,
@@ -1033,6 +1043,7 @@ impl<'a> DataTable<'a> {
             state,
             selectable: false,
             drag_rows: false,
+            drag_grip: false,
             variant: TableVariant::Table,
             height: 360.0,
             search_placeholder: None,
@@ -1199,6 +1210,21 @@ impl<'a> DataTable<'a> {
         self
     }
 
+    /// Rows dragged out by a grip at their start to a target elsewhere, as the web's `dragKind` on
+    /// a table that is not a tree: every row shows the grip a reordered row does, and while one is
+    /// dragged by it its index is in `TableState::dragged_out`, for the app to carry as egui's drag
+    /// payload. With `reorder` the same grip moves the row within the table while the pointer
+    /// stays over its rows.
+    pub fn drag_grip(mut self, drag: bool) -> Self {
+        self.drag_grip = drag;
+        self
+    }
+
+    /// Whether the rows stand after a grip: reordered, or dragged out by it.
+    fn gripped(&self) -> bool {
+        self.reorder || (self.drag_grip && self.parents.is_none() && self.groups.is_none())
+    }
+
     /// A check box on every row and one over them in the head.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
@@ -1211,7 +1237,7 @@ impl<'a> DataTable<'a> {
     }
 
     /// A chevron at the end of every row, saying a press on it leaves the list for the row's
-    /// page: an end column 32 wide, as the web's `chevron`.
+    /// page: 32 more of the end column alone, 24 after a menu, as the web's `chevron`.
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
         self
@@ -1417,7 +1443,7 @@ impl<'a> DataTable<'a> {
                     .count() as f32
             + 2.0 * pad
             + select_width
-            + if self.reorder { GRIP } else { 0.0 }
+            + if self.gripped() { GRIP } else { 0.0 }
             + if self.actions.is_some() {
                 self.actions_width()
             } else {
@@ -1865,8 +1891,9 @@ impl<'a> DataTable<'a> {
                 });
             }
         }
-        // a failed read, or the first rows on their way, have nothing to count
-        if self.failing() || (self.loading && self.rows.is_empty()) {
+        // a failed read, the first rows on their way, or no rows at all (the table says so in its
+        // own words) have nothing to count, as the web's bar adds no count of nothing
+        if self.failing() || self.rows.is_empty() {
             return;
         }
         let count = self.rows.len();
@@ -2743,7 +2770,7 @@ impl<'a> DataTable<'a> {
         } else {
             column.title.clone()
         };
-        let lead = if index == 0 && self.reorder { GRIP + 6.0 } else { 0.0 };
+        let lead = if index == 0 && self.gripped() { GRIP + 6.0 } else { 0.0 };
         let sorted = self.state.sort.is_some_and(|(c, _)| c == index);
         let room = (w - lead - if sorted { 18.0 } else { 0.0 }).max(1.0);
         let word_fits = title.split_whitespace().all(|word| {
@@ -2783,6 +2810,16 @@ impl<'a> DataTable<'a> {
     /// a table's end column stands against the last cell's own padding.
     fn chevron_gap(&self) -> f32 {
         if self.variant == TableVariant::List { GAP } else { 0.0 }
+    }
+
+    /// The room the chevron takes at a row's end, as the web's end column adds it: 1.5rem after a
+    /// menu's button, 2rem alone; a list's gap before it.
+    fn chevron_width(&self) -> f32 {
+        match (self.chevron, self.actions.is_some()) {
+            (false, _) => 0.0,
+            (true, true) => 24.0 + self.chevron_gap(),
+            (true, false) => 32.0 + self.chevron_gap(),
+        }
     }
 
     /// The width of the end column the actions take: the menu's button and the inline actions the
@@ -2837,7 +2874,7 @@ impl<'a> DataTable<'a> {
     /// The columns share the row as the web's grid tracks: a table's track is its column's width
     /// and 12, its cell's content that less 12 at each end, whatever the cell's alignment.
     fn unscrolled(&self, left: f32, right: f32) -> Vec<(f32, f32)> {
-        let lead = if self.reorder { GRIP } else { 0.0 };
+        let lead = if self.gripped() { GRIP } else { 0.0 };
         let hidden = |i: usize| self.state.hidden.contains(&i);
         let inset = self.inset();
         let tracks: Vec<f32> = self
@@ -2959,7 +2996,7 @@ impl<'a> DataTable<'a> {
         let start = self
             .pinned_first()
             .map(|f| places[f].0 + places[f].1 + self.column_gap() / 2.0);
-        let chevron = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+        let chevron = self.chevron_width();
         // the end column starts where the menu's does, or with the chevron alone after the last
         // cell's own padding
         let end = if self.actions.is_some() {
@@ -3029,7 +3066,7 @@ impl<'a> DataTable<'a> {
             bar(left, room * 0.6, rect.top() + 8.0 + 12.0);
             bar(left, room * share, rect.top() + 8.0 + 24.0 + 10.0);
         } else {
-            let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+            let end = self.chevron_width();
             let places = self.layout(rect.left() + pad + select_width, rect.right() - self.end_pad(pad) - end);
             for (c, column) in self.columns.iter().enumerate() {
                 if self.state.hidden.contains(&c) {
@@ -3285,7 +3322,7 @@ impl<'a> DataTable<'a> {
                 // table wider than its box, the offset kept within what runs past
                 if !stacked {
                     let room = ui.available_rect_before_wrap();
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let over = self.overflow(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                     let mut x = self.state.scroll_x.clamp(0.0, over);
                     if over > 0.0 && ui.rect_contains_pointer(room) {
@@ -3304,7 +3341,7 @@ impl<'a> DataTable<'a> {
                     head_height
                 } else {
                     let room = ui.available_rect_before_wrap();
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                     let line = t.text(TextRole::ColumnHead.key()).line_height;
                     let lines = (0..self.columns.len())
@@ -3331,7 +3368,7 @@ impl<'a> DataTable<'a> {
                         row.bottom() - 0.5,
                         Stroke::new(1.0, t.color_or("table-head-line", t.color("border"))),
                     );
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(row.left() + pad + select_width, row.right() - self.end_pad(pad) - end);
                     let shown: Vec<usize> = (0..self.columns.len())
                         .filter(|i| !self.state.hidden.contains(i))
@@ -3387,7 +3424,7 @@ impl<'a> DataTable<'a> {
                         Stroke::new(1.0, t.color_or("table-head-line", t.color("border"))),
                     );
                     let upper = t.word("table-head-transform") == Some("uppercase");
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(head.left() + pad + select_width, head.right() - self.end_pad(pad) - end);
                     band_rules(ui.painter(), &t, self.columns, &self.state.hidden, &places, head);
                     if self.selectable {
@@ -3462,7 +3499,7 @@ impl<'a> DataTable<'a> {
                             hit.clone().on_hover_text(&column.title);
                         }
                         // a head over a row's grip stands after it
-                        let lead = if index == 0 && self.reorder { GRIP + 6.0 } else { 0.0 };
+                        let lead = if index == 0 && self.gripped() { GRIP + 6.0 } else { 0.0 };
                         // the arrow 4 after the name, or before it in a column read from its end,
                         // as the web's head turns its row round there
                         let text_w = galley.size().x;
@@ -3581,7 +3618,7 @@ impl<'a> DataTable<'a> {
                 let refused_item = TextRole::Body.line_height(&t) + 16.0 + 1.0;
                 let refused_height = if stacked { refused_item } else { row_height };
                 let heights: Vec<f32> = if free && self.auto && !stacked {
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let left = ui.cursor().left();
                     let places = self.layout(
                         left + pad + select_width,
@@ -3707,7 +3744,7 @@ impl<'a> DataTable<'a> {
                                 let held = members.len();
                                 // each aggregating column's words for the group, in its place
                                 let room = ui.available_rect_before_wrap();
-                                let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                                let end = self.chevron_width();
                                 let places = self
                                     .layout(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                                 let shown: Vec<usize> = (0..self.columns.len())
@@ -3964,7 +4001,7 @@ impl<'a> DataTable<'a> {
                                 out.edited = edited;
                             }
                         }
-                        let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                        let end = self.chevron_width();
                         if self.chevron && !stacked {
                             // a table's chevron alone stands in the middle of its pinned end column,
                             // as the web's; beside a menu, or in a list, after the row's padding
@@ -4054,8 +4091,8 @@ impl<'a> DataTable<'a> {
                                 }
                                 cell.min.x += lead;
                             }
-                            if c == 0 && self.reorder {
-                                // the grip: drag it to move the row
+                            if c == 0 && self.gripped() {
+                                // the grip: drag it to move the row, or to carry it out
                                 let grip = Rect::from_min_size(pos2(x - 4.0, rect.top()), vec2(GRIP, rect.height()));
                                 let hit = ui.interact(grip, self.id.with(("grip", index)), Sense::drag());
                                 hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Move"));
@@ -4066,8 +4103,11 @@ impl<'a> DataTable<'a> {
                                         CursorIcon::Grab
                                     });
                                 }
-                                if hit.drag_started() {
+                                if hit.drag_started() && self.reorder {
                                     ui.ctx().data_mut(|d| d.insert_temp(drag_id, position));
+                                }
+                                if self.drag_grip && hit.dragged() {
+                                    self.state.dragged_out = Some(index);
                                 }
                                 icons::paint(
                                     ui.painter(),
@@ -4364,7 +4404,7 @@ impl<'a> DataTable<'a> {
                 // scrolled, showing how far they are scrolled, while the pointer is over them
                 if !stacked {
                     let body = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let over = self.overflow(body.left() + pad + select_width, body.right() - self.end_pad(pad) - end);
                     let bar_id = self.id.with("sideways");
                     let held = ui.ctx().is_being_dragged(bar_id);
@@ -4397,7 +4437,17 @@ impl<'a> DataTable<'a> {
                 if let Some(from) = dragging {
                     let pointer = ui.ctx().pointer_latest_pos();
                     let released = ui.input(|i| i.pointer.any_released());
-                    if let (Some(pointer), Some(first)) = (pointer, row_rects.first()) {
+                    // carried out of the rows, it is another part's to take, not a move here
+                    let over_rows = pointer.is_some_and(|p| {
+                        row_rects.first().zip(row_rects.last()).is_some_and(|(first, last)| {
+                            first.x_range().contains(p.x)
+                                && p.y >= first.top() - row_height
+                                && p.y <= last.bottom() + row_height
+                        })
+                    });
+                    if let (Some(pointer), Some(first), true) =
+                        (pointer, row_rects.first(), over_rows || !self.drag_grip)
+                    {
                         let to = (((pointer.y - first.top()) / row_height).round().max(0.0) as usize).min(order.len());
                         let y = first.top() + to as f32 * row_height;
                         ui.painter()
@@ -4751,7 +4801,9 @@ fn paint_cell(
             TextRole::Body.rich(t, label).strikethrough(),
             t.color("muted-foreground"),
         ),
-        Cell::Muted(label) => text(ui, TextRole::Body.rich(t, label), t.color("muted-foreground")),
+        Cell::Muted(label) | Cell::MutedNumber { text: label, .. } => {
+            text(ui, TextRole::Body.rich(t, label), t.color("muted-foreground"))
+        }
         Cell::Runs(runs) => {
             let job = runs_job(ui, t, runs, TextRole::Body);
             let galley = WidgetText::from(job).into_galley(ui, Some(mode), room, TextRole::Body.font(t));
@@ -5177,7 +5229,9 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         }
         Cell::Relative { .. } => text(ui, TextRole::Help.rich(t, cell.draft()), quiet, at.x, room),
         Cell::Struck(label) => text(ui, TextRole::Help.rich(t, label).strikethrough(), quiet, at.x, room),
-        Cell::Muted(label) => text(ui, TextRole::Help.rich(t, label), quiet, at.x, room),
+        Cell::Muted(label) | Cell::MutedNumber { text: label, .. } => {
+            text(ui, TextRole::Help.rich(t, label), quiet, at.x, room)
+        }
         Cell::Runs(runs) => text(ui, TextRole::Help.rich(t, runs_text(runs)), quiet, at.x, room),
         Cell::Dot(color, _) => {
             ui.painter().circle_filled(pos2(at.x + 4.0, at.y), 4.0, t.color(color));
@@ -5396,7 +5450,8 @@ fn cell_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, room: f32) -> f32 {
         | Cell::Struck(label)
         | Cell::Muted(label)
         | Cell::Toned(label, _)
-        | Cell::Number { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
+        | Cell::Number { text: label, .. }
+        | Cell::MutedNumber { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
         Cell::Mono(label) | Cell::MutedCode(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Code(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Runs(runs) => {

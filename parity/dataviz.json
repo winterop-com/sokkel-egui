@@ -1,25 +1,25 @@
 {
     "example": "examples/dataviz/web/src",
     "ported": {
-        "commit": "c95b8911",
+        "commit": "13fa7c09",
         "files": {
             "App.tsx": "bc8329f9c73dd8b46a857ae5305f524a2f62e210",
-            "ChartView.tsx": "1f8a09fd2dabe5c54b8c9bd0fd76a3f2c44e8f2c",
-            "ImportDialog.tsx": "34d06dba2d8d15a55f98044dde798c60e98ea988",
+            "ChartView.tsx": "6cde59ef9f5474c6056662a3aaa9e7cca812c87f",
+            "ImportDialog.tsx": "35f36f8b507e056dfb3fd346da71c0e233cd25fe",
             "Visualizer.tsx": "a0e54c5ec11143dd821031dcfbe8f990607aacc1",
-            "app.css": "7863eb23f4dded094c0bdf076ae94a3adc86fedc",
+            "app.css": "cd31a9fe1a143885cad5347ecdd820cec83f7531",
             "backend.ts": "d6d729e4316ff5fbbd9d85c557322d5a656203b5",
-            "dialogs.tsx": "c126a0c68b2379749e5ad57ec279da0a5e21cf3c",
+            "dialogs.tsx": "f376aa352058574088664e2be8862abd4bf85bdf",
             "inputs.tsx": "7f4489c026dd66484609a37485c7d0a147525fd6",
             "main.tsx": "8e1586e9aecb2296bd5ea1219b340e93205a88e6",
             "model.ts": "c748839ed901ec018ab4612280ba24b5c1492dc6",
-            "pages/Board.tsx": "80cc2e97462bf4edf8e9829fe4dcc5867a9e3b92",
+            "pages/Board.tsx": "4071210021330770d84b90682edc111788337b48",
             "pages/Boards.tsx": "c4a795392f54f0a020b29670384b4160ddd16868",
-            "pages/Builder.tsx": "471b35c6d0097d8b8e262b09ea26a5a1188de47f",
-            "pages/Charts.tsx": "caef3a756e45bef8c40a3ce2261c0159b19f5eaa",
-            "pages/Dataset.tsx": "b14b343053e8c3d14532f0349618871eb415dd76",
-            "pages/Datasets.tsx": "8611e6cc5d797bd8bcaddf634fa70f10f4f32b5e",
-            "pages/Settings.tsx": "e42c59fd15409c3d571d7f7863a72eb01dc00103",
+            "pages/Builder.tsx": "313e4d590a385dff628c981c7736d351cf6aa32e",
+            "pages/Charts.tsx": "af3534f5ae966f8a4bc8cb70fe5a4bc6fa749d12",
+            "pages/Dataset.tsx": "9146b9498babbc20dd44dd1c7e735b6441ad4f18",
+            "pages/Datasets.tsx": "9ad3eb105eb78863a3590bbaaa430d71e31a0db5",
+            "pages/Settings.tsx": "02e7c58bdfa4fad70514f5c127c7d1ea6b26348c",
             "pages/Shared.tsx": "b72af9610b846e1b98a4722e25b87805f89eb933",
             "parse.ts": "4f8294c0e56f3c4581a7d7dc0fbe1d01d1878028",
             "seed.ts": "f074a8a8767d94aaf474e144fbc59ebf1522806c",
@@ -97,5 +97,5 @@
         }
     ],
     "today": "2026-11-18",
-    "shot": "c95b8911dd02bf7925e96b62c93fc8a934d57800"
+    "shot": "13fa7c097e2ddfffa8183db9b0574bb53faa2581"
 }

@@ -44,6 +44,7 @@ mod edit_preview;
 mod emoji_picker;
 mod empty;
 mod fields;
+mod file_field;
 mod file_preview;
 mod filter_chip;
 mod filters;
@@ -243,6 +244,10 @@ pub use fields::{
     DueState, DueText, Field, FieldWords, FormBar, QuickAdd, SaveBar, SaveBarResponse, SaveBarWords, SearchField,
     SwitchField, due_state, field, form_bar, pane_toolbar, toolbar, toolbar_search,
 };
+pub use file_field::{
+    AttachmentFile, AttachmentList, FileField, FileFieldResponse, FileFieldState, FileFieldWords, FileLimits,
+    FileRefusal, PickedFile, RefusalReason, check_files,
+};
 pub use file_preview::{FileKind, FilePreview, FilePreviewWords, format_size, parse_csv};
 pub use filter_chip::{FilterChip, FilterChipResponse, FilterChipWords, said_options};
 pub use filters::{
@@ -267,7 +272,9 @@ pub use info::info_tip;
 pub use inline_code::{InlineCode, InlineCodeTone};
 pub use inline_edit::{InlineEdit, InlineEditLook, InlineEditWords};
 pub use item::{Item, ItemDescription, ItemSize, ItemVariant, item_group};
-pub use item_card::{CardFact, ItemCard, ItemCardWords, SortableGrid, SortableHandle, SortableOutcome, SortableWords};
+pub use item_card::{
+    CardFact, ItemCard, ItemCardWords, SortableGrid, SortableHandle, SortableOutcome, SortableRow, SortableWords,
+};
 pub use json_schema::json_schema_2020_12;
 pub use json_tree::{JsonTree, JsonTreeWords};
 pub use kiosk::{KIOSK_FIGURE_MIN, KIOSK_STAGE_MIN, KIOSK_WIDE, Kiosk, KioskResponse, kiosk_aside_width, kiosk_gap};
@@ -279,7 +286,10 @@ pub use log_view::{
     LogLevel, LogLine, LogView, LogViewResponse, LogViewWords, ShownLogLine, log_level_counts, log_query_ranges,
     shown_log_lines,
 };
-pub use markdown::{Markdown, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, heading_id};
+pub use markdown::{
+    Markdown, MarkdownEmbed, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, frontmatter_properties,
+    heading_id, markdown_section, split_frontmatter,
+};
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
     TransportButton, TransportGlyph, TransportSize, VolumeControl, VolumeResponse, VolumeWords, format_rate,
@@ -287,8 +297,8 @@ pub use media_controls::{
 };
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{
-    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteFoot, PaletteOutcome, PaletteTone,
-    PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
+    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteFoot, PaletteOutcome, PaletteSearch,
+    PaletteTone, PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
 };
 pub use message_composer::{
     FenceLanguage, MessageComposer, MessageComposerMode, MessageComposerResponse, MessageComposerWords, MessageFormat,

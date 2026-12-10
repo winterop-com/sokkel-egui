@@ -85,6 +85,30 @@ pub fn select_quiet(state: &mut State, ui: &mut Ui) {
     );
 }
 
+pub fn select_groups(state: &mut State, ui: &mut Ui) {
+    let models = [
+        "tide-7b-instruct Q4_K_M",
+        "kelp-3b Q4_K_M",
+        "brine-coder-14b 4bit",
+        "brine-coder-14b BF16",
+    ];
+    let listed = [
+        ("tide-7b-instruct", "Q4_K_M"),
+        ("kelp-3b", "Q4_K_M"),
+        ("brine-coder-14b", "4bit"),
+        ("brine-coder-14b", "BF16"),
+    ];
+    section(ui, "The models by format, each its name and rounding");
+    ui.add(
+        Select::new(&mut state.tab, models, "Model")
+            .groups([(0, "packed"), (2, "unified"), (3, "sharded")])
+            .listed(listed)
+            .small(true)
+            .width(232.0)
+            .default_open(true),
+    );
+}
+
 pub fn table_cells(state: &mut State, ui: &mut Ui) {
     section(ui, "A format as a badge, and a button the app draws in a cell");
     let columns = [

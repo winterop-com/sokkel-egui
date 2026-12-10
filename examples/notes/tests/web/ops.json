@@ -30,7 +30,7 @@
   },
   {
    "name": "rename retry",
-   "answer": 5,
+   "answer": 6,
    "error": null,
    "toasts": [],
    "hash": "#/notes"
@@ -435,7 +435,8 @@
   "dailyFolder": null,
   "template": "# {{date}}\n\n## Plan\n\n- [ ]\n\n## Log\n\n## Notes\n\n#journal\n",
   "orphans": true,
-  "order": "manual"
+  "order": "manual",
+  "properties": false
  },
  "drafts": {},
  "folders": [
@@ -738,16 +739,16 @@
    "id": "restore",
    "title": "Restore an export",
    "folder": "runbooks",
-   "body": "# Restore an export\n\nThe larkspur bucket keeps a week of exports. To bring one back:\n\n```sh\ntidevann exports restore --project larkspur --day 2026-11-02\n```\n\nHow long exports are kept is open: see [[Export retention]]. #runbook\n",
+   "body": "# Restore an export\n\nThe larkspur bucket keeps a week of exports. To bring one back:\n\n```sh\ntidevann exports restore --project larkspur --day 2026-11-02\n```\n\nHow long exports are kept is open: see [[Export retention]].\n\nOnce restored, run the export again from its failed step:\n\n![[Retry a failed run#Steps]]\n\n#runbook\n",
    "created": 1791320400000,
-   "updated": 1793912400000,
+   "updated": 1794992405000,
    "rank": 27
   },
   {
    "id": "retry",
    "title": "Retry a failed run",
    "folder": "runbooks",
-   "body": "# Retry a failed run\n\nA failed run can start again from its failed step once the cause is fixed.\n\n## Steps\n\n1. Open the run and read the failed step's log.\n2. Fix the cause: a bad row in [[import-orders]], an upload that timed out, a key that expired.\n3. Press **Run again from the failed step**. The steps before it keep their output.\n4. Watch the validate step; it fails the same way if the fix did not hold.\n\n> [!WARNING]\n> Never retry nightly-export twice at once: the second run overwrites the first one's upload.\n\nAsked about in [[Weekly sync with grace]]. #runbook #on-call\n",
+   "body": "---\nowner: grace\nreviewed: 2026-11-02\napplies-to: [nightly-export, import-orders]\n---\n# Retry a failed run\n\n<!-- Keep the steps in the order the run page shows them. -->\n\nA failed run can start again from its failed step ==once the cause is fixed==.\n\n## Steps\n\n1. Open the run and read the failed step's log.\n2. Fix the cause: a bad row in [[import-orders]], an upload that timed out, a key that expired.\n3. Press **Run again from the failed step**. The steps before it keep their output.\n4. Watch the validate step; it fails the same way if the fix did not hold.\n\n> [!warning] One retry at a time\n> Never retry nightly-export twice at once: the second run overwrites the first one's upload.\n\n> [!question]- Why not retry from the start?\n> The steps before the failed one keep their output, so a retry from the failed step reads\n> nothing twice and finishes sooner.\n\nAsked about in [[Weekly sync with grace]]. #runbook #on-call\n",
    "created": 1791968400000,
    "updated": 1794992405000,
    "rank": 28

@@ -324,8 +324,8 @@
       "target": "import-orders",
       "heading": null,
       "label": null,
-      "from": 180,
-      "to": 197
+      "from": 333,
+      "to": 350
      },
      "line": "…. Fix the cause: a bad row in [[import-orders]], an upload that timed out, a key that expi…"
     },
@@ -349,6 +349,14 @@
       98
      ],
      "line": "- import-orders rejected 12 rows without an order id."
+    },
+    {
+     "from": "retry",
+     "at": [
+      67,
+      80
+     ],
+     "line": "applies-to: [nightly-export, import-orders]"
     }
    ],
    "outline": [
@@ -499,10 +507,10 @@
     {
      "from": "retry",
      "at": [
-      432,
-      446
+      51,
+      65
      ],
-     "line": "> Never retry nightly-export twice at once: the second run overwrites the first one's uplo…"
+     "line": "applies-to: [nightly-export, import-orders]"
     }
    ],
    "outline": [
@@ -1224,8 +1232,8 @@
       "target": "Weekly sync with grace",
       "heading": null,
       "label": null,
-      "from": 528,
-      "to": 554
+      "from": 875,
+      "to": 901
      },
      "line": "Asked about in [[Weekly sync with grace]]. #runbook #on-call"
     }
@@ -1438,6 +1446,14 @@
       24
      ],
      "line": "# Weekly sync with grace"
+    },
+    {
+     "from": "retry",
+     "at": [
+      11,
+      16
+     ],
+     "line": "owner: grace"
     },
     {
      "from": "rotate",
@@ -2285,6 +2301,13 @@
      "label": null,
      "from": 197,
      "to": 217
+    },
+    {
+     "target": "Retry a run",
+     "heading": "Steps",
+     "label": null,
+     "from": 280,
+     "to": 301
     }
    ],
    "backlinks": [
@@ -2308,7 +2331,7 @@
      "level": 1
     }
    ],
-   "words": 34,
+   "words": 47,
    "path": "Runbooks"
   },
   {
@@ -2328,15 +2351,15 @@
      "target": "import-orders",
      "heading": null,
      "label": null,
-     "from": 180,
-     "to": 197
+     "from": 333,
+     "to": 350
     },
     {
      "target": "Weekly sync with grace",
      "heading": null,
      "label": null,
-     "from": 528,
-     "to": 554
+     "from": 875,
+     "to": 901
     }
    ],
    "backlinks": [
@@ -2374,6 +2397,17 @@
      "line": "…n working time, starting from [[Retry a run]]."
     },
     {
+     "from": "restore",
+     "link": {
+      "target": "Retry a run",
+      "heading": "Steps",
+      "label": null,
+      "from": 280,
+      "to": 301
+     },
+     "line": "![[Retry a run#Steps]]"
+    },
+    {
      "from": "runbooks-index",
      "link": {
       "target": "Retry a run",
@@ -2409,7 +2443,7 @@
      "level": 2
     }
    ],
-   "words": 102,
+   "words": 154,
    "path": "Runbooks"
   },
   {
@@ -2904,7 +2938,8 @@
   "dailyFolder": "daily",
   "template": "# {{date}}\n\n## Plan\n\n- [ ]\n\n## Log\n\n## Notes\n\n#journal\n",
   "orphans": true,
-  "order": "manual"
+  "order": "manual",
+  "properties": false
  },
  "tagged": [
   [
@@ -3398,7 +3433,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "retry",
@@ -3407,12 +3441,12 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-17",
@@ -3443,6 +3477,13 @@
        "folder": "Runbooks"
       },
       {
+       "id": "restore",
+       "title": "Restore an export",
+       "detail": "![[Retry a run#Steps]]",
+       "meta": "Runbooks",
+       "folder": "Runbooks"
+      },
+      {
        "id": "runbooks-index",
        "title": "Runbooks",
        "detail": "| [[Retry a run]] | A run failed and the cause is fixed |",
@@ -3456,7 +3497,8 @@
        "meta": "Vault",
        "folder": "Vault"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -3472,7 +3514,7 @@
       {
        "value": "text",
        "label": "In the text",
-       "count": 6
+       "count": 7
       }
      ]
     },
@@ -3482,28 +3524,28 @@
      "values": [
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 3
+       "count": 4,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Jobs",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Vault",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -3516,7 +3558,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "nightly-export",
@@ -3525,12 +3566,12 @@
        "meta": "Jobs",
        "folder": "Jobs"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-17",
@@ -3577,7 +3618,7 @@
       {
        "id": "retry",
        "title": "Retry a run",
-       "detail": "> Never retry nightly-export twice at once: the second run overwrites the first one's upload.",
+       "detail": "applies-to: [nightly-export, import-orders]",
        "meta": "Runbooks",
        "folder": "Runbooks"
       },
@@ -3602,7 +3643,8 @@
        "meta": "People",
        "folder": "People"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -3628,38 +3670,38 @@
      "values": [
       {
        "value": "Jobs",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "People",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Projects",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Vault",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -3672,7 +3714,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "weekly-sync",
@@ -3688,12 +3729,12 @@
        "meta": "People",
        "folder": "People"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-17",
@@ -3726,7 +3767,7 @@
       {
        "id": "retry",
        "title": "Retry a run",
-       "detail": "Asked about in [[Weekly sync with grace]]. #runbook #on-call",
+       "detail": "owner: grace",
        "meta": "Runbooks",
        "folder": "Runbooks"
       },
@@ -3751,7 +3792,8 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -3777,33 +3819,33 @@
      "values": [
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Jobs",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "People",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Projects",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -3816,7 +3858,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "stuck",
@@ -3825,12 +3866,12 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-12",
@@ -3853,7 +3894,8 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -3879,18 +3921,18 @@
      "values": [
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Projects / Services",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -3903,7 +3945,6 @@
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "oncall",
@@ -3940,7 +3981,8 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -3966,13 +4008,13 @@
      "values": [
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       }
      ]
     }
@@ -3985,7 +4027,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "retry",
@@ -4001,12 +4042,12 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-17",
@@ -4102,7 +4143,7 @@
       {
        "id": "restore",
        "title": "Restore an export",
-       "detail": "How long exports are kept is open: see [[Export retention]]. #runbook",
+       "detail": "Once restored, run the export again from its failed step:",
        "meta": "Runbooks",
        "folder": "Runbooks"
       },
@@ -4148,7 +4189,8 @@
        "meta": "Vault",
        "folder": "Vault"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -4174,38 +4216,38 @@
      "values": [
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 6
+       "count": 6,
+       "label": null
       },
       {
        "value": "Daily",
-       "label": null,
-       "count": 5
+       "count": 5,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Vault",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Jobs",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "Projects / Services",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "People",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -4246,7 +4288,6 @@
     {
      "kind": "names",
      "title": "In the name",
-     "total": null,
      "results": [
       {
        "id": "daily-2026-11-17",
@@ -4297,13 +4338,20 @@
        "meta": "Daily",
        "folder": "Daily"
       }
-     ]
+     ],
+     "total": null
     },
     {
      "kind": "text",
      "title": "In the text",
-     "total": null,
      "results": [
+      {
+       "id": "retry",
+       "title": "Retry a run",
+       "detail": "reviewed: 2026-11-02",
+       "meta": "Runbooks",
+       "folder": "Runbooks"
+      },
       {
        "id": "restore",
        "title": "Restore an export",
@@ -4311,7 +4359,8 @@
        "meta": "Runbooks",
        "folder": "Runbooks"
       }
-     ]
+     ],
+     "total": null
     }
    ],
    "facets": [
@@ -4327,7 +4376,7 @@
       {
        "value": "text",
        "label": "In the text",
-       "count": 1
+       "count": 2
       }
      ]
     },
@@ -4337,13 +4386,13 @@
      "values": [
       {
        "value": "Daily",
-       "label": null,
-       "count": 7
+       "count": 7,
+       "label": null
       },
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 1
+       "count": 2,
+       "label": null
       }
      ]
     }
@@ -4441,7 +4490,7 @@
       {
        "id": "retry",
        "title": "Retry a run",
-       "detail": "A failed run can start again from its failed step once the cause is fixed.",
+       "detail": "<!-- Keep the steps in the order the run page shows them. -->",
        "meta": "Runbooks",
        "folder": "Runbooks"
       },
@@ -4590,43 +4639,43 @@
      "values": [
       {
        "value": "Daily",
-       "label": null,
-       "count": 6
+       "count": 6,
+       "label": null
       },
       {
        "value": "Jobs",
-       "label": null,
-       "count": 5
+       "count": 5,
+       "label": null
       },
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 5
+       "count": 5,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Projects / Services",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Vault",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Projects",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "People",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -4698,7 +4747,7 @@
       {
        "id": "retry",
        "title": "Retry a run",
-       "detail": "A failed run can start again from its failed step once the cause is fixed.",
+       "detail": "<!-- Keep the steps in the order the run page shows them. -->",
        "meta": "Runbooks",
        "folder": "Runbooks"
       },
@@ -4756,43 +4805,43 @@
      "values": [
       {
        "value": "Daily",
-       "label": null,
-       "count": 6
+       "count": 6,
+       "label": null
       },
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 6
+       "count": 6,
+       "label": null
       },
       {
        "value": "Jobs",
-       "label": null,
-       "count": 5
+       "count": 5,
+       "label": null
       },
       {
        "value": "Meetings",
-       "label": null,
-       "count": 4
+       "count": 4,
+       "label": null
       },
       {
        "value": "Projects / Services",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Vault",
-       "label": null,
-       "count": 3
+       "count": 3,
+       "label": null
       },
       {
        "value": "Projects",
-       "label": null,
-       "count": 2
+       "count": 2,
+       "label": null
       },
       {
        "value": "People",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
@@ -4847,13 +4896,13 @@
      "values": [
       {
        "value": "Projects / Services",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       },
       {
        "value": "Runbooks",
-       "label": null,
-       "count": 1
+       "count": 1,
+       "label": null
       }
      ]
     }
