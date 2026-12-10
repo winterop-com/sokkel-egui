@@ -208,9 +208,8 @@ pub struct PaneTabs<'a> {
     size: PaneTabsSize,
     label: Option<String>,
     words: PaneTabsWords,
-    /// Drawn as a side panel's head draws it: as tall as the head, with no rule and no inset of
-    /// its own (`h-full border-b-0 ps-0 pe-0`).
-    head: Option<f32>,
+    /// Set into another part's head: this tall, with no rule under it and no inset at its ends.
+    flush: Option<f32>,
 }
 
 impl<'a> PaneTabs<'a> {
@@ -228,15 +227,8 @@ impl<'a> PaneTabs<'a> {
             size: PaneTabsSize::Md,
             label: None,
             words: PaneTabsWords::default(),
-            head: None,
+            flush: None,
         }
-    }
-
-    /// The strip as a side panel's head holds it: `height` tall, its rule and its inset left to
-    /// the head, as the web's `SidePanel` gives it `h-full border-b-0 ps-0 pe-0`.
-    pub(crate) fn in_head(mut self, height: f32) -> Self {
-        self.head = Some(height);
-        self
     }
 
     /// Draws the add button at the strip's end, as the web's `onAdd`.
@@ -285,6 +277,13 @@ impl<'a> PaneTabs<'a> {
         self
     }
 
+    /// Set into another part's head `height` tall, as a side panel's tabs stand in its head (the
+    /// web's `h-full border-b-0 ps-0 pe-0`): no rule under it and no inset at its ends.
+    pub(crate) fn flush(mut self, height: f32) -> Self {
+        self.flush = Some(height);
+        self
+    }
+
     /// Draws the strip alone, `end` the app's controls after the add and more buttons.
     pub fn show(self, ui: &mut Ui, end: impl FnOnce(&mut Ui)) -> PaneTabsResponse {
         self.strip(ui, end)
@@ -316,7 +315,7 @@ impl<'a> PaneTabs<'a> {
     fn strip(self, ui: &mut Ui, end: impl FnOnce(&mut Ui)) -> PaneTabsResponse {
         let t = tokens(ui.ctx());
         let (height, pad, text) = self.size.measures();
-        let height = self.head.unwrap_or(height);
+        let height = self.flush.unwrap_or(height);
         let mut out = PaneTabsResponse {
             value_change: None,
             add: false,
@@ -340,18 +339,14 @@ impl<'a> PaneTabs<'a> {
             .map_or(&[], |tab| tab.actions.as_slice());
         let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         out.strip = strip;
-        if self.head.is_none() {
+        if self.flush.is_none() {
             ui.painter().hline(
                 strip.x_range(),
                 strip.bottom() - 0.5,
                 Stroke::new(1.0, t.color("border")),
             );
         }
-        let inner = if self.head.is_some() {
-            strip
-        } else {
-            strip.shrink2(vec2(4.0, 0.0))
-        };
+        let inner = strip.shrink2(vec2(if self.flush.is_some() { 0.0 } else { 4.0 }, 0.0));
         // the end first, so the tabs take the room it leaves
         let has_end = self.add || self.add_menu.is_some() || self.menu.is_some() || !actions.is_empty();
         let mut tail = ui.new_child(

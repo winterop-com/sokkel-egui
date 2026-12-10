@@ -278,10 +278,9 @@ pub fn inspector_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
 
 /// A side panel's content, after sokkel-ui's `SidePanel`, filling the shell's panel column: its
 /// head as tall as the top bar with a rule under it, holding its tabs (or the one tab's title), 48
-/// clear at its end for the shell's toggle; under it the chosen tab's content, scrolling. The tabs
-/// are a [`PaneTabs`](super::PaneTabs) strip as tall as the head: when their labels do not fit
-/// and every tab has an icon, each tab stands as its icon, its label in a tooltip; tabs without
-/// icons keep their labels and scroll sideways.
+/// clear at its end for the shell's toggle; under it the chosen tab's content, scrolling. When the
+/// tabs' labels do not fit that room and every tab has an icon, each tab stands as its icon, its
+/// label in a tooltip; tabs without icons keep their labels and scroll sideways.
 pub struct SidePanel<'a> {
     id: egui::Id,
     tabs: &'a [&'a str],
@@ -337,11 +336,11 @@ impl<'a> SidePanel<'a> {
                 t.color("foreground"),
             );
         } else {
-            // the tabs are the web's `PaneTabs` in the head's room before the toggle's 48, 8 in
-            // from the start, as tall as the head over its rule
+            // the tabs, a pane's own strip, take the head's height and its room before the
+            // toggle's 48, 8 in from the start, as the web's `PaneTabs` in the panel's head
             let room_rect = Rect::from_min_max(
                 pos2(head.left() + 8.0, head.top()),
-                pos2(head.right() - 48.0, head.bottom() - 1.0),
+                pos2(head.right() - 48.0, head.bottom()),
             );
             let tabs: Vec<super::PaneTab> = self
                 .tabs
@@ -359,11 +358,11 @@ impl<'a> SidePanel<'a> {
             let mut strip = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(room_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             let response = super::PaneTabs::new(self.id.with("tabs"), &tabs, &mut value)
+                .flush(top - 1.0)
                 .side(super::PaneSide::Right)
-                .in_head(room_rect.height())
                 .show(&mut strip, |_| {});
             if let Some(chosen) = response.value_change.and_then(|id| id.parse().ok()) {
                 *self.active = chosen;

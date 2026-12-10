@@ -67,8 +67,31 @@ pub fn note_panel(ui: &mut Ui, vault: &Vault, note: &Note, body: &str, tab: &mut
         }
     };
 
-    SidePanel::new("note-panel", &["Links", "Outline"], tab).show(ui, |tab, ui| {
+    let properties = sokkel_egui::split_frontmatter(body)
+        .0
+        .map(sokkel_egui::frontmatter_properties)
+        .unwrap_or_default();
+    SidePanel::new("note-panel", &["Links", "Properties", "Outline"], tab).show(ui, |tab, ui| {
         if tab == 1 {
+            eframe::egui::Frame::new()
+                .inner_margin(eframe::egui::Margin::same(16))
+                .show(ui, |ui| {
+                    if properties.is_empty() {
+                        none(
+                            ui,
+                            "No properties. Put key: value lines between two --- lines at the top.",
+                        );
+                    } else {
+                        let mut list = sokkel_egui::DescriptionList::new().small(true).term_width_auto();
+                        for (term, value) in &properties {
+                            list = list.text(term.clone(), value.clone());
+                        }
+                        list.show(ui);
+                    }
+                });
+            return;
+        }
+        if tab == 2 {
             eframe::egui::Frame::new()
                 .inner_margin(eframe::egui::Margin::same(16))
                 .show(ui, |ui| {

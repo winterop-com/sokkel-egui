@@ -21,6 +21,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 
 import { clone, git, root, sync } from './sokkel.ts'
@@ -141,7 +142,15 @@ async function web() {
     for (const one of needs) execFileSync('bun', ['run', 'build'], { cwd: join(clone, 'packages', one), stdio: 'ignore' })
     execFileSync('bun', ['install'], { cwd: app, stdio: 'ignore' })
     execFileSync('bun', ['--bun', 'vite', 'build'], { cwd: app, stdio: 'ignore' })
-    const port = Number(process.env.PARITY_PORT ?? '6290')
+    // a port no other shoot is serving on: helpers shooting at once would otherwise read each
+    // other's example
+    const port = await new Promise<number>((done) => {
+        const probe = createServer()
+        probe.listen(0, '127.0.0.1', () => {
+            const address = probe.address()
+            probe.close(() => done(typeof address === 'object' && address !== null ? address.port : 6290))
+        })
+    })
     const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', join(app, 'dist')], { stdio: 'ignore' })
     await new Promise((done) => setTimeout(done, 600))
     const { chromium } = createRequire(join(clone, 'package.json'))('@playwright/test') as typeof import('@playwright/test')
