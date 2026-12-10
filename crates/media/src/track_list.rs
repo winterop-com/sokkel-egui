@@ -226,7 +226,11 @@ type RowActions<'a> = Box<dyn FnMut(&mut Ui, &Track, usize) + 'a>;
 /// What a row ends in after its own actions.
 enum Mode {
     Plain,
-    Reorder(ReorderableTrackListWords),
+    Reorder {
+        words: ReorderableTrackListWords,
+        /// What a target outside the list takes the lifted row as, when it carries one.
+        kind: Option<String>,
+    },
     Drag {
         kind: String,
         words: DraggableTrackListWords,
@@ -376,7 +380,7 @@ impl<'a> TrackList<'a> {
         let tracks = self.tracks;
         let count = tracks.len();
         let boxed = self.variant == TrackListVariant::Boxed;
-        let reorder = matches!(mode, Mode::Reorder(_));
+        let reorder = matches!(mode, Mode::Reorder { .. });
         let heads = if reorder {
             vec![false; count]
         } else {
@@ -536,7 +540,7 @@ impl<'a> TrackList<'a> {
                 }
                 match &mode {
                     Mode::Plain => {}
-                    Mode::Reorder(words) => {
+                    Mode::Reorder { words, .. } => {
                         grip = Some(grip_button(
                             &mut child,
                             &t,
@@ -634,7 +638,7 @@ impl<'a> TrackList<'a> {
             }
 
             // a reorderable list's grip lifts the row, and its arrows move it a place
-            if let (Mode::Reorder(_), Some(g)) = (&mode, &grip) {
+            if let (Mode::Reorder { kind, .. }, Some(g)) = (&mode, &grip) {
                 if g.drag_started()
                     && let Some(p) = pointer
                 {
@@ -642,6 +646,19 @@ impl<'a> TrackList<'a> {
                         from: i,
                         grab: p.y - rect.top(),
                     });
+                    // carried as its kind too, for a target outside the list to take
+                    if let Some(kind) = kind {
+                        DragAndDrop::set_payload(
+                            ui.ctx(),
+                            DragData {
+                                kind: kind.clone(),
+                                label: track.title.clone(),
+                                duration: Some(track.duration),
+                                item_kind: None,
+                                value: track.id.clone(),
+                            },
+                        );
+                    }
                 }
                 if g.has_focus() {
                     let (up, down) = ui.input_mut(|input| {
@@ -729,11 +746,16 @@ impl<'a> TrackList<'a> {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             let (released, escaped) = ui.input(|i| (i.pointer.any_released(), i.key_pressed(Key::Escape)));
             if released || escaped {
+                // let go outside the list, it is a target's there, never a move
                 if released
+                    && outer.contains(p)
                     && let Some(to) = landing
                     && to != l.from
                 {
                     out.moved = Some((l.from, to));
+                }
+                if escaped && matches!(mode, Mode::Reorder { kind: Some(_), .. }) {
+                    DragAndDrop::clear_payload(ui.ctx());
                 }
                 lifted = None;
             }
@@ -761,6 +783,7 @@ impl<'a> TrackList<'a> {
 pub struct ReorderableTrackList<'a> {
     list: TrackList<'a>,
     words: ReorderableTrackListWords,
+    kind: Option<String>,
 }
 
 impl<'a> ReorderableTrackList<'a> {
@@ -768,7 +791,17 @@ impl<'a> ReorderableTrackList<'a> {
         Self {
             list,
             words: ReorderableTrackListWords::default(),
+            kind: None,
         }
+    }
+
+    /// What a target outside the list takes its rows as, such as a playlist in the rail (the web's
+    /// `kind`): the lifted row is carried as a [`DragData`] of this kind whose value is its track's
+    /// id, and let go outside the list it is the target's, never a move. Without it only the list
+    /// takes its rows.
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
     }
 
     pub fn words(mut self, words: ReorderableTrackListWords) -> Self {
@@ -778,7 +811,13 @@ impl<'a> ReorderableTrackList<'a> {
 
     /// Shows the list; `moved` holds a move, both indexes into the tracks.
     pub fn show(self, ui: &mut Ui) -> TrackListResponse {
-        self.list.show_as(ui, Mode::Reorder(self.words))
+        self.list.show_as(
+            ui,
+            Mode::Reorder {
+                words: self.words,
+                kind: self.kind,
+            },
+        )
     }
 }
 

@@ -144,6 +144,16 @@ impl PageHeader {
         self
     }
 
+    /// The description as an `InlineEdit` the app makes, standing where the description stands, as
+    /// the web's `description` holding an `<InlineEdit>` of its own (one line, as a playlist's
+    /// line under its name, where [`edit_description`](Self::edit_description) edits several).
+    /// The description saved comes back as [`PageHeaderResponse::described`].
+    pub fn description_edit(mut self, edit: crate::InlineEdit) -> Self {
+        self.description = None;
+        self.edit_description = Some(edit);
+        self
+    }
+
     /// A back button before the title, named `label` ("Back"): the way to the page this one is in.
     pub fn back(mut self, label: impl Into<String>) -> Self {
         self.back = Some(label.into());
