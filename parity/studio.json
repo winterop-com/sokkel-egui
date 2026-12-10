@@ -117,6 +117,19 @@
                 "button:Run",
                 "wait:30000"
             ]
+        },
+        {
+            "name": "studio_run",
+            "route": "file/harbor-nightly-export",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "button:Run",
+                "wait:30000",
+                "button:Open run"
+            ]
         }
     ],
     "today": "2026-11-18",

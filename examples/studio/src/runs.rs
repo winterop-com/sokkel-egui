@@ -2,8 +2,8 @@
 
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Cell, ChipTone, Column, DataTable, Empty, Icon, PageHeader, Problem, SplitPane,
-    TableWords,
+    Button, ButtonSize, ButtonVariant, Cell, ChipTone, Column, DataTable, Empty, Icon, MetaLine, PageHeader, Problem,
+    SplitPane, TableWords,
 };
 use sokkel_egui_graph::{RunGraph, RunStep};
 
@@ -42,9 +42,10 @@ impl StudioApp {
                 .find(|f| f.kind == crate::model::FileKind::Pipeline)
                 .cloned();
             let mut open = false;
-            ui.add_space((ui.available_height() / 2.0 - 76.0).max(0.0));
+            // the rest of the page, its lines in its middle, as the web's `Empty` in the page's stack
             Empty::new("No runs yet")
                 .description("Open a pipeline and press Run, or Cmd/Ctrl+Enter in its editor.")
+                .fill(true)
                 .show(ui, |ui| {
                     if let Some(first) = &first {
                         open = ui
@@ -161,7 +162,8 @@ impl StudioApp {
         let going = run.state.name() == "running";
         let gone = "The pipeline was deleted.";
         let (mut open, mut again, mut cancel) = (false, false, false);
-        let meta = [
+        // the state as a chip before the facts, as the web's `MetaLine` with a `StatusChip`
+        let meta = MetaLine::new([
             run.state.name().to_owned(),
             run.project.name().to_owned(),
             format!("started {} by {}", clock(run.started), run.by),
@@ -172,11 +174,11 @@ impl StudioApp {
                 "from the saved file"
             }
             .to_owned(),
-        ]
-        .join(" \u{00b7} ");
+        ])
+        .chip(0, ChipTone::Status(run.state.name()));
         PageHeader::new(&run.pipeline)
             .code(format!("run {}", run.number))
-            .meta(meta)
+            .meta_line(meta)
             .show(ui, |ui| {
                 if going {
                     cancel = ui

@@ -83,6 +83,10 @@ pub struct CanvasState {
     pub asked: (bool, bool),
 }
 
+/// The editor's undo and redo keys, taken from it so the text's history, which the graph shares,
+/// answers them: one undo for both, as the web's shared document.
+const UNDO_KEYS: &[&str] = &["Mod-z", "Mod-Shift-z", "Mod-y"];
+
 /// How far a box goes from the one it follows, across and down.
 const GAP_ACROSS: f32 = 64.0;
 const GAP_DOWN: f32 = 48.0;
@@ -232,7 +236,7 @@ impl StudioApp {
                 (!within.is_empty()).then(|| (step.id.clone(), within))
             })
             .collect();
-        let reveal = view.reveal.take();
+        let reveal = view.reveal_range.take();
         let mut popped = view.popped;
         // a step is chosen on the graph, so the text alone has no step to set
         let mut below = view.below;
@@ -314,7 +318,8 @@ impl StudioApp {
                                     .marks(&marks)
                                     .completions(&words)
                                     .hover(|word| describe_word(&pipeline, word))
-                                    .reveal(reveal)
+                                    .reveal_range(reveal)
+                                    .keys(UNDO_KEYS)
                                     .wrap(prefs.wrap)
                                     .line_numbers(prefs.line_numbers)
                                     .size(code_size(prefs.size))
@@ -325,6 +330,13 @@ impl StudioApp {
                                     .search(true)
                                     .show(ui);
                             l.edited |= out.value_change;
+                            // the editor's undo and redo are the text's own, which the graph shares
+                            for key in &out.keys {
+                                match key.as_str() {
+                                    "Mod-z" => l.undo = true,
+                                    _ => l.redo = true,
+                                }
+                            }
                             l.run |= out.run && run_reason.is_none() && !going;
                             l.save |= out.saved;
                             if place == WindowedPaneWhere::Pane {
@@ -419,10 +431,13 @@ impl StudioApp {
                                                 if l.mode == 2 {
                                                     l.mode = 1;
                                                 }
+                                                // the caret at the step's start, its line in the middle
                                                 l.jump = l.selected.as_ref().and_then(|s| {
-                                                    pipeline.steps.iter().find(|one| &one.id == s).map(|one| {
-                                                        shown_text[..one.from.min(shown_text.len())].matches('\n').count() + 1
-                                                    })
+                                                    pipeline
+                                                        .steps
+                                                        .iter()
+                                                        .find(|one| &one.id == s)
+                                                        .map(|one| (one.from, one.from))
                                                 });
                                             }
                                             if let Some(at) = canvas_out.moved {
@@ -533,7 +548,7 @@ impl StudioApp {
                                             .find(|one| problem.from >= one.from && problem.from < one.to);
                                         match step {
                                             Some(step) if l.mode == 2 => l.selected = Some(step.id.clone()),
-                                            _ => l.jump = Some(problem.line),
+                                            _ => l.jump = Some((problem.from, problem.to)),
                                         }
                                     }
                                 }
@@ -553,6 +568,8 @@ impl StudioApp {
             open_run,
             problems,
             jump,
+            undo: typed_undo,
+            redo: typed_redo,
             replaced,
             mut selected,
             renamed,
@@ -572,12 +589,12 @@ impl StudioApp {
         let typing = ui.ctx().memory(|m| m.focused().is_some());
         let undo_key = history_keys(ui.ctx(), mode != 0 && !typing);
         let (undo, redo) = std::mem::take(&mut canvas.asked);
-        if (undo || undo_key == Some(HistoryKey::Undo)) && history.undo() {
+        if (undo || typed_undo || undo_key == Some(HistoryKey::Undo)) && history.undo() {
             text = history.value().clone();
             canvas.notice = None;
             edited = true;
         }
-        if (redo || undo_key == Some(HistoryKey::Redo)) && history.redo() {
+        if (redo || typed_redo || undo_key == Some(HistoryKey::Redo)) && history.redo() {
             text = history.value().clone();
             canvas.notice = None;
             edited = true;
@@ -636,7 +653,7 @@ impl StudioApp {
         view.below = below;
         view.graph = graph_tab;
         view.selected = selected;
-        view.reveal = jump;
+        view.reveal_range = jump;
         view.problems = problems;
         self.views.insert(id.clone(), view);
         self.canvases.insert(id, canvas);
@@ -656,7 +673,10 @@ struct Local {
     edited: bool,
     open_run: bool,
     problems: Vec<sokkel_egui::CodeProblem>,
-    jump: Option<usize>,
+    jump: Option<(usize, usize)>,
+    /// The editor's undo or redo keys pressed.
+    undo: bool,
+    redo: bool,
     replaced: Option<String>,
     selected: Option<String>,
     renamed: Option<(String, String)>,
@@ -1120,11 +1140,17 @@ fn step_settings(
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let spec = t.text(TextRole::Body.key());
-                        ui.label(egui::RichText::new(&step.kind).font(sokkel_egui::mono_font(
-                            ui.ctx(),
-                            sokkel_egui::mono_size(&t, spec.size),
-                            spec.weight,
-                        )));
+                        // on the body's line, as the web's `font-mono text-sm`: mono takes the
+                        // text's size and line height, its x-height matched
+                        ui.label(
+                            egui::RichText::new(&step.kind)
+                                .font(sokkel_egui::mono_font(
+                                    ui.ctx(),
+                                    sokkel_egui::mono_size(&t, spec.size),
+                                    spec.weight,
+                                ))
+                                .line_height(Some(spec.line_height)),
+                        );
                         ui.label(
                             TextRole::Help
                                 .rich(&t, kind_docs(&step.kind).unwrap_or(""))
