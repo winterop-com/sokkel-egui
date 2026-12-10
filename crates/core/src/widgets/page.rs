@@ -308,7 +308,8 @@ impl PageHeader {
                     ui.add_space(4.0);
                     let zero = ui.fonts_mut(|f| f.glyph_width(&TextRole::Body.font(&t), '0'));
                     ui.set_max_width((65.0 * zero).min(ui.max_rect().width()));
-                    answer.described = edit.show(ui);
+                    // muted under the title, as the web's description the edit inherits its ink from
+                    answer.described = edit.ink(t.color("muted-foreground")).show(ui);
                 }
                 if let Some(description) = &self.description {
                     ui.add_space(4.0);

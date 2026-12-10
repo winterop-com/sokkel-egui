@@ -64,14 +64,13 @@ player along the foot), ported one to one as `examples/podcast`. Its manifest is
   while it loads, cancelling, as the web's (a test holds it). The media add-on's `MediaBar` measures
   a chapter's own timeline when asked (`MediaTimeline::Chapter`, the story Media/Chapter timeline),
   which the podcast, as the web's, does not ask for.
+- The search's results and the palette's shows and episodes show the show's cover
+  (`SearchResult::artwork`, new in the library, and `MenuItem::artwork`); the sleep timer's menu
+  opens over its moon, its end at the moon's, as the web's `side="top" align="end"`.
 
 ## Open
 
 - The show's filter is one row of four; the web's toolbar squeezes the segmented control into two
   rows of two, a narrow slot of its own rather than a design.
-- The search's results and the palette's shows and episodes show an icon where the web shows the
-  show's cover: the core's `SearchResult` and `MenuItem` hold no picture of the app's own.
 - The row controls stand 30 apart where the web's stand 34, and card titles are cut a letter or two
   sooner.
-- The sleep timer's menu opens under its moon where the web's opens above it: `DropdownMenu` has no
-  side of its own yet.

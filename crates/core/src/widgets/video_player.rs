@@ -11,7 +11,10 @@ use super::{
     DropdownMenu, MenuItem, PlayButton, PlayWords, Position, RateMenu, TransportButton, TransportSize, VolumeControl,
     VolumeWords,
 };
-use crate::captions::{CaptionStyle, caption_ground, caption_ink, caption_text_size};
+use crate::captions::{
+    CAPTION_BACKGROUNDS, CAPTION_COLORS, CAPTION_EDGES, CAPTION_SIZES, CaptionStyle, caption_ground, caption_ink,
+    caption_text_size,
+};
 use crate::{Icon, TextRole, icons, mono_font, mono_size, tokens};
 
 /// The words the player says.
@@ -30,6 +33,16 @@ pub struct VideoPlayerWords {
     pub quality: String,
     pub captions: String,
     pub captions_off: String,
+    /// The captions menu's choices, each a submenu saying what is chosen.
+    pub caption_size: String,
+    pub caption_color: String,
+    pub caption_background: String,
+    pub caption_edge: String,
+    /// The inks by `CAPTION_COLORS`' order, the grounds by `CAPTION_BACKGROUNDS`', the edges by
+    /// `CAPTION_EDGES`'.
+    pub caption_colors: [String; 5],
+    pub caption_backgrounds: [String; 3],
+    pub caption_edges: [String; 3],
     pub picture_in_picture: String,
     pub exit_picture_in_picture: String,
     pub fullscreen: String,
@@ -52,6 +65,13 @@ impl Default for VideoPlayerWords {
             quality: "Quality".into(),
             captions: "Captions".into(),
             captions_off: "Off".into(),
+            caption_size: "Size".into(),
+            caption_color: "Color".into(),
+            caption_background: "Background".into(),
+            caption_edge: "Edge".into(),
+            caption_colors: ["White", "Yellow", "Green", "Cyan", "Magenta"].map(String::from),
+            caption_backgrounds: ["None", "Translucent", "Solid"].map(String::from),
+            caption_edges: ["Outline", "Drop shadow", "None"].map(String::from),
             picture_in_picture: "Picture in picture".into(),
             exit_picture_in_picture: "Exit picture in picture".into(),
             fullscreen: "Fullscreen".into(),
@@ -88,6 +108,8 @@ pub struct VideoPlayerResponse {
     pub quality: Option<String>,
     /// The captions' track picked: `Some(None)` turned them off.
     pub track: Option<Option<usize>>,
+    /// How captions look, with the one setting the viewer changed in the captions menu.
+    pub caption_style: Option<CaptionStyle>,
     pub picture_in_picture: Option<bool>,
     pub fullscreen: Option<bool>,
 }
@@ -724,17 +746,15 @@ impl<'a> VideoPlayer<'a> {
                 .qualities
                 .iter()
                 .map(|one| {
-                    let mut item = MenuItem::action(&one.label);
+                    let mut item = MenuItem::action(&one.label).checked(one.value == chosen.value);
                     if let Some(detail) = &one.detail {
                         item = item.hint(detail);
-                    }
-                    if one.value == chosen.value {
-                        item = item.icon(Icon::Check);
                     }
                     item
                 })
                 .collect();
-            if let Some(index) = DropdownMenu::new(&items).end(true).width(160.0).show(&hit) {
+            // over the button, its end at the button's, as the web's `side="top" align="end"`
+            if let Some(index) = DropdownMenu::new(&items).up(true).end(true).width(96.0).show(&hit) {
                 out.quality = Some(self.qualities[index].value.clone());
             }
             menu_open |= egui::Popup::is_id_open(ui.ctx(), hit.id.with("menu"));
@@ -756,14 +776,91 @@ impl<'a> VideoPlayer<'a> {
                     .tone(MediaTone::Overlay)
                     .pressed(self.track.is_some()),
             );
-            let mut items = vec![MenuItem::action(&self.words.captions_off)];
-            items.extend(self.tracks.iter().map(MenuItem::action));
-            let checked = self.track.map_or(0, |at| at + 1);
-            if let MenuItem::Action { icon, .. } = &mut items[checked] {
-                *icon = Some(Icon::Check);
+            // the web's `CaptionsMenu`: the tracks and Off, then the text's size, ink, background
+            // and edge, each a submenu saying what is chosen; over the button, its end at the button's
+            let words = &self.words;
+            let style = self.caption_style;
+            let mut items = vec![MenuItem::action(&words.captions_off).checked(self.track.is_none())];
+            let mut picks: Vec<CaptionPick> = vec![CaptionPick::Track(None)];
+            for (at, label) in self.tracks.iter().enumerate() {
+                items.push(MenuItem::action(label).checked(self.track == Some(at)));
+                picks.push(CaptionPick::Track(Some(at)));
             }
-            if let Some(index) = DropdownMenu::new(&items).end(true).width(160.0).show(&hit) {
-                out.track = Some(index.checked_sub(1));
+            items.push(MenuItem::Separator);
+            picks.push(CaptionPick::Nothing);
+            let percent = |size: f64| format!("{}%", (size * 100.0).round());
+            let mut choice = |label: &str, shown: String, options: Vec<(String, bool, CaptionStyle)>| {
+                picks.push(CaptionPick::Nothing);
+                let mut inside = Vec::new();
+                for (option, on, then) in options {
+                    inside.push(MenuItem::action(option).checked(on));
+                    picks.push(CaptionPick::Style(then));
+                }
+                items.push(MenuItem::submenu(label, inside).hint(shown).sub_width(128.0));
+            };
+            let named = |names: &[String], all: &[&'static str], value: &str| {
+                all.iter()
+                    .position(|one| *one == value)
+                    .and_then(|at| names.get(at).cloned())
+                    .unwrap_or_else(|| value.to_owned())
+            };
+            choice(
+                &words.caption_size,
+                percent(style.size),
+                CAPTION_SIZES
+                    .iter()
+                    .map(|size| {
+                        (
+                            percent(*size),
+                            *size == style.size,
+                            CaptionStyle { size: *size, ..style },
+                        )
+                    })
+                    .collect(),
+            );
+            choice(
+                &words.caption_color,
+                named(&words.caption_colors, &CAPTION_COLORS, style.color),
+                CAPTION_COLORS
+                    .iter()
+                    .zip(&words.caption_colors)
+                    .map(|(color, name)| (name.clone(), *color == style.color, CaptionStyle { color, ..style }))
+                    .collect(),
+            );
+            choice(
+                &words.caption_background,
+                named(&words.caption_backgrounds, &CAPTION_BACKGROUNDS, style.background),
+                CAPTION_BACKGROUNDS
+                    .iter()
+                    .zip(&words.caption_backgrounds)
+                    .map(|(background, name)| {
+                        (
+                            name.clone(),
+                            *background == style.background,
+                            CaptionStyle { background, ..style },
+                        )
+                    })
+                    .collect(),
+            );
+            choice(
+                &words.caption_edge,
+                named(&words.caption_edges, &CAPTION_EDGES, style.edge),
+                CAPTION_EDGES
+                    .iter()
+                    .zip(&words.caption_edges)
+                    .map(|(edge, name)| (name.clone(), *edge == style.edge, CaptionStyle { edge, ..style }))
+                    .collect(),
+            );
+            match DropdownMenu::new(&items)
+                .up(true)
+                .end(true)
+                .width(192.0)
+                .show(&hit)
+                .and_then(|index| picks.get(index).copied())
+            {
+                Some(CaptionPick::Track(track)) => out.track = Some(track),
+                Some(CaptionPick::Style(style)) => out.caption_style = Some(style),
+                _ => {}
             }
         }
         let volume = VolumeControl::new(
@@ -794,6 +891,15 @@ impl<'a> VideoPlayer<'a> {
         }
         ui.data_mut(|d| d.insert_temp(id.with("menu"), menu_open));
     }
+}
+
+/// What an entry of the captions menu picks: a track (`None` for Off), a look, or nothing (a rule
+/// or a submenu's row).
+#[derive(Clone, Copy)]
+enum CaptionPick {
+    Track(Option<usize>),
+    Style(CaptionStyle),
+    Nothing,
 }
 
 /// A ghost button over the picture holding an icon, `control` square.

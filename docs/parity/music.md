@@ -56,13 +56,14 @@ are shot into `parity/music/web/` by `bun scripts/parity.ts web music`.
   (`music::queue` re-exports it). The downloads and a playlist are shot on both sides too.
 - No sound plays: the playhead moves on with the clock at the speed chosen, the next song starts
   as one ends (or crossfades in), and radio keeps making the next.
+- The menus' "Add to playlist" is a submenu beside its row (`MenuItem::submenu`, new in the
+  library), 208 wide, its new playlist over a rule and the playlists under it; the album page's own
+  Add to playlist opens the same items without a heading. The search's results show an artist's
+  round picture and an album's cover (`SearchResult::artwork` and `round`, new in the library), a
+  song its note.
 
 ## Open
 
-- The menus' "Add to playlist" is a submenu on the web; here its items stand in the menu under an
-  "Add to playlist" heading, the library's `DropdownMenu` having no submenus yet.
-- The search's results show the kind's icon where the web shows the cover or the artist's round
-  picture: the core's `SearchResult` has no picture of the app's own.
 - The rail's second lines (an entry's description) and its group label stand a pixel or two under
   the web's while the labels over them stand where the web's do: egui centers a line's glyphs by
   their row's height where the browser lays them by the face's ascent and half-leading, a rounding

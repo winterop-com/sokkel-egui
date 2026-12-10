@@ -1,13 +1,14 @@
 //! Rows sized by a figure in nested rectangles, after sokkel-ui's `Chart kind="treemap"`: the
 //! rows grouped by each field of a `path` in turn, every group's rectangle as large as its share,
-//! laid out squarified so the rectangles stay near square.
+//! laid out as ECharts' treemap lays them out, so the rectangles stay near square.
 
-use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetText, pos2, vec2};
-use sokkel_egui::{TextRole, tokens};
+use egui::{Color32, CornerRadius, FontFamily, FontId, Rect, Sense, Ui, pos2, vec2};
+use sokkel_egui::tokens;
 
+use crate::Format;
 use crate::data::{Row, label_of, number_of};
+use crate::kinds::mix_oklab;
 use crate::panel::{Head, chart_frame, drawn_under, fill_height};
-use crate::{Format, SERIES_ORDER};
 
 /// One group of the tree: its name, its total and what is under it.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +19,8 @@ pub struct TreeGroup {
 }
 
 /// The rows grouped by each field of `path` in turn, each group's figure the sum of `y` under it,
-/// the groups in the order they first come and none without a figure above nothing.
+/// as the web's `nest`: the groups largest first (those of one figure in the order they first
+/// come), and none without a figure above nothing.
 pub fn tree_of(rows: &[Row], path: &[&str], y: &str) -> Vec<TreeGroup> {
     let Some((field, rest)) = path.split_first() else {
         return Vec::new();
@@ -26,12 +28,15 @@ pub fn tree_of(rows: &[Row], path: &[&str], y: &str) -> Vec<TreeGroup> {
     let mut groups: Vec<(String, Vec<Row>)> = Vec::new();
     for row in rows {
         let name = label_of(row.get(field));
+        if name.is_empty() {
+            continue;
+        }
         match groups.iter_mut().find(|(one, _)| *one == name) {
             Some((_, kept)) => kept.push(row.clone()),
             None => groups.push((name, vec![row.clone()])),
         }
     }
-    groups
+    let mut tree: Vec<TreeGroup> = groups
         .into_iter()
         .map(|(name, kept)| {
             let value = kept.iter().filter_map(|row| number_of(row.get(y))).sum();
@@ -42,60 +47,124 @@ pub fn tree_of(rows: &[Row], path: &[&str], y: &str) -> Vec<TreeGroup> {
             }
         })
         .filter(|group| group.value > 0.0)
-        .collect()
+        .collect();
+    tree.sort_by(|a, b| b.value.partial_cmp(&a.value).unwrap_or(std::cmp::Ordering::Equal));
+    tree
 }
 
-/// The rectangles for `values` (largest first works best) in `rect`, squarified: each row of
-/// rectangles laid along the shorter side while that keeps their worst aspect from growing.
+/// How near square ECharts' treemap keeps its rectangles: the golden ratio, its `squareRatio`.
+const SQUARE_RATIO: f64 = std::f64::consts::GOLDEN_RATIO;
+
+/// The rectangles for `values` in `rect`, as ECharts' treemap lays out a node's children: largest
+/// first, rows of them laid along the shorter side while that keeps their worst aspect (weighed by
+/// the golden ratio) from growing, each `half_gap` in from its share on every side. Each
+/// rectangle is at the value's index; one of no figure is `Rect::NOTHING`.
 pub fn squarify(values: &[f64], rect: Rect) -> Vec<Rect> {
-    let total: f64 = values.iter().sum();
+    squarify_gapped(values, rect, 0.0)
+}
+
+fn squarify_gapped(values: &[f64], rect: Rect, half_gap: f64) -> Vec<Rect> {
     let mut out = vec![Rect::NOTHING; values.len()];
-    if total <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+    let (width, height) = (f64::from(rect.width().max(0.0)), f64::from(rect.height().max(0.0)));
+    let area = width * height;
+    // largest first, ties in their own order, as ECharts' `sort: 'desc'`
+    let mut order: Vec<usize> = (0..values.len()).filter(|i| values[*i] > 0.0).collect();
+    order.sort_by(|a, b| values[*b].partial_cmp(&values[*a]).unwrap_or(std::cmp::Ordering::Equal));
+    let mut sum: f64 = order.iter().map(|i| values[*i]).sum();
+    if sum <= 0.0 || area <= 0.0 {
         return out;
     }
-    let scale = f64::from(rect.width() * rect.height()) / total;
-    let mut order: Vec<usize> = (0..values.len()).collect();
-    order.sort_by(|a, b| values[*b].partial_cmp(&values[*a]).unwrap_or(std::cmp::Ordering::Equal));
-    let mut room = rect;
-    let mut at = 0;
-    while at < order.len() {
-        let side = f64::from(room.width().min(room.height()));
-        let worst = |row: &[usize]| -> f64 {
-            let sum: f64 = row.iter().map(|i| values[*i] * scale).sum();
-            let most = row.iter().map(|i| values[*i] * scale).fold(0.0, f64::max);
-            let least = row.iter().map(|i| values[*i] * scale).fold(f64::INFINITY, f64::min);
-            (side * side * most / (sum * sum)).max(sum * sum / (side * side * least))
-        };
-        let mut end = at + 1;
-        while end < order.len() && worst(&order[at..=end]) <= worst(&order[at..end]) {
-            end += 1;
+    // those smaller than a pixel are left out, as `visibleMin: 1`
+    while let Some(&last) = order.last() {
+        if values[last] / sum * area >= 1.0 || order.len() == 1 {
+            break;
         }
-        let row = &order[at..end];
-        let sum: f64 = row.iter().map(|i| values[*i] * scale).sum();
-        let thick = (sum / side) as f32;
-        let mut along = 0.0;
-        for i in row {
-            let length = (values[*i] * scale / f64::from(thick.max(f32::EPSILON))) as f32;
-            out[*i] = if room.width() >= room.height() {
-                Rect::from_min_size(pos2(room.left(), room.top() + along), vec2(thick, length))
-            } else {
-                Rect::from_min_size(pos2(room.left() + along, room.top()), vec2(length, thick))
-            };
-            along += length;
-        }
-        room = if room.width() >= room.height() {
-            Rect::from_min_max(pos2(room.left() + thick, room.top()), room.max)
+        sum -= values[last];
+        order.pop();
+    }
+    let areas: Vec<f64> = order.iter().map(|i| values[*i] / sum * area).collect();
+    // the room left: x, y, width, height
+    let mut room = [f64::from(rect.left()), f64::from(rect.top()), width, height];
+    let worst = |row: &[usize], fixed: f64, row_area: f64| -> f64 {
+        let most = row.iter().map(|i| areas[*i]).filter(|a| *a > 0.0).fold(0.0, f64::max);
+        let least = row
+            .iter()
+            .map(|i| areas[*i])
+            .filter(|a| *a > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        let square = row_area * row_area;
+        let f = fixed * fixed * SQUARE_RATIO;
+        if square > 0.0 {
+            (f * most / square).max(square / (f * least))
         } else {
-            Rect::from_min_max(pos2(room.left(), room.top() + thick), room.max)
-        };
-        at = end;
+            f64::INFINITY
+        }
+    };
+    let mut place = |row: &[usize], row_area: f64, fixed: f64, room: &mut [f64; 4], flush: bool| {
+        // along x when the row lies across the room's width, else along y
+        let (a0, a1) = if fixed == room[2] { (0, 1) } else { (1, 0) };
+        let mut last = room[a0];
+        let mut other = if fixed > 0.0 { row_area / fixed } else { 0.0 };
+        if flush || other > room[a1 + 2] {
+            other = room[a1 + 2];
+        }
+        for (at, i) in row.iter().enumerate() {
+            let step = if other > 0.0 { areas[*i] / other } else { 0.0 };
+            let size1 = (other - 2.0 * half_gap).max(0.0);
+            let remain = room[a0] + room[a0 + 2] - last;
+            let modwh = if at == row.len() - 1 || remain < step {
+                remain
+            } else {
+                step
+            };
+            let size0 = (modwh - 2.0 * half_gap).max(0.0);
+            let mut min = [0.0; 2];
+            let mut size = [0.0; 2];
+            min[a1] = room[a1] + half_gap.min(size1 / 2.0);
+            min[a0] = last + half_gap.min(size0 / 2.0);
+            size[a1] = size1;
+            size[a0] = size0;
+            last += modwh;
+            out[order[*i]] =
+                Rect::from_min_size(pos2(min[0] as f32, min[1] as f32), vec2(size[0] as f32, size[1] as f32));
+        }
+        room[a1] += other;
+        room[a1 + 2] -= other;
+    };
+    let mut fixed = room[2].min(room[3]);
+    let mut best = f64::INFINITY;
+    let mut row: Vec<usize> = Vec::new();
+    let mut row_area = 0.0;
+    let mut i = 0;
+    while i < areas.len() {
+        row.push(i);
+        row_area += areas[i];
+        let score = worst(&row, fixed, row_area);
+        if score <= best {
+            i += 1;
+            best = score;
+        } else {
+            row.pop();
+            row_area -= areas[i];
+            place(&row, row_area, fixed, &mut room, false);
+            fixed = room[2].min(room[3]);
+            row.clear();
+            row_area = 0.0;
+            best = f64::INFINITY;
+        }
+    }
+    if !row.is_empty() {
+        place(&row, row_area, fixed, &mut room, true);
     }
     out
 }
 
-/// A treemap in a chart's panel: the top groups each in a series color, the groups under them
-/// edged in the card's ground with their names over them where they fit, the leaves named with
-/// their figure; under the pointer, the path to a leaf and its figure.
+/// A treemap in a chart's panel, as the web's `Chart kind="treemap"` draws it with ECharts: the
+/// top groups 2 apart, each group headed by its name in a 22 band (the label size and four
+/// fifths) on its color 30 percent into the card, the leaves 1 apart on the card with their color
+/// 78 percent into it, named top left with their figure under the name in the code face. A top
+/// group takes the series color of its place among the rows; those under it shades of it, each
+/// sibling a step lighter. Under the pointer, the path to a leaf with its figure and its share.
 pub struct TreemapPanel<'a> {
     title: String,
     subtitle: Option<String>,
@@ -104,6 +173,7 @@ pub struct TreemapPanel<'a> {
     y: String,
     format: Option<Format>,
     height: f32,
+    frame_height: Option<f32>,
 }
 
 impl<'a> TreemapPanel<'a> {
@@ -115,7 +185,8 @@ impl<'a> TreemapPanel<'a> {
             path: path.iter().map(|one| (*one).to_owned()).collect(),
             y: y.into(),
             format: None,
-            height: 256.0,
+            height: 224.0,
+            frame_height: None,
         }
     }
 
@@ -130,9 +201,16 @@ impl<'a> TreemapPanel<'a> {
         self
     }
 
-    /// The map's height, 256 when not given.
+    /// The map's height, 224 (the web's frame body, `h-56`) when not given.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
+        self
+    }
+
+    /// The whole frame at least this tall, as a `className` height on the web's `ChartFrame`: the
+    /// map keeps its own height and the room past it stays empty under it.
+    pub fn frame_height(mut self, height: f32) -> Self {
+        self.frame_height = Some(height);
         self
     }
 
@@ -143,6 +221,17 @@ impl<'a> TreemapPanel<'a> {
         };
         let path: Vec<&str> = self.path.iter().map(String::as_str).collect();
         let tree = tree_of(self.rows, &path, &self.y);
+        // the top groups' colors go by where each first comes among the rows, as the web's `topOf`
+        let mut top: Vec<String> = Vec::new();
+        if let Some(field) = path.first() {
+            for row in self.rows {
+                let name = label_of(row.get(field));
+                if !name.is_empty() && !top.contains(&name) {
+                    top.push(name);
+                }
+            }
+        }
+        let total: f64 = tree.iter().map(|one| one.value).sum();
         let format = self.format.clone();
         let written = move |value: f64| match &format {
             Some(format) => format(value),
@@ -152,115 +241,160 @@ impl<'a> TreemapPanel<'a> {
             let height = fill_height(ui, self.height);
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
             let t = tokens(ui.ctx());
+            // the boxes drawn within the map, as the web's canvas holds them
+            let mut canvas = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            canvas.set_clip_rect(rect.intersect(ui.clip_rect()));
+            let look = Look {
+                card: t.color("card"),
+                ink: t.color("foreground"),
+                label: FontId::new(t.length("chart-text-size"), FontFamily::Proportional),
+                figure: sokkel_egui::mono_font(ui.ctx(), t.length("chart-text-size-small"), 400.0),
+                header: (t.length("chart-text-size") * 1.8).round(),
+            };
+            // the root: no edge, its groups 2 apart and reaching the box's edges
             let values: Vec<f64> = tree.iter().map(|one| one.value).collect();
-            let places = squarify(&values, rect);
+            let places = squarify_gapped(&values, rect.expand(1.0), 1.0);
             let mut hovered: Option<(String, f64)> = None;
             let pointer = response.hover_pos();
-            for (index, (group, place)) in tree.iter().zip(&places).enumerate() {
-                let color = t.color(SERIES_ORDER[index % SERIES_ORDER.len()]);
-                paint_group(
-                    ui,
-                    &t,
-                    group,
-                    *place,
-                    color,
-                    0,
-                    &group.name,
-                    &written,
+            for (group, place) in tree.iter().zip(&places) {
+                let at = top.iter().position(|one| *one == group.name).unwrap_or(0);
+                let color = crate::series_color(&t, at);
+                let mut node = Node {
+                    ui: &canvas,
+                    look: &look,
+                    written: &written,
                     pointer,
-                    &mut hovered,
-                );
+                    hovered: &mut hovered,
+                };
+                node.paint(group, *place, color, color, &group.name);
             }
             if let Some((said, value)) = hovered {
-                response.on_hover_text_at_pointer(format!("{said}: {}", written(value)));
+                let share = if total > 0.0 { value / total * 100.0 } else { 0.0 };
+                response.on_hover_text_at_pointer(format!("{said}\n{} ({share:.1}%)", written(value)));
+            }
+            // the frame's edges, its 32 head and its body's 8 under: the rest of its height left empty
+            if let Some(frame) = self.frame_height
+                && !sokkel_egui::windowed(ui)
+            {
+                ui.add_space((frame - 2.0 - 32.0 - 8.0 - height).max(0.0));
             }
             drawn_under(ui, ui.min_rect().bottom());
         });
     }
 }
 
-/// One group's rectangle and those under it: a top group in its color with its name in a band at
-/// its top, those under it laid out in what is left, a leaf named with its figure.
-#[allow(clippy::too_many_arguments)]
-fn paint_group(
-    ui: &Ui,
-    t: &sokkel_egui::Tokens,
-    group: &TreeGroup,
-    place: Rect,
-    color: Color32,
-    depth: usize,
-    said: &str,
-    written: &dyn Fn(f64) -> String,
+/// What every node is drawn with.
+struct Look {
+    card: Color32,
+    ink: Color32,
+    label: FontId,
+    figure: FontId,
+    /// A group's band for its name.
+    header: f32,
+}
+
+/// One node's drawing, and the leaf under the pointer.
+struct Node<'n, 'u> {
+    ui: &'u Ui,
+    look: &'n Look,
+    written: &'n dyn Fn(f64) -> String,
     pointer: Option<egui::Pos2>,
-    hovered: &mut Option<(String, f64)>,
-) {
-    if place.width() < 1.0 || place.height() < 1.0 {
-        return;
-    }
-    let painter = ui.painter();
-    let gap = t.color("card");
-    if group.children.is_empty() {
-        let fill = color.gamma_multiply(match depth {
-            0 => 1.0,
-            1 => 0.85,
-            _ => 0.7,
-        });
-        painter.rect_filled(place, CornerRadius::same(2), fill);
-        painter.rect_stroke(place, CornerRadius::same(2), Stroke::new(1.0, gap), StrokeKind::Inside);
-        let room = place.width() - 8.0;
-        if room > 24.0 && place.height() > 20.0 {
-            let ink = t.color("primary-foreground");
-            let name = WidgetText::from(TextRole::Help.rich(t, &group.name).color(ink)).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                room,
-                TextRole::Help.font(t),
-            );
-            let top = place.top() + 4.0;
-            let tall = name.size().y;
-            painter.galley(pos2(place.left() + 4.0, top), name, ink);
-            if place.height() > tall * 2.0 + 8.0 {
-                painter.text(
-                    pos2(place.left() + 4.0, top + tall),
-                    Align2::LEFT_TOP,
-                    written(group.value),
-                    TextRole::Help.font(t),
-                    ink,
-                );
+    hovered: &'n mut Option<(String, f64)>,
+}
+
+impl Node<'_, '_> {
+    /// A node and those under it in `place`: `fill` its color, `own` its top group's, shading its
+    /// children's.
+    fn paint(&mut self, group: &TreeGroup, place: Rect, fill: Color32, own: Color32, said: &str) {
+        if place.width() <= 0.0 || place.height() <= 0.0 {
+            return;
+        }
+        let look = self.look;
+        let painter = self.ui.painter();
+        let border = 1.0;
+        if group.children.is_empty() {
+            // the edge on the card, the leaf's color inside it
+            painter.rect_filled(place, CornerRadius::ZERO, look.card);
+            let content = place.shrink(border);
+            painter.rect_filled(content, CornerRadius::ZERO, mix_oklab(fill, look.card, 0.78));
+            self.leaf_label(group, content);
+            if self.pointer.is_some_and(|at| place.contains(at)) {
+                *self.hovered = Some((said.to_owned(), group.value));
             }
+            return;
         }
-        if pointer.is_some_and(|at| place.contains(at)) {
-            *hovered = Some((said.to_owned(), group.value));
+        let ground = mix_oklab(fill, look.card, 0.3);
+        painter.rect_filled(place, CornerRadius::ZERO, ground);
+        // the name in the band over the children, in the middle of it, from the edge's inside; a
+        // group too short for its band shows no name
+        let room = (place.width() - 2.0 * border).max(0.0);
+        if room > 0.0 && place.height() >= look.header {
+            let name = self.truncated(&group.name, look.label.clone(), room);
+            let y = place.top() + (look.header - name.size().y) / 2.0;
+            painter.galley(pos2(place.left() + border, y), name, look.ink);
         }
-        return;
-    }
-    // a band with the group's name over those under it, where there is room for one
-    let band = if place.height() > 48.0 && place.width() > 40.0 {
-        20.0
-    } else {
-        0.0
-    };
-    painter.rect_filled(place, CornerRadius::same(2), color.gamma_multiply(0.35));
-    if band > 0.0 {
-        let ink = t.color("foreground");
-        let name = WidgetText::from(TextRole::Help.rich(t, &group.name).color(ink)).into_galley(
-            ui,
-            Some(TextWrapMode::Truncate),
-            place.width() - 8.0,
-            TextRole::Help.font(t),
+        // the children within the edge and under the band, 1 apart
+        let half = 0.5;
+        let inner = Rect::from_min_max(
+            pos2(place.left() + border - half, place.top() + look.header - half),
+            pos2(place.right() - (border - half), place.bottom() - (border - half)),
         );
-        painter.galley(pos2(place.left() + 4.0, place.top() + 2.0), name, ink);
+        let values: Vec<f64> = group.children.iter().map(|one| one.value).collect();
+        let places = squarify_gapped(&values, inner, f64::from(half));
+        let count = group.children.len();
+        for (index, (child, at)) in group.children.iter().zip(places).enumerate() {
+            // each sibling a step lighter: 92 percent of the top group's color down to 56
+            let share = (92.0 - 36.0 * index as f32 / (count.max(2) - 1) as f32).round() / 100.0;
+            let shade = mix_oklab(own, look.card, share);
+            let path = format!("{said} / {}", child.name);
+            self.paint(child, at, shade, own, &path);
+        }
     }
-    let inner = Rect::from_min_max(
-        pos2(place.left() + 2.0, place.top() + band + 2.0),
-        place.max - vec2(2.0, 2.0),
-    );
-    let values: Vec<f64> = group.children.iter().map(|one| one.value).collect();
-    for (child, at) in group.children.iter().zip(squarify(&values, inner)) {
-        let path = format!("{said} / {}", child.name);
-        paint_group(ui, t, child, at, color, depth + 1, &path, written, pointer, hovered);
+
+    /// A leaf's name and its figure under it, 5 in from its top left, each cut short with an
+    /// ellipsis and left out where its line does not fit.
+    fn leaf_label(&self, group: &TreeGroup, content: Rect) {
+        let look = self.look;
+        let room = content.width() - 10.0;
+        let tall = content.height() - 10.0;
+        if room <= 0.0 || tall < look.label.size {
+            return;
+        }
+        let painter = self.ui.painter();
+        let name = self.truncated(&group.name, look.label.clone(), room);
+        let top = content.top() + 5.0;
+        let line = look.label.size;
+        painter.galley(pos2(content.left() + 5.0, top), name, look.ink);
+        if tall >= line + 2.0 + look.figure.size {
+            let figure = self.truncated(&(self.written)(group.value), look.figure.clone(), room);
+            painter.galley(pos2(content.left() + 5.0, top + line + 2.0), figure, look.ink);
+        }
     }
-    painter.rect_stroke(place, CornerRadius::same(2), Stroke::new(1.0, gap), StrokeKind::Inside);
+
+    /// `text` cut to `room` as ECharts cuts a label: with an ellipsis, unless the room past the
+    /// ellipsis would not hold two characters, when it is cut bare.
+    fn truncated(&self, text: &str, font: FontId, room: f32) -> std::sync::Arc<egui::Galley> {
+        let lay = |text: String| {
+            self.ui
+                .fonts_mut(|f| f.layout_no_wrap(text, font.clone(), self.look.ink))
+        };
+        let whole = lay(text.to_owned());
+        if whole.size().x <= room {
+            return whole;
+        }
+        let ellipsis = lay("…".to_owned()).size().x;
+        let two = 2.0 * lay("a".to_owned()).size().x;
+        let (mark, room) = if two > room - ellipsis {
+            ("", room)
+        } else {
+            ("…", room - ellipsis)
+        };
+        let mut cut = text.to_owned();
+        while !cut.is_empty() && lay(cut.clone()).size().x > room {
+            cut.pop();
+        }
+        lay(format!("{cut}{mark}"))
+    }
 }
 
 #[cfg(test)]

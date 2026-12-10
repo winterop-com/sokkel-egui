@@ -101,11 +101,7 @@ impl NotesApp {
                     } else {
                         match self.backend.rename_note(&note.id, &typed, now) {
                             Ok(count) => {
-                                if count > 0 {
-                                    Toast::success("Renamed")
-                                        .description(format!("{count} notes linking to it now say {}.", typed.trim()))
-                                        .show(ctx);
-                                }
+                                say_renamed(ctx, count, &typed);
                                 done = true;
                             }
                             Err(reason) => self.dialog.refused = Some(reason),
@@ -359,5 +355,14 @@ impl NotesApp {
                 None => self.go("notes"),
             }
         }
+    }
+}
+
+/// Says how many notes now link to a renamed note by its new name, when any do.
+pub fn say_renamed(ctx: &eframe::egui::Context, count: usize, name: &str) {
+    if count > 0 {
+        Toast::success("Renamed")
+            .description(format!("{count} notes linking to it now say {}.", name.trim()))
+            .show(ctx);
     }
 }

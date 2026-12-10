@@ -198,8 +198,7 @@ fn album_page(ui: &mut Ui, here: &Here, id: &str, acts: &mut Vec<Act>) {
     let kept = here.library.download_of(&album.id);
     let starred = here.library.is_starred(FavoriteKind::Album, &album.id);
 
-    let mut playlist_menu = crate::songs::Menu::default();
-    playlist_menu.playlists(
+    let playlist_menu = crate::songs::Menu::playlist_items(
         here,
         &song_ids,
         &format!("{}, {}", album.title, songs_word(songs.len())),

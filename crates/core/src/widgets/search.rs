@@ -1,7 +1,7 @@
 //! The one search for a page, after sokkel-ui's `Search`: a `SearchField` whose results open in a
 //! popover under it, with a preview of the highlighted one beside them.
 
-use egui::{Align, Id, Layout, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Id, Layout, Sense, Stroke, Ui, pos2, vec2};
 
 use super::search_results::{SearchGroup, SearchResult, marked};
 use crate::{Icon, SearchField, TextRole, icons, tokens};
@@ -345,10 +345,15 @@ fn option_row(ui: &mut Ui, result: &SearchResult, query: &str, on: bool) -> egui
         ui.painter().rect_filled(rect, t.radius("md"), t.color("accent"));
     }
     let mut x = rect.left() + 8.0;
-    if let Some(icon) = result.icon {
-        let square = Rect::from_min_size(pos2(x, rect.center().y - tile / 2.0), vec2(tile, tile));
-        ui.painter().rect_filled(square, t.radius("md"), t.color("muted"));
-        icons::paint(ui.painter(), square.center(), icon, 16.0, t.color("muted-foreground"));
+    let ground = if on { t.color("accent") } else { t.color("popover") };
+    if crate::widgets::search_results::result_tile(
+        ui,
+        &t,
+        result,
+        pos2(x, rect.center().y),
+        tile,
+        &[t.color("popover"), ground],
+    ) {
         x += tile + 10.0;
     }
     let (ink, quiet) = if on {

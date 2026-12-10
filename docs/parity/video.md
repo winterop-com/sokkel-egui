@@ -47,7 +47,7 @@ to one as `examples/video`. Its manifest is `parity/video.json`; the web's scree
 - Settings (`settings_view.rs`): playback, captions, the history, the look with the carried themes,
   storage and the demo data, each section's Reset to defaults. Save to and Share (`overlays.rs`).
   The palette (`palette.rs`): this video's commands, the places, the playlists, the player's
-  settings, every video and channel, and the look. Everything kept is saved with eframe's storage.
+  settings and the look, the site's search under them. Everything kept is saved with eframe's storage.
 - No sound plays and nothing is encoded: the player's time moves on with the clock at the speed
   chosen, a tenth of a second at a time, the data layer's timers firing as on the web (the place
   kept every four seconds, the history row made, a download's share moving and its toast), and the
@@ -63,6 +63,12 @@ to one as `examples/video`. Its manifest is `parity/video.json`; the web's scree
   `MediaAction` and `MediaRating`), `UpNext` and `VideoStatsOverlay` (with `VideoStats`). Each has a
   story (Media/Video player, Media/Up next, Media/Video stats, Media/Channel row, Media/Watch layout,
   Patterns/Show more, Patterns/Comment thread, Patterns/Rail collapsed).
+- The palette's search is the site's own (`PaletteSearch`, new in the library): from the second
+  letter the videos it finds, each with its still, and the channels with their icon, under the
+  commands, as the web's `paletteSearch`. The player's captions menu is the web's `CaptionsMenu`:
+  Off and the English track as radio items, then the size, ink, background and edge as submenus
+  saying what is chosen (`MenuItem::submenu`, new in the library), a change kept as Settings keeps
+  it; it and the quality menu open over their buttons.
 
 ## Open
 
@@ -82,8 +88,3 @@ to one as `examples/video`. Its manifest is `parity/video.json`; the web's scree
 - The comments' sort is a ghost button with a menu rather than a quiet select. Picture in picture
   is the app's own: the player small in the window's corner while the page stays open, its place in
   the page saying where it plays, as the browser's floating window would be outside the window.
-- The palette's search lists every video and channel as commands rather than searching from the
-  second letter with the stills beside them: the core's `CommandPalette` has no search of the app's
-  own nor pictures in its rows.
-- Captions offer the one English track and turn on or off from the player; their size, ink, box
-  and edge are set in Settings, not in the player's menu, which has no submenus.
