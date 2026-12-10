@@ -77,5 +77,6 @@ c95b8911, whose text stood larger: the Jobs table wrapped "Sundays at 03:30 UTC"
 stood taller). Against them a job's code under its name stood on the body's line, 20, where the
 web's `text-xs` keeps 18, so the Jobs rows stood 2 taller; a name's code now keeps its role's line.
 A table's toolbar under its search stands 6 under it, as the web bar's `gap-y-1.5`.
-- Open, seen in the new shots: a run's log has the web's filter field and its levels counted over
-  it, which `LogView` does not draw yet.
+A run's page's log has the web's bar over it: the filter field that hides the lines missing it
+and a toggle for each level with how many lines it holds (`LogView::query`, `::filter` and
+`::levels`, held for the page as the web's `defaultQuery` and `defaultLevels`).

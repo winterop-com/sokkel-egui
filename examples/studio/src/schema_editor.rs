@@ -10,7 +10,7 @@ use sokkel_egui::{
 
 use crate::app::StudioApp;
 use crate::model::WorkFile;
-use crate::work::{code_size, editor_pane, pane, problems_list, titled};
+use crate::work::{KEEP_AFTER, code_size, editor_pane, pane, problems_list, titled};
 
 /// The schema a document holds, once it reads as a JSON object the meta-schema finds no error in.
 fn read_schema(text: &str) -> Option<serde_json::Value> {
@@ -32,10 +32,14 @@ impl StudioApp {
         let id = file.id.clone();
         let mut text = self.backend.doc_for(&id).unwrap_or_default().to_owned();
         let schema = read_schema(&text);
-        let mut value = self.backend.sample(&id).unwrap_or("{}\n").to_owned();
+        let mut view = self.views.remove(&id).unwrap_or_default();
+        // the value as typed, kept once typing has stopped for a while, as the web's
+        let mut value = view
+            .tried
+            .clone()
+            .unwrap_or_else(|| self.backend.sample(&id).unwrap_or("{}\n").to_owned());
         let unsaved = self.backend.dirty().contains(&id);
         let prefs = self.backend.prefs.clone();
-        let mut view = self.views.remove(&id).unwrap_or_default();
         let (save, edited, tried) = (Cell::new(false), Cell::new(false), Cell::new(false));
         let problems = RefCell::new(view.problems.clone());
         let value_problems = RefCell::new(view.value_problems.clone());
@@ -195,8 +199,18 @@ impl StudioApp {
         if edited.get() {
             self.backend.edit(&id, &text);
         }
+        let time = ui.input(|i| i.time);
         if tried.get() {
-            self.backend.set_sample(&id, &value);
+            view.tried = Some(value.clone());
+            view.keep_at = Some(time + KEEP_AFTER);
+        }
+        match view.keep_at {
+            Some(at) if time >= at => {
+                self.backend.set_sample(&id, &value);
+                view.keep_at = None;
+            }
+            Some(at) => ui.ctx().request_repaint_after_secs((at - time) as f32),
+            None => {}
         }
         if save.get() {
             self.backend.save(&id, now);
