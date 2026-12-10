@@ -13,6 +13,11 @@ tidevann-shared = { path = "../shared" }
 eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The system's file dialog for the composer's attach, as the web's file input; egui has none.
+rfd = "0.15"
+# An attached image read for its card's picture, an SVG drawn by egui_extras.
+egui_extras.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [dev-dependencies]
 egui_kittest.workspace = true
