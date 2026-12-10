@@ -5,9 +5,9 @@ use std::collections::HashSet;
 
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    AccountAction, AccountMenu, Appearance, Empty, Icon, IconButton, Markdown, MarkdownScale, MenuItem, Page, Rail,
-    RailBody, RailEntry, RailGroup, Search, SearchField, SearchResponse, SearchResult, SearchWords, Shell, ShellPart,
-    StatusLine, StatusTone, Toaster, TopBar, Tree, TreeOrder, install,
+    AccountAction, AccountMenu, Appearance, DragData, Empty, Icon, IconButton, Markdown, MarkdownScale, MenuItem, Page,
+    Rail, RailBody, RailEntry, RailGroup, Search, SearchField, SearchResponse, SearchResult, SearchWords, Shell,
+    ShellPart, StatusLine, StatusTone, Toaster, TopBar, Tree, TreeOrder, install, tree_node,
 };
 
 use crate::backend::{Backend, Placing, SaveState};
@@ -297,6 +297,7 @@ impl NotesApp {
         let mut tree_chosen = None;
         let mut tree_action: Option<(String, usize)> = None;
         let mut tree_moved: Option<(String, Option<String>, usize)> = None;
+        let mut tree_renamed: Option<(String, String)> = None;
         shell.show_window(ui, |part, ui| match part {
             ShellPart::Rail => {
                 let query = filter.clone();
@@ -335,8 +336,18 @@ impl NotesApp {
                                 "note"
                             }
                         };
+                        // a note dragged from a listing on the page moves as its own row would
+                        let accepts = |drag: &DragData| drag.kind == crate::all_notes::NOTE_KIND;
+                        let node_of = |drag: &DragData| Some(drag.value.clone());
+                        // a name the vault refuses is said under the field, which stays open with it
+                        let check = |id: &str, name: &str| match id.strip_prefix("folder:") {
+                            Some(folder) => self.backend.folder_name_refusal(folder, name),
+                            None => self.backend.title_refusal(id, name),
+                        };
                         let out = Tree::new("vault-tree", &tree, &mut picked, open)
                             .open_on_choose(true)
+                            .rename(&check)
+                            .drops(Some(&accepts), Some(&node_of))
                             .query(&query)
                             .actions(&menu)
                             .movable(&can_move)
@@ -348,6 +359,7 @@ impl NotesApp {
                         tree_chosen = out.chosen;
                         tree_action = out.action;
                         tree_moved = out.moved;
+                        tree_renamed = out.renamed;
                     }),
                 };
                 ui.add(
@@ -498,10 +510,34 @@ impl NotesApp {
         if let Some((id, into, index)) = tree_moved {
             self.place_from_tree(&ctx, &id, into.as_deref(), index);
         }
-        if let Some((id, index)) = tree_action {
+        if let Some((id, name)) = tree_renamed {
+            let now = self.now();
             match id.strip_prefix("folder:") {
-                Some(folder) => self.folder_action(folder, index),
-                None => self.note_action(&id, index),
+                Some(folder) => {
+                    if let Err(reason) = self.backend.rename_folder(folder, &name) {
+                        let _ = sokkel_egui::Toast::error("Not renamed").description(reason).show(&ctx);
+                    }
+                }
+                None => match self.backend.rename_note(&id, &name, now) {
+                    Ok(count) => crate::dialogs::say_renamed(&ctx, count, &name),
+                    Err(reason) => {
+                        let _ = sokkel_egui::Toast::error("Not renamed").description(reason).show(&ctx);
+                    }
+                },
+            }
+        }
+        if let Some((id, index)) = tree_action {
+            // Rename renames the tree's row in place
+            let folder = id.starts_with("folder:");
+            if (folder && index == 3) || (!folder && index == 1) {
+                if let Some(node) = tree_node(&tree, &id) {
+                    Tree::begin_rename(&ctx, "vault-tree", node);
+                }
+            } else {
+                match id.strip_prefix("folder:") {
+                    Some(folder) => self.folder_action(folder, index),
+                    None => self.note_action(&id, index),
+                }
             }
         }
         if new_note || new_from_top {

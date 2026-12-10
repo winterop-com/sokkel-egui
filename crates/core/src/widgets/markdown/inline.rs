@@ -8,6 +8,8 @@ pub struct Run {
     pub bold: bool,
     pub italic: bool,
     pub strike: bool,
+    /// Highlighted, written `==words==`.
+    pub marked: bool,
     pub code: bool,
     /// Where the run goes when pressed, if it is a link or a tag.
     pub link: Option<RunLink>,
@@ -94,6 +96,7 @@ pub(super) fn read(text: &str, reading: Reading<'_>) -> Vec<Run> {
         bold: false,
         italic: false,
         strike: false,
+        marked: false,
     };
     reader.read(reading);
     reader.out
@@ -106,6 +109,7 @@ struct Reader<'a> {
     bold: bool,
     italic: bool,
     strike: bool,
+    marked: bool,
 }
 
 impl Reader<'_> {
@@ -116,6 +120,7 @@ impl Reader<'_> {
                 bold: self.bold,
                 italic: self.italic,
                 strike: self.strike,
+                marked: self.marked,
                 code: false,
                 link: None,
             });
@@ -141,6 +146,7 @@ impl Reader<'_> {
             run.bold |= self.bold;
             run.italic |= self.italic;
             run.strike |= self.strike;
+            run.marked |= self.marked;
             run.link = link.clone();
             self.out.push(run);
         }
@@ -185,6 +191,7 @@ impl Reader<'_> {
                         bold: false,
                         italic: false,
                         strike: false,
+                        marked: false,
                         code: true,
                         link: None,
                     });
@@ -193,6 +200,11 @@ impl Reader<'_> {
                     self.current.extend(std::iter::repeat_n('`', ticks));
                     i += ticks;
                 }
+                continue;
+            }
+            // an embed inside a sentence is its link, as the web draws one with no `embed`
+            if reading.notes && c == '!' && chars.get(i + 1) == Some(&'[') && chars.get(i + 2) == Some(&'[') {
+                i += 1;
                 continue;
             }
             if reading.notes && c == '[' && chars.get(i + 1) == Some(&'[') {
@@ -221,6 +233,7 @@ impl Reader<'_> {
                             bold: self.bold,
                             italic: self.italic,
                             strike: self.strike,
+                            marked: self.marked,
                             code: false,
                             link: Some(RunLink::Note {
                                 target: target.to_owned(),
@@ -314,6 +327,7 @@ impl Reader<'_> {
                         bold: self.bold,
                         italic: self.italic,
                         strike: self.strike,
+                        marked: self.marked,
                         code: false,
                         link: Some(RunLink::Url(address)),
                     });
@@ -330,6 +344,7 @@ impl Reader<'_> {
                     bold: self.bold,
                     italic: self.italic,
                     strike: self.strike,
+                    marked: self.marked,
                     code: false,
                     link: Some(RunLink::Mention(span.id)),
                 });
@@ -346,12 +361,19 @@ impl Reader<'_> {
                         bold: self.bold,
                         italic: self.italic,
                         strike: self.strike,
+                        marked: self.marked,
                         code: false,
                         link: Some(RunLink::Tag(tag)),
                     });
                     i += 1 + len;
                     continue;
                 }
+            }
+            if c == '=' && chars.get(i + 1) == Some(&'=') && (self.marked || self.closes(i + 2, "==")) {
+                self.push();
+                self.marked = !self.marked;
+                i += 2;
+                continue;
             }
             if c == '~' && chars.get(i + 1) == Some(&'~') && (self.strike || self.closes(i + 2, "~~")) {
                 self.push();
