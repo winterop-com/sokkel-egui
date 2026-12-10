@@ -1372,6 +1372,11 @@ pub const STORIES: &[Story] = &[
         show: listening::transcript,
     },
     Story {
+        path: "Media/Chapter timeline",
+        doc: "A book in one file on the player: measured whole, the scrubber spans the book; on the chapter's timeline it spans the chapter playing, its times the chapter's own, and a seek comes back in the book's seconds.",
+        show: listening::chapter_timeline,
+    },
+    Story {
         path: "Media/Sleep timer",
         doc: "A moon at the player's end that sets when playback stops: off, after minutes with the time left counting beside it, or at the end of the chapter or the episode.",
         show: listening::sleep_timer,

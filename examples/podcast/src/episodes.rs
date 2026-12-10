@@ -275,7 +275,7 @@ pub fn episode_list(ui: &mut Ui, here: &Here, id: &str, episodes: &[&Episode], l
         list = list.position(0.0);
     }
     let out = if look.reorder {
-        ReorderableTrackList::new(list).show(ui)
+        ReorderableTrackList::new(list).kind(EPISODE_DRAG).show(ui)
     } else {
         DraggableTrackList::new(list, EPISODE_DRAG).show(ui)
     };

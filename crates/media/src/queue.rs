@@ -3,11 +3,20 @@
 //! rearranges only the play order, with the item playing first, so turning it off carries on from
 //! that item's place in the list; repeat says what the end of the order does. Every change keeps
 //! the current item current. Pure, so an app's own store and the stories share the same arithmetic.
+//!
+//! It takes what the web's takes, JavaScript's numbers: a start and a seed may come as any float (a
+//! start is floored and held to the list, a seed taken as `seed >>> 0`), and an order or the indexes
+//! removed as signed numbers, such as an order read back from storage; what is not an index is
+//! left out, as the web leaves it. Where the current item stands is `-1` in an empty queue, as the
+//! web keeps it, so a queue kept by the web reads back here.
+
+use serde::{Deserialize, Serialize};
 
 use crate::artwork::seed_hash;
 
 /// How a queue repeats: not at all, the whole queue, or the one item playing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RepeatMode {
     #[default]
     Off,
@@ -27,17 +36,33 @@ impl RepeatMode {
             Self::One => Self::Off,
         }
     }
+
+    /// The mode as the web names it: `off`, `all` or `one`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::All => "all",
+            Self::One => "one",
+        }
+    }
 }
 
-/// What a shuffle is drawn from, so the same seed gives the same order.
+/// What a shuffle is drawn from, so the same seed gives the same order: a number, as JavaScript's
+/// (taken as `seed >>> 0`), or a text hashed first.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seed {
-    Number(u32),
+    Number(f64),
     Text(String),
 }
 
 impl From<u32> for Seed {
     fn from(n: u32) -> Self {
+        Self::Number(f64::from(n))
+    }
+}
+
+impl From<f64> for Seed {
+    fn from(n: f64) -> Self {
         Self::Number(n)
     }
 }
@@ -54,11 +79,19 @@ impl From<String> for Seed {
     }
 }
 
+/// A number as `value >>> 0` makes it: whole, then wrapped into 32 bits; 0 when not finite.
+fn to_uint32(value: f64) -> u32 {
+    if !value.is_finite() {
+        return 0;
+    }
+    value.trunc().rem_euclid(4_294_967_296.0) as u32
+}
+
 /// A generator of numbers from 0 up to 1 that gives the same run for the same seed (mulberry32), so
 /// a shuffle can be told again. A text seed is hashed first.
 pub fn seeded_random(seed: impl Into<Seed>) -> impl FnMut() -> f64 {
     let mut state = match seed.into() {
-        Seed::Number(n) => n,
+        Seed::Number(n) => to_uint32(n.floor()),
         Seed::Text(s) => seed_hash(&s),
     };
     move || {
@@ -69,50 +102,12 @@ pub fn seeded_random(seed: impl Into<Seed>) -> impl FnMut() -> f64 {
     }
 }
 
-/// A generator seeded from the clock, for a shuffle that need not be told again.
+/// A generator where the web draws from `Math.random`: seeded from the clock.
 fn clock_random() -> impl FnMut() -> f64 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u32)
-        .unwrap_or(0x9e37_79b9);
+        .map_or(0x9e37_79b9, |since| since.subsec_nanos() ^ since.as_secs() as u32);
     seeded_random(nanos)
-}
-
-/// A shuffled play order of `count` items with `first` leading it and the rest in a Fisher-Yates
-/// shuffle drawn from `random`: shuffle says what comes after the item playing, not what plays.
-pub fn shuffled_order(count: usize, first: usize, random: &mut dyn FnMut() -> f64) -> Vec<usize> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let lead = first.min(count - 1);
-    let mut rest: Vec<usize> = (0..count).filter(|i| *i != lead).collect();
-    for index in (1..rest.len()).rev() {
-        let other = ((random() * (index + 1) as f64).floor() as usize).min(index);
-        rest.swap(index, other);
-    }
-    let mut order = Vec::with_capacity(count);
-    order.push(lead);
-    order.extend(rest);
-    order
-}
-
-/// Whether `order` holds each index from 0 up to `count` once.
-fn is_order(order: &[usize], count: usize) -> bool {
-    if order.len() != count {
-        return false;
-    }
-    let mut seen = vec![false; count];
-    for &index in order {
-        if index >= count || seen[index] {
-            return false;
-        }
-        seen[index] = true;
-    }
-    true
-}
-
-fn is_in_order(order: &[usize]) -> bool {
-    order.iter().enumerate().all(|(position, index)| *index == position)
 }
 
 /// The random a seed draws from, or the clock's without one.
@@ -123,26 +118,82 @@ fn random_of(seed: Option<Seed>) -> Box<dyn FnMut() -> f64> {
     }
 }
 
+/// The indexes 0 up to `count`, in order.
+fn in_order(count: usize) -> Vec<usize> {
+    (0..count).collect()
+}
+
+/// A shuffled play order of `count` items with `first` leading it (floored and held to the list)
+/// and the rest in a Fisher-Yates shuffle drawn from `random`: shuffle says what comes after the
+/// item playing, not what plays.
+pub fn shuffled_order(count: usize, first: f64, random: &mut dyn FnMut() -> f64) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let lead = if first.is_finite() {
+        first.floor().max(0.0).min((count - 1) as f64) as usize
+    } else {
+        0
+    };
+    let mut rest: Vec<usize> = (0..count).filter(|index| *index != lead).collect();
+    for index in (1..rest.len()).rev() {
+        let other = ((random() * (index + 1) as f64).floor() as usize).min(index);
+        rest.swap(index, other);
+    }
+    let mut order = Vec::with_capacity(count);
+    order.push(lead);
+    order.extend(rest);
+    order
+}
+
+/// The order given, when it holds each index from 0 up to `count` once.
+fn as_order(order: &[i64], count: usize) -> Option<Vec<usize>> {
+    if order.len() != count {
+        return None;
+    }
+    let mut seen = vec![false; count];
+    for &index in order {
+        if index < 0 || index as usize >= count || seen[index as usize] {
+            return None;
+        }
+        seen[index as usize] = true;
+    }
+    Some(order.iter().map(|index| *index as usize).collect())
+}
+
+fn is_in_order(order: &[usize]) -> bool {
+    order.iter().enumerate().all(|(position, index)| *index == position)
+}
+
+/// Where `index` stands in `order`, or -1.
+fn position_of(order: &[usize], index: i64) -> i64 {
+    order
+        .iter()
+        .position(|one| index >= 0 && *one as i64 == index)
+        .map_or(-1, |at| at as i64)
+}
+
 /// How a new queue starts.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct QueueOptions {
-    /// The index in the list of the item to start on, the first in the play order by default.
-    pub start: Option<usize>,
+    /// The index in the list of the item to start on, the first in the play order by default;
+    /// floored and held to the list, as the web's.
+    pub start: Option<f64>,
     /// Whether it plays shuffled; by default, shuffled when `order` is given out of the list's order.
     pub shuffle: Option<bool>,
     pub repeat: RepeatMode,
     /// What a shuffle is drawn from, so the same seed gives the same order; the clock by default.
     pub seed: Option<Seed>,
     /// A play order given whole, each entry an index into the list, such as one kept from before.
-    pub order: Option<Vec<usize>>,
+    pub order: Option<Vec<i64>>,
 }
 
 /// How [`Queue::shuffled`] draws its order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShuffleOptions {
     pub seed: Option<Seed>,
     /// A shuffled order given whole.
-    pub order: Option<Vec<usize>>,
+    pub order: Option<Vec<i64>>,
 }
 
 /// Where [`Queue::add`] puts what is added: right after the current item, or at the end.
@@ -162,14 +213,14 @@ pub struct QueueEntry<T> {
 }
 
 /// The items in the list's own order and the order they play in.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Queue<T> {
     /// The items in the list's own order.
     pub items: Vec<T>,
     /// The play order, each entry an index into `items`: the list's own order unless shuffled.
     pub order: Vec<usize>,
-    /// Where the current item stands in `order`; none in an empty queue.
-    pub at: Option<usize>,
+    /// Where the current item stands in `order`, or -1 in an empty queue.
+    pub at: i64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
 }
@@ -185,47 +236,55 @@ impl<T: Clone> Queue<T> {
             return Self {
                 items,
                 order: Vec::new(),
-                at: None,
+                at: -1,
                 shuffle: options.shuffle.unwrap_or(false),
                 repeat,
             };
         }
-        let given = options.order.filter(|order| is_order(order, count));
+        let given = options.order.as_deref().and_then(|order| as_order(order, count));
         let shuffle = options
             .shuffle
-            .unwrap_or_else(|| given.as_ref().is_some_and(|g| !is_in_order(g)));
-        let start = options.start.map(|s| s.min(count - 1));
+            .unwrap_or_else(|| given.as_deref().is_some_and(|order| !is_in_order(order)));
+        let start = options
+            .start
+            .filter(|start| start.is_finite())
+            .map(|start| start.floor().max(0.0).min((count - 1) as f64) as usize);
         if shuffle {
             let order = given.unwrap_or_else(|| {
                 let mut random = random_of(options.seed);
-                shuffled_order(count, start.unwrap_or(0), &mut random)
+                shuffled_order(count, start.unwrap_or(0) as f64, &mut random)
             });
-            let at = start.map_or(0, |s| order.iter().position(|i| *i == s).unwrap_or(0));
+            let at = start.map_or(0, |start| position_of(&order, start as i64));
             return Self {
                 items,
                 order,
-                at: Some(at),
+                at,
                 shuffle,
                 repeat,
             };
         }
         Self {
             items,
-            order: (0..count).collect(),
-            at: Some(start.unwrap_or(0)),
+            order: in_order(count),
+            at: start.unwrap_or(0) as i64,
             shuffle,
             repeat,
         }
     }
 
-    /// The current item's index in the list; none in an empty queue.
-    pub fn index(&self) -> Option<usize> {
-        self.at.and_then(|at| self.order.get(at).copied())
+    /// The current item's index in the list, or -1 in an empty queue.
+    pub fn index(&self) -> i64 {
+        if self.at < 0 {
+            return -1;
+        }
+        self.order.get(self.at as usize).map_or(-1, |index| *index as i64)
     }
 
     /// The current item; none in an empty queue.
     pub fn item(&self) -> Option<&T> {
-        self.index().and_then(|i| self.items.get(i))
+        usize::try_from(self.index())
+            .ok()
+            .and_then(|index| self.items.get(index))
     }
 
     /// The items in the order they play, as a view of what comes next draws them; skip past `at`
@@ -244,22 +303,21 @@ impl<T: Clone> Queue<T> {
 
     /// What plays after the current item, in the order it plays.
     pub fn up_next(&self) -> Vec<QueueEntry<T>> {
-        let skip = self.at.map_or(0, |at| at + 1);
+        let skip = (self.at + 1).max(0) as usize;
         self.ordered().into_iter().skip(skip).collect()
     }
 
-    fn at(&self, at: usize) -> Self {
-        Self {
-            at: Some(at),
-            ..self.clone()
-        }
+    fn with_at(&self, at: i64) -> Self {
+        Self { at, ..self.clone() }
     }
 
     /// The queue with the item at `index` in the list current, where it stands in the play order.
     pub fn play(&self, index: usize) -> Self {
-        match self.order.iter().position(|i| *i == index) {
-            Some(at) if Some(at) != self.at => self.at(at),
-            _ => self.clone(),
+        let at = position_of(&self.order, index as i64);
+        if at < 0 || at == self.at {
+            self.clone()
+        } else {
+            self.with_at(at)
         }
     }
 
@@ -267,36 +325,42 @@ impl<T: Clone> Queue<T> {
     /// order starts over while it repeats all or one, and there is nowhere to go when it does not.
     /// Repeating one item does not hold next on it: a press means enough of this one.
     pub fn next(&self) -> Option<Self> {
-        let at = self.at?;
-        if at + 1 < self.order.len() {
-            return Some(self.at(at + 1));
+        if self.at < 0 {
+            return None;
         }
-        (self.repeat != RepeatMode::Off).then(|| self.at(0))
+        if ((self.at + 1) as usize) < self.order.len() {
+            return Some(self.with_at(self.at + 1));
+        }
+        (self.repeat != RepeatMode::Off).then(|| self.with_at(0))
     }
 
     /// The queue after a press of previous: the item before this one in the play order. At its
     /// start the order goes round to its end only while it repeats all; otherwise there is nowhere
     /// to go, which a player takes as starting this item again.
     pub fn previous(&self) -> Option<Self> {
-        let at = self.at?;
-        if at > 0 {
-            return Some(self.at(at - 1));
+        if self.at < 0 {
+            return None;
         }
-        (self.repeat == RepeatMode::All).then(|| self.at(self.order.len() - 1))
+        if self.at > 0 {
+            return Some(self.with_at(self.at - 1));
+        }
+        (self.repeat == RepeatMode::All).then(|| self.with_at(self.order.len() as i64 - 1))
     }
 
     /// The queue once the current item has played to its end: the same item again while it
     /// repeats one, the next in the play order, the first again at the end while it repeats all,
     /// and nothing when it is finished.
     pub fn ended(&self) -> Option<Self> {
-        let at = self.at?;
+        if self.at < 0 {
+            return None;
+        }
         if self.repeat == RepeatMode::One {
             return Some(self.clone());
         }
-        if at + 1 < self.order.len() {
-            return Some(self.at(at + 1));
+        if ((self.at + 1) as usize) < self.order.len() {
+            return Some(self.with_at(self.at + 1));
         }
-        (self.repeat == RepeatMode::All).then(|| self.at(0))
+        (self.repeat == RepeatMode::All).then(|| self.with_at(0))
     }
 
     /// The queue shuffled or put back in the list's order, the current item playing on. Shuffled,
@@ -307,7 +371,7 @@ impl<T: Clone> Queue<T> {
         let current = self.index();
         if !shuffle {
             return Self {
-                order: (0..count).collect(),
+                order: in_order(count),
                 at: current,
                 shuffle,
                 ..self.clone()
@@ -319,12 +383,12 @@ impl<T: Clone> Queue<T> {
                 ..self.clone()
             };
         }
-        let lead = current.unwrap_or(0);
-        let order = options.order.filter(|o| is_order(o, count)).unwrap_or_else(|| {
+        let given = options.order.as_deref().and_then(|order| as_order(order, count));
+        let order = given.unwrap_or_else(|| {
             let mut random = random_of(options.seed);
-            shuffled_order(count, lead, &mut random)
+            shuffled_order(count, current as f64, &mut random)
         });
-        let at = order.iter().position(|i| *i == lead);
+        let at = position_of(&order, current);
         Self {
             order,
             at,
@@ -347,20 +411,17 @@ impl<T: Clone> Queue<T> {
             return self.clone();
         }
         let current = self.index();
-        let next = place == QueueWhere::Next && current.is_some();
-        let at_list = match (next, current) {
-            (true, Some(c)) => c + 1,
-            _ => self.items.len(),
-        };
-        let mut items = self.items[..at_list].to_vec();
+        let next = place == QueueWhere::Next && current >= 0;
+        let at_list = if next { current as usize + 1 } else { self.items.len() };
+        let mut items: Vec<T> = self.items[..at_list].to_vec();
         items.extend_from_slice(added);
         items.extend_from_slice(&self.items[at_list..]);
         // what is added goes after the current item, so it keeps its place; an empty queue starts
         // on the first added
-        let at = Some(self.at.unwrap_or(0));
+        let at = self.at.max(0);
         if !self.shuffle {
             return Self {
-                order: (0..items.len()).collect(),
+                order: in_order(items.len()),
                 items,
                 at,
                 ..self.clone()
@@ -369,14 +430,14 @@ impl<T: Clone> Queue<T> {
         let moved: Vec<usize> = self
             .order
             .iter()
-            .map(|&i| if i >= at_list { i + count } else { i })
+            .map(|&index| if index >= at_list { index + count } else { index })
             .collect();
-        let fresh = (0..count).map(|i| at_list + i);
+        let fresh = (0..count).map(|index| at_list + index);
         let order = if next {
-            let split = self.at.map_or(0, |a| a + 1);
-            let mut order = moved[..split].to_vec();
+            let cut = (self.at + 1) as usize;
+            let mut order = moved[..cut].to_vec();
             order.extend(fresh);
-            order.extend_from_slice(&moved[split..]);
+            order.extend_from_slice(&moved[cut..]);
             order
         } else {
             let mut order = moved;
@@ -391,19 +452,23 @@ impl<T: Clone> Queue<T> {
         }
     }
 
-    /// The queue without the items at `indexes` in the list. The current item stays current; when
-    /// it is removed, the item after it in the play order takes its place, or the one before it at
-    /// the end.
-    pub fn remove(&self, indexes: &[usize]) -> Self {
-        let len = self.items.len();
-        let gone: std::collections::HashSet<usize> = indexes.iter().copied().filter(|i| *i < len).collect();
+    /// The queue without the items at `indexes` in the list; an index that is not one is left out.
+    /// The current item stays current; when it is removed, the item after it in the play order
+    /// takes its place, or the one before it at the end.
+    pub fn remove(&self, indexes: &[i64]) -> Self {
+        let count = self.items.len();
+        let gone: std::collections::BTreeSet<usize> = indexes
+            .iter()
+            .filter(|index| **index >= 0 && (**index as usize) < count)
+            .map(|index| *index as usize)
+            .collect();
         if gone.is_empty() {
             return self.clone();
         }
         // each kept index moves down by the removed ones before it
-        let mut shift = Vec::with_capacity(len);
+        let mut shift = Vec::with_capacity(count);
         let mut removed = 0;
-        for index in 0..len {
+        for index in 0..count {
             shift.push(index - removed);
             if gone.contains(&index) {
                 removed += 1;
@@ -413,33 +478,42 @@ impl<T: Clone> Queue<T> {
             .items
             .iter()
             .enumerate()
-            .filter(|(i, _)| !gone.contains(i))
+            .filter(|(index, _)| !gone.contains(index))
             .map(|(_, item)| item.clone())
             .collect();
         let order: Vec<usize> = self
             .order
             .iter()
-            .filter(|i| !gone.contains(i))
-            .map(|&i| shift[i])
+            .filter(|index| !gone.contains(index))
+            .map(|index| shift[*index])
             .collect();
         if order.is_empty() {
             return Self {
                 items,
                 order,
-                at: None,
+                at: -1,
                 ..self.clone()
             };
         }
-        let at = match self.index() {
-            Some(current) if !gone.contains(&current) => order.iter().position(|i| *i == shift[current]),
-            _ => {
-                let before = self.order[..self.at.unwrap_or(0)]
-                    .iter()
-                    .filter(|i| !gone.contains(i))
-                    .count();
-                Some(before.min(order.len() - 1))
-            }
-        };
+        let current = self.index();
+        if current < 0 || !gone.contains(&(current as usize)) {
+            let at = if current < 0 {
+                -1
+            } else {
+                position_of(&order, shift[current as usize] as i64)
+            };
+            return Self {
+                items,
+                order,
+                at,
+                ..self.clone()
+            };
+        }
+        let before = self.order[..self.at.max(0) as usize]
+            .iter()
+            .filter(|index| !gone.contains(index))
+            .count();
+        let at = before.min(order.len() - 1) as i64;
         Self {
             items,
             order,
@@ -459,17 +533,17 @@ impl<T: Clone> Queue<T> {
         let current = self.index();
         if self.shuffle {
             let order = moved(&self.order, from, to);
-            let at = current.and_then(|c| order.iter().position(|i| *i == c));
+            let at = position_of(&order, current);
             return Self {
                 order,
                 at,
                 ..self.clone()
             };
         }
-        let places = moved(&(0..count).collect::<Vec<_>>(), from, to);
+        let places = moved(&in_order(count), from, to);
         Self {
-            items: places.iter().map(|&i| self.items[i].clone()).collect(),
-            at: current.and_then(|c| places.iter().position(|i| *i == c)),
+            items: places.iter().map(|&index| self.items[index].clone()).collect(),
+            at: position_of(&places, current),
             ..self.clone()
         }
     }
@@ -499,15 +573,15 @@ mod tests {
 
     fn start(at: usize) -> QueueOptions {
         QueueOptions {
-            start: Some(at),
+            start: Some(at as f64),
             ..Default::default()
         }
     }
 
     fn given(order: [usize; 5], at: usize) -> QueueOptions {
         QueueOptions {
-            order: Some(order.to_vec()),
-            start: Some(at),
+            order: Some(order.iter().map(|i| *i as i64).collect()),
+            start: Some(at as f64),
             ..Default::default()
         }
     }
@@ -542,34 +616,34 @@ mod tests {
 
     #[test]
     fn a_seeded_shuffle_puts_the_given_item_first_and_every_other_once_after_it() {
-        let order = shuffled_order(8, 5, &mut seeded_random(7));
+        let order = shuffled_order(8, 5.0, &mut seeded_random(7));
         assert_eq!(order[0], 5);
         let mut sorted = order.clone();
         sorted.sort();
         assert_eq!(sorted, (0..8).collect::<Vec<_>>());
-        assert_eq!(shuffled_order(8, 5, &mut seeded_random(7)), order);
-        assert!(shuffled_order(0, 0, &mut seeded_random(1)).is_empty());
-        assert_eq!(shuffled_order(3, 9, &mut seeded_random(1))[0], 2);
+        assert_eq!(shuffled_order(8, 5.0, &mut seeded_random(7)), order);
+        assert!(shuffled_order(0, 0.0, &mut seeded_random(1)).is_empty());
+        assert_eq!(shuffled_order(3, 9.0, &mut seeded_random(1))[0], 2);
     }
 
     #[test]
     fn a_new_queue_plays_the_list_in_its_own_order_from_the_start() {
         let q = queue(start(2));
         assert_eq!(q.order, [0, 1, 2, 3, 4]);
-        assert_eq!(q.index(), Some(2));
+        assert_eq!(q.index(), 2);
         assert_eq!(q.item(), Some(&"c"));
     }
 
     #[test]
     fn a_new_queue_shuffled_leads_with_the_start_and_leaves_the_list_alone() {
         let options = || QueueOptions {
-            start: Some(3),
+            start: Some(3.0),
             shuffle: Some(true),
             seed: Some("harbor".into()),
             ..Default::default()
         };
         let q = queue(options());
-        assert_eq!(q.at, Some(0));
+        assert_eq!(q.at, 0);
         assert_eq!(q.item(), Some(&"d"));
         assert_eq!(q.items, ITEMS);
         assert_eq!(queue(options()).order, q.order);
@@ -579,7 +653,7 @@ mod tests {
     fn a_new_queue_takes_an_order_given_whole_and_draws_one_in_place_of_an_order_that_is_not() {
         let kept = queue(given([4, 2, 0, 1, 3], 0));
         assert!(kept.shuffle);
-        assert_eq!(kept.at, Some(2));
+        assert_eq!(kept.at, 2);
         let plain = queue(QueueOptions {
             order: Some(vec![0, 1, 2, 3, 4]),
             ..Default::default()
@@ -588,7 +662,7 @@ mod tests {
         let broken = queue(QueueOptions {
             order: Some(vec![0, 0, 1]),
             shuffle: Some(true),
-            start: Some(1),
+            start: Some(1.0),
             seed: Some(1.into()),
             ..Default::default()
         });
@@ -598,7 +672,7 @@ mod tests {
 
     #[test]
     fn a_new_queue_starts_from_the_first_item_without_a_start() {
-        assert_eq!(queue(QueueOptions::default()).at, Some(0));
+        assert_eq!(queue(QueueOptions::default()).at, 0);
         let shuffled = Queue::new(
             vec!["a", "b"],
             QueueOptions {
@@ -610,13 +684,13 @@ mod tests {
         let mut sorted = shuffled.order.clone();
         sorted.sort();
         assert_eq!(sorted, [0, 1]);
-        assert_eq!(shuffled.at, Some(0));
+        assert_eq!(shuffled.at, 0);
     }
 
     #[test]
     fn an_empty_queue_holds_nothing() {
         let q = Queue::<&str>::new(Vec::new(), QueueOptions::default());
-        assert_eq!(q.at, None);
+        assert_eq!(q.at, -1);
         assert_eq!(q.item(), None);
         assert!(q.next().is_none());
         assert!(q.previous().is_none());
@@ -645,22 +719,22 @@ mod tests {
     #[test]
     fn goes_round_the_order_while_it_repeats_all() {
         let last = queue(QueueOptions {
-            start: Some(4),
+            start: Some(4.0),
             repeat: RepeatMode::All,
             ..Default::default()
         });
-        assert_eq!(last.next().unwrap().index(), Some(0));
-        assert_eq!(last.ended().unwrap().index(), Some(0));
+        assert_eq!(last.next().unwrap().index(), 0);
+        assert_eq!(last.ended().unwrap().index(), 0);
         let first = queue(QueueOptions {
             repeat: RepeatMode::All,
             ..Default::default()
         });
-        assert_eq!(first.previous().unwrap().index(), Some(4));
+        assert_eq!(first.previous().unwrap().index(), 4);
     }
 
     fn one(at: usize) -> QueueOptions {
         QueueOptions {
-            start: Some(at),
+            start: Some(at as f64),
             repeat: RepeatMode::One,
             ..Default::default()
         }
@@ -670,13 +744,13 @@ mod tests {
     fn plays_one_item_again_at_its_end_but_moves_on_at_a_press_of_next() {
         let q = queue(one(1));
         assert_eq!(q.ended().unwrap(), q);
-        assert_eq!(q.next().unwrap().index(), Some(2));
-        assert_eq!(queue(one(4)).next().unwrap().index(), Some(0));
+        assert_eq!(q.next().unwrap().index(), 2);
+        assert_eq!(queue(one(4)).next().unwrap().index(), 0);
     }
 
     #[test]
     fn repeating_one_steps_back_within_the_order_but_not_round_from_the_first_item() {
-        assert_eq!(queue(one(2)).previous().unwrap().index(), Some(1));
+        assert_eq!(queue(one(2)).previous().unwrap().index(), 1);
         assert!(queue(one(0)).previous().is_none());
         let shuffled = queue(QueueOptions {
             repeat: RepeatMode::One,
@@ -692,7 +766,7 @@ mod tests {
             ..Default::default()
         });
         let jumped = q.play(1);
-        assert_eq!(jumped.at, Some(3));
+        assert_eq!(jumped.at, 3);
         assert_eq!(jumped.next().unwrap().item(), Some(&"d"));
         assert_eq!(q.play(9), q);
     }
@@ -706,7 +780,7 @@ mod tests {
                 order: None,
             },
         );
-        assert_eq!(q.at, Some(0));
+        assert_eq!(q.at, 0);
         assert_eq!(q.item(), Some(&"d"));
         assert_eq!(q.items, ITEMS);
     }
@@ -716,7 +790,7 @@ mod tests {
         let back = queue(given([2, 0, 4, 1, 3], 4)).shuffled(false, ShuffleOptions::default());
         assert_eq!(back.order, [0, 1, 2, 3, 4]);
         assert_eq!(back.item(), Some(&"e"));
-        assert_eq!(back.at, Some(4));
+        assert_eq!(back.at, 4);
     }
 
     #[test]
@@ -728,7 +802,7 @@ mod tests {
                 order: Some(vec![3, 1, 0, 2, 4]),
             },
         );
-        assert_eq!(q.at, Some(1));
+        assert_eq!(q.at, 1);
         assert_eq!(q.item(), Some(&"b"));
     }
 
@@ -768,7 +842,7 @@ mod tests {
     #[test]
     fn adding_starts_an_empty_queue_on_the_first_added() {
         let q = Queue::new(Vec::new(), QueueOptions::default()).add(&["x", "y"], QueueWhere::End);
-        assert_eq!(q.at, Some(0));
+        assert_eq!(q.at, 0);
         assert_eq!(q.item(), Some(&"x"));
     }
 
@@ -792,7 +866,7 @@ mod tests {
     #[test]
     fn removing_everything_holds_nothing_and_unknown_indexes_are_ignored() {
         let q = queue(QueueOptions::default());
-        assert_eq!(q.remove(&[0, 1, 2, 3, 4]).at, None);
+        assert_eq!(q.remove(&[0, 1, 2, 3, 4]).at, -1);
         assert_eq!(q.remove(&[9]), q);
     }
 
@@ -801,7 +875,7 @@ mod tests {
         let q = queue(start(2)).moved(4, 1);
         assert_eq!(joined(&q), "aebcd");
         assert_eq!(q.item(), Some(&"c"));
-        assert_eq!(q.at, Some(3));
+        assert_eq!(q.at, 3);
     }
 
     #[test]

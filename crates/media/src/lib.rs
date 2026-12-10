@@ -40,8 +40,8 @@ pub use lrc::{LyricLine, ParsedLyrics, lyric_line_at, parse_lyrics};
 pub use lyrics::{Lyrics, LyricsResponse, LyricsWords};
 pub use media_actions::{MediaAction, MediaActions, MediaActionsResponse, MediaActionsWords, MediaRating};
 pub use media_bar::{
-    MEDIA_SKIP, MediaBar, MediaBarLayout, MediaBarResponse, MediaBarWords, MediaSkip, MediaVisualizerOption,
-    rows_height_for,
+    MEDIA_SKIP, MediaBar, MediaBarLayout, MediaBarResponse, MediaBarWords, MediaSkip, MediaTimeline,
+    MediaVisualizerOption, rows_height_for,
 };
 pub use media_card::{MediaCard, MediaCardLayout, MediaCardResponse, MediaCardWords, MediaGrid, MediaShape};
 pub use queue::{

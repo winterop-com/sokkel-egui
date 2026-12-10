@@ -4,8 +4,8 @@
 use eframe::egui::{Id, Ui, vec2};
 use sokkel_egui::{SpeakButton, SpeakState, TextRole, tokens};
 use sokkel_egui_media::{
-    ArtworkCover, ArtworkHue as Hue, ArtworkMotif as Motif, ChapterList, MediaBar, MediaChapter, SleepTimer,
-    SleepTimerMenu, TrackListVariant, TrackProgress, Transcript, TranscriptLine, chapter_starts,
+    ArtworkCover, ArtworkHue as Hue, ArtworkMotif as Motif, ChapterList, MediaBar, MediaChapter, MediaTimeline,
+    SleepTimer, SleepTimerMenu, TrackListVariant, TrackProgress, Transcript, TranscriptLine, chapter_starts,
 };
 
 use super::{State, section};
@@ -185,6 +185,37 @@ pub fn transcript(_: &mut State, ui: &mut Ui) {
         .show(ui);
     if let Some(to) = seek.or(out.seek) {
         hold(ui, "transcript-at", to);
+    }
+}
+
+pub fn chapter_timeline(_: &mut State, ui: &mut Ui) {
+    let starts = chapter_starts(&almanac());
+    let at = held(ui, "timeline-at", || 5_000.0);
+    for (n, (title, timeline)) in [
+        ("The whole book, 1:23:20 of 4:25:00", MediaTimeline::Whole),
+        (
+            "The chapter playing, Juniper Point: 11:30 of its 45:10",
+            MediaTimeline::Chapter,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        section(ui, title);
+        let out = MediaBar::new(("story-timeline", n), "The Tidevann almanac")
+            .artist("margaret")
+            .album("Read aloud")
+            .artwork(COVER)
+            .position(at, ALMANAC_LENGTH)
+            .chapters(&starts)
+            .timeline(timeline)
+            .skip(30.0)
+            .rate(1.0)
+            .volume(0.7, false)
+            .show(ui);
+        if let Some(to) = out.seek {
+            hold(ui, "timeline-at", to);
+        }
     }
 }
 
