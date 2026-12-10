@@ -2324,9 +2324,24 @@ impl<'a> DataTable<'a> {
                     PRIMARY_LINES * primary_galleys.len() as f32
                 };
                 let items = self.actions.as_ref().map(|actions| actions(index)).unwrap_or_default();
-                // the facts' line: 24 on a card, as tall as its small words in a list, as the
-                // web's listed facts take no height of their own
-                let facts_line = if listed { TextRole::Help.line_height(t) } else { 24.0 };
+                // the facts' line: 24 on a card; in a list as tall as what it holds, its small
+                // words or a chip's 24, as the web's listed facts line is its content's height
+                let chip_fact = facts.iter().any(|c| {
+                    said(&row[*c])
+                        && matches!(
+                            row[*c],
+                            Cell::Chip(..)
+                                | Cell::ChipNote { .. }
+                                | Cell::Badge(..)
+                                | Cell::Tags(..)
+                                | Cell::OutlineTags(..)
+                        )
+                });
+                let facts_line = if listed && !chip_fact {
+                    TextRole::Help.line_height(t)
+                } else {
+                    24.0
+                };
                 // 22 a primary line, 20 a labeled one
                 let parts = primaries.len() + shown.len() + usize::from(has_facts);
                 let height = 1.0
