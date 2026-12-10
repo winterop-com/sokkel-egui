@@ -397,7 +397,7 @@ pub struct CodeEditor<'a> {
     folding: bool,
     bracket_colors: bool,
     indent_guides: bool,
-    reveal: Option<usize>,
+    reveal: Option<Reveal>,
     height: Option<f32>,
     invalid: bool,
     words: CodeEditorWords,
@@ -595,7 +595,15 @@ impl<'a> CodeEditor<'a> {
 
     /// Scrolls to a line (from 1), selects it and focuses the editor, once for each line given.
     pub fn reveal(mut self, line: Option<usize>) -> Self {
-        self.reveal = line;
+        self.reveal = line.map(Reveal::Line);
+        self
+    }
+
+    /// Scrolls to a range of the text, `from` to `to` in bytes, with its start's line in the
+    /// middle, selects it (a caret where `from` is `to`) and focuses the editor, once for each
+    /// range given, as the web's `reveal` given `{ from, to }`.
+    pub fn reveal_range(mut self, range: Option<(usize, usize)>) -> Self {
+        self.reveal = range.map(|(from, to)| Reveal::Range(from, to));
         self
     }
 
@@ -683,6 +691,13 @@ struct Snippet {
     length: usize,
 }
 
+/// What a reveal shows: a line from 1, or a range of bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reveal {
+    Line(usize),
+    Range(usize, usize),
+}
+
 #[derive(Clone, Default)]
 struct State {
     analysis: Analysis,
@@ -691,7 +706,10 @@ struct State {
     open: Option<Open>,
     snippet: Option<Snippet>,
     search: Option<SearchBar>,
-    revealed: Option<usize>,
+    revealed: Option<Reveal>,
+    /// Where a reveal scrolls the text to, from its top, on the next frame: the scroller has
+    /// already been drawn when the reveal is read.
+    scroll_to: Option<f32>,
     /// The text's laid-out size last frame, for a field that grows with it.
     content: Vec2,
     /// Escape was pressed with nothing open: the next Tab moves on rather than indenting.
@@ -1648,6 +1666,8 @@ impl CodeEditor<'_> {
         let editor_ground = paper.blend(t.color("editor-ground"));
         let back = text_ui.painter().add(Shape::Noop);
 
+        // a text that scrolls up and down in its own box
+        let fixed_scroll = !one_line && (self.variant == CodeVariant::Pane || self.height.is_some());
         let shown = if one_line {
             let pad = ((text_rect.height() - look.line_height) / 2.0).floor().max(0.0) as i8;
             let mut edit = if self.read_only {
@@ -1677,10 +1697,13 @@ impl CodeEditor<'_> {
             (output, text_rect)
         } else {
             let fixed = self.variant == CodeVariant::Pane || self.height.is_some();
-            let scroll = ScrollArea::new([!look.wrap, fixed])
+            let mut scroll = ScrollArea::new([!look.wrap, fixed])
                 .id_salt(id.with("scroll"))
                 .auto_shrink([false, false])
                 .max_height(text_rect.height());
+            if let Some(y) = st.scroll_to.take() {
+                scroll = scroll.vertical_scroll_offset(y);
+            }
             let content_width = st.content.x;
             let out = scroll.show_viewport(&mut text_ui, |ui, viewport| {
                 visuals_scope(ui);
@@ -1778,18 +1801,37 @@ impl CodeEditor<'_> {
         let checked = st.checked.clone();
 
         // --- reveal
-        if let Some(line) = self.reveal {
-            if st.revealed != Some(line) && line >= 1 && line <= offsets.lines() {
-                st.revealed = Some(line);
-                let from = offsets.line_start(line - 1);
-                let to = offsets.line_end(text, line - 1);
+        if let Some(reveal) = self.reveal {
+            // the range selected, and the line put in the middle
+            let place = match reveal {
+                Reveal::Line(line) if line >= 1 && line <= offsets.lines() => {
+                    Some((offsets.line_start(line - 1), offsets.line_end(text, line - 1), line - 1))
+                }
+                Reveal::Range(from, to)
+                    if from <= to && to <= text.len() && text.is_char_boundary(from) && text.is_char_boundary(to) =>
+                {
+                    Some((from, to, offsets.line_of(from)))
+                }
+                _ => None,
+            };
+            if st.revealed != Some(reveal)
+                && let Some((from, to, line)) = place
+            {
+                st.revealed = Some(reveal);
                 set_selection(&ctx, text_id, text, (from, to));
                 response.request_focus();
-                if let Some((top, bottom)) = geometry.line_span(&galley, line - 1) {
-                    text_ui.scroll_to_rect(
-                        Rect::from_min_max(pos2(visible.left(), top), pos2(visible.right(), bottom)),
-                        Some(egui::Align::Center),
-                    );
+                if let Some((top, bottom)) = geometry.line_span(&galley, line) {
+                    if fixed_scroll {
+                        // the scroller has been drawn this frame: it takes the offset on the next,
+                        // the line's middle in the view's middle, as CodeMirror's `y: 'center'`
+                        let middle = (top + bottom) / 2.0 - output.galley_pos.y + 8.0;
+                        st.scroll_to = Some((middle - text_rect.height() / 2.0).max(0.0));
+                    } else {
+                        text_ui.scroll_to_rect(
+                            Rect::from_min_max(pos2(visible.left(), top), pos2(visible.right(), bottom)),
+                            Some(egui::Align::Center),
+                        );
+                    }
                 }
                 ctx.request_repaint();
             }

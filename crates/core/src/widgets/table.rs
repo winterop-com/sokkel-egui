@@ -1728,10 +1728,10 @@ impl<'a> DataTable<'a> {
                 "control-sm"
             }),
         );
-        // the toolbar's line under the search, as tall as a control, 8 under it; with no search
-        // the toolbar stands in the search's place
+        // the toolbar's line under the search, as tall as a control, 6 under it (the web bar's
+        // `gap-y-1.5`); with no search the toolbar stands in the search's place
         let line = if toolbar.is_some() && searched {
-            t.density("control") + 8.0
+            t.density("control") + 6.0
         } else {
             0.0
         };
@@ -1740,7 +1740,7 @@ impl<'a> DataTable<'a> {
             Sense::hover(),
         );
         if let Some(toolbar) = toolbar {
-            let below = if searched { control + 8.0 } else { 0.0 };
+            let below = if searched { control + 6.0 } else { 0.0 };
             let place = Rect::from_min_size(
                 pos2(bar.left() + 12.0, bar.top() + 8.0 + below),
                 vec2(
@@ -1777,7 +1777,8 @@ impl<'a> DataTable<'a> {
                 .max_rect(row)
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
-        child.spacing_mut().item_spacing.x = 16.0;
+        // 8 apart, as the web bar's end group (`gap-2`)
+        child.spacing_mut().item_spacing.x = 8.0;
         // from the end: the columns' menu, then the view's toggle, then the sort, as the web's bar
         let gridded = self.gridded();
         // the columns after the first that may be hidden, as the web's `hideable`
@@ -3244,17 +3245,18 @@ impl<'a> DataTable<'a> {
                 .stroke(Stroke::new(1.0, t.color("border-strong")))
                 .corner_radius(radius)
         } else {
-            egui::Frame::new()
-                .fill(t.color("card"))
-                .inner_margin(egui::Margin::same(1))
+            // no edge and no inset, as the web's `framed={false}`: the rows run to the room's ends
+            egui::Frame::new().fill(t.color("card"))
         };
+        // the frame's edge, kept on each side
+        let edge = if self.framed { 1.0 } else { 0.0 };
         let drag_id = self.id.with("dragging");
         let response = frame
             .show(ui, |ui| {
-                ui.set_width(width - 2.0);
+                ui.set_width(width - 2.0 * edge);
                 if self.stretch {
                     // the frame to the room's bottom, less its edge and the footer's line
-                    ui.set_min_height((room - 2.0 - if self.footer { 26.0 } else { 0.0 }).max(0.0));
+                    ui.set_min_height((room - 2.0 * edge - if self.footer { 26.0 } else { 0.0 }).max(0.0));
                 }
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 if self.bar {
@@ -3637,7 +3639,7 @@ impl<'a> DataTable<'a> {
                     + refused_lines as f32 * refused_height;
                 let tall = if self.stretch {
                     // what is left under the bar and the head, less the foot and the frame's edge
-                    (limit - ui.cursor().top() - foot_room - 1.0).max(row_height)
+                    (limit - ui.cursor().top() - foot_room - edge).max(row_height)
                 } else if free {
                     self.height.min(whole + 1.0)
                 } else {
@@ -5356,9 +5358,11 @@ fn paint_badge(ui: &Ui, t: &crate::Tokens, label: &str, at: egui::Pos2) -> f32 {
 }
 
 fn code_rich(ui: &Ui, t: &crate::Tokens, text: &str, role: TextRole) -> egui::RichText {
+    // on its role's line, as the web's mono inherits the line height of the text it stands in: a
+    // name's code under it (`text-xs`) keeps the small line, not the body's
     egui::RichText::new(text)
         .font(crate::code_font(ui.ctx(), t, role))
-        .line_height(Some(TextRole::Body.line_height(t)))
+        .line_height(Some(role.line_height(t)))
 }
 
 /// How wide a lead stands before a stacked row's title: a mark (a dot, a check, an icon) 16, and

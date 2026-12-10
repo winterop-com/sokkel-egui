@@ -2190,8 +2190,11 @@ impl Widget for StatusLine {
     }
 }
 
-/// The room the page's scroll bar keeps at the page's end, as a thin bar's stable gutter.
-pub const SCROLL_GUTTER: f32 = 11.0;
+/// The room the page's scroll bar keeps at the page's end, as the web's `scroller-thin`: a stable
+/// gutter `scrollbar-width` wide.
+pub fn scroll_gutter(tokens: &crate::Tokens) -> f32 {
+    tokens.length("scrollbar-width")
+}
 
 /// The window is a phone's or a folded foldable's: narrower than 768, sokkel-ui's `md`. Below it
 /// the rail is a drawer, the top bar keeps its last crumb, its search field gives way and its
@@ -2616,8 +2619,9 @@ impl<'a> Shell<'a> {
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         let page = self.place_banner(ui, page);
         // the page's scroller keeps a thin track at its end whether or not it scrolls, as the web's
-        // `scrollbar-gutter: stable` with a thin bar: its content stands 11 short of the window's edge
-        let page_content = Rect::from_min_max(page.min, pos2(page.right() - SCROLL_GUTTER, page.bottom()));
+        // `scrollbar-gutter: stable` with a `scrollbar-width` bar: its content stands that short of
+        // the window's edge
+        let page_content = Rect::from_min_max(page.min, pos2(page.right() - scroll_gutter(&t), page.bottom()));
         let foot_strip = Rect::from_min_max(pos2(rail.right(), rect.bottom() - foot), rect.max);
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
@@ -2669,7 +2673,7 @@ impl<'a> Shell<'a> {
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         let page = self.place_banner(ui, page);
-        let page_content = Rect::from_min_max(page.min, pos2(page.right() - SCROLL_GUTTER, page.bottom()));
+        let page_content = Rect::from_min_max(page.min, pos2(page.right() - scroll_gutter(&t), page.bottom()));
         let foot_strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - foot), rect.max);
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));

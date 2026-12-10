@@ -342,8 +342,10 @@ impl SplitPane {
             }
             ui.data_mut(|d| d.insert_temp(self.id, share));
             let at = room.top() + (room.height() * share).round();
+            // the rule lies over the first pane's last line of pixels, as the web's (`-mt-px`),
+            // where a rule the pane draws at its own edge falls too
             let top = egui::Rect::from_min_max(room.min, egui::pos2(room.right(), at));
-            let bottom = egui::Rect::from_min_max(egui::pos2(room.left(), at + 1.0), room.max);
+            let bottom = egui::Rect::from_min_max(egui::pos2(room.left(), at), room.max);
             pane(ui, top, "first", Box::new(first));
             pane(ui, bottom, "second", Box::new(second));
             let ink = if response.hovered() || response.dragged() {
@@ -352,17 +354,17 @@ impl SplitPane {
                 rule
             };
             ui.painter()
-                .hline(room.x_range(), at + 0.5, egui::Stroke::new(1.0, ink));
+                .hline(room.x_range(), at - 0.5, egui::Stroke::new(1.0, ink));
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
         if room.width() < self.narrow_below {
-            let half = room.height() / 2.0;
+            let half = (room.height() / 2.0).round();
             let top = egui::Rect::from_min_size(room.min, vec2(room.width(), half));
-            let bottom = egui::Rect::from_min_max(egui::pos2(room.left(), top.bottom() + 1.0), room.max);
+            let bottom = egui::Rect::from_min_max(egui::pos2(room.left(), top.bottom()), room.max);
             pane(ui, top, "first", Box::new(first));
             ui.painter()
-                .hline(room.x_range(), top.bottom() + 0.5, egui::Stroke::new(1.0, rule));
+                .hline(room.x_range(), top.bottom() - 0.5, egui::Stroke::new(1.0, rule));
             pane(ui, bottom, "second", Box::new(second));
             ui.allocate_rect(room, egui::Sense::hover());
             return;
@@ -386,8 +388,9 @@ impl SplitPane {
         }
         ui.data_mut(|d| d.insert_temp(self.id, share));
         let at = room.left() + (room.width() * share).round();
+        // the rule lies over the first pane's last column of pixels, as the web's (`-ml-px`)
         let left = egui::Rect::from_min_max(room.min, egui::pos2(at, room.bottom()));
-        let right = egui::Rect::from_min_max(egui::pos2(at + 1.0, room.top()), room.max);
+        let right = egui::Rect::from_min_max(egui::pos2(at, room.top()), room.max);
         pane(ui, left, "first", Box::new(first));
         pane(ui, right, "second", Box::new(second));
         let ink = if response.hovered() || response.dragged() {
@@ -396,7 +399,7 @@ impl SplitPane {
             rule
         };
         ui.painter()
-            .vline(at + 0.5, room.y_range(), egui::Stroke::new(1.0, ink));
+            .vline(at - 0.5, room.y_range(), egui::Stroke::new(1.0, ink));
         ui.allocate_rect(room, egui::Sense::hover());
     }
 }

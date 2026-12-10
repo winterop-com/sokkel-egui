@@ -25,7 +25,7 @@ impl Page {
 
     pub fn show<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
         // the room the page's scroller gives, its thin track included, as the web's `100cqi`
-        let room = ui.available_width() + super::frame::SCROLL_GUTTER;
+        let room = ui.available_width() + super::frame::scroll_gutter(&tokens(ui.ctx()));
         Self::show_in(ui, room, content)
     }
 
