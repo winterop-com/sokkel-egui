@@ -209,13 +209,13 @@ pub fn intl_date(ms: i64) -> String {
 }
 
 /// An instant as `Intl.DateTimeFormat('en-US')` writes it with the hour and the minute too, the zone
-/// UTC: `Jan 5, 2026 at 9:00 AM`.
+/// UTC, as a browser's ICU (79) joins them: `Jan 5, 2026, 9:00 AM`.
 pub fn intl_date_time(ms: i64) -> String {
     let rest = ms.rem_euclid(86_400_000);
     let (hour, minute) = (rest / 3_600_000, rest / 60_000 % 60);
     let shown = if hour % 12 == 0 { 12 } else { hour % 12 };
     let half = if hour < 12 { "AM" } else { "PM" };
-    format!("{} at {shown}:{minute:02} {half}", intl_date(ms))
+    format!("{}, {shown}:{minute:02} {half}", intl_date(ms))
 }
 
 /// A day without its year: `Nov 3`.

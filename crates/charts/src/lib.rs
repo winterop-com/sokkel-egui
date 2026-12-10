@@ -293,12 +293,18 @@ impl Frame {
                     .x
             })
             .fold(0.0, f32::max);
-        // the x labels 8 under the plot, the chart's foot 4 under them, as ECharts lays its grid
+        // the grid 4 in, 10 from the top and the end and 4 from the foot, its labels inside it, as
+        // ECharts lays it with `outerBoundsContain: 'axisLabel'`: the value labels 8 before the
+        // plot, the top one's upper half over it, and the x labels 8 under it, as tall as their
+        // size
+        let size = font.size;
         let line = painter.layout_no_wrap("0".into(), font.clone(), ink).size().y;
         let plot = Rect::from_min_max(
-            pos2(rect.left() + widest + 8.0, rect.top() + 6.0),
-            pos2(rect.right() - 10.0, rect.bottom() - 12.0 - line),
+            pos2(rect.left() + 4.0 + widest + 8.0, rect.top() + 10.0 + size / 2.0),
+            pos2(rect.right() - 10.0, rect.bottom() - 4.0 - 8.0 - size),
         );
+        // where an x label's galley stands: its line centered on the label's box
+        let under = plot.bottom() + 8.0 + (size - line) / 2.0;
         for i in 0..=ticks {
             let value = low + i as f64 * step;
             let y = plot.bottom() - ((value - low) / (top - low)) as f32 * plot.height();
@@ -381,19 +387,13 @@ impl Frame {
                     i if i == last => Align2::RIGHT_TOP,
                     _ => Align2::CENTER_TOP,
                 };
-                painter.text(
-                    pos2(frame.x(i), plot.bottom() + 8.0),
-                    align,
-                    &categories[i],
-                    font.clone(),
-                    ink,
-                );
+                painter.text(pos2(frame.x(i), under), align, &categories[i], font.clone(), ink);
             }
             return frame;
         }
         for i in picked {
             painter.text(
-                pos2(frame.x(i), plot.bottom() + 8.0),
+                pos2(frame.x(i), under),
                 Align2::CENTER_TOP,
                 &categories[i],
                 font.clone(),

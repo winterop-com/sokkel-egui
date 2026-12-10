@@ -370,17 +370,18 @@ impl WorkbenchApp {
         let words: Vec<&str> = crumbs.iter().map(|one| one.label.as_str()).collect();
         let facts = server_facts(version);
         let fact_words: Vec<&str> = facts.iter().map(String::as_str).collect();
-        let mut server_items = vec![MenuItem::Label(VERSION_SETTING.0.to_owned())];
-        server_items.extend(VERSIONS.iter().map(|one| {
-            let item = MenuItem::action(*one).mono(true);
-            if *one == version {
-                item.icon(Icon::Check)
-            } else {
-                item.icon(Icon::Dot)
-            }
-        }));
-        server_items.push(MenuItem::Separator);
-        server_items.push(MenuItem::action("What this version knows").icon(Icon::SquareFunction));
+        // the versions in a submenu of radio items, the running one checked, as the web's
+        let server_items = vec![
+            MenuItem::submenu(
+                VERSION_SETTING.0,
+                VERSIONS
+                    .iter()
+                    .map(|one| MenuItem::action(*one).checked(*one == version))
+                    .collect(),
+            )
+            .icon(Icon::ListChecks),
+            MenuItem::action("What this version knows").icon(Icon::SquareFunction),
+        ];
         let note = self.foot_note();
         let (saving, tone, live) = saving_note(&self.backend.saving);
         let mut account = None;
@@ -454,7 +455,7 @@ impl WorkbenchApp {
             None => {}
         }
         if let Some(item) = server.item {
-            // the label stands first, then the versions, the rule and the functions
+            // the submenu stands first, then its versions and the functions
             match item.checked_sub(1) {
                 Some(at) if at < VERSIONS.len() => self.set_version(VERSIONS[at]),
                 Some(_) => self.go("functions"),

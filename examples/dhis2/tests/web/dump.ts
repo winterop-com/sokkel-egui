@@ -863,7 +863,7 @@ async function act(step: any): Promise<void> {
             first(shell().props.top, DropdownMenuRadioGroup).props.onValueChange(step.value)
             return
         case 'search':
-            first(tree(), SearchField).props.onChange(step.value)
+            first(tree(), SearchField).props.onValueChange(step.value)
             return
         case 'filter':
             find(tree(), FilterChip).find((one: any) => one.props.facet.startsWith(step.facet)).props.onSelectedChange(step.values)
@@ -904,7 +904,7 @@ async function act(step: any): Promise<void> {
             return
         }
         case 'select':
-            first(tree(), Tree).props.onSelect([idOf(step.ref)])
+            first(tree(), Tree).props.onSelectedChange([idOf(step.ref)])
             return
         case 'move':
             first(tree(), Tree).props.onMove(idOf(step.ref), null, step.index)
@@ -931,7 +931,7 @@ async function act(step: any): Promise<void> {
             return
         case 'tree': {
             const id = step.ref === null ? undefined : idOf(step.ref)
-            first(tree(), Tree).props.onSelect(id === undefined ? [] : [id])
+            first(tree(), Tree).props.onSelectedChange(id === undefined ? [] : [id])
             return
         }
         case 'wait':

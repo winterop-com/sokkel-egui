@@ -346,6 +346,7 @@ pub struct Segmented<'a> {
     icon_only: bool,
     label: Option<String>,
     enabled: bool,
+    edge: Option<Color32>,
 }
 
 impl<'a> Segmented<'a> {
@@ -364,7 +365,14 @@ impl<'a> Segmented<'a> {
             icon_only: false,
             label: None,
             enabled: true,
+            edge: None,
         }
+    }
+
+    /// The track's edge in an issue's color, as a field's choice wears its issue's edge itself.
+    pub(crate) fn edge(mut self, edge: Option<Color32>) -> Self {
+        self.edge = edge;
+        self
     }
 
     /// What the group is called, for a screen reader, as the web's `label`.
@@ -665,7 +673,13 @@ impl Widget for Segmented<'_> {
                 } else {
                     (t.color("muted"), t.color("border"))
                 };
-                painter.rect(rect, control, ground, Stroke::new(1.0, edge), StrokeKind::Inside);
+                painter.rect(
+                    rect,
+                    control,
+                    ground,
+                    Stroke::new(1.0, self.edge.unwrap_or(edge)),
+                    StrokeKind::Inside,
+                );
             }
             SegmentedVariant::Outline => {
                 painter.rect_stroke(

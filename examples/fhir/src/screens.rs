@@ -91,13 +91,8 @@ pub fn chip_of(state: &str) -> (String, ChipTone) {
         .into_iter()
         .find(|(key, _)| *key == state)
         .map(|(_, style)| style);
-    let tone = match style.map(|one| one.color) {
-        Some("good") => ChipTone::Good,
-        Some("info") => ChipTone::Info,
-        Some("warning") => ChipTone::Warning,
-        Some("critical") => ChipTone::Critical,
-        _ => ChipTone::Neutral,
-    };
+    // a `StatusChip`: its color's wash and ink, a badge line and `py-0.5` tall
+    let tone = ChipTone::Status(style.map_or("neutral", |one| one.color));
     (style.and_then(|one| one.label).unwrap_or(state).to_owned(), tone)
 }
 
@@ -216,11 +211,11 @@ fn overview(ui: &mut Ui, app: &App, views: &mut Views, acts: &mut Vec<Act>) {
             let recent = pages::recent(app.backend.history.seen());
             Section::new("Latest changes").show(ui, |ui| {
                 let columns = [
-                    Column::new("Resource", 192.0).fill(),
-                    Column::new("Version", 80.0).numeric(),
-                    Column::new("Change", 112.0),
-                    Column::new("By", 96.0),
-                    Column::new("When", 176.0),
+                    Column::new("Resource", cell(192.0)).fill(),
+                    Column::new("Version", cell(80.0)).numeric(),
+                    Column::new("Change", cell(112.0)),
+                    Column::new("By", cell(96.0)),
+                    Column::new("When", cell(176.0)),
                 ];
                 let cells: Vec<Vec<Cell>> = recent
                     .iter()
@@ -406,12 +401,12 @@ fn libraries(ui: &mut Ui, app: &App, views: &mut Views, acts: &mut Vec<Act>) {
                 .unwrap_or_default()
         };
         let columns = [
-            Column::new("Title", 192.0).fill_share(2.0),
-            Column::new("Name", 160.0).fill(),
-            Column::new("Version", 96.0),
-            Column::new("State", 112.0),
-            Column::new("Lines", 80.0).numeric(),
-            Column::new("Updated", 176.0),
+            Column::new("Title", cell(192.0)).fill_share(2.0),
+            Column::new("Name", cell(160.0)).fill(),
+            Column::new("Version", cell(96.0)),
+            Column::new("State", cell(112.0)),
+            Column::new("Lines", cell(80.0)).numeric(),
+            Column::new("Updated", cell(176.0)),
         ];
         let cells: Vec<Vec<Cell>> = rows
             .iter()
@@ -613,10 +608,10 @@ fn search_inner(ui: &mut Ui, app: &App, views: &mut Views, acts: &Later) {
                             if view == "table" {
                                 let matches: &[Stored] = result.as_ref().map_or(&[], |one| &one.matches);
                                 let columns = [
-                                    Column::new("Resource", 192.0).fill_share(2.0),
-                                    Column::new("Key", 160.0).fill(),
-                                    Column::new("State", 128.0),
-                                    Column::new("Updated", 176.0),
+                                    Column::new("Resource", cell(192.0)).fill_share(2.0),
+                                    Column::new("Key", cell(160.0)).fill(),
+                                    Column::new("State", cell(128.0)),
+                                    Column::new("Updated", cell(176.0)),
                                 ];
                                 let cells: Vec<Vec<Cell>> = matches
                                     .iter()

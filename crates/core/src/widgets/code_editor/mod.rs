@@ -168,6 +168,10 @@ pub struct CodeProblem {
     pub to: usize,
     pub tone: MarkTone,
     pub message: String,
+    /// The path of the value it is about in a JSON or YAML document, when the schema check found
+    /// it or a mark named it, an array's index written in figures; none for a syntax error or a
+    /// mark placed by line or range.
+    pub path: Option<Vec<String>>,
 }
 
 /// The words the editor says, in English unless given: the schema check's issues (with their
@@ -647,6 +651,8 @@ struct Placed {
     message: Option<String>,
     /// A range is underlined; a whole line's mark is washed and its message stands on its text.
     underline: bool,
+    /// The value's path, for a problem the schema check found or a mark named by its path.
+    path: Option<Vec<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -2481,6 +2487,7 @@ impl CodeEditor<'_> {
                     tone: mark.tone,
                     message: mark.message.clone(),
                     underline: true,
+                    path: mark.path.clone(),
                 }),
                 (None, Some(line)) if mark.path.is_none() && line >= 1 && line <= offsets.lines() => {
                     lines.push((line - 1, mark.tone));
@@ -2492,6 +2499,7 @@ impl CodeEditor<'_> {
                             tone: mark.tone,
                             message: mark.message.clone(),
                             underline: false,
+                            path: None,
                         });
                     }
                 }
@@ -2499,13 +2507,17 @@ impl CodeEditor<'_> {
             }
         }
         if let (Some(schema), Some(read)) = (schema, read.as_ref()) {
-            for (finding, _) in schema::findings(text, read, schema, self.language.name(), &self.words, self.deferred) {
+            for (finding, path) in
+                schema::findings(text, read, schema, self.language.name(), &self.words, self.deferred)
+            {
                 ranges.push(Placed {
                     from: finding.from,
                     to: finding.to,
                     tone: finding.tone,
                     message: Some(finding.message),
                     underline: true,
+                    // a syntax error is about no value
+                    path: read.broken.is_none().then_some(path),
                 });
             }
         }
@@ -2519,6 +2531,7 @@ impl CodeEditor<'_> {
                     to: p.to,
                     tone: p.tone,
                     message: m.clone(),
+                    path: p.path.clone(),
                 })
             })
             .collect();
