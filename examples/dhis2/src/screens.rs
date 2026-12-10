@@ -58,14 +58,19 @@ pub fn tone_of(state: &str) -> ChipTone {
         .find(|(key, _)| *key == state)
         .map(|(_, tone)| *tone)
     {
-        Some("good") => ChipTone::Good,
-        Some("warning") => ChipTone::Warning,
-        Some("critical") => ChipTone::Critical,
-        _ => ChipTone::Neutral,
+        // a `StatusChip`: its color's wash and ink, a badge line and `py-0.5` tall
+        Some(color @ ("good" | "warning" | "critical" | "info")) => ChipTone::Status(color),
+        _ => ChipTone::Status("neutral"),
     }
 }
 
 /// A count of rows in a table's bar: `9 rows`.
+/// A table's column width from the web's track: the track holds its cell's 12 of padding at each
+/// end, and the core's table column is the track less 12.
+pub fn cell(web: f32) -> f32 {
+    web - 12.0
+}
+
 fn words_empty(empty: Option<&str>) -> TableWords {
     match empty {
         Some(empty) => TableWords {
@@ -169,11 +174,11 @@ fn indicators_page(ui: &mut Ui, app: &WorkbenchApp, views: &mut Views, acts: &mu
             .cloned()
             .collect();
         let columns = [
-            Column::new("Name", 224.0).fill_share(1.2),
-            Column::new("Type", 128.0),
-            Column::new("Formula", 256.0).fill_share(2.0).sortable(false),
-            Column::new("Check", 128.0),
-            Column::new(indicators::value_header(), 160.0).numeric(),
+            Column::new("Name", cell(224.0)).fill_share(1.2),
+            Column::new("Type", cell(128.0)),
+            Column::new("Formula", cell(256.0)).fill_share(2.0).sortable(false),
+            Column::new("Check", cell(128.0)),
+            Column::new(indicators::value_header(), cell(160.0)).numeric(),
         ];
         let saved = app.backend.indicators.seen();
         let cells: Vec<Vec<Cell>> = shown
@@ -272,11 +277,11 @@ fn rules_page(ui: &mut Ui, app: &WorkbenchApp, views: &mut Views, acts: &mut Vec
             .cloned()
             .collect();
         let columns = [
-            Column::new("Name", 208.0).fill(),
-            Column::new("Importance", 112.0),
-            Column::new("Rule", 256.0).fill_share(2.0).sortable(false),
-            Column::new("Check", 112.0),
-            Column::new("Violations", 112.0).numeric(),
+            Column::new("Name", cell(208.0)).fill(),
+            Column::new("Importance", cell(112.0)),
+            Column::new("Rule", cell(256.0)).fill_share(2.0).sortable(false),
+            Column::new("Check", cell(112.0)),
+            Column::new("Violations", cell(112.0)).numeric(),
         ];
         let cells: Vec<Vec<Cell>> = shown
             .iter()
@@ -346,12 +351,12 @@ fn elements_page(ui: &mut Ui, app: &WorkbenchApp, selected: Option<&str>, views:
                 ui.add(ApiLink::new("/api/dataElements"));
             });
         let columns = [
-            Column::new("Name", 208.0).fill_share(1.4),
-            Column::new("Code", 176.0),
-            Column::new("Disaggregation", 144.0),
-            Column::new("Value type", 192.0).sortable(false),
-            Column::new("Read by", 144.0).sortable(false),
-            Column::new(data_elements::value_header(), 144.0).numeric(),
+            Column::new("Name", cell(208.0)).fill_share(1.4),
+            Column::new("Code", cell(176.0)),
+            Column::new("Disaggregation", cell(144.0)),
+            Column::new("Value type", cell(192.0)).sortable(false),
+            Column::new("Read by", cell(144.0)).sortable(false),
+            Column::new(data_elements::value_header(), cell(144.0)).numeric(),
         ];
         let cells: Vec<Vec<Cell>> = shown
             .iter()
@@ -363,12 +368,12 @@ fn elements_page(ui: &mut Ui, app: &WorkbenchApp, selected: Option<&str>, views:
                         code: one.id.clone(),
                         strong: true,
                     },
-                    Cell::Mono(one.code.clone()),
+                    Cell::SmallCode(one.code.clone()),
                     match &one.disaggregation {
                         Some(name) => Cell::Chip(name.clone(), ChipTone::Kind("violet")),
                         None => Cell::Muted("none".to_owned()),
                     },
-                    Cell::Mono(one.value_type.to_owned()),
+                    Cell::SmallCode(one.value_type.to_owned()),
                     match &one.read_by {
                         Some(read) => Cell::Text(read.clone()),
                         None => Cell::Muted("nothing".to_owned()),
@@ -662,12 +667,12 @@ fn functions_page(ui: &mut Ui, app: &WorkbenchApp, views: &mut Views) {
             .collect();
         let on = format!("On {version}");
         let columns = [
-            Column::new("Name", 192.0).fill_share(1.4),
-            Column::new("Kind", 112.0),
-            Column::new("Language", 160.0),
-            Column::new("Since", 144.0),
-            Column::new(&on, 128.0),
-            Column::new("Run here", 112.0),
+            Column::new("Name", cell(192.0)).fill_share(1.4),
+            Column::new("Kind", cell(112.0)),
+            Column::new("Language", cell(160.0)),
+            Column::new("Since", cell(144.0)),
+            Column::new(&on, cell(128.0)),
+            Column::new("Run here", cell(112.0)),
         ];
         let cells: Vec<Vec<Cell>> = shown
             .iter()

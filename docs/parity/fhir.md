@@ -68,15 +68,21 @@ parameters, on a simulated server), ported one to one as `examples/fhir`. Its ma
   cut to a mark's 16. Stories: Fhir/FHIRPath and CQL, Patterns/Diff view, Patterns/Rail nested
   places.
 
+- Closed at sokkel-ui 13fa7c09 (the screens shot again there): a date and time reads "Nov 3, 2026,
+  9:05 AM" as Chrome's ICU 79 writes it (`intl_date_time`; `tests/web/dump.ts` writes bun's ICU 78
+  "at" the same way, and presses the library's renamed callbacks); a schema problem in the side
+  panel names its path (`Patient.name[0].family`, the core's `CodeProblem::path`); collapsed, the
+  rail opens a parent's places in a flyout beside it; a table's first and chevron columns are
+  ruled off; every table's columns are the web's tracks less the 12 the core's column keeps; the
+  states are `StatusChip`s, 22 tall in their color's wash; a library's versions stack as the web's
+  card (the saved line under the leads); the diff's code in the small text's code face; the bar
+  chart's grid as ECharts lays it; the side panel's tabs as the web's `SidePanel` draws them; the
+  API link's code in the small text's code face; a button's leading icon keeps the button's
+  padding.
+
 ## Open
 
-- A date and time reads "Nov 3, 2026 at 9:05 AM" where the web's screens, shot in Chrome, read
-  "Nov 3, 2026, 9:05 AM": `ui::when` is held to the web's modules as bun's Intl writes them.
-- FHIRPath's result says "in 0.0 ms" where the web measured 9.0: the data layer holds the time an
-  evaluation takes still, so the screens and the tests stay the same.
-- A problem in the side panel says where it is as its line; the web names a schema finding by its
-  path (`Patient.name[0].family`), which the core's `CodeProblem` does not carry.
-- Collapsed, the rail marks a parent while one of its places is shown, where the web opens them in
-  a flyout beside it.
-- As in every example, a table's first column and its chevron column are not ruled off from the
-  others as the web's are.
+- FHIRPath's result says "in 0.0 ms" where the web measured 17.0: a browser clock, which the data
+  layer holds still so the screens and the tests stay the same.
+- A disabled button's words fade over its faded ground (Save while nothing changed), where the web
+  fades the button as one layer: egui has no group opacity.

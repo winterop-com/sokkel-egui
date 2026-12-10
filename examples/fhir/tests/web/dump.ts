@@ -673,7 +673,7 @@ async function act(step: any): Promise<void> {
             return
         }
         case 'search':
-            first(tableIn(node).search, SearchField).props.onChange(step.value)
+            first(tableIn(node).search, SearchField).props.onValueChange(step.value)
             return
         case 'segment':
             find(node, Segmented)[step.index ?? 0].props.onValueChange(step.value)
@@ -683,7 +683,7 @@ async function act(step: any): Promise<void> {
             return
         case 'edit': {
             const editor = find(node, CodeEditor)[step.index ?? 0].props
-            editor.onChange(edited(editor.value, step))
+            editor.onValueChange(edited(editor.value, step))
             return
         }
         case 'run':
@@ -701,7 +701,7 @@ async function act(step: any): Promise<void> {
                 .props.onClick()
             return
         case 'subject':
-            first(node, SelectField).props.onChange(step.value)
+            first(node, SelectField).props.onValueChange(step.value)
             return
         case 'version': {
             const table = named(panelTab('history'), 'PanelList')[0].props
@@ -723,7 +723,7 @@ async function act(step: any): Promise<void> {
             tableIn(node, 1).onReorder(step.from, step.to)
             return
         case 'label':
-            first(sub(named(node, 'SaveDialog')[0]), TextField).props.onChange(step.value)
+            first(sub(named(node, 'SaveDialog')[0]), TextField).props.onValueChange(step.value)
             return
         case 'dialog': {
             const props = first(sub(named(node, 'SaveDialog')[0]), DialogShell).props
@@ -852,4 +852,7 @@ const core = {
     ui: json(uiTable),
     themes: CARRIED,
 }
-process.stdout.write(JSON.stringify({ core, steps }))
+// bun's ICU (78) joins a medium date and a short time with " at "; Chrome's and node's (79) with a
+// comma, as the web's screens read, so the answer is the browser's
+const browser = (text: string) => text.replace(/(\d{4}) at (\d{1,2}:\d{2}(?::\d{2})? [AP]M)/g, '$1, $2')
+process.stdout.write(browser(JSON.stringify({ core, steps })))
