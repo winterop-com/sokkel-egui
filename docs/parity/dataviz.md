@@ -61,20 +61,29 @@ into `parity/dataviz/web/` by `bun scripts/parity.ts web dataviz`.
   charts add-on, a value axis up the side of a chart under 140 tall takes two steps rather than
   five, as the web's `EChart` sets `splitNumber`.
 
+Since the web's screens were shot again at sokkel-ui 13fa7c09 (the port was from c95b8911): the
+builder's options and preview stand in the web's `EditPreview` (the preview flush, the options
+padded and scrolled), and View is a `Segmented` with each view's icon and description, as the web's
+builder now has them. A table's column takes the web's track less the 12 a cell's padding adds
+(`cell`), so the rows' heads wrap within their columns as the web's; the suggested views stand
+three across at the web's `min="sm"`; New chart and Present stand inline in their rows, and
+the end column is the web's 92 (a chevron takes 1.5rem after a row's menu, in the library's
+`DataTable`); a dataset's tab stands 8 under the tab list, as the web's `Tabs`. The
+dataset's description sits muted under its title (`InlineEdit::ink`, new in the library). Download
+has Chart as PNG and the shared page its PNG button: the chart's place on screen saved as a PNG
+(`download_picture`, new in the library); the backend's CSV files are now written to Downloads,
+where before they were made and dropped. Import takes a file from the system's dialog or dropped
+on the window, in the web's field (`FileField`, its zone, limits and refusals, and
+`AttachmentList` for the file taken, new in the library; the dialog by `rfd`). A board's map is
+framed clear of its legend's corner and the controls' (the maps crate's fit pads the corners its
+legend and controls hold, as the web's `fitCamera`). A board presented stands in a window over
+everything, the app full screen (`WindowedPane::fullscreen`, new in the library). The dataset's
+rows' selection bar has Delete N (`DataTable::bulk`). The table's pinned first and end columns
+with their rules were already drawn by the core's `DataTable`.
+
 ## Open
 
-- A table's first column and its end column are not pinned with their rules, as the web's are
-  where a table has a least width: the core's `DataTable` draws neither rule, in every example.
-- The dataset's description edited in place is in the foreground ink, where the web's sits muted
-  under the title: the core's `InlineEdit` has one ink at rest.
-- Download offers the data as CSV; the chart as PNG is listed but held, as there is no picture of
-  a chart to export. The shared page's PNG button is left out for the same reason.
-- Import reads a file dropped on the window rather than one picked from a dialog: the core has no
-  file field. Pasted rows work as the web's.
-- A board's map stands in the middle of its panel; the web's frames it a little to the right of the
-  legend's corner. A board presented full screen (`boards/<id>/present`) shows the board in its page
-  rather than in a window over everything.
-- The selection bar of the dataset's rows has Clear but not Delete N: the core's selection bar has
-  no actions of the app's.
-- The rows' heads `Rainfall · number` show whole where the web's narrower number columns cut them
-  short.
+- A chart's PNG is the chart as the screen draws it, at the screen's pixel density: the web's
+  ECharts renders the chart a second time off screen, its title and legend drawn into it, at twice
+  the density (`getDataURL({ pixelRatio: 2 })`); an egui app draws only its window's frame, so the
+  picture is cut from that.

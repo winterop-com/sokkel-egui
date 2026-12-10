@@ -14,6 +14,7 @@ use sokkel_egui_maps::{Area, Emphasis, MapLegend, MapPopup, MapPopupRow, MapView
 
 use crate::chart_view::{chart_spec, empty_words, is_empty, lead_color, stat_note};
 use crate::model::{Dataset, Decimals, NumberStyle, Preferences, ViewKind, ViewSpec, palette_of};
+use crate::screens::cell;
 use crate::shape::{Shaped, breaks_of, format_figure, formatter, measure_name, shape};
 
 /// The chart kind each charted view is drawn by.
@@ -189,9 +190,9 @@ fn figure_table(ui: &mut Ui, shaped: &Shaped, prefs: &Preferences, state: &mut T
         .enumerate()
         .map(|(at, name)| {
             if at == 0 {
-                Column::new(name.clone(), 128.0).fill()
+                Column::new(name.clone(), cell(128.0)).fill()
             } else {
-                Column::new(name.clone(), 112.0).numeric()
+                Column::new(name.clone(), cell(128.0)).numeric()
             }
         })
         .collect();

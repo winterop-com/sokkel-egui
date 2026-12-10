@@ -31,6 +31,8 @@ pub struct Picked {
 pub struct ImportDialog {
     pub source: ImportSource,
     pub file: Option<Picked>,
+    /// The file field's files and refusals, as the web's `files`.
+    pub files: sokkel_egui::FileFieldState,
     pub text: String,
     pub table: Option<ParsedTable>,
     pub columns: Vec<Column>,
@@ -43,6 +45,7 @@ impl Default for ImportDialog {
         ImportDialog {
             source: ImportSource::File,
             file: None,
+            files: sokkel_egui::FileFieldState::default(),
             text: String::new(),
             table: None,
             columns: Vec::new(),
