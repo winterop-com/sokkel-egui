@@ -1746,6 +1746,11 @@ pub const STORIES: &[Story] = &[
         show: runner::select_quiet,
     },
     Story {
+        path: "Primitives/Inputs/Select groups",
+        doc: "A select's options in groups, each named over its first, and listed as a name in the code face with a muted detail, as the models' select by format.",
+        show: runner::select_groups,
+    },
+    Story {
         path: "Patterns/Data table cells",
         doc: "A table's quiet badge in the code face and a cell the app draws itself (a pull's button), as the models' library and discover tables have them.",
         show: runner::table_cells,
