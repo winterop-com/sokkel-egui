@@ -313,6 +313,12 @@ pub enum Cell {
         value: f64,
         text: String,
     },
+    /// Words in the muted ink sorted by a number, as a `text-muted-foreground` time that sorts by
+    /// its moment.
+    MutedNumber {
+        value: f64,
+        text: String,
+    },
     Empty,
 }
 
@@ -386,7 +392,10 @@ impl Cell {
             | Cell::KindName { name, .. } => name.clone(),
             Cell::TagName(name) | Cell::Dot(_, name) => name.clone(),
             Cell::ChipNote { label, note, .. } => format!("{label} {note}"),
-            Cell::Number { text, .. } | Cell::Marked { text, .. } | Cell::Swatch { text, .. } => text.clone(),
+            Cell::Number { text, .. }
+            | Cell::MutedNumber { text, .. }
+            | Cell::Marked { text, .. }
+            | Cell::Swatch { text, .. } => text.clone(),
             Cell::Due { date, .. } => date.map(|d| d.to_string()).unwrap_or_default(),
             Cell::Tags(tags) | Cell::OutlineTags(tags) => tags.join(" "),
             Cell::Relative { at, now } => super::relative_time(at - now),
@@ -427,7 +436,7 @@ impl Cell {
             Cell::Trend(values, _) => format!("{:024.3}", values.last().copied().unwrap_or(0.0) + 1e18),
             // lifted by 1e12 so a negative figure still sorts as a word, small enough that an f64
             // read back keeps every digit
-            Cell::Number { value, .. } => format!("{:024.6}", value + 1e12),
+            Cell::Number { value, .. } | Cell::MutedNumber { value, .. } => format!("{:024.6}", value + 1e12),
             Cell::Marked { text, .. } | Cell::Swatch { text, .. } => text.clone(),
             Cell::Runs(runs) => runs_text(runs),
             Cell::Slot { words } => words.clone(),
@@ -843,6 +852,7 @@ pub struct DataTable<'a> {
     state: &'a mut TableState,
     selectable: bool,
     drag_rows: bool,
+    drag_grip: bool,
     variant: TableVariant,
     row_height: Option<f32>,
     chevron: bool,
@@ -1033,6 +1043,7 @@ impl<'a> DataTable<'a> {
             state,
             selectable: false,
             drag_rows: false,
+            drag_grip: false,
             variant: TableVariant::Table,
             height: 360.0,
             search_placeholder: None,
@@ -1197,6 +1208,21 @@ impl<'a> DataTable<'a> {
     pub fn drag_rows(mut self, drag: bool) -> Self {
         self.drag_rows = drag;
         self
+    }
+
+    /// Rows dragged out by a grip at their start to a target elsewhere, as the web's `dragKind` on
+    /// a table that is not a tree: every row shows the grip a reordered row does, and while one is
+    /// dragged by it its index is in `TableState::dragged_out`, for the app to carry as egui's drag
+    /// payload. With `reorder` the same grip moves the row within the table while the pointer
+    /// stays over its rows.
+    pub fn drag_grip(mut self, drag: bool) -> Self {
+        self.drag_grip = drag;
+        self
+    }
+
+    /// Whether the rows stand after a grip: reordered, or dragged out by it.
+    fn gripped(&self) -> bool {
+        self.reorder || (self.drag_grip && self.parents.is_none() && self.groups.is_none())
     }
 
     /// A check box on every row and one over them in the head.
@@ -1417,7 +1443,7 @@ impl<'a> DataTable<'a> {
                     .count() as f32
             + 2.0 * pad
             + select_width
-            + if self.reorder { GRIP } else { 0.0 }
+            + if self.gripped() { GRIP } else { 0.0 }
             + if self.actions.is_some() {
                 self.actions_width()
             } else {
@@ -2743,7 +2769,7 @@ impl<'a> DataTable<'a> {
         } else {
             column.title.clone()
         };
-        let lead = if index == 0 && self.reorder { GRIP + 6.0 } else { 0.0 };
+        let lead = if index == 0 && self.gripped() { GRIP + 6.0 } else { 0.0 };
         let sorted = self.state.sort.is_some_and(|(c, _)| c == index);
         let room = (w - lead - if sorted { 18.0 } else { 0.0 }).max(1.0);
         let word_fits = title.split_whitespace().all(|word| {
@@ -2837,7 +2863,7 @@ impl<'a> DataTable<'a> {
     /// The columns share the row as the web's grid tracks: a table's track is its column's width
     /// and 12, its cell's content that less 12 at each end, whatever the cell's alignment.
     fn unscrolled(&self, left: f32, right: f32) -> Vec<(f32, f32)> {
-        let lead = if self.reorder { GRIP } else { 0.0 };
+        let lead = if self.gripped() { GRIP } else { 0.0 };
         let hidden = |i: usize| self.state.hidden.contains(&i);
         let inset = self.inset();
         let tracks: Vec<f32> = self
@@ -3462,7 +3488,7 @@ impl<'a> DataTable<'a> {
                             hit.clone().on_hover_text(&column.title);
                         }
                         // a head over a row's grip stands after it
-                        let lead = if index == 0 && self.reorder { GRIP + 6.0 } else { 0.0 };
+                        let lead = if index == 0 && self.gripped() { GRIP + 6.0 } else { 0.0 };
                         // the arrow 4 after the name, or before it in a column read from its end,
                         // as the web's head turns its row round there
                         let text_w = galley.size().x;
@@ -4054,8 +4080,8 @@ impl<'a> DataTable<'a> {
                                 }
                                 cell.min.x += lead;
                             }
-                            if c == 0 && self.reorder {
-                                // the grip: drag it to move the row
+                            if c == 0 && self.gripped() {
+                                // the grip: drag it to move the row, or to carry it out
                                 let grip = Rect::from_min_size(pos2(x - 4.0, rect.top()), vec2(GRIP, rect.height()));
                                 let hit = ui.interact(grip, self.id.with(("grip", index)), Sense::drag());
                                 hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Move"));
@@ -4066,8 +4092,11 @@ impl<'a> DataTable<'a> {
                                         CursorIcon::Grab
                                     });
                                 }
-                                if hit.drag_started() {
+                                if hit.drag_started() && self.reorder {
                                     ui.ctx().data_mut(|d| d.insert_temp(drag_id, position));
+                                }
+                                if self.drag_grip && hit.dragged() {
+                                    self.state.dragged_out = Some(index);
                                 }
                                 icons::paint(
                                     ui.painter(),
@@ -4397,7 +4426,17 @@ impl<'a> DataTable<'a> {
                 if let Some(from) = dragging {
                     let pointer = ui.ctx().pointer_latest_pos();
                     let released = ui.input(|i| i.pointer.any_released());
-                    if let (Some(pointer), Some(first)) = (pointer, row_rects.first()) {
+                    // carried out of the rows, it is another part's to take, not a move here
+                    let over_rows = pointer.is_some_and(|p| {
+                        row_rects.first().zip(row_rects.last()).is_some_and(|(first, last)| {
+                            first.x_range().contains(p.x)
+                                && p.y >= first.top() - row_height
+                                && p.y <= last.bottom() + row_height
+                        })
+                    });
+                    if let (Some(pointer), Some(first), true) =
+                        (pointer, row_rects.first(), over_rows || !self.drag_grip)
+                    {
                         let to = (((pointer.y - first.top()) / row_height).round().max(0.0) as usize).min(order.len());
                         let y = first.top() + to as f32 * row_height;
                         ui.painter()
@@ -4751,7 +4790,9 @@ fn paint_cell(
             TextRole::Body.rich(t, label).strikethrough(),
             t.color("muted-foreground"),
         ),
-        Cell::Muted(label) => text(ui, TextRole::Body.rich(t, label), t.color("muted-foreground")),
+        Cell::Muted(label) | Cell::MutedNumber { text: label, .. } => {
+            text(ui, TextRole::Body.rich(t, label), t.color("muted-foreground"))
+        }
         Cell::Runs(runs) => {
             let job = runs_job(ui, t, runs, TextRole::Body);
             let galley = WidgetText::from(job).into_galley(ui, Some(mode), room, TextRole::Body.font(t));
@@ -5177,7 +5218,9 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         }
         Cell::Relative { .. } => text(ui, TextRole::Help.rich(t, cell.draft()), quiet, at.x, room),
         Cell::Struck(label) => text(ui, TextRole::Help.rich(t, label).strikethrough(), quiet, at.x, room),
-        Cell::Muted(label) => text(ui, TextRole::Help.rich(t, label), quiet, at.x, room),
+        Cell::Muted(label) | Cell::MutedNumber { text: label, .. } => {
+            text(ui, TextRole::Help.rich(t, label), quiet, at.x, room)
+        }
         Cell::Runs(runs) => text(ui, TextRole::Help.rich(t, runs_text(runs)), quiet, at.x, room),
         Cell::Dot(color, _) => {
             ui.painter().circle_filled(pos2(at.x + 4.0, at.y), 4.0, t.color(color));
@@ -5396,7 +5439,8 @@ fn cell_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, room: f32) -> f32 {
         | Cell::Struck(label)
         | Cell::Muted(label)
         | Cell::Toned(label, _)
-        | Cell::Number { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
+        | Cell::Number { text: label, .. }
+        | Cell::MutedNumber { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
         Cell::Mono(label) | Cell::MutedCode(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Code(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Runs(runs) => {
