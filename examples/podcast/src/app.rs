@@ -557,9 +557,8 @@ impl PodcastApp {
                         id: format!("show:{}", one.id),
                         title: one.title.clone(),
                         detail: Some(one.blurb.clone()),
-                        meta: None,
-                        icon: Some(Icon::Podcast),
-                        facets: Default::default(),
+                        artwork: Some(cover_art(one.cover)),
+                        ..Default::default()
                     })
                     .collect(),
             },
@@ -570,13 +569,15 @@ impl PodcastApp {
                 results: episodes
                     .iter()
                     .take(6)
-                    .map(|one| SearchResult {
-                        id: format!("episode:{}", one.id),
-                        title: one.title.clone(),
-                        detail: show_by_id(&one.show).map(|show| show.title.clone()),
-                        meta: None,
-                        icon: Some(Icon::AudioLines),
-                        facets: Default::default(),
+                    .map(|one| {
+                        let show = show_by_id(&one.show);
+                        SearchResult {
+                            id: format!("episode:{}", one.id),
+                            title: one.title.clone(),
+                            detail: show.map(|show| show.title.clone()),
+                            artwork: show.map(|show| cover_art(show.cover)),
+                            ..Default::default()
+                        }
                     })
                     .collect(),
             },
@@ -721,6 +722,13 @@ impl eframe::App for PodcastApp {
         };
         eframe::set_value(storage, "podcasts", &kept);
     }
+}
+
+/// A show's drawn cover in a search result's tile, as the web's `<Artwork cover>`.
+fn cover_art(cover: sokkel_egui_media::ArtworkCover) -> sokkel_egui::RowArtwork {
+    sokkel_egui::RowArtwork(Arc::new(move |painter: &egui::Painter, rect: egui::Rect| {
+        sokkel_egui_media::Artwork::of(cover).paint(painter, rect)
+    }))
 }
 
 #[cfg(test)]

@@ -662,7 +662,8 @@ impl<'a> AttachmentList<'a> {
         } else {
             egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)
         };
-        ui.with_layout(layout, |ui| {
+        // as `horizontal_wrapped`: the row as tall as its cards, not the room left under it
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), layout, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             // against the end the row is laid from its end, so the files are taken last first
             let order: Vec<usize> = if self.end {

@@ -178,6 +178,13 @@ impl VisualizerApp {
         self.elapsed += ms;
         let now = self.now();
         self.backend.advance(now);
+        // the files the backend handed out saved where a browser puts its downloads; a held
+        // clock (the tests') keeps them
+        if !self.held {
+            for file in std::mem::take(&mut self.backend.downloads) {
+                let _ = sokkel_egui::download(&file.name, &file.text);
+            }
+        }
     }
 
     /// Goes to an address, as the web's hash routes: `datasets[/<id>]`, `build[/<id>]`,

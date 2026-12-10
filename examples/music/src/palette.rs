@@ -193,35 +193,18 @@ impl MusicApp {
             &themes,
             &AppearanceCommandWords::default(),
         ));
-        // the library's answer once two letters are typed
-        let found = search_results(&query);
-        for group in &found {
-            groups.push(CommandGroup::new(
-                &group.title,
-                group.results.iter().map(|result| {
-                    let mut item = MenuItem::action(&result.title).id(format!("found:{}:{}", group.kind, result.id));
-                    if let Some(icon) = result.icon {
-                        item = item.icon(icon);
-                    }
-                    if let Some(detail) = &result.detail {
-                        item = item.detail(detail);
-                    }
-                    item.keywords([query.clone()])
-                }),
-            ));
-        }
         let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight)
             // as the web example's paletteFilter="terms"
             .filter(sokkel_egui::PaletteFilter::Terms)
+            // the library's answer once two letters are typed, under the commands, as the web's
+            // `paletteSearch`
+            .search(sokkel_egui::PaletteSearch::new(&search_results).min_query(2))
             .show(ctx);
         let command = outcome
             .run
             .and_then(|(g, i)| groups[g].items[i].command_id().map(str::to_owned));
         if let Some(command) = command.as_deref() {
-            let acts = if let Some(rest) = command.strip_prefix("found:") {
-                let (kind, id) = rest.split_once(':').unwrap_or((rest, ""));
-                open_search(kind, id)
-            } else if command == "new-playlist" {
+            let acts = if command == "new-playlist" {
                 vec![Act::Ask(Asking::New(Vec::new(), None))]
             } else if let Some(place) = place_of(command) {
                 match place.strip_prefix("playlist:") {
@@ -234,6 +217,11 @@ impl MusicApp {
                 self.playback(command)
             };
             for act in acts {
+                self.apply(ctx, act);
+            }
+        }
+        if let Some((kind, id)) = &outcome.opened {
+            for act in open_search(kind, id) {
                 self.apply(ctx, act);
             }
         }
