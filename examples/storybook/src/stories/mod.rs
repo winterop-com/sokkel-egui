@@ -432,6 +432,11 @@ pub const STORIES: &[Story] = &[
         show: menus::dropdown,
     },
     Story {
+        path: "Primitives/Menus/Dropdown menu/Submenus",
+        doc: "Submenus open two levels deep, open with the story: Move to holds the projects as radio items and an Archived submenu of its own; a submenu opens beside its row when pointed at.",
+        show: menus::dropdown_submenus,
+    },
+    Story {
         path: "Primitives/Navigation/Tabs",
         doc: "A tab list on a muted track with the chosen tab raised, or with a line under it.",
         show: inputs::tabs,
@@ -685,6 +690,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Command palette/Two lines",
         doc: "Records as two-line rows: albums with a drawn cover, people with their picture, round, and a job with its icon on a tile.",
         show: menus::palette_two_lines,
+    },
+    Story {
+        path: "Patterns/Command palette/Search results",
+        doc: "A pasted run id no command holds: the app's own search finds the run, listed under the commands as a search lists it, each result's picture or icon on its tile and its quiet fact at the end.",
+        show: menus::palette_search_results,
     },
     Story {
         path: "Patterns/Command palette/Summaries",
