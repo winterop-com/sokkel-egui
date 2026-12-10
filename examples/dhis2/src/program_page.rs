@@ -6,8 +6,8 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
     ButtonVariant, Cell, Column, ComputedField, DataTable, DateField, Field, Gap, Icon, Input, IssueTone, NumberField,
-    Page, PageHeader, PageState, RepeatedGroup, SaveBar, Section, Select, SplitPane, Stack, SubNav, TableVariant,
-    TableWords, Tree, TreeNode, YesNoField, group_label, tokens,
+    Page, PageHeader, PageState, RepeatedGroup, SaveBar, Section, Select, SplitPane, Stack, StackLayout, StackPlace,
+    SubNav, TableVariant, TableWords, Tree, TreeNode, YesNoField, group_label, tokens,
 };
 
 use crate::editor::ExpressionField;
@@ -439,7 +439,8 @@ fn try_form(
             .show(ui, |ui| {
                 let columns = [
                     Column::new("Rule", 128.0).fill(),
-                    Column::new("Effect", 160.0).fill_share(1.4),
+                    // its value takes the card's whole line, unnamed (`stackLabel: false`)
+                    Column::new("Effect", 160.0).fill_share(1.4).stack(StackPlace::Primary),
                 ];
                 let cells: Vec<Vec<Cell>> = effects
                     .iter()
@@ -464,6 +465,7 @@ fn try_form(
                 DataTable::new("rule-effects", &columns, &cells, effects_table)
                     .keys(effects.iter().map(|one| one.id.clone()))
                     .variant(TableVariant::List)
+                    .stack_layout(StackLayout::Labeled)
                     .framed(false)
                     .heads(false)
                     .auto_rows()
@@ -484,7 +486,7 @@ fn try_form(
                 .show(ui, |ui| {
                     let columns = [
                         Column::new("Rule", 128.0).fill(),
-                        Column::new("Why", 160.0).fill_share(1.4),
+                        Column::new("Why", 160.0).fill_share(1.4).stack(StackPlace::Primary),
                     ];
                     let cells: Vec<Vec<Cell>> = broken
                         .iter()
@@ -498,6 +500,7 @@ fn try_form(
                     DataTable::new("rule-broken", &columns, &cells, broken_table)
                         .keys(broken.iter().map(|one| one.id.clone()))
                         .variant(TableVariant::List)
+                        .stack_layout(StackLayout::Labeled)
                         .framed(false)
                         .heads(false)
                         .auto_rows()

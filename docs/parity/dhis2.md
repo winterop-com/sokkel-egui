@@ -72,15 +72,24 @@ screens are shot into `parity/dhis2/web/` by `bun scripts/parity.ts web dhis2`.
   its actions. Stories: Dhis2/Expression editor, Primitives/Inputs/Field issues, Patterns/Save bar,
   Patterns/Data table runs.
 
+- Closed at sokkel-ui 13fa7c09 (the screens shot again there): the server menu opens the versions
+  in a submenu of radio items, the running one checked (the core's `MenuItem::submenu` and
+  `Action::checked`, `ServerMenu` drawing its items as a `DropdownMenu`'s, the dot `lg`); the
+  units under an indicator's unit stack as cards at the web's width (a chevron's column counts in a
+  table's stacking width); the table columns are the web's tracks less the 12 the core's column
+  keeps (`screens::cell`), so the names take the room the web gives them, and a code and a value
+  type are `font-mono text-xs` (`Cell::SmallCode`); the states are `StatusChip`s, 22 tall in their
+  color's wash (`ChipTone::Status` with a color); the line charts lay their grid as ECharts does
+  (4 in, 10 from the top and the end, the labels 8 under the plot), so the months give way as
+  the web's; the date field's clear button; a yes-or-no field `md` with its issue's edge; what the
+  rules did and the rules that cannot run stacked as the web's list; a repeated group's item name
+  4 into its padding (`-my-1`); the side panel's tabs, the API link and the server chip's code in
+  the small text's code face; a button's leading icon keeps the button's padding.
+- The web dump (`tests/web/dump.ts`) presses the library's renamed callbacks (`onValueChange`,
+  `onSelectedChange`), so the web's answer is made again under bun rather than read from the kept
+  one.
+
 ## Open
 
-- The server menu lists the versions as items under a Server version label, the one running
-  checked, where the web opens them in a submenu of radio items: the core's menus have no
-  submenus.
-- The table of the units under an indicator's unit stays a table where the web's stacks each unit
-  as a card of its labeled figures at that width.
-- As in every example, a table's first column and its chevron column are not pinned with their
-  rules, and the data elements' Value type column keeps its words on one line where the web's
-  breaks them.
-- The line charts' month labels are spaced by the charts add-on, which may show one month more or
-  fewer than ECharts does.
+- A disabled button's words fade over its faded ground, where the web fades the button as one
+  layer (white words on the pale primary): egui has no group opacity.
