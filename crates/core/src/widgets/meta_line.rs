@@ -15,6 +15,7 @@ pub struct MetaLine {
     strong: bool,
     truncate: bool,
     links: Vec<usize>,
+    chips: Vec<(usize, crate::ChipTone)>,
 }
 
 /// What a meta line with links was asked this frame.
@@ -37,7 +38,15 @@ impl MetaLine {
             strong: false,
             truncate: false,
             links: Vec::new(),
+            chips: Vec::new(),
         }
+    }
+
+    /// The item at `index`, among those kept, is a chip in `tone`, as the web puts a `StatusChip`
+    /// among a meta line's items: a run's state before its facts.
+    pub fn chip(mut self, index: usize, tone: crate::ChipTone) -> Self {
+        self.chips.push((index, tone));
+        self
     }
 
     /// The item at `index`, among those kept, is a link, as the web puts a `TextLink` among a meta
@@ -76,7 +85,7 @@ impl MetaLine {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
-        if !self.links.is_empty() {
+        if !self.links.is_empty() || !self.chips.is_empty() {
             return self.show_links(ui).response;
         }
         let t = crate::tokens(ui.ctx());
@@ -94,7 +103,8 @@ impl MetaLine {
 }
 
 impl MetaLine {
-    /// Draws the line item by item, its links pressable, and answers which was pressed.
+    /// Draws the line item by item, its links pressable and its chips as chips, and answers which
+    /// link was pressed.
     pub fn show_links(self, ui: &mut Ui) -> MetaLineResponse {
         let t = crate::tokens(ui.ctx());
         let role = if self.sm { TextRole::Body } else { TextRole::Help };
@@ -125,7 +135,9 @@ impl MetaLine {
                     if index > 0 {
                         ui.label(rich(&gap));
                     }
-                    if self.links.contains(&index) {
+                    if let Some((_, tone)) = self.chips.iter().find(|(at, _)| *at == index) {
+                        ui.add(crate::Chip::new(item.clone()).tone(*tone));
+                    } else if self.links.contains(&index) {
                         if ui.add(crate::TextLink::new(item).role(role)).clicked() {
                             pressed = Some(index);
                         }

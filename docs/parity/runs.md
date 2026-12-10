@@ -71,3 +71,11 @@ screens are shot into `parity/runs/web/` by `bun scripts/parity.ts web runs`.
   sideways wheel or the thin bar along the rows' foot. A chevron alone stands in the middle of
   its end column.
 - Open: the bulk actions on the selected runs; the log's wrapping.
+
+The web's screens in `parity/runs/web/` were shot again at sokkel-ui 13fa7c09 (they were from
+c95b8911, whose text stood larger: the Jobs table wrapped "Sundays at 03:30 UTC" and its rows
+stood taller). Against them a job's code under its name stood on the body's line, 20, where the
+web's `text-xs` keeps 18, so the Jobs rows stood 2 taller; a name's code now keeps its role's line.
+A table's toolbar under its search stands 6 under it, as the web bar's `gap-y-1.5`.
+- Open, seen in the new shots: a run's log has the web's filter field and its levels counted over
+  it, which `LogView` does not draw yet.

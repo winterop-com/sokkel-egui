@@ -318,7 +318,7 @@ impl Chip {
         let height = if control {
             super::finger_tall(ui.ctx(), &t, t.density("control"))
         } else {
-            20.0
+            small_height(&t, self.tone)
         };
         let pad = if control { 10.0 } else { 6.0 };
         let icon_size = if control { 14.0 } else { 12.0 };
@@ -643,9 +643,22 @@ pub(crate) fn paint_at(ui: &Ui, left: f32, center_y: f32, text: &str, tone: Chip
     let role = TextRole::Badge;
     let galley =
         WidgetText::from(role.rich(&t, text)).into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, role.font(&t));
-    let rect = egui::Rect::from_min_size(pos2(left, center_y - 10.0), vec2(galley.size().x + 12.0, 20.0));
+    let height = small_height(&t, tone);
+    let rect = egui::Rect::from_min_size(
+        pos2(left, center_y - height / 2.0),
+        vec2(galley.size().x + 12.0, height),
+    );
     paint(ui.painter(), &t, rect, galley, tone);
     rect.width()
+}
+
+/// A small chip's height: a status's is its badge line with `py-0.5` around it, as the web's
+/// `StatusChip` (22); any other is `h-5`, as the web's `Badge` (20).
+fn small_height(t: &crate::Tokens, tone: ChipTone) -> f32 {
+    match tone {
+        ChipTone::Status(_) => TextRole::Badge.line_height(t) + 4.0,
+        _ => 20.0,
+    }
 }
 
 /// Paint a tag (sokkel-ui's `TagChips`): a chip in `tone` in the code face in the badge's text, its

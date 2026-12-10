@@ -1422,11 +1422,22 @@ impl<'a> Tree<'a> {
                 painter.galley(pos2(right, center - galley.size().y / 2.0), galley, muted);
                 right -= 6.0;
             }
+            // the label's ink and weight: the chosen row's primary ink and medium weight, which the
+            // rename field keeps too, as the web's input inherits its row's color and font
+            let ink = if washed {
+                t.color("primary-ink")
+            } else if shut.is_some() && !chosen {
+                muted
+            } else {
+                t.color("foreground")
+            };
+            let weight = washed.then(|| t.weight(crate::Weight::Medium));
             let is_renaming = renaming.as_ref().is_some_and(|r| r.id == row.node.id);
             if is_renaming && let Some(state) = renaming.as_mut() {
                 let field = egui::Rect::from_min_max(pos2(x, center - 12.0), pos2(right.max(x + 48.0), center + 12.0));
                 let name = self.words.rename.replace("{item}", &row.node.label);
-                let (kept, dropped) = rename_field(ui, &t, field, id.with("rename"), state, &name);
+                let face = (ink, weight.unwrap_or(400.0));
+                let (kept, dropped) = rename_field(ui, &t, field, id.with("rename"), state, &name, face);
                 if let Some(reason) = &state.refusal {
                     refusal_at = Some((
                         egui::Rect::from_min_max(
@@ -1460,14 +1471,6 @@ impl<'a> Tree<'a> {
                     }
                 }
             } else {
-                let ink = if washed {
-                    t.color("primary-ink")
-                } else if shut.is_some() && !chosen {
-                    muted
-                } else {
-                    t.color("foreground")
-                };
-                let weight = washed.then(|| t.weight(crate::Weight::Medium));
                 let trail = row.trail.map(|trail| {
                     trail
                         .ancestors
@@ -2283,6 +2286,7 @@ fn rename_field(
     id: Id,
     state: &mut Renaming,
     name: &str,
+    (ink, weight): (egui::Color32, f32),
 ) -> (bool, bool) {
     let edge = if state.refusal.is_some() { "critical" } else { "primary" };
     ui.painter().rect(
@@ -2293,13 +2297,24 @@ fn rename_field(
         egui::StrokeKind::Inside,
     );
     let before = state.text.clone();
+    // the name in the row's own ink and weight
+    let font = TextRole::Body.font(t);
+    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.as_str().to_owned(), font.clone(), ink);
+        for section in &mut job.sections {
+            section.format.coords = egui::epaint::text::VariationCoords::new([("wght", weight)]);
+        }
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    // the text 4 in from the field's edge, as the web's `border px-1`: given with the frame, since
+    // a frame given takes the place of the margin
     let edit = egui::TextEdit::singleline(&mut state.text)
         .id(id)
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::symmetric(4, 0))
-        .font(TextRole::Body.font(t))
-        .text_color(t.color("foreground"))
-        .desired_width(rect.width() - 8.0)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 0)))
+        .font(font.clone())
+        .text_color(ink)
+        .layouter(&mut layouter)
+        .desired_width(rect.width() - 10.0)
         .align(egui::Align2::LEFT_CENTER);
     // the field stands in the row's own height: egui's least height for something to press would
     // stand it taller, its text lower and the rows under it pushed down
