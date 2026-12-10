@@ -1211,7 +1211,7 @@ impl<'a> DataTable<'a> {
     }
 
     /// A chevron at the end of every row, saying a press on it leaves the list for the row's
-    /// page: an end column 32 wide, as the web's `chevron`.
+    /// page: 32 more of the end column alone, 24 after a menu, as the web's `chevron`.
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
         self
@@ -2785,6 +2785,16 @@ impl<'a> DataTable<'a> {
         if self.variant == TableVariant::List { GAP } else { 0.0 }
     }
 
+    /// The room the chevron takes at a row's end, as the web's end column adds it: 1.5rem after a
+    /// menu's button, 2rem alone; a list's gap before it.
+    fn chevron_width(&self) -> f32 {
+        match (self.chevron, self.actions.is_some()) {
+            (false, _) => 0.0,
+            (true, true) => 24.0 + self.chevron_gap(),
+            (true, false) => 32.0 + self.chevron_gap(),
+        }
+    }
+
     /// The width of the end column the actions take: the menu's button and the inline actions the
     /// first row has, as the web fits it.
     fn actions_width(&self) -> f32 {
@@ -2959,7 +2969,7 @@ impl<'a> DataTable<'a> {
         let start = self
             .pinned_first()
             .map(|f| places[f].0 + places[f].1 + self.column_gap() / 2.0);
-        let chevron = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+        let chevron = self.chevron_width();
         // the end column starts where the menu's does, or with the chevron alone after the last
         // cell's own padding
         let end = if self.actions.is_some() {
@@ -3029,7 +3039,7 @@ impl<'a> DataTable<'a> {
             bar(left, room * 0.6, rect.top() + 8.0 + 12.0);
             bar(left, room * share, rect.top() + 8.0 + 24.0 + 10.0);
         } else {
-            let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+            let end = self.chevron_width();
             let places = self.layout(rect.left() + pad + select_width, rect.right() - self.end_pad(pad) - end);
             for (c, column) in self.columns.iter().enumerate() {
                 if self.state.hidden.contains(&c) {
@@ -3285,7 +3295,7 @@ impl<'a> DataTable<'a> {
                 // table wider than its box, the offset kept within what runs past
                 if !stacked {
                     let room = ui.available_rect_before_wrap();
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let over = self.overflow(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                     let mut x = self.state.scroll_x.clamp(0.0, over);
                     if over > 0.0 && ui.rect_contains_pointer(room) {
@@ -3304,7 +3314,7 @@ impl<'a> DataTable<'a> {
                     head_height
                 } else {
                     let room = ui.available_rect_before_wrap();
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                     let line = t.text(TextRole::ColumnHead.key()).line_height;
                     let lines = (0..self.columns.len())
@@ -3331,7 +3341,7 @@ impl<'a> DataTable<'a> {
                         row.bottom() - 0.5,
                         Stroke::new(1.0, t.color_or("table-head-line", t.color("border"))),
                     );
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(row.left() + pad + select_width, row.right() - self.end_pad(pad) - end);
                     let shown: Vec<usize> = (0..self.columns.len())
                         .filter(|i| !self.state.hidden.contains(i))
@@ -3387,7 +3397,7 @@ impl<'a> DataTable<'a> {
                         Stroke::new(1.0, t.color_or("table-head-line", t.color("border"))),
                     );
                     let upper = t.word("table-head-transform") == Some("uppercase");
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let places = self.layout(head.left() + pad + select_width, head.right() - self.end_pad(pad) - end);
                     band_rules(ui.painter(), &t, self.columns, &self.state.hidden, &places, head);
                     if self.selectable {
@@ -3581,7 +3591,7 @@ impl<'a> DataTable<'a> {
                 let refused_item = TextRole::Body.line_height(&t) + 16.0 + 1.0;
                 let refused_height = if stacked { refused_item } else { row_height };
                 let heights: Vec<f32> = if free && self.auto && !stacked {
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let left = ui.cursor().left();
                     let places = self.layout(
                         left + pad + select_width,
@@ -3707,7 +3717,7 @@ impl<'a> DataTable<'a> {
                                 let held = members.len();
                                 // each aggregating column's words for the group, in its place
                                 let room = ui.available_rect_before_wrap();
-                                let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                                let end = self.chevron_width();
                                 let places = self
                                     .layout(room.left() + pad + select_width, room.right() - self.end_pad(pad) - end);
                                 let shown: Vec<usize> = (0..self.columns.len())
@@ -3964,7 +3974,7 @@ impl<'a> DataTable<'a> {
                                 out.edited = edited;
                             }
                         }
-                        let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                        let end = self.chevron_width();
                         if self.chevron && !stacked {
                             // a table's chevron alone stands in the middle of its pinned end column,
                             // as the web's; beside a menu, or in a list, after the row's padding
@@ -4364,7 +4374,7 @@ impl<'a> DataTable<'a> {
                 // scrolled, showing how far they are scrolled, while the pointer is over them
                 if !stacked {
                     let body = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
-                    let end = if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
+                    let end = self.chevron_width();
                     let over = self.overflow(body.left() + pad + select_width, body.right() - self.end_pad(pad) - end);
                     let bar_id = self.id.with("sideways");
                     let held = ui.ctx().is_being_dragged(bar_id);
