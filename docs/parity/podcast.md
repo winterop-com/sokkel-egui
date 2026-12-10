@@ -60,14 +60,18 @@ player along the foot), ported one to one as `examples/podcast`. Its manifest is
   A boxed `Section`'s actions now stand centered in its head, and `BarList` measures the chosen
   label at its own weight so it is not cut short.
 
+- Closed since: the show's filter stands in the toolbar's search slot, 256 wide
+  (`toolbar_search`), where its four options wrap two to a line as the web's; the row controls
+  stand 34 apart, the compact download button as wide as the web's now that every `Button` counts
+  its border and keeps its padding; a card's one-line title is cut where its room ends, as
+  `truncate`, rather than after its last whole word.
+
 ## Open
 
-- The show's filter is one row of four; the web's toolbar squeezes the segmented control into two
-  rows of two, a narrow slot of its own rather than a design.
+- One card title, "A wreck at the river mouth", fits its 167 here where the browser cuts it a
+  letter short: egui measures the line a fraction of a point narrower than the browser does.
 - The search's results and the palette's shows and episodes show an icon where the web shows the
   show's cover: the core's `SearchResult` and `MenuItem` hold no picture of the app's own.
-- The row controls stand 30 apart where the web's stand 34, and card titles are cut a letter or two
-  sooner.
 - `SpeakButton`'s labeled form takes no press while loading (the core's busy `Button` takes none);
   the example never loads, since its voice is made at once.
 - The sleep timer's menu opens under its moon where the web's opens above it: `DropdownMenu` has no

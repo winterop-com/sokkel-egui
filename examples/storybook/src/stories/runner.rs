@@ -4,7 +4,7 @@
 
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, Cell, Check, CheckList, CheckStatus, ChipTone, Column, Columns, DataTable,
+    Button, ButtonSize, ButtonVariant, Cell, Check, CheckList, CheckStatus, ChipTone, Column, Columns, DataTable, Icon,
     Progress, Select, Stat, TableState, TableVariant,
 };
 use sokkel_egui_charts::TreemapPanel;
@@ -73,6 +73,15 @@ pub fn select_quiet(state: &mut State, ui: &mut Ui) {
             .small(true)
             .quiet(true)
             .width(232.0),
+    );
+    section(ui, "Quiet with an icon, as wide as its value, its list at its end");
+    ui.add(
+        Select::new(&mut state.service, ["Top comments", "Newest first"], "Sort by")
+            .small(true)
+            .quiet(true)
+            .icon(Icon::SlidersHorizontal)
+            .fit(true)
+            .end(true),
     );
 }
 

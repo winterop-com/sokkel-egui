@@ -12,7 +12,7 @@ use super::{
     VolumeWords,
 };
 use crate::captions::{CaptionStyle, caption_ground, caption_ink, caption_text_size};
-use crate::{Icon, TextRole, icons, mono_font, mono_size, tokens};
+use crate::{Icon, TextRole, icons, mono_font, tokens};
 
 /// The words the player says.
 #[derive(Clone, Debug)]
@@ -706,8 +706,9 @@ impl<'a> VideoPlayer<'a> {
                 .and_then(|value| self.qualities.iter().find(|one| &one.value == value))
                 .or(self.qualities.first())
         {
+            // a button's medium weight in mono at small text's x-height (`font-mono text-xs`)
             let spec = t.text("xs");
-            let font = mono_font(ui.ctx(), mono_size(&t, spec.size), 400.0);
+            let font = mono_font(ui.ctx(), crate::mono_small_size(&t, spec.size), 500.0);
             let galley = ui
                 .painter()
                 .layout_no_wrap(chosen.label.clone(), font, Color32::PLACEHOLDER);

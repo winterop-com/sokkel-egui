@@ -67,7 +67,7 @@ impl VideoApp {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             let width = ui.available_width() - 38.0;
                             ui.add(Input::new(&mut link).width(width));
-                            copied = ui.add(IconButton::new(Icon::Copy, "Copy").md().outline()).clicked();
+                            copied = ui.add(IconButton::new(Icon::Copy, "Copy").md()).clicked();
                         });
                         if let Some(words) = &shared.start_at {
                             ui.add(Checkbox::new(&mut start, words).field());

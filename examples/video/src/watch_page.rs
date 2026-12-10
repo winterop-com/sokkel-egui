@@ -5,9 +5,9 @@
 
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, ChipBar, CommentComposer, CommentThread, DownloadAsked, DownloadButton,
-    DownloadState, DropdownMenu, Empty, Gap, Icon, MenuItem, MetaLine, ShowMore, Stack, SwitchField, TextRole,
-    ThreadComment, TransportButton, TransportSize, VideoPlayer, VideoQuality, tokens,
+    ButtonSize, ButtonVariant, ChipBar, CommentComposer, CommentThread, DownloadAsked, DownloadButton, DownloadState,
+    Empty, Gap, Icon, MenuItem, MetaLine, Select, ShowMore, Stack, SwitchField, TextRole, ThreadComment,
+    TransportButton, TransportSize, VideoPlayer, VideoQuality, tokens,
 };
 use sokkel_egui_media::{
     ChannelRow, MediaAction, MediaActions, MediaRating, UpNext, VideoStats, VideoStatsOverlay, VideoStatsTone,
@@ -298,7 +298,12 @@ fn body(ui: &mut Ui, app: &VideoApp, watching: &Watching, order: &mut comments::
                 actions_out = MediaActions::new()
                     .rating(rating, Some(view.likes as f64))
                     .action(MediaAction::new("Share").icon(Icon::Share2))
-                    .action(MediaAction::new(view.saved_label).icon(Icon::Bookmark).pressed(saved))
+                    .action(
+                        MediaAction::new(view.saved_label)
+                            .icon(Icon::Bookmark)
+                            .filled(saved)
+                            .pressed(saved),
+                    )
                     .action(
                         MediaAction::new(&view.download_label)
                             .icon(Icon::Download)
@@ -371,26 +376,15 @@ fn comments_section(
                 );
             },
             |ui| {
-                let label = comments::ORDERS
-                    .iter()
-                    .find(|(one, _)| one == order)
-                    .map_or("", |(_, label)| *label);
-                let trigger = ui.add(
-                    Button::new(label)
-                        .icon(Icon::SlidersHorizontal)
-                        .trailing(Icon::ChevronDown)
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm),
-                );
-                let items: Vec<MenuItem> = comments::ORDERS
-                    .iter()
-                    .map(|(one, label)| {
-                        let item = MenuItem::action(*label);
-                        if one == order { item.icon(Icon::Check) } else { item }
-                    })
-                    .collect();
-                if let Some(index) = DropdownMenu::new(&items).end(true).width(176.0).show(&trigger) {
-                    *order = comments::ORDERS[index].0;
+                let mut chosen = comments::ORDERS.iter().position(|(one, _)| one == order).unwrap_or(0);
+                let sort = Select::new(&mut chosen, comments::ORDERS.iter().map(|(_, label)| *label), "Sort by")
+                    .quiet(true)
+                    .small(true)
+                    .icon(Icon::SlidersHorizontal)
+                    .fit(true)
+                    .end(true);
+                if ui.add(sort).changed() {
+                    *order = comments::ORDERS[chosen].0;
                 }
             },
         );

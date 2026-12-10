@@ -64,24 +64,21 @@ to one as `examples/video`. Its manifest is `parity/video.json`; the web's scree
   story (Media/Video player, Media/Up next, Media/Video stats, Media/Channel row, Media/Watch layout,
   Patterns/Show more, Patterns/Comment thread, Patterns/Rail collapsed).
 
+- Closed since: every core `Button` is as wide as the web's, its border (transparent where it is
+  not drawn, the ground inside it as `bg-clip-padding`) counted and its padding kept beside an icon,
+  so Share, Saved, Download and the chips stand where the web's do (the chips 10 apart to the eye,
+  8 between their borders); like and dislike are one joined group (`Button::grouped`), a saved
+  bookmark and a held thumb filled (`icons::paint_filled`); the comments' sort is the quiet
+  `Select` with its icon, as wide as its value and its list at its end; picture in picture opens a
+  window of its own over every other (an immediate viewport), and only a backend that draws one
+  window alone keeps the player in the window's corner.
+
 ## Open
 
 - The web's screenshot of the watch page shows the video paused at its start: a browser lets a
   video play by itself only after the viewer has pressed something on the site, which the shot
   never does. The app holds the same in its tests and screenshots (`VideoApp::at`), and plays as
   the page opens when run (`may_autoplay`).
-- The small outlined buttons under the video (Share, Saved, Download) are a few points narrower
-  than the web's, and the quality button's `Auto` a little narrower, so the player's end controls
-  stand a few points further right: the core's `Button` measures the code face and its icon gap a
-  little tighter than the browser.
-- The like and dislike pair are two buttons side by side with their own corners, not one joined
-  group, and Saved's bookmark and a like's thumb are outlines: Lucide's glyphs are drawn from the
-  icon font, which has no filled forms.
-- The home's chips stand 8 apart where the web's read 10, so the row fits without the forward arrow
-  the web shows at its end.
-- The comments' sort is a ghost button with a menu rather than a quiet select. Picture in picture
-  is the app's own: the player small in the window's corner while the page stays open, its place in
-  the page saying where it plays, as the browser's floating window would be outside the window.
 - The palette's search lists every video and channel as commands rather than searching from the
   second letter with the stills beside them: the core's `CommandPalette` has no search of the app's
   own nor pictures in its rows.
