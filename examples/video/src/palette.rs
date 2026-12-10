@@ -1,18 +1,18 @@
 //! The palette and the player's keys, as the web's `Site.tsx` and `pages/Watch.tsx` build them: the
 //! rail's places, the playlists, the player's settings, this video's commands while one plays, the
-//! videos and channels its search finds, and the look; and the keys a video answers.
+//! look, and under them the videos and channels its search finds; and the keys a video answers.
 
 use eframe::egui;
 use sokkel_egui::{
-    AppearanceCommandWords, CommandGroup, CommandPalette, Icon, MenuItem, RailGroup, appearance_commands,
-    place_commands, place_of, run_appearance_command,
+    AppearanceCommandWords, CommandGroup, CommandPalette, Icon, MenuItem, PaletteSearch, RailGroup, RowArtwork,
+    SearchGroup, SearchResult, appearance_commands, place_commands, place_of, run_appearance_command,
 };
 
 use crate::act::Act;
 use crate::app::VideoApp;
-use crate::catalog::{CHANNELS, VIDEOS, channel_of};
-use crate::format::short;
-use crate::site::{CommandAction, player_commands, playlist_commands};
+use crate::catalog::video_by_id;
+use crate::screens::poster;
+use crate::site::{self, CommandAction, player_commands, playlist_commands};
 use crate::themes::CARRIED;
 
 impl VideoApp {
@@ -164,28 +164,6 @@ impl VideoApp {
                     .id(format!("site:{}", command.id))
             }),
         ));
-        groups.push(CommandGroup::new(
-            "Videos",
-            VIDEOS.iter().map(|video| {
-                MenuItem::action(video.title)
-                    .icon(Icon::Video)
-                    .detail(channel_of(video).name)
-                    .hint(format!("{} views", short(video.views as f64)))
-                    .keywords([video.description, video.topic.id()])
-                    .id(format!("watch:{}", video.id))
-            }),
-        ));
-        groups.push(CommandGroup::new(
-            "Channels",
-            CHANNELS.iter().map(|channel| {
-                MenuItem::action(channel.name)
-                    .icon(Icon::Users)
-                    .detail(channel.handle)
-                    .hint(format!("{} followers", short(channel.followers as f64)))
-                    .keywords([channel.about])
-                    .id(format!("channel:{}", channel.id))
-            }),
-        ));
         let themes: Vec<_> = sokkel_egui::themes()
             .filter(|theme| CARRIED.contains(&theme.name.as_str()))
             .collect();
@@ -194,10 +172,45 @@ impl VideoApp {
             &themes,
             &AppearanceCommandWords::default(),
         ));
+        // the videos and channels the site's search finds, from the second letter, each video with
+        // its still and each channel with its icon, as the web's `PaletteSearch`
+        let search = |text: &str| -> Vec<SearchGroup> {
+            site::palette_search(text)
+                .into_iter()
+                .map(|group| SearchGroup {
+                    kind: group.kind.to_owned(),
+                    title: group.title.to_owned(),
+                    total: Some(group.total),
+                    results: group
+                        .results
+                        .into_iter()
+                        .map(|result| {
+                            let still = (group.kind == "videos")
+                                .then(|| video_by_id(result.id))
+                                .flatten()
+                                .map(|video| RowArtwork(std::sync::Arc::new(poster(video))));
+                            SearchResult {
+                                id: result.id.to_owned(),
+                                title: result.title.to_owned(),
+                                detail: Some(result.detail.to_owned()),
+                                meta: Some(result.meta),
+                                icon: still.is_none().then_some(Icon::Users),
+                                artwork: still,
+                                ..Default::default()
+                            }
+                        })
+                        .collect(),
+                })
+                .collect()
+        };
         let outcome = CommandPalette::new("palette", &groups, &mut query, &mut highlight)
             // as the web example's paletteFilter="terms"
             .filter(sokkel_egui::PaletteFilter::Terms)
+            .search(PaletteSearch::new(&search).min_query(site::SEARCH_MIN))
             .show(ctx);
+        if let Some((kind, id)) = &outcome.opened {
+            site::open_result(&mut self.data, kind, id);
+        }
         let command = outcome
             .run
             .and_then(|(g, i)| groups[g].items[i].command_id().map(str::to_owned));
@@ -213,10 +226,6 @@ impl VideoApp {
                     Some(CommandAction::Prefs(patch)) => vec![Act::Prefs(patch)],
                     None => Vec::new(),
                 }
-            } else if let Some(id) = command.strip_prefix("watch:") {
-                vec![Act::Go(format!("watch/{id}"))]
-            } else if let Some(id) = command.strip_prefix("channel:") {
-                vec![Act::Go(format!("channel/{id}"))]
             } else if let Some(place) = place_of(command) {
                 vec![Act::Go(match place.strip_prefix("channel-") {
                     Some(channel) => format!("channel/{channel}"),

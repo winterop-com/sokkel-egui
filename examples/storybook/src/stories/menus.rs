@@ -1,7 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Button, ButtonVariant, CommandGroup, CommandPalette, DropdownMenu, Icon, MenuItem, PaletteFoot, PaletteTone,
-    TextRole, tokens,
+    Button, ButtonVariant, CommandGroup, CommandPalette, DropdownMenu, Icon, MenuItem, PaletteFoot, PaletteSearch,
+    PaletteTone, SearchGroup, SearchResult, TextRole, tokens,
 };
 
 use super::{State, TIDEVANN_MARK, section};
@@ -37,6 +37,64 @@ pub fn dropdown(state: &mut State, ui: &mut Ui) {
                 .color(t.color("muted-foreground")),
         );
     }
+}
+
+/// Submenus two levels deep with radio items inside them, open with the story, as the web's
+/// `Submenus`: Move to holds the projects to choose from and an Archived submenu of its own.
+pub fn dropdown_submenus(state: &mut State, ui: &mut Ui) {
+    section(ui, "Submenus");
+    let projects = ["larkspur", "harbor", "juniper"];
+    let mut moved = vec![MenuItem::Label("Projects".into())];
+    moved.extend(projects.iter().map(|project| {
+        MenuItem::action(*project)
+            .checked(state.last_command == *project || (state.last_command.is_empty() && *project == "larkspur"))
+    }));
+    moved.push(MenuItem::Separator);
+    moved.push(
+        MenuItem::submenu(
+            "Archived",
+            vec![MenuItem::action("lighthouse"), MenuItem::action("old-reports")],
+        )
+        .icon(Icon::Archive)
+        .sub_width(176.0)
+        .sub_default_open(true),
+    );
+    let items = [
+        MenuItem::action("Rename").icon(Icon::Pencil),
+        MenuItem::submenu("Move to", moved)
+            .icon(Icon::FolderInput)
+            .sub_width(192.0)
+            .sub_default_open(true),
+        MenuItem::submenu("Share", vec![MenuItem::action("Copy link"), MenuItem::action("Email")])
+            .icon(Icon::Share2)
+            .sub_width(176.0),
+        MenuItem::Separator,
+        MenuItem::action("Delete").icon(Icon::Trash2).destructive(),
+    ];
+    let trigger = ui.add(
+        Button::new("Actions")
+            .variant(ButtonVariant::Outline)
+            .size(sokkel_egui::ButtonSize::Sm),
+    );
+    // the pressed item by the menu's depth-first order
+    let flat: Vec<&MenuItem> = flatten(&items);
+    if let Some(index) = DropdownMenu::new(&items).width(208.0).default_open(true).show(&trigger)
+        && let Some(MenuItem::Action { label, .. }) = flat.get(index)
+    {
+        state.last_command = label.clone();
+    }
+}
+
+/// A menu's entries in its depth-first order, a submenu's row before its items.
+fn flatten(items: &[MenuItem]) -> Vec<&MenuItem> {
+    let mut out = Vec::new();
+    for item in items {
+        out.push(item);
+        if let MenuItem::Submenu { items, .. } = item {
+            out.extend(flatten(items));
+        }
+    }
+    out
 }
 
 /// Tidevann's commands, as its palette groups them.
@@ -150,6 +208,74 @@ pub fn palette_two_lines(state: &mut State, ui: &mut Ui) {
         ),
     ];
     palette_of(state, ui, "story-palette-two-lines", &groups);
+}
+
+/// A pasted run id no command holds: the app's search finds the run, listed under the commands as a
+/// search lists it, as the web's `Search results`.
+pub fn palette_search_results(state: &mut State, ui: &mut Ui) {
+    let search = |query: &str| -> Vec<SearchGroup> {
+        let runs = [
+            ("01a1a5b9", "nightly-export #482", "harbor · failed 02:00", "4m 12s"),
+            ("01a1a5c6", "sync-inventory #1290", "juniper · succeeded 01:30", "38s"),
+        ];
+        let jobs = [("nightly-export", "harbor · every night at 02:00 UTC")];
+        let words = query.to_lowercase();
+        let found = |text: &str| words.split_whitespace().all(|word| text.to_lowercase().contains(word));
+        let mut groups = Vec::new();
+        let run_results: Vec<SearchResult> = runs
+            .iter()
+            .filter(|(id, title, detail, _)| found(&format!("{id} {title} {detail}")))
+            .map(|(id, title, detail, meta)| SearchResult {
+                id: (*id).into(),
+                title: (*title).into(),
+                detail: Some(format!("{detail} · {id}")),
+                meta: Some((*meta).into()),
+                icon: Some(Icon::ScrollText),
+                ..Default::default()
+            })
+            .collect();
+        if !run_results.is_empty() {
+            groups.push(SearchGroup {
+                kind: "runs".into(),
+                title: "Runs".into(),
+                results: run_results,
+                total: None,
+            });
+        }
+        let job_results: Vec<SearchResult> = jobs
+            .iter()
+            .filter(|(title, detail)| found(&format!("{title} {detail}")))
+            .map(|(title, detail)| SearchResult {
+                id: (*title).into(),
+                title: (*title).into(),
+                detail: Some((*detail).into()),
+                artwork: Some(sokkel_egui::RowArtwork(std::sync::Arc::new(cover(title)))),
+                ..Default::default()
+            })
+            .collect();
+        if !job_results.is_empty() {
+            groups.push(SearchGroup {
+                kind: "jobs".into(),
+                title: "Jobs".into(),
+                results: job_results,
+                total: None,
+            });
+        }
+        groups
+    };
+    let groups = commands();
+    let (query, highlight) = state
+        .palettes
+        .entry("story-palette-search")
+        .or_insert_with(|| ("01a1a5b9".into(), 0));
+    let outcome = CommandPalette::new("story-palette-search", &groups, query, highlight)
+        .filter(sokkel_egui::PaletteFilter::Terms)
+        .foot(PaletteFoot::new().mark(TIDEVANN_MARK).name("Tidevann"))
+        .search(PaletteSearch::new(&search).min_query(2))
+        .show(ui.ctx());
+    if let Some((_, id)) = outcome.opened {
+        state.last_command = id;
+    }
 }
 
 /// A summary at each row's end: how long a job last ran and when, how many jobs a project holds,

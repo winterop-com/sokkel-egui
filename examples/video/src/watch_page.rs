@@ -195,6 +195,19 @@ pub fn player(ui: &mut Ui, app: &VideoApp, height: Option<f32>, acts: &mut Vec<A
     if let Some(track) = out.track {
         acts.push(Act::Captions(track.is_some()));
     }
+    // a look chosen in the player's captions menu is kept as Settings keeps it, as the web's
+    // `captionStore`
+    if let Some(style) = out.caption_style {
+        let mut chosen = data.prefs.captions.clone();
+        chosen.size = Some(style.size);
+        chosen.color = Some(style.color.to_owned());
+        chosen.background = Some(style.background.to_owned());
+        chosen.edge = Some(style.edge.to_owned());
+        acts.push(Act::Prefs(crate::data::PrefsPatch {
+            captions: Some(chosen),
+            ..Default::default()
+        }));
+    }
     if let Some(on) = out.fullscreen {
         acts.push(Act::Fullscreen(on));
     }

@@ -268,7 +268,8 @@ impl<'a> SleepTimerMenu<'a> {
                 _ => picked.next().flatten(),
             });
         }
-        let chosen = DropdownMenu::new(&items).end(true).width(96.0).show(&response);
+        // over the moon, its end at the moon's, as the web's `side="top" align="end"`
+        let chosen = DropdownMenu::new(&items).up(true).end(true).width(96.0).show(&response);
         SleepTimerResponse {
             response,
             asked: chosen.and_then(|index| by_item.get(index).copied().flatten()),

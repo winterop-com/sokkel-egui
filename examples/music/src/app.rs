@@ -656,10 +656,10 @@ pub fn search_results(query: &str) -> Vec<SearchGroup> {
     search_groups(query)
         .into_iter()
         .map(|group| {
-            let (kind, icon) = match group.kind {
-                GroupKind::Artists => ("artists", Icon::MicVocal),
-                GroupKind::Albums => ("albums", Icon::Disc3),
-                GroupKind::Songs => ("songs", Icon::Music2),
+            let kind = match group.kind {
+                GroupKind::Artists => "artists",
+                GroupKind::Albums => "albums",
+                GroupKind::Songs => "songs",
             };
             SearchGroup {
                 kind: kind.into(),
@@ -668,13 +668,27 @@ pub fn search_results(query: &str) -> Vec<SearchGroup> {
                 results: group
                     .results
                     .into_iter()
-                    .map(|result| SearchResult {
-                        id: result.id,
-                        title: result.title,
-                        detail: Some(result.detail),
-                        meta: None,
-                        icon: Some(icon),
-                        facets: Default::default(),
+                    .map(|result| {
+                        // an artist's and an album's drawn cover, as the web's `artwork`; a song the
+                        // note's icon
+                        let cover = match group.kind {
+                            GroupKind::Artists => artist_by_id(&result.id).map(|artist| artist.cover),
+                            GroupKind::Albums => album_by_id(&result.id).map(|album| album.cover),
+                            GroupKind::Songs => None,
+                        };
+                        SearchResult {
+                            id: result.id,
+                            title: result.title,
+                            detail: Some(result.detail),
+                            icon: cover.is_none().then_some(Icon::Music2),
+                            artwork: cover.map(|cover| {
+                                sokkel_egui::RowArtwork(Arc::new(move |painter: &egui::Painter, rect: egui::Rect| {
+                                    sokkel_egui_media::Artwork::of(cover).paint(painter, rect)
+                                }))
+                            }),
+                            round: result.round,
+                            ..Default::default()
+                        }
                     })
                     .collect(),
             }

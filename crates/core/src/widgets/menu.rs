@@ -95,39 +95,65 @@ pub enum MenuItem {
         artwork: Option<RowArtwork>,
         /// The artwork's tile round, as a person's picture.
         round: bool,
-        /// A radio or checkbox item's state, as the web's `DropdownMenuRadioItem`: the label 28
-        /// in, a check 6 in while on, in the icon's place.
+        /// One of a group of choices, as the web's `DropdownMenuRadioItem`: the label 28 in, a
+        /// check before it while it is the one chosen.
         checked: Option<bool>,
     },
     /// A label over the items after it.
     Label(String),
     Separator,
-    /// A row opening its own items beside the menu, as the web's `DropdownMenuSub`: its label,
-    /// its icon and a chevron at its end. In the index a menu answers with, its items follow it,
-    /// counted in order as if they stood in the menu after it.
+    /// A row that opens its own menu beside the menu, as the web's `DropdownMenuSub`: its label and
+    /// icon, a chevron at its end, and its items. A menu numbers the items depth first: the row
+    /// takes one index and its items the ones after it, so a pressed item inside is told by its
+    /// place in that order.
     Submenu {
         label: String,
         icon: Option<Icon>,
         items: Vec<MenuItem>,
+        /// At least this wide, as the web's sub content's `w-52`; it fits its widest entry.
+        width: Option<f32>,
+        /// What is chosen inside, said muted before the chevron, as the captions menu's choices say.
+        hint: Option<String>,
+        /// Open the first time it is shown, as a story shows it (the web's `defaultOpen`).
+        default_open: bool,
     },
 }
 
 impl MenuItem {
-    /// A row opening `items` beside the menu, as the web's `DropdownMenuSub`.
-    pub fn submenu(label: impl Into<String>, items: impl IntoIterator<Item = MenuItem>) -> Self {
+    /// A row that opens `items` in a menu beside the menu, as the web's `DropdownMenuSub`.
+    pub fn submenu(label: impl Into<String>, items: Vec<MenuItem>) -> Self {
         MenuItem::Submenu {
             label: label.into(),
             icon: None,
-            items: items.into_iter().collect(),
+            items,
+            width: None,
+            hint: None,
+            default_open: false,
         }
     }
 
-    /// How many indexes the item takes in a menu's answer: one, and a submenu's items after it.
+    /// How many indices the entry takes in a menu's depth-first order: one, and a submenu's items.
     pub fn span(&self) -> usize {
         match self {
             MenuItem::Submenu { items, .. } => 1 + items.iter().map(MenuItem::span).sum::<usize>(),
             _ => 1,
         }
+    }
+
+    /// Open the submenu the first time it is shown, as the web's `defaultOpen`.
+    pub fn sub_default_open(mut self, open: bool) -> Self {
+        if let MenuItem::Submenu { default_open, .. } = &mut self {
+            *default_open = open;
+        }
+        self
+    }
+
+    /// The submenu's width at least, as the web's sub content's class does.
+    pub fn sub_width(mut self, at_least: f32) -> Self {
+        if let MenuItem::Submenu { width, .. } = &mut self {
+            *width = Some(at_least);
+        }
+        self
     }
 
     pub fn action(label: impl Into<String>) -> Self {
@@ -157,6 +183,14 @@ impl MenuItem {
             round: false,
             checked: None,
         }
+    }
+
+    /// One of a group of choices, the check before it while `on`, as the web's radio item.
+    pub fn checked(mut self, on: bool) -> Self {
+        if let MenuItem::Action { checked, .. } = &mut self {
+            *checked = Some(on);
+        }
+        self
     }
 
     /// Lists the command dimmed and never runs it, saying why in the hint's place, as the web's
@@ -275,7 +309,7 @@ impl MenuItem {
     /// Quiet words after the label in the palette (at the row's end in a menu): why it cannot run
     /// now, or the choice in use.
     pub fn hint(mut self, word: impl Into<String>) -> Self {
-        if let MenuItem::Action { hint, .. } = &mut self {
+        if let MenuItem::Action { hint, .. } | MenuItem::Submenu { hint, .. } = &mut self {
             *hint = Some(word.into());
         }
         self
@@ -318,15 +352,6 @@ impl MenuItem {
     pub fn dot(mut self, color: egui::Color32) -> Self {
         if let MenuItem::Action { dot, .. } = &mut self {
             *dot = Some(color);
-        }
-        self
-    }
-
-    /// A radio or checkbox item, `on` while chosen: a check before its label, as the web's
-    /// `DropdownMenuRadioItem` and `DropdownMenuCheckboxItem`.
-    pub fn checked(mut self, on: bool) -> Self {
-        if let MenuItem::Action { checked, .. } = &mut self {
-            *checked = Some(on);
         }
         self
     }
@@ -464,12 +489,13 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
     );
     let mut x = row.left() + pad;
     if let Some(on) = checked {
-        // a radio or checkbox item: the check 16 across 6 in while on, the label 28 in
+        // a radio item's check in a 16 box 6 in, its label 28 in (`pl-7`) whether chosen or not
         if *on {
             icons::paint(painter, pos2(x + 8.0, row.center().y), Icon::Check, 16.0, ink);
         }
         x = row.left() + 28.0;
-    } else if let Some(glyph) = icon {
+    }
+    if let Some(glyph) = icon {
         icons::paint(
             painter,
             pos2(x + 8.0, row.center().y),
@@ -1134,50 +1160,10 @@ impl<'a> DropdownMenu<'a> {
             ctx.data_mut(|d| d.insert_temp(opened_once, true));
             Popup::open_id(&ctx, popup_id);
         }
-        // as wide as its widest entry, and at least its trigger and 128
-        let measure = |text: &str, role: TextRole| {
-            // the face at its default weight, with room for the role's heavier ones
-            let font = role.font(&t);
-            ctx.fonts_mut(|fonts| {
-                fonts
-                    .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
-                    .size()
-                    .x
-            }) * 1.04
-        };
-        let widest = self
-            .items
-            .iter()
-            .map(|item| match item {
-                MenuItem::Action {
-                    label,
-                    icon,
-                    dot,
-                    shortcut,
-                    ..
-                } => {
-                    16.0 + measure(label, TextRole::Body)
-                        + if icon.is_some() {
-                            24.0
-                        } else if dot.is_some() {
-                            14.0
-                        } else {
-                            0.0
-                        }
-                        + shortcut
-                            .as_deref()
-                            // "⌘" is drawn as an icon about as wide as a capital, which the text faces stand in for
-                            .map_or(0.0, |keys| 24.0 + measure(&keys.replace('⌘', "W"), TextRole::Help))
-                }
-                MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge),
-                MenuItem::Separator => 0.0,
-                // the icon, the label and the chevron 16 across, 6 after it
-                MenuItem::Submenu { label, icon, .. } => {
-                    16.0 + measure(label, TextRole::Body) + if icon.is_some() { 24.0 } else { 0.0 } + 22.0
-                }
-            })
-            .fold(0.0, f32::max);
-        let width = widest.max(trigger.rect.width()).max(128.0).max(self.width);
+        let width = menu_width(&ctx, &t, self.items)
+            .max(trigger.rect.width())
+            .max(128.0)
+            .max(self.width);
         let mut pressed = None;
         let popup = if self.context {
             Popup::context_menu(trigger)
@@ -1199,19 +1185,75 @@ impl<'a> DropdownMenu<'a> {
             .width(width)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                pressed = menu_entries(ui, &t, popup_id, self.items, 0);
+                menu_body(ui, &t, popup_id, self.items, 0, width, &mut pressed);
             });
         pressed
     }
 }
 
-/// A menu's entries drawn in its popup: separators, labels, actions and submenus, `first` the
-/// index the first stands at. Returns the index of the action pressed, a submenu's items counted
-/// after it ([`MenuItem::span`]); a press closes the menu, a submenu's the whole menu.
-pub(crate) fn menu_entries(ui: &mut Ui, t: &Tokens, id: Id, items: &[MenuItem], first: usize) -> Option<usize> {
-    let mut pressed = None;
+/// How wide a menu of `items` stands to fit its widest entry: its icon, label and keys, or a
+/// submenu's row with its chevron.
+fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
+    let measure = |text: &str, role: TextRole| {
+        // the face at its default weight, with room for the role's heavier ones
+        let font = role.font(t);
+        ctx.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
+                .size()
+                .x
+        }) * 1.04
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            MenuItem::Action {
+                label,
+                icon,
+                dot,
+                shortcut,
+                checked,
+                ..
+            } => {
+                16.0 + measure(label, TextRole::Body)
+                    + if checked.is_some() { 22.0 } else { 0.0 }
+                    + if icon.is_some() {
+                        24.0
+                    } else if dot.is_some() {
+                        14.0
+                    } else {
+                        0.0
+                    }
+                    + shortcut
+                        .as_deref()
+                        // "⌘" is drawn as an icon about as wide as a capital, which the text faces stand in for
+                        .map_or(0.0, |keys| 24.0 + measure(&keys.replace('⌘', "W"), TextRole::Help))
+            }
+            MenuItem::Submenu { label, icon, hint, .. } => {
+                16.0 + measure(label, TextRole::Body)
+                    + if icon.is_some() { 24.0 } else { 0.0 }
+                    + hint.as_deref().map_or(0.0, |hint| 6.0 + measure(hint, TextRole::Body))
+                    + 22.0
+            }
+            MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge),
+            MenuItem::Separator => 0.0,
+        })
+        .fold(0.0, f32::max)
+}
+
+/// A menu's entries in its popup, `first` the index of the first in the whole menu's depth-first
+/// order; a pressed action's index goes into `pressed` and closes the menu.
+pub(crate) fn menu_body(
+    ui: &mut Ui,
+    t: &Tokens,
+    popup_id: Id,
+    items: &[MenuItem],
+    first: usize,
+    width: f32,
+    pressed: &mut Option<usize>,
+) {
+    ui.set_width(width);
+    ui.spacing_mut().item_spacing.y = 0.0;
     let mut index = first;
     for item in items {
         match item {
@@ -1233,90 +1275,138 @@ pub(crate) fn menu_entries(ui: &mut Ui, t: &Tokens, id: Id, items: &[MenuItem], 
                 });
                 ui.add_space(4.0);
             }
-            MenuItem::Submenu { label, icon, items } => {
-                let open_id = egui::containers::menu::SubMenu::id_from_widget_id(id.with(index));
-                let open = Popup::is_id_open(ui.ctx(), open_id);
-                let mut row_item = MenuItem::action(label.clone());
-                if let Some(glyph) = icon {
-                    row_item = row_item.icon(*glyph);
-                }
-                // the row stays lit while its items are open, its chevron at its end
-                let (row, _) = action_row(ui, t, id.with(index), &row_item, open);
-                let ink = if open || row.hovered() {
-                    t.color("accent-foreground")
-                } else {
-                    t.color("popover-foreground")
-                };
-                icons::paint(
-                    ui.painter(),
-                    pos2(row.rect.right() - 6.0 - 8.0, row.rect.center().y),
-                    Icon::ChevronRight,
-                    16.0,
-                    ink,
+            MenuItem::Submenu {
+                label,
+                icon,
+                items: inside,
+                width: at_least,
+                hint,
+                default_open,
+            } => {
+                sub_menu(
+                    ui,
+                    t,
+                    popup_id.with(index),
+                    (label, *icon, hint.as_deref(), *default_open),
+                    inside,
+                    index + 1,
+                    *at_least,
+                    pressed,
                 );
-                let config = egui::containers::menu::MenuConfig::new()
-                    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                    .style(submenu_style(t));
-                let inner = index + 1;
-                let widest = items
-                    .iter()
-                    .map(|one| {
-                        let (label, lead) = match one {
-                            MenuItem::Action {
-                                label,
-                                checked: Some(_),
-                                ..
-                            } => (label, 22.0),
-                            MenuItem::Action { label, icon, .. } | MenuItem::Submenu { label, icon, .. } => {
-                                (label, if icon.is_some() { 24.0 } else { 0.0 })
-                            }
-                            _ => return 0.0,
-                        };
-                        let text = ui.fonts_mut(|f| {
-                            f.layout_no_wrap(label.clone(), TextRole::Body.font(t), egui::Color32::WHITE)
-                                .size()
-                                .x
-                        });
-                        16.0 + text * 1.04 + lead
-                    })
-                    .fold(96.0, f32::max);
-                let shown = egui::containers::menu::SubMenu::new()
-                    .config(config)
-                    .show(ui, &row, |ui| {
-                        ui.set_width(widest);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        menu_entries(ui, t, id, items, inner)
-                    });
-                if let Some(chosen) = shown.and_then(|shown| shown.inner) {
-                    pressed = Some(chosen);
-                }
             }
             action => {
-                let (_, clicked) = action_row(ui, t, id.with(index), action, false);
+                let (_, clicked) = action_row(ui, t, popup_id.with(index), action, false);
                 if clicked {
-                    pressed = Some(index);
+                    *pressed = Some(index);
                     ui.close();
                 }
             }
         }
         index += item.span();
     }
-    pressed
 }
 
-/// A submenu's look: the popup's ground, edge, corners and shadow, padded 4, as the menu beside it.
-fn submenu_style(t: &Tokens) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
-    let ground = super::ground(t, "dropdown-menu.base.rest.popup", "popover");
-    let edge = super::edge(t, "dropdown-menu.base.rest.popup", "border-strong");
-    let radius = t.radius("surface");
-    let shadow = t.shadow("elevation-pop");
-    move |style: &mut egui::Style| {
-        style.visuals.window_fill = ground;
-        style.visuals.panel_fill = ground;
-        style.visuals.window_stroke = Stroke::new(1.0, edge);
-        style.visuals.menu_corner_radius = radius;
-        style.visuals.popup_shadow = shadow;
-        style.spacing.menu_margin = egui::Margin::same(4);
+/// A submenu's row and, while it is open, its menu beside the row: the web's sub content at the
+/// row's end with no gap (`sideOffset` 0) and 3 above it (`alignOffset` -3), the popover's frame.
+/// It opens when pointed at or pressed, as egui's own submenus do.
+#[allow(clippy::too_many_arguments, reason = "a submenu is drawn from its menu's parts")]
+fn sub_menu(
+    ui: &mut Ui,
+    t: &Tokens,
+    id: Id,
+    (label, icon, hint, default_open): (&str, Option<Icon>, Option<&str>, bool),
+    items: &[MenuItem],
+    first: usize,
+    at_least: Option<f32>,
+    pressed: &mut Option<usize>,
+) {
+    let was_open = ui.ctx().data(|d| d.get_temp::<bool>(id.with("open")).unwrap_or(false));
+    let mut row = MenuItem::action(label);
+    if let Some(glyph) = icon {
+        row = row.icon(glyph);
+    }
+    let (hit, _) = action_row(ui, t, id, &row, was_open);
+    // opened by the story until it has been seen open: egui forgets an open submenu it has not
+    // shown yet, so it is marked shown too
+    let opened_once = id.with("opened-once");
+    let opening = default_open && !ui.ctx().data(|d| d.get_temp::<bool>(opened_once).unwrap_or(false));
+    if opening {
+        let sub = egui::containers::menu::SubMenu::id_from_widget_id(hit.id);
+        egui::containers::menu::MenuState::mark_shown(ui.ctx(), sub);
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(sub));
+    }
+    let lit = was_open || hit.hovered() || hit.has_focus();
+    let chevron_x = hit.rect.right() - 6.0 - 8.0;
+    icons::paint(
+        ui.painter(),
+        pos2(chevron_x, hit.rect.center().y),
+        Icon::ChevronRight,
+        16.0,
+        if lit {
+            t.color("accent-foreground")
+        } else {
+            t.color("popover-foreground")
+        },
+    );
+    if let Some(hint) = hint {
+        // what is chosen, muted, 6 before the chevron
+        let words = WidgetText::from(TextRole::Body.rich(t, hint)).into_galley(
+            ui,
+            Some(TextWrapMode::Extend),
+            f32::INFINITY,
+            TextRole::Body.font(t),
+        );
+        let at = pos2(
+            chevron_x - 8.0 - 6.0 - words.size().x,
+            hit.rect.center().y - words.size().y / 2.0,
+        );
+        ui.painter().galley(
+            at,
+            words,
+            if lit {
+                t.color("accent-foreground")
+            } else {
+                t.color("muted-foreground")
+            },
+        );
+    }
+    let width = menu_width(ui.ctx(), t, items).max(96.0).max(at_least.unwrap_or(0.0));
+    let frame = popover_frame(t);
+    let (fill, stroke, radius, shadow) = (frame.fill, frame.stroke, frame.corner_radius, frame.shadow);
+    let config = egui::containers::menu::MenuConfig::new()
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .style(move |style: &mut egui::Style| {
+            egui::containers::menu::menu_style(style);
+            style.spacing.menu_margin = Margin::same(4);
+            style.visuals.menu_corner_radius = radius;
+            style.visuals.popup_shadow = shadow;
+            style.visuals.window_fill = fill;
+            style.visuals.window_stroke = stroke;
+        })
+        // egui puts half the parent's margin between: the parent measured with a margin of 1 and
+        // 2 and its stroke of 1 sets the submenu at the row's end and 3 above it
+        .submenu_gap(-2.0);
+    let shown = ui
+        .scope(|ui| {
+            ui.style_mut().spacing.menu_margin = Margin::symmetric(1, 2);
+            ui.style_mut().visuals.window_stroke = Stroke::new(1.0, stroke.color);
+            egui::containers::menu::SubMenu::new()
+                .config(config)
+                .show(ui, &hit, |ui| {
+                    menu_body(ui, t, id, items, first, width, pressed);
+                })
+        })
+        .inner;
+    if opening && shown.is_some() {
+        ui.ctx().data_mut(|d| d.insert_temp(opened_once, true));
+    }
+    let open = shown.is_some() && pressed.is_none();
+    if open != was_open {
+        ui.ctx().data_mut(|d| d.insert_temp(id.with("open"), open));
+        ui.ctx().request_repaint();
+    }
+    if pressed.is_some() {
+        ui.close();
     }
 }
 
@@ -1365,10 +1455,13 @@ impl CommandGroup {
 }
 
 /// What the palette was asked this frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PaletteOutcome {
     /// The command run, as its group and its index in the group.
     pub run: Option<(usize, usize)>,
+    /// A result of the app's own search opened, as its group's kind and its id; the palette
+    /// closes, as the web's `PaletteSearch.onOpen`.
+    pub opened: Option<(String, String)>,
     /// Escape, a press on the shade, or a command run.
     pub close: bool,
     /// The running command was let go, by Stop waiting or Escape once it had run `busy-release`:
@@ -1377,6 +1470,28 @@ pub struct PaletteOutcome {
 }
 
 /// The words the palette says, English by default.
+/// The app's own search in the palette, as the web's `PaletteSearch`: what it finds for the query
+/// is listed under the commands, grouped by kind as `Search` lists it, each row drawn as a search
+/// result is (its picture or icon on a tile, its title over its line, its quiet fact at the end), so
+/// one box finds both what to do and what there is. It is asked each frame the query is at least
+/// `min_query` characters; its answer is the app's, never filtered again by the palette.
+pub struct PaletteSearch<'a> {
+    search: &'a dyn Fn(&str) -> Vec<crate::SearchGroup>,
+    min_query: usize,
+}
+
+impl<'a> PaletteSearch<'a> {
+    pub fn new(search: &'a dyn Fn(&str) -> Vec<crate::SearchGroup>) -> Self {
+        Self { search, min_query: 1 }
+    }
+
+    /// Characters needed before the search is asked, as the web's `minQuery`.
+    pub fn min_query(mut self, characters: usize) -> Self {
+        self.min_query = characters;
+        self
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PaletteWords {
     pub placeholder: String,
@@ -1525,7 +1640,8 @@ impl PaletteFoot {
 /// the arrows moving the highlight and Enter running it.
 pub struct CommandPalette<'a> {
     id: Id,
-    groups: &'a [CommandGroup],
+    groups: std::borrow::Cow<'a, [CommandGroup]>,
+    search: Option<PaletteSearch<'a>>,
     query: &'a mut String,
     highlight: &'a mut usize,
     words: PaletteWords,
@@ -1555,6 +1671,26 @@ pub enum PaletteFilter<'a> {
     Terms,
     /// The app's own score: the command, the query and its group's title.
     Score(&'a dyn Fn(&MenuItem, &str, &str) -> f64),
+}
+
+/// A search's result as the palette's row: its title over its line, its quiet fact at the end, its
+/// picture or icon on the tile, as the web's palette draws a result with `SearchResultBody`.
+fn result_row(result: crate::SearchResult) -> MenuItem {
+    let mut item = MenuItem::action(result.title).round(result.round);
+    if let MenuItem::Action {
+        detail,
+        meta,
+        icon,
+        artwork,
+        ..
+    } = &mut item
+    {
+        *detail = result.detail;
+        *meta = result.meta;
+        *icon = result.icon;
+        *artwork = result.artwork;
+    }
+    item.id(result.id)
 }
 
 /// How well `item` in the group titled `group` matches `query` by its terms, as the web's
@@ -1619,7 +1755,8 @@ impl<'a> CommandPalette<'a> {
     ) -> Self {
         Self {
             id: Id::unique(id),
-            groups,
+            groups: std::borrow::Cow::Borrowed(groups),
+            search: None,
             query,
             highlight,
             words: PaletteWords::default(),
@@ -1670,6 +1807,13 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// The app's own search, its results listed under the commands; a result chosen comes back as
+    /// `PaletteOutcome::opened`.
+    pub fn search(mut self, search: PaletteSearch<'a>) -> Self {
+        self.search = Some(search);
+        self
+    }
+
     /// How the commands match what is typed: fuzzy by default, by terms, or by the app's score.
     pub fn filter(mut self, filter: PaletteFilter<'a>) -> Self {
         self.filter = filter;
@@ -1706,6 +1850,41 @@ impl<'a> CommandPalette<'a> {
     }
 
     pub fn show(mut self, ctx: &Context) -> PaletteOutcome {
+        // the app's search answers after the commands, each group of results a group of rows
+        let commands = self.groups.len();
+        let mut found: Vec<(String, Vec<String>)> = Vec::new();
+        if let Some(search) = &self.search {
+            let asked = self.query.trim();
+            if asked.chars().count() >= search.min_query.max(1) {
+                let mut all = self.groups.to_vec();
+                for group in (search.search)(asked) {
+                    if group.results.is_empty() {
+                        continue;
+                    }
+                    found.push((group.kind.clone(), group.results.iter().map(|r| r.id.clone()).collect()));
+                    all.push(CommandGroup::new(
+                        group.title,
+                        group.results.into_iter().map(result_row),
+                    ));
+                }
+                self.groups = std::borrow::Cow::Owned(all);
+            }
+        }
+        let mut outcome = self.show_commands(ctx, commands);
+        if let Some((g, i)) = outcome.run
+            && g >= commands
+        {
+            outcome.run = None;
+            outcome.opened = found
+                .get(g - commands)
+                .and_then(|(kind, ids)| ids.get(i).map(|id| (kind.clone(), id.clone())));
+        }
+        outcome
+    }
+
+    /// The palette with its first `commands` groups the app's commands, any after them the app's
+    /// search's results.
+    fn show_commands(mut self, ctx: &Context, commands: usize) -> PaletteOutcome {
         let t = tokens(ctx);
         // how long the command has run and the search been out, on the context's clock
         let now = ctx.input(|i| i.time);
@@ -1734,7 +1913,7 @@ impl<'a> CommandPalette<'a> {
         // place and with the lowest rank among them, a command's id listed once; then by rank,
         // lowest first, the given order kept at equal rank
         let mut merged: Vec<(i32, usize, Vec<usize>)> = Vec::new();
-        for (g, group) in self.groups.iter().enumerate() {
+        for (g, group) in self.groups.iter().enumerate().take(commands) {
             match merged
                 .iter_mut()
                 .find(|(_, _, members)| self.groups[members[0]].title == group.title)
@@ -1747,6 +1926,11 @@ impl<'a> CommandPalette<'a> {
             }
         }
         merged.sort_by_key(|(rank, order, _)| (*rank, *order));
+        // the search's groups after every command's, in the order the app gave them
+        let searched = merged.len();
+        for g in commands..self.groups.len() {
+            merged.push((i32::MAX, merged.len(), vec![g]));
+        }
         let lead: Vec<usize> = merged.iter().map(|(_, _, members)| members[0]).collect();
         type Scored = (f64, Vec<(f64, usize, usize, usize)>);
         let mut groups: Vec<Scored> = Vec::new();
@@ -1771,7 +1955,8 @@ impl<'a> CommandPalette<'a> {
                     {
                         continue;
                     }
-                    if self.query.trim().is_empty() {
+                    // the search's results are the app's answer, kept as it gave them
+                    if self.query.trim().is_empty() || g >= commands {
                         rows.push((1.0, d, g, i));
                         continue;
                     }
@@ -1802,7 +1987,14 @@ impl<'a> CommandPalette<'a> {
         }
         // the groups go best first by their best command, ties in their order, as the web's
         // `filterCommands` sorts them
+        let results = groups.split_off(
+            groups
+                .iter()
+                .position(|(_, rows)| rows[0].1 >= searched)
+                .unwrap_or(groups.len()),
+        );
         groups.sort_by(|a, b| b.0.total_cmp(&a.0));
+        groups.extend(results);
         let shown: Vec<(usize, usize, usize)> = groups
             .into_iter()
             .flat_map(|(_, rows)| rows.into_iter().map(|(_, d, g, i)| (d, g, i)))

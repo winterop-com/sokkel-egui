@@ -548,8 +548,11 @@ impl<'a> ServerMenu<'a> {
                     // the menu stays open, so the state it says changes in front of the reader
                     out.check = clicked;
                 }
-                if let Some(index) = super::menu::menu_entries(ui, &t, popup, self.items, 0) {
-                    out.item = Some(index);
+                let width = ui.available_width();
+                let mut pressed = None;
+                super::menu::menu_body(ui, &t, popup, self.items, 0, width, &mut pressed);
+                if pressed.is_some() {
+                    out.item = pressed;
                 }
             });
     }

@@ -317,23 +317,6 @@ fn import_dialog(ctx: &egui::Context, import: &mut ImportDialog, backend: &mut B
     if import.table.is_none() {
         shell = shell.cancel("Cancel");
     }
-    // a file dropped on the window is read as the one picked
-    let dropped = ctx.input(|i| i.raw.dropped_files.first().cloned());
-    if let Some(file) = dropped
-        && import.source == ImportSource::File
-    {
-        let content = file
-            .bytes()
-            .ok()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-        if let Some(content) = content {
-            let name = file
-                .path()
-                .file_name()
-                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            import.pick(Some(crate::import_dialog::Picked { name, content }));
-        }
-    }
     let answer = shell.show(ctx, |ui| {
         let t = tokens(ui.ctx());
         ui.spacing_mut().item_spacing.y = 16.0;
@@ -346,32 +329,40 @@ fn import_dialog(ctx: &egui::Context, import: &mut ImportDialog, backend: &mut B
             });
         }
         if import.source == ImportSource::File {
-            Field::new("File")
+            // the file picked from the system's dialog or dropped on the window, as the web's
+            // `FileField`, the first one read
+            let limits = sokkel_egui::FileLimits {
+                accept: [".csv", ".tsv", ".json", ".txt"].map(String::from).to_vec(),
+                types: Some("CSV, TSV or JSON".to_owned()),
+                max_size: Some(5_000_000),
+                max_files: Some(1),
+            };
+            let field = sokkel_egui::FileField::new("import-file", "File", &limits, &mut import.files)
                 .description(
                     "The first row names the columns. JSON is a list of objects, or of arrays under a header row.",
                 )
                 .error(import.error.clone())
-                .show(ui, |ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(ui.available_width(), 96.0), egui::Sense::hover());
-                    ui.painter().rect_stroke(
-                        rect,
-                        t.radius("control"),
-                        egui::Stroke::new(1.0, t.color("border")),
-                        egui::StrokeKind::Inside,
-                    );
-                    let words = match &import.file {
-                        Some(file) => file.name.clone(),
-                        None => "Drop a CSV, TSV or JSON file here".to_owned(),
-                    };
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        words,
-                        TextRole::Body.font(&t),
-                        t.color("muted-foreground"),
-                    );
+                .show(ui);
+            let mut changed = field.changed;
+            if field.choose
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("CSV, TSV or JSON", &limits.extensions())
+                    .pick_file()
+            {
+                changed |= import
+                    .files
+                    .add(&limits, vec![sokkel_egui::PickedFile::from_path(path)]);
+            }
+            if changed {
+                let picked = import.files.files.first().and_then(|file| {
+                    let content = String::from_utf8_lossy(&file.read().ok()?).into_owned();
+                    Some(crate::import_dialog::Picked {
+                        name: file.name.clone(),
+                        content,
+                    })
                 });
+                import.pick(picked);
+            }
         } else {
             let mut text = import.text.clone();
             Field::new("Rows")
