@@ -55,6 +55,7 @@ pub struct WindowedPane<'a> {
     keep_pane: bool,
     aside: Option<WindowedAside<'a>>,
     words: WindowedPaneWords,
+    fullscreen: bool,
 }
 
 impl<'a> WindowedPane<'a> {
@@ -65,7 +66,15 @@ impl<'a> WindowedPane<'a> {
             keep_pane: false,
             aside: None,
             words: WindowedPaneWords::default(),
+            fullscreen: false,
         }
+    }
+
+    /// Opening the window takes the screen too, as the web's `fullscreen`: the app's window goes
+    /// full screen while it is open and back as it closes, for a board presented.
+    pub fn fullscreen(mut self, fullscreen: bool) -> Self {
+        self.fullscreen = fullscreen;
+        self
     }
 
     /// The pane keeps its content while the window draws a copy of its own.
@@ -107,8 +116,18 @@ impl<'a> WindowedPane<'a> {
                 t.color("muted-foreground"),
             );
         }
+        let fullscreen = self.fullscreen;
         if *open && self.window(ui.ctx(), &mut content) {
             *open = false;
+        }
+        if fullscreen {
+            // the screen taken as the window opens and given back as it closes, however it closes
+            let took_id = height_id.with("took-screen");
+            let took = ui.data(|d| d.get_temp::<bool>(took_id)).unwrap_or(false);
+            if *open != took {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(*open));
+                ui.data_mut(|d| d.insert_temp(took_id, *open));
+            }
         }
     }
 

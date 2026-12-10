@@ -15,6 +15,7 @@ mod chat;
 mod dhis2;
 mod display;
 mod fhir;
+mod files;
 mod filters;
 mod foundations;
 mod frame;
@@ -1804,6 +1805,16 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Prompt dialog secret",
         doc: "A prompt for a secret, masked with its reveal: empty, so Submit is shut and says why.",
         show: spec::prompt_secret,
+    },
+    Story {
+        path: "Primitives/Inputs/File field",
+        doc: "A field that takes files, after sokkel-ui's FileField: the dashed zone with what it takes and its limits and Choose at its end (the app opens the system's dialog), files dropped on the window checked against the limits, a refused one said under it with why, and the file taken as a card.",
+        show: files::file_field,
+    },
+    Story {
+        path: "Primitives/Display/Attachment list",
+        doc: "Files as cards in a row that wraps, after sokkel-ui's AttachmentList: each with its icon on a muted square, its name over its size, and a remove button where the list lets one go; small and against the end as a message holds them.",
+        show: files::attachment_list,
     },
 ];
 
