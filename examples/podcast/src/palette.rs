@@ -8,6 +8,8 @@ use sokkel_egui::{
     place_commands, place_of, run_appearance_command,
 };
 
+use sokkel_egui_media::Artwork;
+
 use crate::RATES;
 use crate::act::Act;
 use crate::app::PodcastApp;
@@ -188,8 +190,9 @@ impl PodcastApp {
             "Shows",
             shows().iter().map(|show| {
                 let hosts: Vec<&str> = show.hosts.iter().map(|host| host.name()).collect();
+                let cover = show.cover;
                 MenuItem::action(&show.title)
-                    .icon(Icon::Podcast)
+                    .artwork(move |painter, rect| Artwork::of(cover).paint(painter, rect))
                     .detail(format!("{} \u{b7} {}", hosts.join(", "), category_label(show.category)))
                     .keywords(std::iter::once(show.blurb.clone()).chain(hosts.iter().map(|h| (*h).to_owned())))
                     .id(format!("show:{}", show.id))
@@ -202,11 +205,13 @@ impl PodcastApp {
                 .filter(|episode| state.episode(&episode.id).is_some_and(|row| row.out))
                 .map(|episode| {
                     let mut item = MenuItem::action(&episode.title)
-                        .icon(Icon::AudioLines)
                         .keywords([episode.summary.clone(), episode.place.clone()])
                         .id(format!("episode:{}", episode.id));
                     if let Some(show) = show_by_id(&episode.show) {
-                        item = item.detail(&show.title);
+                        let cover = show.cover;
+                        item = item
+                            .artwork(move |painter, rect| Artwork::of(cover).paint(painter, rect))
+                            .detail(&show.title);
                     }
                     item
                 }),

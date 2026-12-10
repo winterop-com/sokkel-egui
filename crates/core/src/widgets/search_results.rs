@@ -18,6 +18,10 @@ pub struct SearchResult {
     pub meta: Option<String>,
     /// An icon on a muted tile before the title.
     pub icon: Option<Icon>,
+    /// A picture painted in the icon's tile, such as a drawn cover, as the web's `artwork`.
+    pub artwork: Option<crate::RowArtwork>,
+    /// The tile round, as a person's picture, as the web's `round`.
+    pub round: bool,
     /// The result's value for each of the app's facets, such as `folder: Runbooks`.
     pub facets: BTreeMap<String, String>,
 }
@@ -29,6 +33,8 @@ impl PartialEq for SearchResult {
             && self.detail == other.detail
             && self.meta == other.meta
             && self.icon.map(char::from) == other.icon.map(char::from)
+            && self.artwork.is_some() == other.artwork.is_some()
+            && self.round == other.round
             && self.facets == other.facets
     }
 }
@@ -384,10 +390,19 @@ impl<'a> SearchResults<'a> {
             ui.painter().rect_filled(rect, t.radius("md"), t.color("hover"));
         }
         let mut x = rect.left() + 8.0;
-        if let Some(icon) = result.icon {
-            let square = Rect::from_min_size(pos2(x, rect.center().y - tile / 2.0), vec2(tile, tile));
-            ui.painter().rect_filled(square, t.radius("md"), t.color("muted"));
-            icons::paint(ui.painter(), square.center(), icon, 16.0, t.color("muted-foreground"));
+        let ground = if hit.hovered() {
+            t.color("hover")
+        } else {
+            t.color("background")
+        };
+        if result_tile(
+            ui,
+            &t,
+            result,
+            pos2(x, rect.center().y),
+            tile,
+            &[t.color("background"), ground],
+        ) {
             x += tile + 10.0;
         }
         let mut end = rect.right() - 8.0;
@@ -437,6 +452,37 @@ impl<'a> SearchResults<'a> {
         }
         hit
     }
+}
+
+/// A result's tile at `start` (its left edge, at its center's height), `size` across: its artwork
+/// clipped to the tile's corners, or its icon on `muted`, round for a person. The corners are
+/// painted over in `grounds`, the row's ground last. False when it has neither.
+pub(crate) fn result_tile(
+    ui: &Ui,
+    t: &crate::Tokens,
+    result: &SearchResult,
+    start: egui::Pos2,
+    size: f32,
+    grounds: &[egui::Color32],
+) -> bool {
+    if result.artwork.is_none() && result.icon.is_none() {
+        return false;
+    }
+    let square = Rect::from_min_size(pos2(start.x, start.y - size / 2.0), vec2(size, size));
+    let radius = if result.round {
+        size / 2.0
+    } else {
+        f32::from(t.radius("md").nw)
+    };
+    ui.painter()
+        .rect_filled(square, egui::CornerRadius::same(radius as u8), t.color("muted"));
+    if let Some(crate::RowArtwork(paint)) = &result.artwork {
+        paint(&ui.painter().with_clip_rect(square.intersect(ui.clip_rect())), square);
+        crate::widgets::menu::round_corners(ui.painter(), square, radius, grounds);
+    } else if let Some(icon) = result.icon {
+        icons::paint(ui.painter(), square.center(), icon, 16.0, t.color("muted-foreground"));
+    }
+    true
 }
 
 static EMPTY: std::sync::OnceLock<SearchChosen> = std::sync::OnceLock::new();

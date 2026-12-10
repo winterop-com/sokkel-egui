@@ -226,6 +226,7 @@ pub fn search_vault(vault: &Vault, query: &str, chosen: &SearchChosen) -> VaultS
                 Icon::FileText
             }),
             facets: BTreeMap::from([("folder".to_owned(), place)]),
+            ..Default::default()
         };
         if words.iter().all(|word| title.contains(word.as_str())) {
             named.push(result);

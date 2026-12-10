@@ -93,19 +93,37 @@ impl Menu {
         index.and_then(|index| self.acts.get(index).cloned().flatten())
     }
 
-    /// The items of "Add to playlist": a new playlist with the songs, then each playlist.
-    pub fn playlists(&mut self, here: &Here, songs: &[String], what: &str) {
-        self.label("Add to playlist");
-        self.item(
+    /// The items of "Add to playlist": a new playlist with the songs, then each playlist, as the
+    /// web's `PlaylistItems`.
+    pub fn playlist_items(here: &Here, songs: &[String], what: &str) -> Menu {
+        let mut menu = Menu::default();
+        menu.item(
             MenuItem::action("New playlist").icon(Icon::Plus),
             Act::Ask(crate::dialogs::Asking::New(songs.to_vec(), Some(what.to_owned()))),
         );
+        if !here.library.playlists.is_empty() {
+            menu.rule();
+        }
         for playlist in &here.library.playlists {
-            self.item(
+            menu.item(
                 MenuItem::action(&playlist.name).icon(Icon::ListMusic),
                 Act::AddTo(playlist.id.clone(), songs.to_vec(), Some(what.to_owned())),
             );
         }
+        menu
+    }
+
+    /// "Add to playlist" as a submenu of the playlists' items, 208 wide as the web's `w-52`.
+    pub fn playlists(&mut self, here: &Here, songs: &[String], what: &str) {
+        let inside = Menu::playlist_items(here, songs, what);
+        self.items.push(
+            MenuItem::submenu("Add to playlist", inside.items)
+                .icon(Icon::ListPlus)
+                .sub_width(208.0),
+        );
+        // the submenu's row asks nothing, its items after it in the menu's order
+        self.acts.push(None);
+        self.acts.extend(inside.acts);
     }
 }
 
