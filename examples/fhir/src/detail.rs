@@ -275,7 +275,20 @@ pub fn resource_panel(ui: &mut Ui, app: &App, kind: &str, id: &str, views: &mut 
                             vec![
                                 Cell::Dot(token.to_owned(), word.to_owned()),
                                 Cell::Text(one.message.clone()),
-                                Cell::Mono(format!("line {}", one.line)),
+                                // a value the schema check found is named by its path, else by its line
+                                Cell::Mono(match &one.path {
+                                    Some(path) => {
+                                        let parts: Vec<crate::model::Part> = path
+                                            .iter()
+                                            .map(|part| match part.parse::<usize>() {
+                                                Ok(index) => crate::model::Part::Index(index),
+                                                Err(_) => crate::model::Part::Name(part.clone()),
+                                            })
+                                            .collect();
+                                        crate::model::issue_path(kind, Some(&parts))
+                                    }
+                                    None => format!("line {}", one.line),
+                                }),
                             ]
                         })
                         .collect();
@@ -791,7 +804,8 @@ fn versions_list(ui: &mut Ui, view: &pages::CqlView, views: &mut Views, acts: &L
         .variant(TableVariant::List)
         .framed(false)
         .heads(false)
-        .stack_layout(StackLayout::Compact)
+        // the web's own card: the leads and the title, the saved line under them at the start
+        .stack_layout(StackLayout::Labeled)
         .stretch(true)
         .footer(false)
         .show(ui);

@@ -21,8 +21,10 @@ pub enum ChipTone {
     Outline,
     /// A value that is not there: dashed in `border-strong` around muted words.
     Absent,
-    /// A status token's wash and ink: `Status("waiting")` draws `status-waiting` behind
-    /// `status-waiting-ink`, as sokkel-ui's `StatusChip` colors a state.
+    /// A state as sokkel-ui's `StatusChip` colors it, 22 tall in a cell: a run state's status
+    /// token (`Status("waiting")` draws `status-waiting` behind `status-waiting-ink`), or one of
+    /// the colors an app's own state takes (`good`, `critical`, `warning`, `info`: that color's
+    /// wash behind its ink; `neutral`: `faint` behind the muted ink).
     Status(&'static str),
     /// A kind color, the same as [`Chip::hue`] with that kind: `Kind("teal")` is `ChipHue::Teal`.
     Kind(&'static str),
@@ -587,8 +589,11 @@ fn look(t: &Tokens, tone: ChipTone, hue: Option<ChipHue>, selected: bool) -> Loo
     if let ChipTone::Status(key) = tone
         && hue.is_none()
     {
-        let wash = format!("status-{key}");
-        let ink = t.color(&format!("{wash}-ink"));
+        let (wash, ink) = match key {
+            "good" | "critical" | "warning" | "info" => (key.to_owned(), t.color(&format!("{key}-ink"))),
+            "neutral" => ("faint".to_owned(), t.color("muted-foreground")),
+            _ => (format!("status-{key}"), t.color(&format!("status-{key}-ink"))),
+        };
         return Look {
             fill: t.color_at(&wash, if selected { 0.3 } else { 0.15 }),
             ink,

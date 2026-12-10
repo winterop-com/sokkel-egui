@@ -311,9 +311,10 @@ impl Widget for Button {
         });
         let tail =
             if self.trailing.is_some() { gap + glyph } else { 0.0 } + note.as_ref().map_or(0.0, |n| gap + n.size().x);
-        // the padding stands whatever the button holds (the web draws it in only for an icon marked
-        // `data-icon`), inside the border every variant has, transparent where it is not drawn
-        let pad = pad + BORDER;
+        // a trailing icon draws the padding in, as the web's `has-data-[icon=inline-end]`; a
+        // leading one keeps it, as the web's plain icon before the words (no `data-icon`); the
+        // padding stands inside the border every variant has, transparent where it is not drawn
+        let pad = if tail > 0.0 { pad - 2.0 } else { pad } + BORDER;
         let radius = match self.grouped {
             // in a group every size keeps the control's corner, and only the group's outer ones
             Some(place) => place.corners(control.floor() as u8),

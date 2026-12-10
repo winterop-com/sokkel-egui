@@ -271,7 +271,10 @@ pub fn inspector_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
             ui.available_width(),
             TextRole::Help.font(&t),
         );
-        ui.label(galley);
+        // the heading's line is 16 tall (`leading-4`), its words in the middle
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+        let at = egui::pos2(row.left(), row.center().y - galley.size().y / 2.0);
+        ui.painter().galley(at, galley, t.color("foreground"));
         body(ui);
     });
 }
@@ -384,6 +387,18 @@ impl<'a> SidePanel<'a> {
 /// over its content, 8 apart, 16 in and 12 over and under, a rule under it.
 pub fn panel_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
     section_drawn(ui, title, None::<fn(&mut Ui)>, true, side_panel_section_paint(ui), body);
+}
+
+/// A [`panel_section`] standing last in its panel, as the web's `last:border-b-0`: no rule under it.
+pub fn panel_section_last(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
+    section_drawn(
+        ui,
+        title,
+        None::<fn(&mut Ui)>,
+        false,
+        side_panel_section_paint(ui),
+        body,
+    );
 }
 
 /// A [`panel_section`] with controls at its heading's end, as the web's `PanelSection` `actions`:

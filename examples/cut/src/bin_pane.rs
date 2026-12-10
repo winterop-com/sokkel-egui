@@ -1,12 +1,9 @@
 //! The media bin, as the web's `editor/Bin.tsx`: the pictures and sounds to cut from, each dragged
 //! onto a track of its kind, placed at the playhead when pressed or at the end of its track from its
-//! menu, and a title added at the playhead.
+//! menu. The title is added from the pane's header.
 
 use eframe::egui::{self, Ui, vec2};
-use sokkel_egui::{
-    Button, ButtonSize, ButtonVariant, DragData, Icon, MenuItem, PaneHeader, PaneHeaderVariant, Waveform, group_label,
-    tokens,
-};
+use sokkel_egui::{DragData, Icon, MenuItem, Waveform, group_label, tokens};
 use sokkel_egui_media::{MediaCard, MediaGrid, MediaShape};
 
 use crate::editor::{bars_of, media_drag};
@@ -20,7 +17,7 @@ pub struct BinAsked {
     pub add: Option<&'static Source>,
     /// A source to place at the end of its track.
     pub append: Option<&'static Source>,
-    /// A title to add at the playhead.
+    /// A title to add at the playhead, asked from the pane's header.
     pub title: bool,
 }
 
@@ -67,19 +64,6 @@ fn source_card(ui: &mut Ui, source: &'static Source, menu: &[MenuItem], asked: &
 
 pub fn bin_pane(ui: &mut Ui) -> BinAsked {
     let mut asked = BinAsked::default();
-    PaneHeader::new()
-        .title("Media")
-        .variant(PaneHeaderVariant::Panel)
-        .show(ui, |ui| {
-            asked.title = ui
-                .add(
-                    Button::new("Title")
-                        .icon(Icon::Type)
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Xs),
-                )
-                .clicked();
-        });
     let menu = [
         MenuItem::action("Add at the playhead").icon(Icon::Plus),
         MenuItem::action("Add at the end").icon(Icon::ArrowRightToLine),
@@ -91,7 +75,7 @@ pub fn bin_pane(ui: &mut Ui) -> BinAsked {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 24.0;
+                ui.spacing_mut().item_spacing.y = 16.0; // the web's `Stack gap="lg"`, gap-4
                 for (title, sources) in [("Pictures", &pictures), ("Sound", &sounds)] {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;

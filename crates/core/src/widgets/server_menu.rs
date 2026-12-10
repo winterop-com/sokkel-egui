@@ -249,9 +249,10 @@ impl<'a> ServerMenu<'a> {
                 role.font(&t),
             )
         };
+        // the version's badge is small text, so its code face is set at `mono-x-height-small`
         let mono = crate::mono_font(
             ui.ctx(),
-            crate::mono_size(&t, t.text("badge").size),
+            crate::mono_small_size(&t, t.text("badge").size),
             t.weight(crate::Weight::Medium),
         );
         let version = (!quiet_face).then_some(self.version).flatten().map(|v| {
@@ -264,9 +265,9 @@ impl<'a> ServerMenu<'a> {
         });
         let gap = 8.0;
         let chevron = !self.press && !quiet_face;
-        // the face: a ghost button at sm, 8 across, its pieces 8 apart
+        // the face: a ghost button at sm, 8 across, its pieces 8 apart, the dot `lg` (10 across)
         let fixed = 8.0
-            + 8.0
+            + 10.0
             + version.as_ref().map_or(0.0, |v| gap + v.size().x + 12.0)
             + if chevron { gap + 16.0 } else { 0.0 }
             + 8.0;
@@ -313,8 +314,8 @@ impl<'a> ServerMenu<'a> {
         } else {
             1.0
         };
-        painter.circle_filled(pos2(x + 4.0, rect.center().y), 4.0, said.color.gamma_multiply(alpha));
-        x += 8.0;
+        painter.circle_filled(pos2(x + 5.0, rect.center().y), 5.0, said.color.gamma_multiply(alpha));
+        x += 10.0;
         if let Some(words) = words {
             x += gap;
             let w = words.size().x;
@@ -547,12 +548,11 @@ impl<'a> ServerMenu<'a> {
                     // the menu stays open, so the state it says changes in front of the reader
                     out.check = clicked;
                 }
-                for (index, item) in self.items.iter().enumerate() {
-                    let (_, clicked) = action_row(ui, &t, popup.with(index), item, false);
-                    if clicked {
-                        out.item = Some(index);
-                        ui.close();
-                    }
+                let width = ui.available_width();
+                let mut pressed = None;
+                super::menu::menu_body(ui, &t, popup, self.items, 0, width, &mut pressed);
+                if pressed.is_some() {
+                    out.item = pressed;
                 }
             });
     }

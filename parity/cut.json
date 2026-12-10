@@ -1,21 +1,21 @@
 {
     "example": "examples/cut/web/src",
     "ported": {
-        "commit": "c95b8911",
+        "commit": "13fa7c09",
         "files": {
             "App.tsx": "62de8a2bee0ad1b19bbc8296a7e3b61157dad9a3",
-            "Home.tsx": "7aaae57f2fb36a7e6948b5f99f9722c5bedb3845",
-            "ProjectDialog.tsx": "ccfb9811bc75105ad2c4c5b0cc966948181802bc",
+            "Home.tsx": "d3f0c72c532019a1c4946ea246f2b3b45e981553",
+            "ProjectDialog.tsx": "694d3ac4af73557bbf9b3c60b57480456b7f9864",
             "ProjectsPage.tsx": "811a11487ccfbc8f0a1fc01153f7053d565a44a4",
-            "Settings.tsx": "46e75ea5775d633169d1557c2555ebbf832f17c6",
+            "Settings.tsx": "7eeba958169b5d3c94e9e4cb88e4bc5fa93670c6",
             "actions.ts": "f2daf93807b32aac9722560e6537226925c32121",
             "app.css": "78c8a0d8e4d3a28c71087d6ef845e8dda61fb577",
             "collections.ts": "c56523340c50c1131cb9ca87b5e018493243bf98",
-            "editor/Bin.tsx": "ea39c43378608caa81efc49b684b8a21715111d3",
-            "editor/ClipInspector.tsx": "a2bf3297e046789958796ad349f33ce78068a438",
-            "editor/EditorPage.tsx": "ff65184e6593fa340fee2e340db4097b78fc48a0",
-            "editor/ExportDialog.tsx": "302b0aafdd00589334386ab7191dbd310f03d930",
-            "editor/Preview.tsx": "f038162ba05b0621eb162d122e89a5153c4a86ac",
+            "editor/Bin.tsx": "611db89d7be7d008e08d6e8cbfe4b0aba86206ca",
+            "editor/ClipInspector.tsx": "03960bca31fa96d6b329139dc65c93fcbd56ca8a",
+            "editor/EditorPage.tsx": "695de6c4e7239b4e22c4c5a23d931e1017423347",
+            "editor/ExportDialog.tsx": "41f140a68f4188cdc8f2172cf31e4ecfe45c8cd8",
+            "editor/Preview.tsx": "a46aa446c51b9b90b08ab4a40535214d001d32c5",
             "editor/use-playback.ts": "d725e5520e3a6c594f398359ccda64b25be4aebc",
             "export.ts": "3de3beaed038ad9cc7a3ce8c8559afa78f4e5295",
             "history.ts": "df47379601b4e4e266caa8201e05e25607e43b54",
@@ -47,6 +47,28 @@
             },
             "steps": [
                 "wait:2000"
+            ]
+        },
+        {
+            "name": "cut_clip",
+            "route": "p/harbor",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "button:Lighthouse beam, 00:00:08:00 to 00:00:14:00"
+            ]
+        },
+        {
+            "name": "cut_sound",
+            "route": "p/harbor",
+            "viewport": {
+                "width": 1440,
+                "height": 900
+            },
+            "steps": [
+                "button:Surf on the breakwater, 00:00:00:00 to 00:00:26:00"
             ]
         },
         {

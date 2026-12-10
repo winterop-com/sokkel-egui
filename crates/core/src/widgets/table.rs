@@ -236,6 +236,9 @@ pub enum Cell {
     },
     /// A code in the mono face at the body's size, as a `font-mono` cell in a `text-sm` row.
     Code(String),
+    /// A code in the mono face in small text, as a `font-mono text-xs` cell: at the small text's
+    /// size and line, the code face at its small share.
+    SmallCode(String),
     /// A code in the mono face at the body's size over a line of small muted words, as a kind's
     /// name over what it holds.
     CodeLines {
@@ -381,6 +384,7 @@ impl Cell {
             | Cell::Mono(text)
             | Cell::MutedCode(text)
             | Cell::Code(text)
+            | Cell::SmallCode(text)
             | Cell::Badge(text)
             | Cell::Chip(text, _)
             | Cell::Person(text) => text.clone(),
@@ -416,6 +420,7 @@ impl Cell {
             | Cell::Mono(text)
             | Cell::MutedCode(text)
             | Cell::Code(text)
+            | Cell::SmallCode(text)
             | Cell::Badge(text)
             | Cell::Chip(text, _)
             | Cell::Person(text) => text.clone(),
@@ -1448,7 +1453,9 @@ impl<'a> DataTable<'a> {
                 self.actions_width()
             } else {
                 0.0
-            };
+            }
+            // the chevron's end column counts as the web's `endWidth` does, with a list's gap before it
+            + if self.chevron { 32.0 + self.chevron_gap() } else { 0.0 };
         // a table whose columns shrink to fit (`minWidth="auto"`) stacks below `stack_below` (480,
         // as the web's `stackDefault`) or once its columns no longer fit, whichever is wider
         width < columns.max(self.stack_below.unwrap_or(480.0))
@@ -2317,6 +2324,24 @@ impl<'a> DataTable<'a> {
                     PRIMARY_LINES * primary_galleys.len() as f32
                 };
                 let items = self.actions.as_ref().map(|actions| actions(index)).unwrap_or_default();
+                // the facts' line: 24 on a card; in a list as tall as what it holds, its small
+                // words or a chip's 24, as the web's listed facts line is its content's height
+                let chip_fact = facts.iter().any(|c| {
+                    said(&row[*c])
+                        && matches!(
+                            row[*c],
+                            Cell::Chip(..)
+                                | Cell::ChipNote { .. }
+                                | Cell::Badge(..)
+                                | Cell::Tags(..)
+                                | Cell::OutlineTags(..)
+                        )
+                });
+                let facts_line = if listed && !chip_fact {
+                    TextRole::Help.line_height(t)
+                } else {
+                    24.0
+                };
                 // 22 a primary line, 20 a labeled one
                 let parts = primaries.len() + shown.len() + usize::from(has_facts);
                 let height = 1.0
@@ -2324,7 +2349,7 @@ impl<'a> DataTable<'a> {
                     + 24.0
                     + 22.0 * primary_lines
                     + shown.iter().map(|c| line_height(*c)).sum::<f32>()
-                    + if has_facts { 24.0 } else { 0.0 }
+                    + if has_facts { facts_line } else { 0.0 }
                     + gap * parts as f32
                     + pad
                     + 1.0;
@@ -2447,9 +2472,25 @@ impl<'a> DataTable<'a> {
                     title_left += tree.indent + 24.0;
                 }
                 let left = left + indent;
+                // the leads before the title on its line, 8 apart, as the web's `leadsOf`; the
+                // lines under them start at the card's start
+                for (c, column) in columns.iter().enumerate() {
+                    if column.stack == StackPlace::Lead {
+                        let width = lead_width(ui, t, &row[c], column.width);
+                        let place = Rect::from_min_size(pos2(title_left, y), vec2(width, 24.0));
+                        paint_cell(ui, t, &row[c], place, false, self.id.with(("cell", index, c)), false);
+                        title_left += width + 8.0;
+                    }
+                }
                 // the title, the menu at the line's end
                 let menu = if items.is_empty() { 0.0 } else { 28.0 + 8.0 };
-                if let Some(c) = title {
+                if let Some(c) = title
+                    && matches!(row[c], Cell::Chip(..) | Cell::ChipNote { .. })
+                {
+                    // a state as the title keeps its chip
+                    let place = Rect::from_min_max(pos2(title_left, y), pos2(right - menu, y + 24.0));
+                    paint_cell(ui, t, &row[c], place, false, self.id.with(("cell", index, c)), false);
+                } else if let Some(c) = title {
                     let words = row[c].draft();
                     // a code stays in the code face, at the title's size
                     let rich = match &row[c] {
@@ -2531,7 +2572,7 @@ impl<'a> DataTable<'a> {
                 // the facts, one quiet line, a faint dot between them
                 if has_facts {
                     let mut x = left;
-                    let middle = y + 12.0;
+                    let middle = y + facts_line / 2.0;
                     let mut first = true;
                     for &c in &facts {
                         if !said(&row[c]) {
@@ -4836,6 +4877,7 @@ fn paint_cell(
                 .galley(pos2(rect.left(), y + height), small, t.color("muted-foreground"));
         }
         Cell::Code(label) => text(ui, code_rich(ui, t, label, TextRole::Body), t.color("foreground")),
+        Cell::SmallCode(label) => text(ui, code_rich(ui, t, label, TextRole::Help), t.color("foreground")),
         Cell::TagName(name) => {
             icons::paint(
                 ui.painter(),
@@ -5219,7 +5261,7 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         | Cell::KindName { name: label, .. }
         | Cell::TagName(label) => text(ui, TextRole::Help.rich(t, label), quiet, at.x, room),
         Cell::ChipNote { label, tone, .. } => super::chip::paint_at(ui, at.x, at.y, label, *tone),
-        Cell::CodeLines { code: label, .. } | Cell::Code(label) => {
+        Cell::CodeLines { code: label, .. } | Cell::Code(label) | Cell::SmallCode(label) => {
             let rich = egui::RichText::new(label).font(crate::mono_font(
                 ui.ctx(),
                 crate::mono_small_size(t, TextRole::Help.font(t).size),
@@ -5426,6 +5468,7 @@ fn lead_width(ui: &Ui, t: &crate::Tokens, cell: &Cell, most: f32) -> f32 {
         Cell::Text(label) | Cell::Strong(label) | Cell::Muted(label) => TextRole::Body.rich(t, label),
         Cell::Mono(label) | Cell::MutedCode(label) => code_rich(ui, t, label, TextRole::Body),
         Cell::Code(label) => code_rich(ui, t, label, TextRole::Body),
+        Cell::SmallCode(label) => code_rich(ui, t, label, TextRole::Help),
         _ => return 16.0,
     };
     let width = WidgetText::from(rich)
@@ -5454,6 +5497,7 @@ fn cell_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, room: f32) -> f32 {
         | Cell::MutedNumber { text: label, .. } => lay(TextRole::Body.rich(t, label), TextRole::Body),
         Cell::Mono(label) | Cell::MutedCode(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
         Cell::Code(label) => lay(code_rich(ui, t, label, TextRole::Body), TextRole::Body),
+        Cell::SmallCode(label) => lay(code_rich(ui, t, label, TextRole::Help), TextRole::Help),
         Cell::Runs(runs) => {
             WidgetText::from(runs_job(ui, t, runs, TextRole::Body))
                 .into_galley(ui, Some(TextWrapMode::Wrap), room, TextRole::Body.font(t))

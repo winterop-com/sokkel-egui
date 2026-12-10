@@ -264,7 +264,7 @@ impl<'a> SleepTimerMenu<'a> {
         let mut picked = timers.into_iter();
         for item in &items {
             by_item.push(match item {
-                MenuItem::Separator => None,
+                MenuItem::Separator | MenuItem::Submenu { .. } => None,
                 _ => picked.next().flatten(),
             });
         }

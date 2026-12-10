@@ -223,6 +223,15 @@ impl<'a> YesNoField<'a> {
             field = field.description(description);
         }
         let mut changed = false;
+        // the choice wears its issue's edge itself, the worst one's, at 80 percent
+        let issue_edge =
+            if self.error.is_some() || self.issues.iter().any(|(tone, _)| *tone == super::IssueTone::Critical) {
+                Some(t.color_at("critical", 0.8))
+            } else if !self.issues.is_empty() {
+                Some(t.color_at("warning", 0.8))
+            } else {
+                None
+            };
         field.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -235,7 +244,15 @@ impl<'a> YesNoField<'a> {
                     Some(false) => 1,
                     None => usize::MAX,
                 };
-                if ui.add(Segmented::new(&mut at, options)).changed() {
+                // `md`, a control tall, as the web's field sets it
+                if ui
+                    .add(
+                        Segmented::new(&mut at, options)
+                            .size(super::SegmentedSize::Md)
+                            .edge(issue_edge),
+                    )
+                    .changed()
+                {
                     *self.value = Some(at == 0);
                     changed = true;
                 }
@@ -689,15 +706,24 @@ impl RepeatedGroup {
                         ui.set_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 12.0;
                         let name = (self.words.item)(index);
+                        // the name's line, as tall as its words or the remove button beside them,
+                        // drawn 4 into the padding over and under it, as the web's `-my-1`
+                        let removable = self.rows > self.min;
+                        let line = if removable {
+                            t.density("control-sm")
+                        } else {
+                            TextRole::Help.line_height(&t)
+                        };
+                        ui.add_space(-4.0);
                         ui.horizontal(|ui| {
-                            ui.set_height(24.0);
+                            ui.set_height(line);
                             ui.label(
                                 TextRole::Help
                                     .rich(&t, &name)
                                     .variation("wght", t.weight(crate::Weight::Medium))
                                     .color(t.color("muted-foreground")),
                             );
-                            if self.rows > self.min {
+                            if removable {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     let remove = Button::new(&self.words.remove)
                                         .icon(Icon::X)
@@ -710,6 +736,7 @@ impl RepeatedGroup {
                                 });
                             }
                         });
+                        ui.add_space(-4.0);
                         row(ui, index);
                     });
             }

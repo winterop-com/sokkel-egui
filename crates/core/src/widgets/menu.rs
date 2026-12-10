@@ -1243,7 +1243,7 @@ fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
 
 /// A menu's entries in its popup, `first` the index of the first in the whole menu's depth-first
 /// order; a pressed action's index goes into `pressed` and closes the menu.
-fn menu_body(
+pub(crate) fn menu_body(
     ui: &mut Ui,
     t: &Tokens,
     popup_id: Id,

@@ -94,8 +94,9 @@ fn ring(painter: &egui::Painter, t: &crate::Tokens, rect: egui::Rect, radius: eg
 impl Widget for ApiLink {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let size = crate::mono_size(&t, t.text("help").size);
-        let line = t.text("help").line_height;
+        // `font-mono text-xs`: inside small text the code face is set at `mono-x-height-small`
+        let size = crate::mono_small_size(&t, t.text("xs").size);
+        let line = t.text("xs").line_height;
         let tone = match self.method.as_str() {
             "DELETE" => t.color("critical-ink"),
             "POST" | "PUT" | "PATCH" => t.color("warning-ink"),
