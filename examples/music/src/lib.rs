@@ -26,7 +26,7 @@ pub mod pages;
 pub mod palette;
 pub mod player;
 pub mod player_bar;
-pub mod queue;
+pub use sokkel_egui_media::queue;
 pub mod queue_panel;
 pub mod search;
 pub mod settings;

@@ -11,7 +11,7 @@
 use crate::catalog::{Song, radio_song, song_of, station_of};
 use crate::data::{Library, PlayerRow, QueueEntry, Radio, Source, SourceKind};
 use crate::js;
-use crate::queue::{Queue, QueueOptions, QueueSeed, RepeatMode, create_queue};
+use crate::queue::{Queue, QueueOptions, QueueWhere, RepeatMode, Seed, ShuffleOptions};
 
 /// How many songs a station keeps waiting after the one playing.
 pub const RADIO_AHEAD: usize = 3;
@@ -47,7 +47,7 @@ pub struct Player {
 impl Default for Player {
     fn default() -> Self {
         Self {
-            queue: create_queue(Vec::new(), QueueOptions::default()),
+            queue: Queue::new(Vec::new(), QueueOptions::default()),
             source: None,
             radio: None,
             playing: false,
@@ -187,7 +187,7 @@ impl Player {
                 }
             })
             .collect();
-        self.queue = self.queue.add(&fresh, false);
+        self.queue = self.queue.add(&fresh, QueueWhere::End);
         self.radio = Some(Radio {
             station: radio.station,
             made: radio.made + count,
@@ -230,13 +230,13 @@ impl Player {
         } else {
             self.queue.repeat
         };
-        let queue = create_queue(
+        let queue = Queue::new(
             entries,
             QueueOptions {
                 start: Some(start),
                 shuffle: Some(shuffle.unwrap_or(self.queue.shuffle)),
-                repeat: Some(repeat),
-                seed: Some(QueueSeed::Number(seed)),
+                repeat,
+                seed: Some(Seed::Number(seed)),
                 order: None,
             },
         );
@@ -256,7 +256,7 @@ impl Player {
             station: id.to_owned(),
             made: 1,
         });
-        let queue = create_queue(
+        let queue = Queue::new(
             vec![QueueEntry {
                 key: first.id.clone(),
                 song: first.id,
@@ -333,8 +333,14 @@ impl Player {
 
     /// Shuffles or unshuffles what plays; a shuffle's seed is drawn from `random`.
     pub fn set_shuffle(&mut self, library: &mut Library, on: bool, now: i64, random: &mut dyn FnMut() -> f64) {
-        let seed = QueueSeed::Number((random() * 1e9).floor());
-        self.queue = self.queue.shuffled(on, Some(&seed), None, None);
+        let seed = Seed::Number((random() * 1e9).floor());
+        self.queue = self.queue.shuffled(
+            on,
+            ShuffleOptions {
+                seed: Some(seed),
+                order: None,
+            },
+        );
         self.keep_soon(library, now);
     }
 
@@ -355,7 +361,14 @@ impl Player {
             })
             .collect();
         let was = self.queue.at;
-        self.queue = self.queue.add(&entries, place == Place::Next);
+        self.queue = self.queue.add(
+            &entries,
+            if place == Place::Next {
+                QueueWhere::Next
+            } else {
+                QueueWhere::End
+            },
+        );
         if was < 0 {
             self.cue(library, 0.0, false, now);
         }
@@ -397,7 +410,7 @@ impl Player {
             .ordered()
             .into_iter()
             .skip(from)
-            .map(|entry| (entry.item.clone(), entry.position))
+            .map(|entry| (entry.item, entry.position))
             .collect()
     }
 
@@ -412,20 +425,20 @@ impl Player {
         let whole = entries.len() == row.entries.len();
         let count = entries.len();
         let queue = if whole {
-            create_queue(
+            Queue::new(
                 entries,
                 QueueOptions {
                     order: Some(row.order.clone()),
                     shuffle: Some(row.shuffle),
-                    repeat: Some(row.repeat),
+                    repeat: row.repeat,
                     ..QueueOptions::default()
                 },
             )
         } else {
-            create_queue(
+            Queue::new(
                 entries,
                 QueueOptions {
-                    repeat: Some(row.repeat),
+                    repeat: row.repeat,
                     ..QueueOptions::default()
                 },
             )

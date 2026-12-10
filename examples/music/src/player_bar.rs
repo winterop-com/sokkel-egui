@@ -6,9 +6,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::sound_visualizer::{MUSIC_RANGE, band_levels, frequency_bytes};
 use sokkel_egui::{Icon, SoundKind, SoundVisualizer, StarButton, TransportButton, sound_ramp};
-use sokkel_egui_media::{
-    Lyrics, MediaBar, MediaBarLayout, MediaVisualizerOption, RepeatMode as BarRepeat, parse_lyrics,
-};
+use sokkel_egui_media::{Lyrics, MediaBar, MediaBarLayout, MediaVisualizerOption, parse_lyrics};
 
 use crate::act::Act;
 use crate::app::Sound;
@@ -17,27 +15,10 @@ use crate::data::{FavoriteKind, Layout};
 use crate::look::{LOOKS, VisualizerKind, VisualizerRamp, look_props};
 use crate::lyrics::lyrics_of;
 use crate::pages::Here;
-use crate::queue::RepeatMode;
 use crate::synth::RATE;
 
 /// How many samples the visualizer reads at a time, as the web's analyser's `fftSize`.
 const WINDOW: usize = 1024;
-
-fn bar_repeat(mode: RepeatMode) -> BarRepeat {
-    match mode {
-        RepeatMode::Off => BarRepeat::Off,
-        RepeatMode::All => BarRepeat::All,
-        RepeatMode::One => BarRepeat::One,
-    }
-}
-
-fn our_repeat(mode: BarRepeat) -> RepeatMode {
-    match mode {
-        BarRepeat::Off => RepeatMode::Off,
-        BarRepeat::All => RepeatMode::All,
-        BarRepeat::One => RepeatMode::One,
-    }
-}
 
 /// The levels of the sound at `at` seconds, low to high, as the web's analyser reads them.
 fn levels_at(samples: &[f32], at: f64, count: usize) -> Vec<f32> {
@@ -99,7 +80,7 @@ pub fn player_bar(ui: &mut Ui, here: &Here, fullscreen: bool, sound: Option<&Sou
         .volume(settings.volume as f32, settings.muted)
         .steps(!radio, player.has_next())
         .shuffle(player.queue.shuffle)
-        .repeat(bar_repeat(player.queue.repeat))
+        .repeat(player.queue.repeat)
         .layout(match settings.layout {
             Layout::Rows => MediaBarLayout::Rows,
             Layout::Panel => MediaBarLayout::Panel,
@@ -182,7 +163,7 @@ pub fn player_bar(ui: &mut Ui, here: &Here, fullscreen: bool, sound: Option<&Sou
         acts.push(Act::Shuffle(on));
     }
     if let Some(mode) = out.repeat {
-        acts.push(Act::Repeat(our_repeat(mode)));
+        acts.push(Act::Repeat(mode));
     }
     if let Some(open) = out.fullscreen {
         acts.push(Act::Fullscreen(open));

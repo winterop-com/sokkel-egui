@@ -179,4 +179,23 @@ mod tests {
         assert_eq!(speak_press(SpeakState::Playing, true), SpeakPress::Stop);
         assert_eq!(speak_press(SpeakState::Error, true), SpeakPress::Load);
     }
+
+    #[test]
+    fn the_labeled_form_takes_a_press_while_loading_to_cancel_it() {
+        // as the web's: `aria-busy` on a button left enabled, so a press cancels the fetch
+        let mut pressed = false;
+        let mut harness = egui_kittest::Harness::new_ui(|ui| {
+            crate::install(ui.ctx(), &crate::Appearance::default());
+            if ui.add(SpeakButton::new(SpeakState::Loading).labeled(true)).clicked() {
+                pressed = true;
+            }
+        });
+        // the spinner keeps it repainting, so a few frames are stepped rather than run to rest
+        harness.run_steps(2);
+        use egui_kittest::kittest::Queryable;
+        harness.get_by_label("Loading the audio").click();
+        harness.run_steps(2);
+        drop(harness);
+        assert!(pressed);
+    }
 }
