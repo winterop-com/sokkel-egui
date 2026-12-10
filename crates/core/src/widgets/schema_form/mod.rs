@@ -12,7 +12,7 @@
 //!
 //! Some fields take a built-in widget, as the web's do: a list of two to four numbers of one
 //! length is a `VectorField`, a string of `format: "color"` a `ColorField`, and `x-widget` names
-//! one (`vector`, `color` or `reference`) where the schema fits it. `SchemaFormLayout::Inline`
+//! one (`vector`, `color`, `slider` or `reference`) where the schema fits it. `SchemaFormLayout::Inline`
 //! draws the fields as an inspector's compact rows.
 
 mod draw;
@@ -48,8 +48,9 @@ pub enum SchemaFormLayout {
     /// A form's grid: each field's label over its control, short fields paired where it is wide.
     #[default]
     Grid,
-    /// An inspector's compact rows: a `PropertyGroup` of `PropertyRow`s (each scalar field's label
-    /// beside its small control) and each nested object a `ComponentSection` that folds. Lists,
+    /// An inspector's compact rows: a `PropertyGroup` of `PropertyRow`s (each scalar field's label,
+    /// its title or its key in mono with a star when required and its description on hover, beside
+    /// its small control) and each nested object a `ComponentSection` that folds. Lists,
     /// maps, long text and JSON keep the grid's look.
     Inline,
 }
@@ -300,6 +301,7 @@ pub struct SchemaForm<'a> {
     open: Option<SchemaPath>,
     layout: SchemaFormLayout,
     references: &'a [super::Reference],
+    reference_search: Option<&'a mut super::ReferenceSearch>,
     marks: bool,
 }
 
@@ -318,6 +320,7 @@ impl<'a> SchemaForm<'a> {
             open: None,
             layout: SchemaFormLayout::Grid,
             references: &[],
+            reference_search: None,
             marks: true,
         }
     }
@@ -340,6 +343,13 @@ impl<'a> SchemaForm<'a> {
     /// `x-accept` kinds, each with its icon, as the web's `references` and `renderReferenceIcon`.
     pub fn references(mut self, references: &'a [super::Reference]) -> Self {
         self.references = references;
+        self
+    }
+
+    /// The things a `reference` widget can point at, answered by the app's own search in place of
+    /// `references`, as the web's `references.load`.
+    pub fn reference_search(mut self, search: &'a mut super::ReferenceSearch) -> Self {
+        self.reference_search = Some(search);
         self
     }
 
@@ -398,7 +408,7 @@ impl<'a> SchemaForm<'a> {
         });
     }
 
-    pub fn show(self, ui: &mut Ui) -> SchemaFormResponse {
+    pub fn show(mut self, ui: &mut Ui) -> SchemaFormResponse {
         let key = self.id.with("schema-form");
         let mut state: State = ui.data(|d| d.get_temp(key)).unwrap_or_default();
         if !state.started {
@@ -435,6 +445,7 @@ impl<'a> SchemaForm<'a> {
             changed: false,
             inline: self.layout == SchemaFormLayout::Inline,
             references: self.references,
+            reference_search: std::cell::RefCell::new(self.reference_search.take()),
             marks: self.marks,
         };
         draw::form(ui, &mut cx, self.value, self.fold);

@@ -21,6 +21,7 @@ fn song(kind: &str) -> DragData {
         kind: kind.into(),
         label: "Low Lagoon".into(),
         duration: None,
+        item_kind: None,
         value: "salt-and-cedar-1".into(),
     }
 }

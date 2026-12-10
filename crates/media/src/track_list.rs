@@ -618,6 +618,7 @@ impl<'a> TrackList<'a> {
                     kind: kind.clone(),
                     label: track.title.clone(),
                     duration: Some(track.duration),
+                    item_kind: None,
                     value: track.id.clone(),
                 };
                 let started = body_response.drag_started() || grip.as_ref().is_some_and(Response::drag_started);

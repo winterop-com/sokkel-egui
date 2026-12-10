@@ -19,12 +19,14 @@ pub const ASSET_TILE_SIZE: f32 = 88.0;
 pub const ASSET_DRAG_KIND: &str = "asset";
 
 /// What an asset carries as it is dragged out, by the pointer (egui's drag payload) or from the
-/// keyboard: kind [`ASSET_DRAG_KIND`], its name, and its id as the value.
+/// keyboard: kind [`ASSET_DRAG_KIND`], its name, its id as the value, and its own kind as
+/// `item_kind`, which a reference field takes it by.
 pub fn asset_drag_data(item: &AssetItem) -> DragData {
     DragData {
         kind: ASSET_DRAG_KIND.to_owned(),
         label: item.name.clone(),
         duration: None,
+        item_kind: Some(item.kind.name().to_owned()),
         value: item.id.clone(),
     }
 }

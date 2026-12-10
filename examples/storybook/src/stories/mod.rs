@@ -1021,6 +1021,26 @@ pub const STORIES: &[Story] = &[
         show: inspector::reference_field,
     },
     Story {
+        path: "Patterns/Reference field/Search",
+        doc: "A reference field whose list comes from a search the app answers, after sokkel-ui's ReferenceField with loadOptions: the story answers each query from the harbor's assets, narrowed to prefabs.",
+        show: inspector::reference_field_search,
+    },
+    Story {
+        path: "Patterns/Reference field/From an asset grid",
+        doc: "Assets dragged from a grid onto reference fields, after sokkel-ui's story of the same name: drag gulls onto the clip or Skiff onto the target; each field takes only its own kind, its edge dashed and saying what dropping sets while one is over it.",
+        show: inspector::reference_field_from_assets,
+    },
+    Story {
+        path: "Patterns/Schema form/Widgets",
+        doc: "The built-in widgets a schema picks, after sokkel-ui's SchemaForm Widgets story: a list of three numbers a vector, a color with x-alpha a color field with its alpha, a bounded number with x-widget slider an editable slider, and x-widget reference a reference field narrowed to x-accept.",
+        show: inspector::schema_form_widgets,
+    },
+    Story {
+        path: "Patterns/Schema form/Widgets inline",
+        doc: "The beam light's widgets as an inspector's rows: the slider editable beside its value, the range scrubbed by its label.",
+        show: inspector::schema_form_widgets_inline,
+    },
+    Story {
         path: "Patterns/Schema form/Inline",
         doc: "A schema form as an inspector's rows, after sokkel-ui's SchemaForm with layout inline: a label beside each small control, each nested object a component section, a list of three numbers a vector, a color string a color field, a boolean a bare switch and an x-widget reference a reference field.",
         show: inspector::schema_form_inline,

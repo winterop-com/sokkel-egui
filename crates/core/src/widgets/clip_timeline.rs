@@ -208,6 +208,9 @@ pub struct DragData {
     pub label: String,
     /// How long it lasts once dropped, in seconds, when known (the web's `value.duration`).
     pub duration: Option<f64>,
+    /// What sort of thing its value names, such as `script` or `texture`, when it is not `kind`
+    /// itself: an asset's own kind, as the web's `value.row.kind` (a reference field takes it).
+    pub item_kind: Option<String>,
     /// The app's own value, such as the source's id.
     pub value: String,
 }

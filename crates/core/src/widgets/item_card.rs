@@ -712,6 +712,7 @@ impl<'a> SortableGrid<'a> {
                             kind: kind.clone(),
                             label: label.clone(),
                             duration: None,
+                            item_kind: None,
                             value: index.to_string(),
                         },
                     );

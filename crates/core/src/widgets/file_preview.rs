@@ -44,6 +44,27 @@ impl FileKind {
         }
     }
 
+    /// Its name as the web's `FileKind` writes it: `folder`, `image`, ... `script`, `prefab`, `sky`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Folder => "folder",
+            Self::Image => "image",
+            Self::Table => "table",
+            Self::Json => "json",
+            Self::Text => "text",
+            Self::Code => "code",
+            Self::Pdf => "pdf",
+            Self::Archive => "archive",
+            Self::Material => "material",
+            Self::Audio => "audio",
+            Self::Script => "script",
+            Self::Scene => "scene",
+            Self::Prefab => "prefab",
+            Self::Sky => "sky",
+            Self::Other => "other",
+        }
+    }
+
     /// Its icon, as sokkel-ui's `FileTypeIcon`.
     pub fn icon(self) -> Icon {
         match self {

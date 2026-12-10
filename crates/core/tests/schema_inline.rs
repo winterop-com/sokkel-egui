@@ -205,3 +205,65 @@ fn a_reference_list_is_searched_and_chosen_from_the_keyboard() {
     assert!(harness.query_by_label("sail.lua").is_none(), "Escape closes the list");
     assert_eq!(harness.state().value["behavior"]["script"], json!("buoy_bob.lua"));
 }
+
+#[test]
+fn a_bounded_number_asked_for_as_a_slider_is_an_editable_slider() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "intensity": {"type": "number", "title": "Intensity", "minimum": 0, "maximum": 8, "multipleOf": 0.1, "x-widget": "slider"}
+        }
+    });
+    let at = schema["properties"]["intensity"].clone();
+    assert_eq!(widget_of(&at, &schema), Some(SchemaWidget::Slider));
+    // only for a number with both bounds, as the web's `widgetOf`
+    assert_eq!(
+        widget_of(&json!({"type": "number", "minimum": 0, "x-widget": "slider"}), &schema),
+        None
+    );
+    assert_eq!(
+        widget_of(
+            &json!({"type": "integer", "minimum": 0, "maximum": 4, "x-widget": "slider"}),
+            &schema
+        ),
+        Some(SchemaWidget::Slider)
+    );
+    assert_eq!(
+        widget_of(
+            &json!({"type": "string", "minimum": 0, "maximum": 4, "x-widget": "slider"}),
+            &schema
+        ),
+        None
+    );
+
+    struct Beam {
+        schema: Value,
+        value: Value,
+    }
+    let mut harness = Harness::builder().with_size([800.0, 200.0]).build_ui_state(
+        |ui, beam: &mut Beam| {
+            install(ui.ctx(), &Appearance::default());
+            egui::Frame::new().inner_margin(12.0).show(ui, |ui| {
+                ui.set_max_width(316.0);
+                let _ = SchemaForm::new("beam", &beam.schema, &mut beam.value)
+                    .layout(SchemaFormLayout::Inline)
+                    .marks(false)
+                    .show(ui);
+            });
+        },
+        Beam {
+            schema,
+            value: json!({"intensity": 2.4}),
+        },
+    );
+    harness.run_steps(4);
+    harness.get_by_role(Role::Slider);
+    // its value typed into the box beside it
+    harness.get_by_role_and_label(Role::TextInput, "Intensity").focus();
+    harness.run_steps(1);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.event(egui::Event::Text("5".into()));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().value["intensity"], json!(5));
+}
