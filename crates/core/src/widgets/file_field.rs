@@ -585,7 +585,7 @@ impl AttachmentFile {
 
     /// The picture in the tile in place of the icon, as an image's.
     pub fn picture(mut self, texture: &egui::TextureHandle) -> Self {
-        self.picture = Some((texture.id(), texture.size_vec2()));
+        self.picture = Some((texture.id(), texture.resolution_vec2()));
         self
     }
 
