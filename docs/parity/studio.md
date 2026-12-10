@@ -82,23 +82,49 @@ column's width and 12. A right-aligned figure had stood against the next column 
 column 10 narrower); the table's and the query's columns now stand where the web's do to a pixel
 or two.
 
+The last gaps closed, each against the web's source:
+
+- The work area had stood 1 narrower and an unframed table 2: the shell's page kept an 11 gutter
+  for its scroll bar where the web's `scroller-thin` keeps `--scrollbar-width`, 10
+  (`scroll_gutter`), and a table with `framed(false)` kept a 1 inset on each side where the web's
+  drops its border and all. The table's and the query's last figures now end where the web's do.
+- A `SplitPane`'s rule lies over the first pane's last line of pixels, as the web's (`-mt-px`,
+  `-ml-px`): it had stood after it, the second pane 1 lower or further in.
+- The step's kind is mono on the body's line (20), as the web's `font-mono text-sm`: the code
+  face's own line had stood it and the settings under it 2 higher.
+- A step chosen on the graph puts the caret at its start and its line in the middle of the editor,
+  as the web's `reveal` given `{ from, to }` (`CodeEditor::reveal_range`, new); a problem chosen
+  selects its range. A reveal now scrolls the editor: the offset asked after the scroller was
+  drawn had been lost, so the line was marked but not brought into view.
+- A name being renamed in a tree row keeps the row's ink and weight (the chosen row's primary ink,
+  medium), and its text stands 4 in from the field's edge as the web's `px-1`: egui had dropped the
+  margin given beside a frame.
+- The empty runs page's state fills the page and stands in its middle (`Empty::fill`, new), and
+  `Empty`'s lines keep the web's gaps: the header's 8 under the title, the description at
+  `text-sm/relaxed` (23), 16 before its button. It had stood 7 lower at its title and 12 at its
+  button.
+- The editor's Mod-Z, Mod-Shift-Z and Mod-Y go to the text's history, which the graph's edits are
+  kept in too: one undo for both, as the web's shared document.
+- A run's page says its state as a chip at the head of its meta line (`MetaLine::chip`, new), as
+  the web's `MetaLine` with a `StatusChip`. A web screen of it, `studio_run`, is shot beside
+  egui's.
+- The value tried against a schema shows as typed and is kept once typing has stopped for half a
+  second, as the web's `KEEP_AFTER`.
+- A table's first column was already pinned with its rule, as the web's table variant pins it
+  (since the runs port). A table's bar now stands as tall as the web's: with no search it stood 1
+  taller from the unframed inset, a toolbar under a search stands 6 under it (the web bar's
+  `gap-y-1.5`, not 8), and the count, the sort and the columns button stand 8 apart (`gap-2`,
+  not 16).
+- A status chip is 22 tall, its badge line with `py-0.5` around it, as the web's `StatusChip`; a
+  plain chip stays `h-5`, as the web's `Badge`. It had stood 20, and a run page's meta line with
+  it.
+
 ## Open
 
-- The step's kind and the line under it stand 2 higher than the web's, and the settings' section
-  with them: the code face's line in egui is a little shorter than the web's `text-sm` line.
-- A step chosen on the graph scrolls the text so its line is seen, and marks it; the web centers
-  it with only the caret there.
-- A run's log stands 2 lower under its head than the web's, and its times differ by a few tens of
-  milliseconds a step: the web's are measured on the browser's clock, its timers firing late,
-  and egui's on the simulated one.
-- A name being renamed in a tree row is drawn in the foreground ink; the web keeps the chosen
-  row's primary ink in the field.
-- The empty runs page's state stands 7 lower than the web's at its title and 12 at its button:
-  the example centers it by its own reckoning, and its lines stand a little looser.
-
-- One undo for the text and the graph: the graph's undo holds every change of the text, but the
-  editor's own Mod-Z undoes its own typing only.
-- A run's page header says its state in words; the web shows it as a chip in its meta line.
-- A table's first column is not pinned with its rule as the web's table variant pins it, and a
-  table's bar with no search stands about 6 taller than the web's.
-- The tried value is kept as it is typed; the web keeps it half a second after typing stops.
+- A run's log stands 1 lower under its head than the web's. egui puts a line's baseline on a whole
+  pixel: the 12 code face in its 18 line has its baseline 13.5 down, which egui draws at 14 and the
+  browser at 13.5. An engine limit, not the library's.
+- A run's log times differ from the web's by a few tens of milliseconds a step: the web's are
+  measured on the browser's clock, its timers firing late, and egui's on the simulated one.
+- The web's runs log has a filter field and its levels counted over it, which egui's
+  `LogView` does not draw yet.
