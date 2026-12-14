@@ -132,8 +132,9 @@ struct Kept {
 /// one), its icon, its words cut with an ellipsis, when it happened, and its place among the
 /// alerts at the end. It moves to the next alert every `interval`, the new one sliding in from 8
 /// below and fading in over `motion-base` eased by `motion-ease`, and starts over after the last.
-/// It holds still while `paused`, while the pointer is over it or focus is in it, with motion
-/// off, with one alert or none, and with an interval of 0 or less.
+/// With motion off it still moves on every interval, the new alert swapped in place without the
+/// slide. It holds still only while `paused`, while the pointer is over it or focus is in it, with
+/// one alert or none, and with an interval of 0 or less.
 ///
 /// The strip is 40 tall on `card` with a `border-strong` edge, rounded by `radius-surface`, padded
 /// 12 at its sides, its pieces 12 apart. A screen reader meets it as a region named by `label`.
@@ -407,8 +408,7 @@ impl<'a> AlertTicker<'a> {
         }
 
         // the timer: a full interval from the moment the alert shows or the ticker stops holding
-        let held =
-            self.paused || hovered || focused || still_motion || count < 2 || self.interval <= 0.0 || shown.is_none();
+        let held = self.paused || hovered || focused || count < 2 || self.interval <= 0.0 || shown.is_none();
         let mut moved = None;
         if held {
             kept.since = now;

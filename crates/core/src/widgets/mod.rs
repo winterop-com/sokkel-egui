@@ -215,11 +215,13 @@ pub use component_section::{ComponentSection, ComponentSectionResponse, Componen
 pub use consequences::{Consequence, ConsequenceList, ConsequenceListWords};
 pub use contents::{ContentsEntry, TableOfContents, TableOfContentsWords};
 pub use dashboard::{
-    DashboardGrid, DashboardPanel, GridCells, PanelSpan, body_room, cell_height, report_natural_height, took_room,
+    DashboardGrid, DashboardPanel, GridCells, PanelFigure, PanelSpan, body_room, cell_height, report_natural_height,
+    took_room,
 };
 pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
 pub use departure_board::{
     DEPARTURE_BOARD_WIDE, Departure, DepartureBoard, DepartureBoardSize, DepartureBoardWords, DepartureStatus,
+    DepartureTone, rows_that_fit,
 };
 pub use detail_pane::{DetailPane, DetailSection};
 pub use detection_gallery::{DetectionGallery, DetectionGalleryMin, DetectionGalleryWords, Sighting, SightingFrame};
@@ -277,7 +279,10 @@ pub use item_card::{
 };
 pub use json_schema::json_schema_2020_12;
 pub use json_tree::{JsonTree, JsonTreeWords};
-pub use kiosk::{KIOSK_FIGURE_MIN, KIOSK_STAGE_MIN, KIOSK_WIDE, Kiosk, KioskResponse, kiosk_aside_width, kiosk_gap};
+pub use kiosk::{
+    KIOSK_FIGURE_MIN, KIOSK_STAGE_MIN, KIOSK_WIDE, Kiosk, KioskResponse, KioskScale, kiosk_aside_width, kiosk_gap,
+    kiosk_room_scale,
+};
 pub use layout::{AsideWidth, Columns, Gap, Split, SplitPane, Stack};
 pub use letter::{Letter, LetterResponse, LetterSender, LetterWords};
 pub use line_badge::{LineBadge, LineBadgeSize};
@@ -379,11 +384,11 @@ pub use sound_visualizer::{
 };
 pub use speak_button::{SpeakButton, SpeakButtonWords, SpeakPress, SpeakState, paint_square, speak_press};
 pub use star_button::{StarButton, StarButtonWords};
-pub use stat::{KpiRow, Stat, StatTiles, sparkline};
+pub use stat::{ChangeDirection, KpiRow, Stat, StatTiles, sparkline};
 pub use stat_panel::{StatColorMode, StatPanel, StatWords, Threshold, format_compact, format_value, threshold_color};
 pub use status_wall::{
-    StatusTile, StatusWall, StatusWallResponse, StatusWallWords, WALL_STATUSES, WallStatus, WallTile, wall_columns,
-    wall_series_points,
+    StatusTile, StatusWall, StatusWallResponse, StatusWallWords, WALL_STATUSES, WallStatus, WallTile,
+    status_wall_columns, wall_columns, wall_series_points,
 };
 pub use switch::Switch;
 pub use table::{

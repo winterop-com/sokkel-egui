@@ -4,11 +4,11 @@
 use eframe::egui::{Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTone, AsideWidth, ChipHue, ChipTone, Departure, DepartureBoard,
-    DepartureBoardSize, DepartureStatus, DescriptionList, Filter, FilterOperator, Freshness, FreshnessThresholds, Icon,
-    IconButton, Kiosk, PlaybackTimeline, ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, Stat,
-    StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard, TaskEnd, TaskState, TextRole, TrackAffiliation,
-    TrackCard, TrackGlyph, TrackGlyphSize, TrackKind, TrackRoster, TrackRosterItem, TrackRosterState, TrackState,
-    WALL_STATUSES, WallStatus, WallTile, tokens,
+    DepartureBoardSize, DepartureStatus, DepartureTone, DescriptionList, Filter, FilterOperator, Freshness,
+    FreshnessThresholds, Icon, IconButton, Kiosk, KioskScale, PlaybackTimeline, ServiceNotice, ServiceNoticeKind,
+    ServiceNoticeLine, ServiceNoticeLink, Stat, StatusTile, StatusWall, TaskAction, TaskActionConfirm, TaskCard,
+    TaskEnd, TaskState, TextRole, TrackAffiliation, TrackCard, TrackGlyph, TrackGlyphSize, TrackKind, TrackRoster,
+    TrackRosterItem, TrackRosterState, TrackState, WALL_STATUSES, WallStatus, WallTile, tokens,
 };
 
 use super::{State, section};
@@ -350,6 +350,29 @@ pub fn status_wall(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// Three tiles in a wide room, keeping the places left at the row's end and sharing the row with
+/// fill; then two of at most three to a row sharing theirs, and six at most three to a row.
+pub fn status_wall_fill(_: &mut State, ui: &mut Ui) {
+    let three: Vec<StatusTile> = SOURCES[..3].iter().map(tile).collect();
+    section(ui, "Three tiles in a wide room: the row keeps its empty places");
+    StatusWall::new("wall-three", "Sources", &three).show(ui);
+    section(ui, "With fill, the three share the row");
+    StatusWall::new("wall-three-fill", "Sources", &three)
+        .fill(true)
+        .show(ui);
+    section(ui, "Two tiles, at most three to a row, filling it");
+    StatusWall::new("wall-columns-fill", "Sources", &three[..2])
+        .columns(3)
+        .fill(true)
+        .show(ui);
+    section(ui, "Six tiles at most three to a row, each a third of it");
+    let six: Vec<StatusTile> = SOURCES[..6].iter().map(tile).collect();
+    StatusWall::new("wall-columns", "Sources", &six)
+        .tile(WallTile::Sm)
+        .columns(3)
+        .show(ui);
+}
+
 /// The lines the notices name.
 fn line(code: &str) -> ServiceNoticeLine {
     match code {
@@ -517,6 +540,62 @@ pub fn departure_board(_: &mut State, ui: &mut Ui) {
         .clock("11:55")
         .size(DepartureBoardSize::Lg)
         .show(ui);
+}
+
+/// A board whose departures carry their own tone and word, and a board on a wall fitted to its
+/// height, saying how many more there are.
+pub fn departure_board_tones(_: &mut State, ui: &mut Ui) {
+    let toned = vec![
+        Departure::new("t1", "11:59", "Larkspur")
+            .line(line("H1"))
+            .track("3")
+            .tone(DepartureTone::Warning)
+            .status_word("Boarding")
+            .note("Boarding at the front of the train"),
+        Departure::new("t2", "12:00", "Riverside")
+            .line(line("R10"))
+            .track("1")
+            .via(["Juniper", "Mill bridge"]),
+        Departure::new("t3", "12:04", "Airport")
+            .expected("12:07")
+            .line(line("X1"))
+            .track("2")
+            .tone(DepartureTone::Critical)
+            .status_word("Last call")
+            .note("Doors close in two minutes"),
+        Departure::new("t4", "12:05", "Hillcrest")
+            .line(line("H2"))
+            .track("5")
+            .status(DepartureStatus::Cancelled)
+            .tone(DepartureTone::Critical)
+            .note("Cancelled between Juniper and Hillcrest"),
+        Departure::new("t5", "12:09", "Old town")
+            .line(line("J4"))
+            .track("4")
+            .status(DepartureStatus::Changed)
+            .tone(DepartureTone::Warning)
+            .note("Leaves from track 4"),
+    ];
+    section(
+        ui,
+        "Tones: a warning departure in warning-ink with its mark, even on time; a critical one in critical-ink, its mark pulsing; each row's own word",
+    );
+    DepartureBoard::new("board-tones", &toned)
+        .subtitle("Avganger")
+        .clock("11:55")
+        .show(ui);
+    section(
+        ui,
+        "Fit, 260 tall: only the rows that fit, then how many more, counting the 12 the app did not send",
+    );
+    let all = departures();
+    ui.allocate_ui(vec2(ui.available_width(), 260.0), |ui| {
+        DepartureBoard::new("board-fit", &all)
+            .clock("11:55")
+            .fit(true)
+            .more(12)
+            .show(ui);
+    });
 }
 
 /// One task of the harbor watch, as sokkel-ui's stories hold them: its id, what it is, its state,
@@ -1430,6 +1509,19 @@ fn kiosk_wall(ui: &mut Ui, id: &str, width: f32) {
 
 pub fn kiosk_whole(_: &mut State, ui: &mut Ui) {
     kiosk_wall(ui, "kiosk-wall", ui.available_width());
+}
+
+/// The wall with the room scale: on a screen 1920 by 1080 and up everything grows with it, 1.25
+/// times at 1920 by 1080; in a smaller window it stands at the page's own size.
+pub fn kiosk_scaled(_: &mut State, ui: &mut Ui) {
+    let rect = kiosk_room(ui, ui.available_width(), 480.0);
+    Kiosk::new("kiosk-room", "Tidevann")
+        .label("Wall")
+        .mark(kiosk_mark)
+        .clock("14:30")
+        .scale(KioskScale::Room)
+        .framed(true)
+        .show(ui, rect, kiosk_stage);
 }
 
 /// The same wall in a phone's room: everything in one column, scrolling down.

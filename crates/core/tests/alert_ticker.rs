@@ -1,6 +1,6 @@
 //! The alert ticker: which alert it shows and which comes next, a strip 40 tall with when and the
-//! place at its end, moving on each interval and holding while paused, under the pointer, with
-//! focus in it, with motion off or with one alert; the alert shown as a button that Tab reaches
+//! place at its end, moving on each interval (with motion off too, swapped in place) and holding
+//! while paused, under the pointer, with focus in it or with one alert; the alert shown as a button that Tab reaches
 //! and Enter and Space press; and what a screen reader hears.
 
 use egui::accesskit::Role;
@@ -129,8 +129,21 @@ fn it_moves_on_each_interval_and_starts_over_after_the_last() {
     assert_eq!(harness.state().moves, vec![1, 2, 0]);
 }
 
+/// Where motion is off the ticker still moves on every interval, the next alert swapped in place
+/// at once rather than sliding in.
 #[test]
-fn it_holds_while_paused_under_the_pointer_with_motion_off_and_with_one_alert() {
+fn with_motion_off_it_still_moves_on_each_interval_swapping_in_place() {
+    let mut still = harness(alerts(), 3000.0, false, Motion::Off, false);
+    until(&mut still, 3.3);
+    assert_eq!(still.state().moves, vec![1]);
+    // no slide: the new alert's words stand at their place in the frame it moved
+    assert!(still.query_by_label("nightly-export is slow").is_some());
+    until(&mut still, 9.3);
+    assert_eq!(still.state().moves, vec![1, 2, 0]);
+}
+
+#[test]
+fn it_holds_while_paused_under_the_pointer_and_with_one_alert() {
     let mut paused = harness(alerts(), 3000.0, false, Motion::On, true);
     until(&mut paused, 10.0);
     assert!(paused.state().moves.is_empty(), "paused");
@@ -146,10 +159,6 @@ fn it_holds_while_paused_under_the_pointer_with_motion_off_and_with_one_alert() 
     hovered.hover_at(center);
     until(&mut hovered, 10.0);
     assert!(hovered.state().moves.is_empty(), "under the pointer");
-
-    let mut still = harness(alerts(), 3000.0, false, Motion::Off, false);
-    until(&mut still, 10.0);
-    assert!(still.state().moves.is_empty(), "motion off");
 
     let mut one = harness(alerts()[..1].to_vec(), 3000.0, false, Motion::On, false);
     until(&mut one, 10.0);

@@ -33,6 +33,86 @@ pub fn kiosk_aside_width(width: AsideWidth) -> f32 {
     }
 }
 
+/// How a kiosk sizes the page's type, as sokkel-ui's `scale`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KioskScale {
+    /// The type as the page has it.
+    #[default]
+    Page,
+    /// Every size and space grown with the screen while the kiosk is shown, for a wall read from
+    /// across a room ([`kiosk_room_scale`]).
+    Room,
+}
+
+/// How much a kiosk with [`KioskScale::Room`] grows everything on a window `width` by `height`
+/// points at the page's own zoom, as sokkel-ui sets the root type to the smaller of the width's
+/// 96th and the height's 54th, never under the normal 16: 1.25 at 1920 by 1080 (a root of 20),
+/// 2.5 at 3840 by 2160 (40), and 1 on any screen smaller than 1536 by 864.
+pub fn kiosk_room_scale(width: f32, height: f32) -> f32 {
+    (width / 96.0).min(height / 54.0).max(16.0) / 16.0
+}
+
+/// The zoom a room-scaled kiosk set: the page's own zoom under it, the zoom it set, and the pass
+/// it last did so in.
+#[derive(Clone, Copy, Debug)]
+struct RoomScale {
+    base: f32,
+    applied: f32,
+    pass: u64,
+}
+
+fn room_scale_id() -> egui::Id {
+    egui::Id::unique("sokkel-kiosk-room-scale")
+}
+
+/// Gives the page its own zoom back at the first pass no room-scaled kiosk was drawn in.
+struct RoomScaleRestore;
+
+impl egui::plugin::Plugin for RoomScaleRestore {
+    fn debug_name(&self) -> &'static str {
+        "sokkel-kiosk-room-scale"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let Some(held) = ctx.data(|d| d.get_temp::<RoomScale>(room_scale_id())) else {
+            return;
+        };
+        if held.pass + 1 < ctx.cumulative_pass_nr() {
+            ctx.data_mut(|d| d.remove::<RoomScale>(room_scale_id()));
+            // a step the reader zoomed by meanwhile stays
+            ctx.set_zoom_factor(held.base * ctx.zoom_factor() / held.applied);
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Zooms the whole window to the room, egui's counterpart of the web's root type: everything
+/// drawn in points, text included, grows by [`kiosk_room_scale`] of the window measured at the
+/// page's own zoom, and the page's zoom comes back once the kiosk is no longer drawn.
+fn scale_to_room(ctx: &egui::Context) {
+    ctx.add_plugin(RoomScaleRestore);
+    let pass = ctx.cumulative_pass_nr();
+    let zoom = ctx.zoom_factor();
+    let held = ctx.data(|d| d.get_temp::<RoomScale>(room_scale_id()));
+    if held.is_some_and(|h| h.pass == pass) {
+        return;
+    }
+    let base = match held {
+        // a step the reader zoomed by since stays under the room's
+        Some(h) if (zoom - h.applied).abs() > 1e-4 => zoom * h.base / h.applied,
+        Some(h) => h.base,
+        None => zoom,
+    };
+    let window = ctx.content_rect().size() * zoom / base;
+    let applied = base * kiosk_room_scale(window.x, window.y);
+    ctx.data_mut(|d| d.insert_temp(room_scale_id(), RoomScale { base, applied, pass }));
+    if (applied - zoom).abs() > 1e-4 {
+        ctx.set_zoom_factor(applied);
+        ctx.request_discard("a kiosk scaled to its room");
+    }
+}
+
 /// What a drawn [`Kiosk`] answers with.
 #[derive(Clone, Debug)]
 pub struct KioskResponse {
@@ -140,6 +220,7 @@ pub struct Kiosk<'a> {
     figures: Vec<Stat>,
     aside_width: AsideWidth,
     framed: bool,
+    scale: KioskScale,
     mark: Option<Piece<'a>>,
     actions: Option<Piece<'a>>,
     aside: Option<Piece<'a>>,
@@ -157,6 +238,7 @@ impl<'a> Kiosk<'a> {
             figures: Vec::new(),
             aside_width: AsideWidth::Md,
             framed: false,
+            scale: KioskScale::Page,
             mark: None,
             actions: None,
             aside: None,
@@ -214,6 +296,14 @@ impl<'a> Kiosk<'a> {
         self
     }
 
+    /// [`KioskScale::Room`] sizes everything to the screen while the kiosk is shown: the window
+    /// zooms by [`kiosk_room_scale`] (1.25 at 1920 by 1080, 2.5 at 3840 by 2160, never under the
+    /// page's own zoom), and the page's zoom comes back at the first pass it is not drawn in.
+    pub fn scale(mut self, scale: KioskScale) -> Self {
+        self.scale = scale;
+        self
+    }
+
     /// An edge around the whole frame, for a frame drawn inside a page (a story) rather than a
     /// window.
     pub fn framed(mut self, framed: bool) -> Self {
@@ -231,6 +321,9 @@ impl<'a> Kiosk<'a> {
 
     /// Fill `rect` with the frame, `stage` drawing what stands on the stage.
     pub fn show(mut self, ui: &mut Ui, rect: Rect, stage: impl FnOnce(&mut Ui)) -> KioskResponse {
+        if self.scale == KioskScale::Room {
+            scale_to_room(ui.ctx());
+        }
         let t = tokens(ui.ctx());
         let wide = rect.width() >= KIOSK_WIDE;
         let gap = kiosk_gap(rect.width());

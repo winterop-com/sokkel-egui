@@ -1,4 +1,5 @@
-//! The status wall: as many columns as fit at the tile's narrowest, the tiles of a row as tall as
+//! The status wall: as many columns as fit at the tile's narrowest, at most `columns`, the tiles
+//! given sharing the row with `fill`, the tiles of a row as tall as
 //! the tallest and 12 apart, the series spanning its box, Tab reaching each tile that is a control
 //! with Enter and Space pressing a button and Enter alone a link, the words, and what a screen
 //! reader hears.
@@ -8,7 +9,8 @@ use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{
-    StatusTile, StatusWall, StatusWallWords, WallStatus, WallTile, install, wall_columns, wall_series_points,
+    StatusTile, StatusWall, StatusWallWords, WallStatus, WallTile, install, status_wall_columns, wall_columns,
+    wall_series_points,
 };
 
 /// 2026-11-20T14:30:00Z.
@@ -25,6 +27,29 @@ fn as_many_columns_fit_as_the_narrowest_tile_allows() {
         1,
         "one column in a room narrower than a tile"
     );
+}
+
+#[test]
+fn columns_caps_a_row_and_fill_lets_the_tiles_given_share_it() {
+    // 4 fit at 224 in 1000; three tiles leave a place empty unless they fill the row
+    assert_eq!(status_wall_columns(1000.0, 224.0, false, None, 3), 4);
+    assert_eq!(status_wall_columns(1000.0, 224.0, true, None, 3), 3);
+    assert_eq!(
+        status_wall_columns(1000.0, 224.0, true, None, 9),
+        4,
+        "fill takes no more than fit"
+    );
+    // at most 3 to a row, each its share; fewer where the room is narrow
+    assert_eq!(status_wall_columns(1000.0, 224.0, false, Some(3), 9), 3);
+    assert_eq!(status_wall_columns(1000.0, 160.0, false, Some(2), 9), 2);
+    assert_eq!(
+        status_wall_columns(1000.0, 224.0, false, Some(6), 9),
+        4,
+        "6 of 224 do not fit 1000"
+    );
+    assert_eq!(status_wall_columns(400.0, 224.0, false, Some(3), 9), 1);
+    // with both, two tiles in a row of at most three share it
+    assert_eq!(status_wall_columns(1000.0, 224.0, true, Some(3), 2), 2);
 }
 
 #[test]

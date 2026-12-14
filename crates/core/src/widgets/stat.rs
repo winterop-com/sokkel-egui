@@ -7,6 +7,36 @@ use egui::{Color32, Galley, Rect, Response, Sense, Shape, Stroke, TextWrapMode, 
 
 use crate::{Icon, TextRole, icons, tokens};
 
+/// Which way a change goes, for its arrow, as sokkel-ui's `direction`: up and right, down and
+/// right, or across for a change that holds level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeDirection {
+    Up,
+    Down,
+    Flat,
+}
+
+impl ChangeDirection {
+    /// The way a change written for a reader goes when the app does not say: down when it starts
+    /// with a minus, `-` or the minus sign U+2212 a locale writes, else up (sokkel-ui's
+    /// `deltaDirection`).
+    pub fn of(change: &str) -> Self {
+        match change.trim_start().chars().next() {
+            Some('-' | '\u{2212}') => Self::Down,
+            _ => Self::Up,
+        }
+    }
+
+    /// The arrow drawn before the change.
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Up => Icon::ArrowUpRight,
+            Self::Down => Icon::ArrowDownRight,
+            Self::Flat => Icon::ArrowRight,
+        }
+    }
+}
+
 /// One number with what it counts, after sokkel-ui's `Stat`: its label over it (after a dot), a
 /// unit and a change beside it, a note and a trend under it. The change is inked by whether it is
 /// good, which the caller says, since a rise in failures and a rise in runs mean opposite things.
@@ -21,6 +51,7 @@ pub struct Stat {
     value: String,
     unit: Option<String>,
     change: Option<(String, Option<bool>)>,
+    direction: Option<ChangeDirection>,
     note: Option<String>,
     dot: Option<Color32>,
     trend: Option<(Vec<f64>, Color32)>,
@@ -49,6 +80,7 @@ impl Stat {
             value: value.to_string(),
             unit: None,
             change: None,
+            direction: None,
             note: None,
             dot: None,
             trend: None,
@@ -113,9 +145,17 @@ impl Stat {
     }
 
     /// The change against an earlier period, written for a reader (`+12%`), and whether it is an
-    /// improvement; `None` leaves it neutral. A change written with a minus turns the arrow down.
+    /// improvement; `None` leaves it neutral. Its arrow goes as [`Stat::direction`] says, else down
+    /// for a change written with a minus (`-` or `\u{2212}`) and up otherwise.
     pub fn change(mut self, change: impl Into<String>, good: Option<bool>) -> Self {
         self.change = Some((change.into(), good));
+        self
+    }
+
+    /// Which way the change goes, for its arrow, where the written change does not say, such as
+    /// `(3)` or a sign after the figure; [`ChangeDirection::Flat`] draws an arrow across.
+    pub fn direction(mut self, direction: ChangeDirection) -> Self {
+        self.direction = Some(direction);
         self
     }
 
@@ -357,11 +397,7 @@ impl Stat {
                 icons::paint(
                     painter,
                     pos2(x + 7.0, top + words.size().y / 2.0),
-                    if change.starts_with('-') {
-                        Icon::ArrowDownRight
-                    } else {
-                        Icon::ArrowUpRight
-                    },
+                    self.direction.unwrap_or_else(|| ChangeDirection::of(change)).icon(),
                     14.0,
                     ink,
                 );

@@ -4,7 +4,7 @@
 use egui::{Color32, Mesh, Sense, Shape, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
 use super::dashboard::{cell_height, report_natural_height};
-use crate::{Icon, TextRole, icons, tokens};
+use crate::{ChangeDirection, TextRole, icons, tokens};
 
 /// One step of a threshold scale, as sokkel-ui's `Threshold`: from `value` up, a reading takes the
 /// color token `color`. The first step's `value` is ignored, so it covers everything below the second.
@@ -149,6 +149,8 @@ pub struct StatPanel<'a> {
     color: Option<&'static str>,
     sparkline: &'a [f64],
     delta: Option<String>,
+    direction: Option<ChangeDirection>,
+    compared: Option<String>,
     good: Option<bool>,
     format: Option<&'a dyn Fn(f64) -> String>,
     target: Option<(f64, Option<(f64, f64)>)>,
@@ -169,6 +171,8 @@ impl<'a> StatPanel<'a> {
             color: None,
             sparkline: &[],
             delta: None,
+            direction: None,
+            compared: None,
             good: None,
             format: None,
             target: None,
@@ -213,9 +217,25 @@ impl<'a> StatPanel<'a> {
         self
     }
 
-    /// The change written for a reader: `+12%`, `-0.4s`.
+    /// The change written for a reader: `+12%`, `-0.4s`, or as a locale writes it (`\u{2212}12 %`).
+    /// Its arrow goes as [`StatPanel::direction`] says, else down for a leading minus (`-` or
+    /// `\u{2212}`) and up otherwise.
     pub fn delta(mut self, delta: impl Into<String>) -> Self {
         self.delta = Some(delta.into());
+        self
+    }
+
+    /// Which way the change goes, for its arrow, where the written change does not say, such as
+    /// `(3)` or a sign after the figure; [`ChangeDirection::Flat`] draws an arrow across.
+    pub fn direction(mut self, direction: ChangeDirection) -> Self {
+        self.direction = Some(direction);
+        self
+    }
+
+    /// What the change is against (`vs yesterday`), said after it at the lighter weight and cut
+    /// short where the room ends.
+    pub fn compared(mut self, compared: impl Into<String>) -> Self {
+        self.compared = Some(compared.into());
         self
     }
 
@@ -265,6 +285,54 @@ impl<'a> StatPanel<'a> {
         } else {
             112.0
         };
+        // the head's pieces, laid out before the tile is sized: a change that does not fit beside
+        // the title whole takes a line of its own under it, and the tile grows by that line
+        let tools_key = cell.with("stat-panel-tools-width");
+        let tools_width: f32 = ui.data(|d| d.get_temp(tools_key)).unwrap_or(0.0);
+        let head_width = width - 20.0;
+        let mut room = head_width - if tools_width > 1.0 { tools_width + 4.0 } else { 0.0 };
+        if self.info.is_some() {
+            room -= 24.0;
+        }
+        let medium = t.weight(crate::Weight::Medium);
+        let lay = |ui: &Ui, text: &str, weight: Option<f32>, wrap: TextWrapMode, max: f32| {
+            let mut rich = TextRole::Help.rich(&t, text);
+            if let Some(weight) = weight {
+                rich = rich.variation("wght", weight);
+            }
+            WidgetText::from(rich).into_galley(ui, Some(wrap), max, TextRole::Help.font(&t))
+        };
+        let change = match (&self.delta, self.value) {
+            (Some(delta), Some(_)) => {
+                let written = lay(ui, delta, Some(medium), TextWrapMode::Extend, f32::INFINITY);
+                let compared = self
+                    .compared
+                    .as_ref()
+                    .map(|c| lay(ui, c, None, TextWrapMode::Extend, f32::INFINITY));
+                Some((delta, written, compared))
+            }
+            _ => None,
+        };
+        // the arrow 14, 2, the change, and what it is against 4 after it
+        let change_width = change.as_ref().map_or(0.0, |(_, written, compared)| {
+            16.0 + written.size().x + compared.as_ref().map_or(0.0, |c| 4.0 + c.size().x)
+        });
+        let title_whole = lay(ui, &self.title, Some(medium), TextWrapMode::Extend, f32::INFINITY);
+        // half a point of give, as the fit of rows allows, for widths egui measures in fractions
+        let under = change.is_some() && title_whole.size().x + 4.0 + change_width > room + 0.5;
+        let title = if under || change.is_none() {
+            lay(ui, &self.title, Some(medium), TextWrapMode::Truncate, room.max(1.0))
+        } else {
+            title_whole
+        };
+        // the change's own line, 2 under the title's
+        let change_height = change.as_ref().map_or(0.0, |(_, written, _)| written.size().y);
+        let grown = if under {
+            (2.0 + change_height - (24.0 - title.size().y) / 2.0).max(0.0)
+        } else {
+            0.0
+        };
+        let natural = natural + grown;
         let height = cell_height(ui).unwrap_or(0.0).max(natural);
         report_natural_height(ui, cell, natural);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -304,8 +372,8 @@ impl<'a> StatPanel<'a> {
                 egui::StrokeKind::Inside,
             );
         }
-        // the head: the title muted, the change at its end, then an arrangement's tools
-        let head = egui::Rect::from_min_size(rect.min + vec2(10.0, 4.0), vec2(rect.width() - 20.0, 24.0));
+        // the head: the title muted, the change at its end or under it, then an arrangement's tools
+        let head = egui::Rect::from_min_size(rect.min + vec2(10.0, 4.0), vec2(head_width, 24.0));
         let mut tools = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("stat-panel-tools")
@@ -313,47 +381,49 @@ impl<'a> StatPanel<'a> {
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
         super::panel_tools(&mut tools, cell);
-        let tools_width = tools.min_rect().width();
-        let mut end = head.right() - if tools_width > 1.0 { tools_width + 4.0 } else { 0.0 };
+        let drawn_tools = tools.min_rect().width();
+        if (drawn_tools - tools_width).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(tools_key, drawn_tools));
+            ui.ctx().request_discard("a stat panel's tools changed width");
+        }
+        let mut end = head.right() - if drawn_tools > 1.0 { drawn_tools + 4.0 } else { 0.0 };
         if let Some(info) = &self.info {
             super::info_tip(ui, pos2(end - 10.0, head.center().y), info, &self.words.info);
             end -= 24.0;
         }
-        if let (Some(delta), Some(_)) = (&self.delta, self.value) {
+        let title_top = head.center().y - title.size().y / 2.0;
+        let title_bottom = title_top + title.size().y;
+        painter.galley(pos2(head.left(), title_top), title, muted);
+        if let Some((delta, written, compared)) = change {
             let color = match self.good {
                 _ if filled => muted,
                 None => muted,
                 Some(true) => t.color("good"),
                 Some(false) => t.color("critical"),
             };
-            let galley = WidgetText::from(
-                TextRole::Help
-                    .rich(&t, delta)
-                    .variation("wght", t.weight(crate::Weight::Medium)),
-            )
-            .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Help.font(&t));
-            let x = end - galley.size().x;
-            painter.galley(pos2(x, head.center().y - galley.size().y / 2.0), galley, color);
-            let arrow = if delta.starts_with('-') {
-                Icon::ArrowDownRight
+            let (x, middle) = if under {
+                (head.left(), title_bottom + 2.0 + change_height / 2.0)
             } else {
-                Icon::ArrowUpRight
+                (end - change_width, head.center().y)
             };
-            icons::paint(&painter, pos2(x - 9.0, head.center().y), arrow, 14.0, color);
-            end = x - 20.0;
+            let arrow = self.direction.unwrap_or_else(|| ChangeDirection::of(delta)).icon();
+            icons::paint(&painter, pos2(x + 7.0, middle), arrow, 14.0, color);
+            let written_x = x + 16.0;
+            let written_width = written.size().x;
+            painter.galley(pos2(written_x, middle - written.size().y / 2.0), written, color);
+            if let Some(compared) = compared {
+                let at = written_x + written_width + 4.0;
+                // cut short where the room ends
+                let compared = match &self.compared {
+                    Some(text) if at + compared.size().x > end => {
+                        lay(ui, text, None, TextWrapMode::Truncate, (end - at).max(1.0))
+                    }
+                    _ => compared,
+                };
+                painter.galley(pos2(at, middle - compared.size().y / 2.0), compared, color);
+            }
         }
-        let title = WidgetText::from(
-            TextRole::Help
-                .rich(&t, &self.title)
-                .variation("wght", t.weight(crate::Weight::Medium)),
-        )
-        .into_galley(
-            ui,
-            Some(TextWrapMode::Truncate),
-            (end - head.left()).max(1.0),
-            TextRole::Help.font(&t),
-        );
-        painter.galley(pos2(head.left(), head.center().y - title.size().y / 2.0), title, muted);
+        let head = head.with_max_y(head.bottom() + grown);
         // the value, centered in what is left, 28 over the foot
         let body = egui::Rect::from_min_max(
             pos2(rect.left() + 10.0, head.bottom()),

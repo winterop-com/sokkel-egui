@@ -53,7 +53,7 @@ fn a_press_gives_that_many_stars_and_again_none() {
     harness.get_by_role_and_label(Role::RadioButton, "4 of 5 stars").click();
     harness.run_steps(2);
     assert_eq!(harness.state().stars, 0);
-    harness.get_by_role_and_label(Role::RadioButton, "1 of 5 star").click();
+    harness.get_by_role_and_label(Role::RadioButton, "1 of 5 stars").click();
     harness.run_steps(2);
     assert_eq!(harness.state().stars, 1);
 }
@@ -85,4 +85,19 @@ fn a_rating_turned_off_takes_no_press() {
     harness.get_by_role_and_label(Role::RadioButton, "4 of 5 stars").click();
     harness.run_steps(2);
     assert_eq!(harness.state().stars, 2);
+}
+
+/// The star's word plurals on the total, as the contract's `rating.star`: `1 of 5 stars`, and
+/// `1 of 1 star` only in a rating of one star.
+#[test]
+fn a_stars_word_plurals_on_the_total() {
+    let mut harness = Harness::builder().with_size([200.0, 40.0]).build_ui_state(
+        |ui, stars: &mut u32| {
+            install(ui.ctx(), &Appearance::default());
+            Rating::new("Keep it").max(1).show(ui, stars);
+        },
+        0,
+    );
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::RadioButton, "1 of 1 star");
 }

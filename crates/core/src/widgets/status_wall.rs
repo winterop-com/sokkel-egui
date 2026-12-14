@@ -111,6 +111,23 @@ pub fn wall_columns(width: f32, tile: f32) -> usize {
     (((width + WALL_GAP) / (tile + WALL_GAP)).floor() as usize).max(1)
 }
 
+/// How many columns a wall `width` wide lays `count` tiles in, as sokkel-ui's `statusWallColumns`
+/// sets its grid: as many as fit at the narrowest `tile` ([`wall_columns`]); with `columns`, at
+/// most that many, each then at least its share of the row less the gaps; with `fill`, no more
+/// than the tiles given, so they share the row rather than leave empty places at its end (the
+/// web's `auto-fit` against `auto-fill`).
+pub fn status_wall_columns(width: f32, tile: f32, fill: bool, columns: Option<usize>, count: usize) -> usize {
+    let narrowest = tile.min(width);
+    let narrowest = match columns.filter(|&c| c >= 1) {
+        // each at least its share of the row: the 0.01 keeps a share that fits exactly from
+        // rounding down to one fewer
+        Some(c) => narrowest.max((width - WALL_GAP * (c as f32 - 1.0)) / c as f32 - 0.01),
+        None => narrowest,
+    };
+    let fit = wall_columns(width, narrowest);
+    if fill { fit.min(count.max(1)) } else { fit }
+}
+
 /// A series as the points of the line along a tile's foot, in a box `width` by `height` from its
 /// top left: values spaced evenly across the width, the lowest 1 above the foot and the highest 1
 /// below the top; one value, or equal values, a level line through the middle.
@@ -633,8 +650,9 @@ pub struct StatusWallResponse {
 
 /// A wall of data sources for a screen across a room, after sokkel-ui's `StatusWall`: its
 /// [`StatusTile`]s 12 apart in as many equal columns as fit with none narrower than the wall's
-/// tile size (160, 224 or 288), one column where the room is narrower than that; the tiles of a
-/// row as tall as the tallest, wrapping onto more rows and never scrolling sideways. A screen
+/// tile size (160, 224 or 288), one column where the room is narrower than that, at most
+/// [`columns`](StatusWall::columns) when given, and with [`fill`](StatusWall::fill) the tiles
+/// given sharing a row that has room for more; the tiles of a row as tall as the tallest, wrapping onto more rows and never scrolling sideways. A screen
 /// reader meets it as a group named by `label`; Tab reaches each tile that is a control in the
 /// wall's order.
 pub struct StatusWall<'a> {
@@ -642,6 +660,8 @@ pub struct StatusWall<'a> {
     label: String,
     tiles: &'a [StatusTile],
     tile: WallTile,
+    fill: bool,
+    columns: Option<usize>,
 }
 
 impl<'a> StatusWall<'a> {
@@ -652,7 +672,23 @@ impl<'a> StatusWall<'a> {
             label: label.into(),
             tiles,
             tile: WallTile::Md,
+            fill: false,
+            columns: None,
         }
+    }
+
+    /// Lets the tiles given share the row, so a few in a wide room leave no empty places at its
+    /// end; without it a row keeps the places it has room for.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    /// At most this many tiles to a row, each then at least its share of the row less the gaps;
+    /// fewer where the room is narrow.
+    pub fn columns(mut self, columns: usize) -> Self {
+        self.columns = Some(columns);
+        self
     }
 
     /// The narrowest a tile gets: 160 (`Sm`), 224 (`Md`, the default) or 288 (`Lg`).
@@ -664,7 +700,7 @@ impl<'a> StatusWall<'a> {
     pub fn show(self, ui: &mut Ui) -> StatusWallResponse {
         let t = tokens(ui.ctx());
         let width = ui.available_width();
-        let columns = wall_columns(width, self.tile.width());
+        let columns = status_wall_columns(width, self.tile.width(), self.fill, self.columns, self.tiles.len());
         let tile_width = ((width - WALL_GAP * (columns as f32 - 1.0)) / columns as f32).max(1.0);
         let heights: Vec<f32> = self
             .tiles

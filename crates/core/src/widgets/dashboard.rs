@@ -1,8 +1,10 @@
 //! A dashboard's grid and its panels, after sokkel-ui's `DashboardGrid` and `DashboardPanel`.
 
-use egui::{Id, Rect, Sense, Stroke, TextWrapMode, Ui, UiBuilder, WidgetText, pos2, vec2};
+use std::sync::Arc;
 
-use crate::{TextRole, tokens};
+use egui::{Color32, Galley, Id, Rect, Sense, Stroke, TextWrapMode, Ui, UiBuilder, WidgetText, pos2, vec2};
+
+use crate::{ChangeDirection, TextRole, Tokens, Weight, icons, tokens};
 
 /// How much of a dashboard's row a panel takes, of its twelve columns, when the grid is wide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,12 +186,236 @@ impl DashboardGrid {
     }
 }
 
+/// A dashboard panel's headline figure, written in its head beside the title, after sokkel-ui's
+/// `PanelFigure`: the value, its unit, the change with its arrow inked by whether it is good, and
+/// what the change is against, such as `81` runs, `+40%` against yesterday at this time.
+#[derive(Clone, Debug)]
+pub struct PanelFigure {
+    value: String,
+    unit: Option<String>,
+    change: Option<String>,
+    direction: Option<ChangeDirection>,
+    good: Option<bool>,
+    compared: Option<String>,
+}
+
+impl PanelFigure {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            unit: None,
+            change: None,
+            direction: None,
+            good: None,
+            compared: None,
+        }
+    }
+
+    /// What the value is counted in, 2 after it, quieter.
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    /// The change written for a reader (`+40%`, `-3`, or as a locale writes it, `\u{2212}3`), and
+    /// whether it is good news (good-ink) or bad (critical-ink); muted when `None`. Its arrow goes
+    /// as [`PanelFigure::direction`] says, else down for a leading minus and up otherwise.
+    pub fn change(mut self, change: impl Into<String>, good: Option<bool>) -> Self {
+        self.change = Some(change.into());
+        self.good = good;
+        self
+    }
+
+    /// Which way the change goes, for its arrow; [`ChangeDirection::Flat`] draws an arrow across.
+    pub fn direction(mut self, direction: ChangeDirection) -> Self {
+        self.direction = Some(direction);
+        self
+    }
+
+    /// What the change is against, such as `vs. yesterday at this time`: muted, cut short.
+    pub fn compared(mut self, compared: impl Into<String>) -> Self {
+        self.compared = Some(compared.into());
+        self
+    }
+
+    /// What a screen reader hears: the value and unit, the change and what it is against.
+    fn said(&self) -> String {
+        let mut said = self.value.clone();
+        if let Some(unit) = &self.unit {
+            said = format!("{said} {unit}");
+        }
+        for part in [&self.change, &self.compared].into_iter().flatten() {
+            said = format!("{said} {part}");
+        }
+        said
+    }
+}
+
+/// The figure's pieces laid out, 6 apart on one line.
+struct LaidFigure {
+    value: Arc<Galley>,
+    unit: Option<Arc<Galley>>,
+    change: Option<(Arc<Galley>, egui::Color32, crate::Icon)>,
+    compared: Option<Arc<Galley>>,
+}
+
+/// The piece between the figure's pieces, the unit's gap after the value and the arrow's size.
+const FIGURE_GAP: f32 = 6.0;
+const FIGURE_UNIT_GAP: f32 = 2.0;
+const FIGURE_ARROW: f32 = 14.0;
+
+impl LaidFigure {
+    fn lay(ui: &Ui, t: &Tokens, figure: &PanelFigure) -> Self {
+        let muted = t.color("muted-foreground");
+        let value = figure_text(
+            ui,
+            t,
+            TextRole::Body,
+            &figure.value,
+            t.weight(Weight::Semibold),
+            true,
+            t.color("card-foreground"),
+            None,
+        );
+        let help = t.text("help").weight;
+        let unit = figure
+            .unit
+            .as_ref()
+            .map(|unit| figure_text(ui, t, TextRole::Help, unit, help, false, muted, None));
+        let change = figure.change.as_ref().map(|change| {
+            let ink = match figure.good {
+                None => muted,
+                Some(true) => t.color("good-ink"),
+                Some(false) => t.color("critical-ink"),
+            };
+            let arrow = figure.direction.unwrap_or_else(|| ChangeDirection::of(change)).icon();
+            (
+                figure_text(ui, t, TextRole::Help, change, t.weight(Weight::Medium), true, ink, None),
+                ink,
+                arrow,
+            )
+        });
+        let compared = figure
+            .compared
+            .as_ref()
+            .map(|compared| figure_text(ui, t, TextRole::Help, compared, help, false, muted, None));
+        Self {
+            value,
+            unit,
+            change,
+            compared,
+        }
+    }
+
+    fn width(&self) -> f32 {
+        let mut w = self.value.size().x;
+        if let Some(unit) = &self.unit {
+            w += FIGURE_UNIT_GAP + unit.size().x;
+        }
+        if let Some((change, ..)) = &self.change {
+            w += FIGURE_GAP + FIGURE_ARROW + 2.0 + change.size().x;
+        }
+        if let Some(compared) = &self.compared {
+            w += FIGURE_GAP + compared.size().x;
+        }
+        w
+    }
+
+    fn height(&self) -> f32 {
+        self.value.size().y
+    }
+
+    /// Draws the figure from `left` on the line whose middle is `middle`, what it is against cut
+    /// short at `end`.
+    fn paint(self, ui: &Ui, t: &Tokens, figure: &PanelFigure, left: f32, middle: f32, end: f32) {
+        let painter = ui.painter();
+        let top = middle - self.value.size().y / 2.0;
+        let baseline = top + self.value.rows.first().map_or(0.0, |r| r.max_y());
+        let mut x = left + self.value.size().x;
+        painter.galley(pos2(left, top), self.value, t.color("card-foreground"));
+        if let Some(unit) = self.unit {
+            x += FIGURE_UNIT_GAP;
+            let unit_base = unit.rows.first().map_or(0.0, |r| r.max_y());
+            let w = unit.size().x;
+            painter.galley(pos2(x, baseline - unit_base), unit, t.color("muted-foreground"));
+            x += w;
+        }
+        if let Some((change, ink, arrow)) = self.change {
+            x += FIGURE_GAP;
+            icons::paint(painter, pos2(x + FIGURE_ARROW / 2.0, middle), arrow, FIGURE_ARROW, ink);
+            x += FIGURE_ARROW + 2.0;
+            let w = change.size().x;
+            painter.galley(pos2(x, middle - change.size().y / 2.0), change, ink);
+            x += w;
+        }
+        if let (Some(compared), Some(text)) = (self.compared, &figure.compared) {
+            x += FIGURE_GAP;
+            let muted = t.color("muted-foreground");
+            let compared = if x + compared.size().x > end {
+                figure_text(
+                    ui,
+                    t,
+                    TextRole::Help,
+                    text,
+                    t.text("help").weight,
+                    false,
+                    muted,
+                    Some((end - x).max(1.0)),
+                )
+            } else {
+                compared
+            };
+            painter.galley(pos2(x, middle - compared.size().y / 2.0), compared, muted);
+        }
+    }
+}
+
+/// `text` in `role` at `weight` and in `color`, with tabular figures when `tabular`, on one line
+/// cut with an ellipsis at `width` when given.
+#[allow(clippy::too_many_arguments)]
+fn figure_text(
+    ui: &Ui,
+    t: &Tokens,
+    role: TextRole,
+    text: &str,
+    weight: f32,
+    tabular: bool,
+    color: Color32,
+    width: Option<f32>,
+) -> Arc<Galley> {
+    let spec = t.text(role.key());
+    let mut format = egui::TextFormat {
+        font_id: egui::FontId::proportional(spec.size),
+        color,
+        line_height: Some(spec.line_height),
+        extra_letter_spacing: spec.tracking * spec.size,
+        ..Default::default()
+    };
+    format.coords.push("wght", weight);
+    let mut job = if tabular {
+        crate::tabular_job(ui.ctx(), text, format)
+    } else {
+        egui::text::LayoutJob::single_section(text.to_owned(), format)
+    };
+    if let Some(width) = width {
+        job.wrap.max_width = width;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+    }
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
 /// A panel of a dashboard: a head with its title and subtitle over a rule, its body padded 16
 /// (flush for a table or a graph), and a footer of muted words over a rule, in a card with the
 /// strong border and the surface's corners. In a `DashboardGrid` it stretches to its row.
+///
+/// With [`figure`](DashboardPanel::figure) a headline figure stands 8 after the title and subtitle
+/// on the title's line; where the two do not fit one line it drops under the title, 8 below it,
+/// and the head grows by that line.
 pub struct DashboardPanel<'a> {
     title: String,
     subtitle: Option<String>,
+    figure: Option<PanelFigure>,
     flush: bool,
     footer: Option<String>,
     actions: Option<Tools<'a>>,
@@ -200,6 +426,7 @@ impl<'a> DashboardPanel<'a> {
         Self {
             title: title.into(),
             subtitle: None,
+            figure: None,
             flush: false,
             footer: None,
             actions: None,
@@ -215,6 +442,13 @@ impl<'a> DashboardPanel<'a> {
     /// Muted words beside the title, such as what the figures are in.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// A headline figure in the head beside the title, dropping under it when the two do not fit
+    /// one line.
+    pub fn figure(mut self, figure: PanelFigure) -> Self {
+        self.figure = Some(figure);
         self
     }
 
@@ -250,24 +484,55 @@ impl<'a> DashboardPanel<'a> {
                 ui.set_width(width - 2.0);
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let inner = width - 2.0 - 24.0;
-                // the head: at least 40 tall, 12 in, the title and the subtitle 8 apart on one line
+                // the head: at least 40 tall, 12 in, the title and the subtitle 8 apart on one line,
+                // and a figure 8 after them while the line holds it whole, else on a line of its own
+                let tools_key = cell.with("dashboard-panel-tools-width");
+                let tools_width: f32 = ui.data(|d| d.get_temp(tools_key)).unwrap_or(0.0);
+                let line = inner - if tools_width > 1.0 { tools_width + 8.0 } else { 0.0 };
+                let figure = self.figure.as_ref().map(|f| LaidFigure::lay(ui, &t, f));
+                let whole = |text: &str, role: TextRole| {
+                    WidgetText::from(role.rich(&t, text)).into_galley(
+                        ui,
+                        Some(TextWrapMode::Extend),
+                        f32::INFINITY,
+                        role.font(&t),
+                    )
+                };
+                let titles_width = whole(&self.title, TextRole::Label).size().x
+                    + self
+                        .subtitle
+                        .as_ref()
+                        .map_or(0.0, |s| 8.0 + whole(s, TextRole::Help).size().x);
+                let under = figure.as_ref().is_some_and(|f| titles_width + 8.0 + f.width() > line);
+                let title_room = match &figure {
+                    Some(f) if !under => line - 8.0 - f.width(),
+                    _ if figure.is_some() => line,
+                    _ => inner,
+                };
                 let title = WidgetText::from(TextRole::Label.rich(&t, &self.title)).into_galley(
                     ui,
                     Some(TextWrapMode::Truncate),
-                    inner.max(1.0),
+                    title_room.max(1.0),
                     TextRole::Label.font(&t),
                 );
                 let subtitle = self.subtitle.as_ref().map(|s| {
                     WidgetText::from(TextRole::Help.rich(&t, s)).into_galley(
                         ui,
                         Some(TextWrapMode::Truncate),
-                        (inner - title.size().x - 8.0).max(1.0),
+                        (title_room - title.size().x - 8.0).max(1.0),
                         TextRole::Help.font(&t),
                     )
                 });
-                let (head, _) = ui.allocate_exact_size(vec2(width - 2.0, 40.0), Sense::hover());
+                // the figure's own line, 8 under the title's and 6 over the rule
+                let band = 40.0;
+                let title_bottom = band / 2.0 + title.size().y / 2.0;
+                let head_height = match &figure {
+                    Some(f) if under => band.max(title_bottom + 8.0 + f.height() + 6.0),
+                    _ => band,
+                };
+                let (head, _) = ui.allocate_exact_size(vec2(width - 2.0, head_height), Sense::hover());
                 ui.painter().hline(head.x_range(), head.bottom() - 0.5, rule);
-                let middle = head.center().y;
+                let middle = head.top() + band / 2.0;
                 let x = head.left() + 12.0;
                 let title_width = title.size().x;
                 // the two sit on one baseline: the title's line centered, the subtitle's foot level with it
@@ -275,17 +540,36 @@ impl<'a> DashboardPanel<'a> {
                 let baseline = title_top + title.rows.first().map_or(0.0, |r| r.max_y());
                 ui.painter()
                     .galley(pos2(x, title_top), title, t.color("card-foreground"));
+                let mut titles_end = x + title_width;
                 if let Some(subtitle) = subtitle {
                     let sub_base = subtitle.rows.first().map_or(0.0, |r| r.max_y());
+                    let sub_width = subtitle.size().x;
                     ui.painter()
                         .galley(pos2(x + title_width + 8.0, baseline - sub_base), subtitle, ink);
+                    titles_end += 8.0 + sub_width;
+                }
+                if let (Some(laid), Some(given)) = (figure, &self.figure) {
+                    let (left, line_middle, end) = if under {
+                        let middle = head.top() + title_bottom + 8.0 + laid.height() / 2.0;
+                        (x, middle, x + inner)
+                    } else {
+                        (titles_end + 8.0, middle, x + line)
+                    };
+                    let place = Rect::from_min_size(
+                        pos2(left, line_middle - laid.height() / 2.0),
+                        vec2((end - left).min(laid.width()).max(1.0), laid.height()),
+                    );
+                    let said = ui.interact(place, cell.with("dashboard-panel-figure"), Sense::hover());
+                    said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, given.said()));
+                    laid.paint(ui, &t, given, left, line_middle, end);
                 }
                 let arranged = ui.data(|d| d.get_temp::<super::arrange::ArrangeMark>(cell)).is_some();
                 let own = super::panel_menu::has_head_tools(ui, cell);
+                let mut drawn_tools = 0.0;
                 if self.actions.is_some() || arranged || own {
                     let end = egui::Rect::from_min_max(
                         pos2(head.left() + 12.0, head.top()),
-                        pos2(head.right() - 12.0, head.bottom() - 1.0),
+                        pos2(head.right() - 12.0, head.top() + band - 1.0),
                     );
                     let mut tools = ui.new_child(
                         UiBuilder::new()
@@ -301,6 +585,11 @@ impl<'a> DashboardPanel<'a> {
                     if let Some(actions) = self.actions {
                         actions(&mut tools);
                     }
+                    drawn_tools = tools.min_rect().width();
+                }
+                if self.figure.is_some() && (drawn_tools - tools_width).abs() > 0.5 {
+                    ui.data_mut(|d| d.insert_temp(tools_key, drawn_tools));
+                    ui.ctx().request_discard("a dashboard panel's tools changed width");
                 }
                 let footer = self.footer.as_ref().map(|f| {
                     WidgetText::from(TextRole::Help.rich(&t, f)).into_galley(
