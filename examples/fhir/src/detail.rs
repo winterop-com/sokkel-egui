@@ -72,7 +72,12 @@ fn completions(words: &[Completion]) -> Vec<CodeCompletion> {
 }
 
 /// A header's chip and facts for a stored thing: its state, its version and when it was saved.
-fn header_meta(mut header: PageHeader, state: Option<String>, version: f64, at: Option<&str>) -> PageHeader {
+fn header_meta<'a>(
+    mut header: PageHeader<'a>,
+    state: Option<String>,
+    version: f64,
+    at: Option<&str>,
+) -> PageHeader<'a> {
     if let Some(state) = state {
         let (label, tone) = chip_of(&state);
         header = header.chip(label, tone);

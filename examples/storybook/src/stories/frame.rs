@@ -166,6 +166,48 @@ pub fn shell(state: &mut State, ui: &mut Ui) {
     frame(state, ui, vec2(width, 360.0), true);
 }
 
+/// A shell whose page states its trail for the top bar: the bar draws the places above the page,
+/// each a link, a chevron after the last, and the page's header draws none.
+pub fn shell_stated_trail(state: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{Crumb, Page, PageHeader};
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 300.0), Sense::hover());
+    let groups = places();
+    Shell::new().framed(true).show(ui, rect, |part, ui| match part {
+        ShellPart::Rail => {
+            ui.add(Rail::new("Tidevann", &groups, &mut state.place));
+        }
+        ShellPart::Top => {
+            TopBar::new(&["Tidevann"]).in_shell(true).show(ui, |ui| {
+                ui.add(Button::new("New").icon(Icon::Plus).size(ButtonSize::Sm));
+            });
+        }
+        ShellPart::Page => {
+            Page::show(ui, |ui| {
+                PageHeader::new("nightly-export")
+                    .code("job_7f3a91")
+                    .trail([Crumb::new("Tidevann").link(true), Crumb::new("Jobs").link(true)])
+                    .in_shell(true)
+                    .show(ui, |ui| {
+                        ui.add(Button::new("Run now").icon(Icon::Play).size(ButtonSize::Sm));
+                    });
+            });
+        }
+        _ => {}
+    });
+    section(ui, "The bar's own trail ending at the place above");
+    let (rect, _) = ui.allocate_exact_size(vec2(width, t_top(ui)), Sense::hover());
+    let mut bar = ui.new_child(UiBuilder::new().max_rect(rect));
+    TopBar::new(&["Tidevann", "Jobs", "nightly-export"])
+        .linked(true)
+        .ancestor(true)
+        .show(&mut bar, |_| {});
+}
+
+fn t_top(ui: &Ui) -> f32 {
+    tokens(ui.ctx()).length("spacing-shell-top")
+}
+
 /// A side panel `width` by `height` on the sidebar's ground, its one tab `tab` holding `pane`.
 fn detail_panel(ui: &mut Ui, id: &str, width: f32, height: f32, tab: &str, pane: impl FnOnce(&mut Ui)) {
     let t = tokens(ui.ctx());

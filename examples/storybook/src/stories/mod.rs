@@ -1045,6 +1045,11 @@ pub const STORIES: &[Story] = &[
         show: frame::shell,
     },
     Story {
+        path: "Patterns/Shell/Stated trail",
+        doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
+        show: frame::shell_stated_trail,
+    },
+    Story {
         path: "Patterns/Rail drops",
         doc: "A rail whose places take drops: drag a song's row onto a playlist, the row ringed while the song is over it, and the drop said once let go.",
         show: media::rail_drops,
@@ -1135,6 +1140,16 @@ pub const STORIES: &[Story] = &[
         show: page::page_header,
     },
     Story {
+        path: "Patterns/Page header/Trail",
+        doc: "A page's head with the places above it small over the title, a back button, an aside and a lead; a code standing as the title; a long title kept to one line.",
+        show: page::page_header_trail,
+    },
+    Story {
+        path: "Patterns/Page header/Items",
+        doc: "A page's head whose items fold, from the last, into More as the header narrows, the primary filled with its related ways, a lead before them; below 512 they wrap under the title.",
+        show: page::page_header_items,
+    },
+    Story {
         path: "Patterns/Page header editable",
         doc: "A page's head whose title and description are edited where they stand, the count beside the title.",
         show: page::page_header_editable,
@@ -1153,6 +1168,21 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Section",
         doc: "A titled part of a page with its meta, description and actions, and people on its lines.",
         show: parts::sections,
+    },
+    Story {
+        path: "Patterns/Section/Tones",
+        doc: "A section marked critical (its mark and its rule) and one whose body is a graph's dot grid, boxed and flat.",
+        show: parts::section_tones,
+    },
+    Story {
+        path: "Patterns/Section/Narrow",
+        doc: "A section's head where the room is short: the meta drops under the title, and the actions go under it, from the end.",
+        show: parts::section_narrow,
+    },
+    Story {
+        path: "Patterns/Section/Fill",
+        doc: "A section that takes the height it is given, its body scrolling inside the box.",
+        show: parts::section_fill,
     },
     Story {
         path: "Patterns/Segmented",

@@ -1604,10 +1604,93 @@ fn galley(ui: &Ui, role: TextRole, text: &str, width: f32) -> std::sync::Arc<egu
     WidgetText::from(role.rich(&t, text)).into_galley(ui, Some(TextWrapMode::Truncate), width.max(1.0), role.font(&t))
 }
 
+/// A place in a trail, after sokkel-ui's `Crumb`: its words, whether it goes somewhere when
+/// pressed (the web's `href`; the app routes by the index the press answers), and whether it is an
+/// addressable code drawn in the code face.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crumb {
+    pub label: String,
+    pub link: bool,
+    pub code: bool,
+}
+
+impl Crumb {
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            link: false,
+            code: false,
+        }
+    }
+
+    /// The crumb goes to its place when pressed, as the web's crumb with an `href`.
+    pub fn link(mut self, link: bool) -> Self {
+        self.link = link;
+        self
+    }
+
+    /// The crumb in the code face, as the web's `code: true`.
+    pub fn code(mut self, code: bool) -> Self {
+        self.code = code;
+        self
+    }
+}
+
+/// A trail a page states for the shell's top bar, after sokkel-ui's `useShellTrail`, with the
+/// frame it was stated in.
+#[derive(Clone, Debug)]
+struct StatedTrail {
+    frame: u64,
+    crumbs: Vec<Crumb>,
+    ancestor: bool,
+}
+
+fn stated_trail_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-trail")
+}
+
+/// States `crumbs` as the trail of the shell's top bar, as sokkel-ui's `useShellTrail`: a
+/// [`TopBar::in_shell`] draws it in place of its own while a page states it each frame. With
+/// `ancestor` the trail ends at the place above the page (the web's `ends: 'ancestor'`). The bar is
+/// drawn before the page, so a trail that changes lays the frame out again.
+pub fn state_shell_trail(ctx: &egui::Context, crumbs: &[Crumb], ancestor: bool) {
+    let frame = ctx.cumulative_frame_nr();
+    let was: Option<StatedTrail> = ctx.data(|d| d.get_temp(stated_trail_id()));
+    let same = was
+        .as_ref()
+        .is_some_and(|was| was.crumbs == crumbs && was.ancestor == ancestor && was.frame + 1 >= frame);
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            stated_trail_id(),
+            StatedTrail {
+                frame,
+                crumbs: crumbs.to_vec(),
+                ancestor,
+            },
+        );
+    });
+    if !same {
+        ctx.request_discard("a page stated the top bar's trail");
+    }
+}
+
+/// The trail a page stated this frame or the one before.
+fn stated_trail(ctx: &egui::Context) -> Option<StatedTrail> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<StatedTrail>(stated_trail_id()))
+        .filter(|stated| stated.frame + 1 >= frame)
+}
+
 /// The bar over the page: the trail, ancestors muted and the current place in the action weight,
 /// with the bar's own actions at its end.
 pub struct TopBar<'a> {
     trail: &'a [&'a str],
+    /// The trail as crumbs of their own, in place of `trail`.
+    crumbs: Option<Vec<Crumb>>,
+    /// The trail ends at the place above the screen, as the web's `trailEnds="ancestor"`.
+    ancestor: bool,
+    /// Draws a trail a page states with [`state_shell_trail`] in place of its own.
+    in_shell: bool,
     search: Option<(String, String)>,
     mark: Option<&'static str>,
     /// The crumbs drawn in the code face, by index.
@@ -1688,6 +1771,9 @@ impl<'a> TopBar<'a> {
     pub fn new(trail: &'a [&'a str]) -> Self {
         Self {
             trail,
+            crumbs: None,
+            ancestor: false,
+            in_shell: false,
             search: None,
             mark: None,
             start: None,
@@ -1695,6 +1781,29 @@ impl<'a> TopBar<'a> {
             linked: false,
             center: None,
         }
+    }
+
+    /// The trail as crumbs, each saying whether it is a link and a code, in place of the words
+    /// given to [`TopBar::new`] with [`TopBar::linked`] and [`TopBar::code`].
+    pub fn crumbs(mut self, crumbs: Vec<Crumb>) -> Self {
+        self.crumbs = Some(crumbs);
+        self
+    }
+
+    /// The trail holds only the screens above this one, as the web's `trailEnds="ancestor"`: no
+    /// crumb is the current place, every link stays a link, a chevron follows the last, and below
+    /// 768 the last crumb alone is the way back, after a chevron pointing back.
+    pub fn ancestor(mut self, ancestor: bool) -> Self {
+        self.ancestor = ancestor;
+        self
+    }
+
+    /// The bar is the shell's, as the web's `inShell`: a trail a page states with
+    /// [`state_shell_trail`] (a [`PageHeader`](crate::PageHeader) in a shell) stands in place of
+    /// the bar's own, ending as the page said.
+    pub fn in_shell(mut self, in_shell: bool) -> Self {
+        self.in_shell = in_shell;
+        self
     }
 
     /// What stands in the bar's middle, as the web's `center`: play controls or a mode switch,
@@ -1760,10 +1869,30 @@ impl<'a> TopBar<'a> {
         );
         let mut searched = false;
         let mut crumb_pressed = None;
+        // the trail a page in the shell states, else the bar's own
+        let stated = if self.in_shell { stated_trail(ui.ctx()) } else { None };
+        let (trail, ancestor) = match stated {
+            Some(stated) => (stated.crumbs, stated.ancestor),
+            None => (
+                self.crumbs.unwrap_or_else(|| {
+                    let last = self.trail.len().saturating_sub(1);
+                    self.trail
+                        .iter()
+                        .enumerate()
+                        .map(|(i, label)| {
+                            Crumb::new(*label)
+                                .link(self.linked && (i != last || self.ancestor))
+                                .code(self.codes.contains(&i))
+                        })
+                        .collect()
+                }),
+                self.ancestor,
+            ),
+        };
         // on a phone the last crumb alone, and the palette's button an icon; the search field at
         // the start gives way to it
         let phone = is_phone(ui.ctx());
-        let first = if phone { self.trail.len().saturating_sub(1) } else { 0 };
+        let first = if phone { trail.len().saturating_sub(1) } else { 0 };
         let start = self.start.filter(|_| !phone);
         let field = start.is_some();
         ui.scope_builder(
@@ -1783,32 +1912,40 @@ impl<'a> TopBar<'a> {
                 }
                 // crumbs and chevrons 4 apart
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let last = self.trail.len().saturating_sub(1);
-                for (i, crumb) in self.trail.iter().enumerate().skip(first) {
-                    if i > first {
-                        let (chevron, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                        icons::paint(
-                            ui.painter(),
-                            chevron.center(),
-                            Icon::ChevronRight,
-                            14.0,
-                            t.color("faint"),
-                        );
+                let last = trail.len().saturating_sub(1);
+                for (i, crumb) in trail.iter().enumerate().skip(first) {
+                    // a chevron after every crumb but the current one, not drawn on a phone
+                    if i > first && !phone {
+                        trail_chevron(ui, &t);
                     }
-                    let (role, ink) = if i == last {
+                    let current = i == last && !ancestor;
+                    let (role, ink) = if current {
                         (TextRole::Action, t.color("foreground"))
                     } else {
                         (TextRole::Body, t.color("muted-foreground"))
                     };
-                    let plain = role.rich(&t, *crumb);
-                    let plain = if self.codes.contains(&i) {
+                    let plain = role.rich(&t, &crumb.label);
+                    let plain = if crumb.code {
                         let spec = t.text(role.key());
                         plain.font(crate::mono_font(ui.ctx(), crate::mono_size(&t, spec.size), spec.weight))
                     } else {
                         plain
                     };
                     let rich = plain.clone().color(ink);
-                    if self.linked && i != last {
+                    if crumb.link && !current {
+                        // on a phone the ancestor's last crumb is the way back: a chevron pointing
+                        // back, 16, 2 before it
+                        if phone && ancestor {
+                            let (chevron, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                            icons::paint(
+                                ui.painter(),
+                                chevron.center(),
+                                Icon::ChevronLeft,
+                                16.0,
+                                t.color("faint"),
+                            );
+                            ui.add_space(2.0 - ui.spacing().item_spacing.x);
+                        }
                         // drawn in its own ink, which the pointer over it changes, in the code face
                         // when it is a code
                         let galley = WidgetText::from(plain).into_galley(
@@ -1818,7 +1955,7 @@ impl<'a> TopBar<'a> {
                             role.font(&t),
                         );
                         let (place, hit) = ui.allocate_exact_size(galley.size(), Sense::click());
-                        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, *crumb));
+                        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &crumb.label));
                         let ink = if hit.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             t.color("foreground")
@@ -1826,12 +1963,17 @@ impl<'a> TopBar<'a> {
                             ink
                         };
                         ui.painter().galley(place.min, galley, ink);
+                        super::focus_ring(ui.painter(), &t, place, t.radius("sm"), &hit);
                         if hit.clicked() {
                             crumb_pressed = Some(i);
                         }
                     } else {
                         ui.label(rich);
                     }
+                }
+                // an ancestor trail ends on a chevron too
+                if ancestor && !phone && !trail.is_empty() {
+                    trail_chevron(ui, &t);
                 }
                 // from the end: the actions last, 6 apart, then the palette's button 12 before them
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1877,6 +2019,18 @@ impl<'a> TopBar<'a> {
             crumb: crumb_pressed,
         }
     }
+}
+
+/// The chevron between a top bar's crumbs: 14, faint.
+fn trail_chevron(ui: &mut Ui, t: &crate::Tokens) {
+    let (chevron, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+    icons::paint(
+        ui.painter(),
+        chevron.center(),
+        Icon::ChevronRight,
+        14.0,
+        t.color("faint"),
+    );
 }
 
 /// The palette's button on a phone: a magnifier on a finger square, with no edge or ground.
