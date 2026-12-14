@@ -959,10 +959,17 @@ fn item_button(
 }
 
 /// How wide `draw` lays out, measured out of sight.
-fn measure(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, draw: impl FnOnce(&mut Ui)) -> f32 {
+/// Where More is measured, past every item.
+const MORE: usize = usize::MAX;
+/// Where the primary is measured.
+const PRIMARY: usize = usize::MAX - 1;
+
+/// The width `draw` takes, drawn unseen in a child known by `place`: an item's index, or [`MORE`]
+/// and [`PRIMARY`].
+fn measure(ui: &mut Ui, place: usize, draw: impl FnOnce(&mut Ui)) -> f32 {
     let mut hidden = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(salt)
+            .id_salt(("page-header-measure", place))
             .max_rect(egui::Rect::from_min_size(
                 ui.max_rect().min,
                 egui::vec2(10_000.0, 100.0),
@@ -994,17 +1001,17 @@ fn toolbar(
         .iter()
         .enumerate()
         .map(|(i, item)| {
-            measure(ui, ("page-header-item", i), |ui| {
+            measure(ui, i, |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let _ = item_button(ui, item, false, words_only, words);
             })
         })
         .collect();
-    let more_width = measure(ui, "page-header-more", |ui| {
+    let more_width = measure(ui, MORE, |ui| {
         ui.add(IconButton::new(Icon::Ellipsis, &words.more).outline());
     });
     let last = primary.map_or(0.0, |primary| {
-        8.0 + measure(ui, "page-header-primary", |ui| {
+        8.0 + measure(ui, PRIMARY, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let _ = item_button(ui, primary, true, words_only, words);
         })
