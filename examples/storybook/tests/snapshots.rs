@@ -651,3 +651,59 @@ fn feedback_is_announced() {
         "Part of this page could not be read. The run history is hidden from your role.",
     );
 }
+
+/// F6 brings the focus to the newest toast and opens the stack into a column; Tab goes on to its
+/// close, Escape closes the toast with the focus and hands it to the next; the region is named.
+#[test]
+fn toasts_by_keyboard() {
+    use eframe::egui::Key;
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let path = "Primitives/Overlays/Toast/Stacked";
+    if !chosen(path) {
+        return;
+    }
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    harness.get_by_role_and_label(Role::Region, "Notifications");
+    harness.key_press(Key::F6);
+    harness.run_steps(40);
+    let newest = harness.get_by_role_and_label(Role::Dialog, "Running import-orders");
+    assert!(newest.accesskit_node().is_focused());
+    results.add(harness.try_snapshot(format!("{}_f6", slug(path))));
+    harness.key_press(Key::Escape);
+    harness.run_steps(40);
+    assert!(harness.query_by_label("Running import-orders").is_none());
+    let next = harness.get_by_role_and_label(Role::Dialog, "Service slow");
+    assert!(next.accesskit_node().is_focused());
+    // the failed import came forward, said at once
+    harness.get_by_role_and_label(Role::AlertDialog, "import-orders failed");
+}
+
+/// Tooltips in a group: the first waits its delay, the next shows at once; Escape hides it.
+#[test]
+fn tooltips_share_a_delay() {
+    use eframe::egui::Key;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let path = "Primitives/Overlays/Tooltip/Group";
+    if !chosen(path) {
+        return;
+    }
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let shown = |harness: &Harness<'static, Storybook>, words: &str| {
+        harness
+            .query_all_by_role(eframe::egui::accesskit::Role::Label)
+            .any(|n| n.accesskit_node().value().as_deref() == Some(words))
+    };
+    harness.get_by_label("Fetch").hover();
+    harness.run_steps(2);
+    assert!(!shown(&harness, "Read the orders from larkspur"));
+    harness.run_steps(40);
+    assert!(shown(&harness, "Read the orders from larkspur"));
+    harness.get_by_label("Validate").hover();
+    harness.run_steps(2);
+    assert!(shown(&harness, "Check every row against the rules"));
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(!shown(&harness, "Check every row against the rules"));
+}

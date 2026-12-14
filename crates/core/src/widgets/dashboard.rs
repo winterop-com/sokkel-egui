@@ -412,6 +412,11 @@ fn figure_text(
 /// With [`figure`](DashboardPanel::figure) a headline figure stands 8 after the title and subtitle
 /// on the title's line; where the two do not fit one line it drops under the title, 8 below it,
 /// and the head grows by that line.
+///
+/// Its states stay apart, so no reader takes a failure for no data: `loading` dims the body under
+/// a sliding bar once it has lasted 300 ms; `empty` says `words.empty` in the body's place;
+/// `failed` (or `error`) draws a problem in its place with the raw message folded away and Retry;
+/// `stale` keeps the content and marks the head with a clock and since when, in the warning ink.
 pub struct DashboardPanel<'a> {
     title: String,
     subtitle: Option<String>,
@@ -419,6 +424,13 @@ pub struct DashboardPanel<'a> {
     flush: bool,
     footer: Option<String>,
     actions: Option<Tools<'a>>,
+    loading: bool,
+    empty: bool,
+    failure: Option<Option<String>>,
+    technical: Option<String>,
+    retry: Option<&'a mut bool>,
+    stale: Option<Option<String>>,
+    words: super::PanelStateWords,
 }
 
 impl<'a> DashboardPanel<'a> {
@@ -430,7 +442,69 @@ impl<'a> DashboardPanel<'a> {
             flush: false,
             footer: None,
             actions: None,
+            loading: false,
+            empty: false,
+            failure: None,
+            technical: None,
+            retry: None,
+            stale: None,
+            words: super::PanelStateWords::default(),
         }
+    }
+
+    /// Still reading: once that has lasted 300 ms the body dims to half under a sliding bar and
+    /// takes no presses, as the web's `LoadingOverlay`.
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// Nothing to show for this range: `words.empty` in the body's place, centered.
+    pub fn empty(mut self, empty: bool) -> Self {
+        self.empty = empty;
+        self
+    }
+
+    /// The read failed: a problem saying `words.failed` in the body's place, and no stale mark.
+    pub fn failed(mut self, failed: bool) -> Self {
+        self.failure = failed.then_some(None);
+        self
+    }
+
+    /// The read failed, said in the app's words in the body's place.
+    pub fn error(mut self, error: impl Into<String>) -> Self {
+        self.failure = Some(Some(error.into()));
+        self
+    }
+
+    /// The raw message a failure came with, folded away under its technical details.
+    pub fn technical(mut self, technical: impl Into<String>) -> Self {
+        self.technical = Some(technical.into());
+        self
+    }
+
+    /// A failure's Retry, an outline small button with a turning arrow, sets `retry` when pressed.
+    pub fn retry(mut self, retry: &'a mut bool) -> Self {
+        self.retry = Some(retry);
+        self
+    }
+
+    /// The content kept from an earlier read: a clock and `words.stale` in the head.
+    pub fn stale(mut self, stale: bool) -> Self {
+        self.stale = stale.then_some(None);
+        self
+    }
+
+    /// The content kept from an earlier read, since when (`Updated 12 min ago`), in the head.
+    pub fn stale_since(mut self, since: impl Into<String>) -> Self {
+        self.stale = Some(Some(since.into()));
+        self
+    }
+
+    /// The words of its states.
+    pub fn state_words(mut self, words: super::PanelStateWords) -> Self {
+        self.words = words;
+        self
     }
 
     /// Controls at the head's end, such as a small ghost button to the page the panel sums up.
@@ -464,10 +538,22 @@ impl<'a> DashboardPanel<'a> {
         self
     }
 
+    /// Draws the panel with `body` in it; a failed or empty panel draws its state in the body's
+    /// place, the body run unseen for what it answers.
     pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
         // in its window the content alone fills what the window has
         if super::windowed(ui) {
-            return body(ui);
+            let cell = ui.scope_id();
+            return content(
+                ui,
+                cell,
+                &self.failure,
+                self.technical.as_deref(),
+                self.retry,
+                self.empty,
+                &self.words,
+                body,
+            );
         }
         let t = tokens(ui.ctx());
         let width = ui.available_width();
@@ -489,6 +575,11 @@ impl<'a> DashboardPanel<'a> {
                 let tools_key = cell.with("dashboard-panel-tools-width");
                 let tools_width: f32 = ui.data(|d| d.get_temp(tools_key)).unwrap_or(0.0);
                 let line = inner - if tools_width > 1.0 { tools_width + 8.0 } else { 0.0 };
+                // a failed panel says so in its body, and marks no head as stale
+                let stale = match (&self.stale, &self.failure) {
+                    (Some(since), None) => Some(since.clone().unwrap_or_else(|| self.words.stale.clone())),
+                    _ => None,
+                };
                 let figure = self.figure.as_ref().map(|f| LaidFigure::lay(ui, &t, f));
                 let whole = |text: &str, role: TextRole| {
                     WidgetText::from(role.rich(&t, text)).into_galley(
@@ -506,8 +597,7 @@ impl<'a> DashboardPanel<'a> {
                 let under = figure.as_ref().is_some_and(|f| titles_width + 8.0 + f.width() > line);
                 let title_room = match &figure {
                     Some(f) if !under => line - 8.0 - f.width(),
-                    _ if figure.is_some() => line,
-                    _ => inner,
+                    _ => line,
                 };
                 let title = WidgetText::from(TextRole::Label.rich(&t, &self.title)).into_galley(
                     ui,
@@ -566,7 +656,7 @@ impl<'a> DashboardPanel<'a> {
                 let arranged = ui.data(|d| d.get_temp::<super::arrange::ArrangeMark>(cell)).is_some();
                 let own = super::panel_menu::has_head_tools(ui, cell);
                 let mut drawn_tools = 0.0;
-                if self.actions.is_some() || arranged || own {
+                if self.actions.is_some() || arranged || own || stale.is_some() {
                     let end = egui::Rect::from_min_max(
                         pos2(head.left() + 12.0, head.top()),
                         pos2(head.right() - 12.0, head.top() + band - 1.0),
@@ -585,9 +675,17 @@ impl<'a> DashboardPanel<'a> {
                     if let Some(actions) = self.actions {
                         actions(&mut tools);
                     }
+                    // the stale mark before the actions, cut short to leave the title its room
+                    if let Some(said) = &stale {
+                        let max = tools.available_width().min(inner / 2.0).max(40.0);
+                        let mark = super::panel_state::StaleMark::lay(&tools, &t, said, max);
+                        let (place, _) = tools.allocate_exact_size(mark.size(), Sense::hover());
+                        let painter = tools.painter().clone();
+                        mark.paint(&tools, &painter, cell, place.left_center(), t.color("warning-ink"));
+                    }
                     drawn_tools = tools.min_rect().width();
                 }
-                if self.figure.is_some() && (drawn_tools - tools_width).abs() > 0.5 {
+                if (drawn_tools - tools_width).abs() > 0.5 {
                     ui.data_mut(|d| d.insert_temp(tools_key, drawn_tools));
                     ui.ctx().request_discard("a dashboard panel's tools changed width");
                 }
@@ -600,7 +698,16 @@ impl<'a> DashboardPanel<'a> {
                     )
                 });
                 let footer_height = footer.as_ref().map_or(0.0, |f| f.size().y + 12.0);
-                let margin = if self.flush { 0 } else { 16 };
+                let failed = self.failure.is_some();
+                let margin = if self.flush || (self.empty && !failed) { 0 } else { 16 };
+                let long = super::panel_state::long_wait(ui, cell, self.loading);
+                let (failure, technical, retry, empty, words) = (
+                    &self.failure,
+                    self.technical.as_deref(),
+                    self.retry,
+                    self.empty,
+                    &self.words,
+                );
                 // the room the body may grow into: the row's height past the panel's own
                 // the panel's own height last frame, kept apart from what the grid clears each frame
                 let natural = ui.data(|d| d.get_temp::<f32>(cell.with("natural"))).unwrap_or(0.0);
@@ -609,18 +716,30 @@ impl<'a> DashboardPanel<'a> {
                 } else {
                     0.0
                 };
-                let (out, took) = egui::Frame::new()
+                let framed = egui::Frame::new()
                     .inner_margin(egui::Margin::same(margin))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        // still reading after 300 ms: the content at half strength
+                        if long {
+                            ui.multiply_opacity(0.5);
+                        }
                         ui.data_mut(|d| d.insert_temp(ui.scope_id(), BodyRoom { room, took: 0.0 }));
-                        let out = super::panel_menu::body_or_away(ui, cell, body);
+                        let out = super::panel_menu::body_or_away(ui, cell, |ui| {
+                            content(ui, cell, failure, technical, retry, empty, words, body)
+                        });
                         let took = ui
                             .data(|d| d.get_temp::<BodyRoom>(ui.scope_id()))
                             .map_or(0.0, |r| r.took);
                         (out, took)
-                    })
-                    .inner;
+                    });
+                let (out, took) = framed.inner;
+                if long {
+                    // the bar over the body, which takes no presses while it reads
+                    let veil = framed.response.rect;
+                    let _ = ui.interact(veil, cell.with("loading-veil"), Sense::click_and_drag());
+                    super::panel_state::loading_bar(ui, cell, veil, &self.words.loading);
+                }
                 // the body grows so the footer sits at the foot of a stretched panel; what the body
                 // took of the room is not the panel's own height
                 let used = ui.min_rect().height() + footer_height + 2.0 - took;
@@ -641,4 +760,71 @@ impl<'a> DashboardPanel<'a> {
             })
             .inner
     }
+}
+
+/// A panel's body as its state says: a failure in its place (a problem with the raw message folded
+/// away and Retry), `words.empty` centered in its place, or the app's own content. In a state's
+/// place the content is still run, unseen and untouchable, for what it answers.
+#[allow(clippy::too_many_arguments)]
+fn content<R>(
+    ui: &mut Ui,
+    cell: Id,
+    failure: &Option<Option<String>>,
+    technical: Option<&str>,
+    retry: Option<&mut bool>,
+    empty: bool,
+    words: &super::PanelStateWords,
+    body: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let t = tokens(ui.ctx());
+    if let Some(error) = failure {
+        let title = error.clone().unwrap_or_else(|| words.failed.clone());
+        let mut problem = super::Problem::new(cell.with("failure"), title);
+        if let Some(technical) = technical {
+            problem = problem.technical(technical);
+        }
+        match retry {
+            Some(retry) => {
+                let label = words.retry.clone();
+                problem.show_with(
+                    ui,
+                    Some(&mut |ui: &mut Ui| {
+                        let button = crate::Button::new(label.clone())
+                            .variant(crate::ButtonVariant::Outline)
+                            .size(crate::ButtonSize::Sm)
+                            .icon(crate::Icon::RotateCw);
+                        if ui.add(button).clicked() {
+                            *retry = true;
+                        }
+                    }),
+                );
+            }
+            None => {
+                problem.show(ui);
+            }
+        }
+        return unseen(ui, body);
+    }
+    if empty {
+        // 16 across and 32 down, centered
+        let width = ui.available_width();
+        let galley = WidgetText::from(TextRole::Body.rich(&t, &words.empty)).into_galley(
+            ui,
+            Some(TextWrapMode::Wrap),
+            (width - 32.0).max(1.0),
+            TextRole::Body.font(&t),
+        );
+        let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + 64.0), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words.empty));
+        let at = pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 32.0);
+        ui.painter().galley(at, galley, t.color("muted-foreground"));
+        return unseen(ui, body);
+    }
+    body(ui)
+}
+
+/// Runs `body` in a child no one sees or touches, as an away panel's body is run.
+fn unseen<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut hidden = ui.new_child(UiBuilder::new().id_salt("state-body").invisible());
+    body(&mut hidden)
 }

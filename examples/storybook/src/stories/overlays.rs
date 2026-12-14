@@ -1,7 +1,7 @@
-use eframe::egui::Ui;
+use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Button, ButtonVariant, Dialog, Icon, Select, Switch, TextField, TextRole, Toast, ToastKind, Toaster, tokens,
-    tooltip, tooltip_shown,
+    Button, ButtonVariant, Dialog, Icon, Select, Switch, TextField, TextRole, Toast, ToastKind, ToastPriority, Toaster,
+    Tooltip, TooltipAlign, TooltipSide, tokens, tooltip, tooltip_shown,
 };
 
 use super::{State, section};
@@ -89,6 +89,8 @@ pub fn tooltips(_: &mut State, ui: &mut Ui) {
         tooltip(copy, "Copy the run's id");
     });
     section(ui, "Shown");
+    // room above the button for the tooltip it shows
+    ui.add_space(40.0);
     ui.horizontal(|ui| {
         let retry = ui.add(
             Button::new("Retry")
@@ -98,6 +100,72 @@ pub fn tooltips(_: &mut State, ui: &mut Ui) {
         tooltip_shown(retry, "Run rebuild-index again from validate");
     });
     ui.add_space(40.0);
+}
+
+/// Tooltips shown on each side of their buttons, at each alignment, and one with its key.
+pub fn tooltip_sides(_: &mut State, ui: &mut Ui) {
+    let place = |ui: &mut Ui, at: egui::Pos2, word: &str, tip: Tooltip| {
+        let rect = egui::Rect::from_min_size(at, egui::vec2(120.0, 32.0));
+        let button = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.add(Button::new(word).variant(ButtonVariant::Outline))
+            })
+            .inner;
+        tip.shown(true).show(button);
+    };
+    let origin = ui.cursor().min + egui::vec2(160.0, 80.0);
+    let at = |x: f32, y: f32| origin + egui::vec2(x, y);
+    place(ui, at(0.0, 0.0), "Top", Tooltip::new("Run nightly-export now"));
+    place(
+        ui,
+        at(280.0, 0.0),
+        "Top start",
+        Tooltip::new("Pause its schedule").align(TooltipAlign::Start),
+    );
+    place(
+        ui,
+        at(560.0, 0.0),
+        "Top end",
+        Tooltip::new("Copy the run's id").align(TooltipAlign::End),
+    );
+    place(
+        ui,
+        at(0.0, 150.0),
+        "Bottom",
+        Tooltip::new("Open the run").side(TooltipSide::Bottom),
+    );
+    place(
+        ui,
+        at(280.0, 150.0),
+        "Left",
+        Tooltip::new("Earlier runs").side(TooltipSide::Left),
+    );
+    place(
+        ui,
+        at(560.0, 150.0),
+        "Right",
+        Tooltip::new("Later runs").side(TooltipSide::Right),
+    );
+    place(ui, at(280.0, 300.0), "Search", Tooltip::new("Search runs").keys("/"));
+    ui.allocate_space(egui::vec2(ui.available_width(), 400.0));
+}
+
+/// Three buttons whose tooltips share one delay: after one has shown, the next shows at once.
+pub fn tooltip_group_story(_: &mut State, ui: &mut Ui) {
+    section(ui, "One delay for the three");
+    ui.add_space(40.0);
+    sokkel_egui::tooltip_group(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (word, tip) in [
+                ("Fetch", "Read the orders from larkspur"),
+                ("Validate", "Check every row against the rules"),
+                ("Upload", "Write the export to harbor"),
+            ] {
+                let button = ui.add(Button::new(word).variant(ButtonVariant::Outline));
+                tooltip(button, tip);
+            }
+        });
+    });
 }
 
 /// Toasts at the window's corner: three standing at the start, so they are seen without waiting,
@@ -124,5 +192,39 @@ pub fn toasts(_: &mut State, ui: &mut Ui) {
             .description("Its run took 4 min 12 s.")
             .show(&ctx);
     }
+    Toaster::new().show(&ctx);
+}
+
+/// The web story's three stacked toasts, each with its type's mark in its ink: a paused schedule,
+/// a slow service, and an import still running; the failed import said at once, as an alert.
+pub fn toasts_stacked(_: &mut State, ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
+    let seeded = ui.scope_id().with("toasts-stacked-seeded");
+    if !ui.data(|d| d.get_temp::<bool>(seeded).unwrap_or(false)) {
+        ui.data_mut(|d| d.insert_temp(seeded, true));
+        Toast::new("import-orders failed")
+            .kind(ToastKind::Error)
+            .description("validate rejected 37 rows at 2026-11-04 14:02.")
+            .action("View run")
+            .priority(ToastPriority::High)
+            .timeout(None)
+            .show(&ctx);
+        Toast::new("Schedule paused")
+            .kind(ToastKind::Info)
+            .description("nightly-sync starts no runs until resumed.")
+            .timeout(None)
+            .show(&ctx);
+        Toast::new("Service slow")
+            .kind(ToastKind::Warning)
+            .description("api answered in 4.8s.")
+            .timeout(None)
+            .show(&ctx);
+        Toast::new("Running import-orders")
+            .kind(ToastKind::Loading)
+            .description("Step 3 of 5, validate.")
+            .timeout(None)
+            .show(&ctx);
+    }
+    section(ui, "Press F6 to reach them");
     Toaster::new().show(&ctx);
 }

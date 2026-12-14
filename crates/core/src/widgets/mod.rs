@@ -80,6 +80,7 @@ mod page;
 mod pane_header;
 mod pane_tabs;
 mod panel_menu;
+mod panel_state;
 mod panes;
 mod person;
 mod picture_zones;
@@ -318,13 +319,14 @@ pub use not_found::{NotFound, NotFoundWords};
 pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
 pub use overlay::{
-    ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, UnsavedChangesWords, tooltip,
-    tooltip_aside, tooltip_keys, tooltip_shown, unsaved_changes,
+    ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign, TooltipSide,
+    UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown, unsaved_changes,
 };
 pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateHeading, PageStateTone, PageStateWords};
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
+pub use panel_state::PanelStateWords;
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SubNav, group_label, group_label_galley, group_label_text, inspector_section,
     panel_section, panel_section_actions, panel_section_last,
@@ -405,7 +407,7 @@ pub use task_card::{
 pub use text_field::{FieldSize, Input, TextField};
 pub use time::{relative_time, relative_time_short};
 pub use time_axis::timeline_ticks;
-pub use toast::{Toast, ToastKind, Toaster, ToasterWords, close_toast, toast_acted, toasts};
+pub use toast::{Toast, ToastKind, ToastPriority, Toaster, ToasterWords, close_toast, toast_acted, toasts};
 pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
 pub use track_card::{TrackCard, TrackCardResponse, TrackCardWords, TrackState};
 pub use track_glyph::{TrackGlyph, TrackGlyphSize, TrackKind, TrackNameWords};

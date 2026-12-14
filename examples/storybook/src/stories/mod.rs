@@ -426,13 +426,28 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Overlays/Tooltip",
-        doc: "A short line on the foreground ground, under its part after the pointer rests or while the part has focus.",
+        doc: "A short line on the foreground ground, above its part after the pointer rests or while the part has focus; near the edge it shifts along its side, or goes under where there is no room above.",
         show: overlays::tooltips,
+    },
+    Story {
+        path: "Primitives/Overlays/Tooltip/Sides",
+        doc: "Tooltips on each side of their buttons: above (the default) centered, at the start and at the end, below, to the left and to the right, and one with the key that does the same.",
+        show: overlays::tooltip_sides,
+    },
+    Story {
+        path: "Primitives/Overlays/Tooltip/Group",
+        doc: "Three steps whose tooltips share one delay: the first waits its 500 ms under the pointer, and a neighbor reached soon after shows at once. Escape hides the one shown.",
+        show: overlays::tooltip_group_story,
     },
     Story {
         path: "Primitives/Overlays/Toast",
         doc: "Short notes at the window's corner: the newest in front, two peeking above it; pointed at, they stand apart and stop counting down. Notify adds one that goes after five seconds; each rises in, sinks out, and is swiped away down or right.",
         show: overlays::toasts,
+    },
+    Story {
+        path: "Primitives/Overlays/Toast/Stacked",
+        doc: "Three toasts stacked, each mark in its type's ink: a paused schedule, a slow service, and an import still running; a failed import waits its turn behind them. F6 brings the focus to the newest, Tab goes through them and their buttons, Escape closes the one with the focus.",
+        show: overlays::toasts_stacked,
     },
     Story {
         path: "Primitives/Menus/Dropdown menu",
@@ -1258,6 +1273,11 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dashboard panels/Change",
         doc: "A stat panel's change beside its title while both fit whole, with what it is against; in a narrow tile under the title, what it is against cut short. Its arrow by the sign, or as the app says: across for a flat change.",
         show: parts::stat_panel_change,
+    },
+    Story {
+        path: "Charts/Dashboard panels/States",
+        doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
+        show: parts::panel_states,
     },
     Story {
         path: "Charts/Dashboard",

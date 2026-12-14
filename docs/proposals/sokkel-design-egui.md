@@ -102,3 +102,25 @@ under the mark, while with actions it ends their line. egui puts the dismiss at 
 second line in both cases, as `banner.json` says of the actions ("pushed to the row's end, and to a
 line's end when they wrap"). The contract could say the dismiss goes with them: `ms-auto` on the
 dismiss too, or the two in one end group.
+
+### (f2) A tooltip's finger hit area belongs to its trigger
+
+`tooltip.json` gives the trigger a `spacing-finger` hit area below 768, centered, keeping its drawn
+size. egui's tooltip is laid on a `Response` after its trigger was laid out and sensed, so it cannot
+widen what the trigger takes. egui's controls already take a finger on a phone themselves (a button
+grows to `spacing-finger`, and `IconButton`'s `xs` keeps its size with a finger-square hit area), so
+every trigger the library draws has one; a trigger an app draws itself has what the app gives it.
+The contract could name the finger hit area as the trigger's (parts/button and the parts that draw a
+trigger) rather than the tooltip's.
+
+### (f3) Toasts by keyboard, as AccessKit has them
+
+`toast.md` makes each toast a dialog named by its title (an alert dialog at high priority) in a
+region named `words.region`, a high priority toast also said through a hidden alert while focus is
+outside the toasts. egui gives the region AccessKit's region role with a polite liveness, each
+toast a dialog or alert dialog node named by its title with its description, and a high priority
+toast an assertive liveness of its own in place of the hidden alert. egui moves the focus before a
+part hears the key, so Tab past the last toast (or Shift Tab before the first) rests on the next
+control for one frame before the focus goes back to where F6 took it from, and Escape is heard as
+the focus leaves the toast it was in. Nothing for the contract to change unless it wants the
+assertive node named as the high priority form.
