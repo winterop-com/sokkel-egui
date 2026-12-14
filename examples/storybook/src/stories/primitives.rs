@@ -114,6 +114,56 @@ pub fn button(_: &mut State, ui: &mut Ui) {
     });
 }
 
+pub fn button_link(_: &mut State, ui: &mut Ui) {
+    let runs = "https://tidevann.example/jobs/nightly-export/runs";
+    section(ui, "Each variant, a link drawn as the button");
+    ui.horizontal(|ui| {
+        ui.add(Button::new("Open runs").href(runs));
+        ui.add(Button::new("Open runs").variant(ButtonVariant::Outline).href(runs));
+        ui.add(Button::new("Open runs").variant(ButtonVariant::Secondary).href(runs));
+        ui.add(Button::new("Open runs").variant(ButtonVariant::Ghost).href(runs));
+        ui.add(Button::new("Open runs").variant(ButtonVariant::Destructive).href(runs));
+        ui.add(Button::new("Open runs").variant(ButtonVariant::Link).href(runs));
+    });
+    section(ui, "Sizes, with an icon");
+    ui.horizontal(|ui| {
+        for size in [ButtonSize::Xs, ButtonSize::Sm, ButtonSize::Md, ButtonSize::Lg] {
+            ui.add(
+                Button::new("Open runs")
+                    .icon(Icon::ArrowUpRight)
+                    .variant(ButtonVariant::Outline)
+                    .size(size)
+                    .href(runs),
+            );
+        }
+        ui.add(
+            Button::new("Open runs")
+                .icon(Icon::ArrowUpRight)
+                .variant(ButtonVariant::Outline)
+                .square(true)
+                .href(runs),
+        );
+    });
+    section(
+        ui,
+        "Shut: with a reason or busy it is the shut button, since a link cannot be shut",
+    );
+    ui.horizontal(|ui| {
+        ui.add(
+            Button::new("Open runs")
+                .variant(ButtonVariant::Outline)
+                .reason("nightly-export has no runs yet")
+                .href(runs),
+        );
+        ui.add(
+            Button::new("Open runs")
+                .variant(ButtonVariant::Outline)
+                .busy(true)
+                .href(runs),
+        );
+    });
+}
+
 pub fn field(state: &mut State, ui: &mut Ui) {
     // a form's column, as the web's stories hold their fields (`max-w-md`)
     ui.set_max_width(448.0);

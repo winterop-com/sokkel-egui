@@ -1,6 +1,6 @@
 use egui::{
-    Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui, Widget, WidgetInfo, WidgetText,
-    pos2, vec2,
+    Color32, CornerRadius, CursorIcon, Key, OpenUrl, Response, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui,
+    Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use super::{dim, focus_ring};
@@ -82,7 +82,8 @@ pub enum ButtonSize {
     Lg,
 }
 
-/// A button. `busy` shows a spinner and takes no press; `reason` disables it and says why on hover.
+/// A button. `busy` shows a spinner and takes no press; `reason` disables it and says why on hover;
+/// `href` makes it a link drawn as a button ([`Button::href`]).
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Button {
     label: String,
@@ -97,6 +98,8 @@ pub struct Button {
     muted: bool,
     note: Option<String>,
     pressed: Option<bool>,
+    /// Where it goes: a link drawn as the button.
+    href: Option<String>,
     /// The icon in an ink of its own, as `<Check className="text-good-ink" />`.
     pub(crate) icon_ink: Option<Color32>,
     /// The words and icon in an ink of their own, as `text-critical-ink`.
@@ -137,6 +140,7 @@ impl Button {
             muted: false,
             note: None,
             pressed: None,
+            href: None,
             icon_ink: None,
             filled_icon: false,
             ink: None,
@@ -249,6 +253,16 @@ impl Button {
         self
     }
 
+    /// Where it goes, as the web's `href`: the button is then a link drawn as the button at its
+    /// variant and size. A press, or Enter while it has the focus, opens the address in this tab; a
+    /// middle click, or a press or Enter with the command key held, opens it in a new one; Space
+    /// does not follow it, as on any link, and a screen reader names a link. With a reason, busy or
+    /// disabled it is drawn as the shut button instead, since a link cannot be shut.
+    pub fn href(mut self, href: impl Into<String>) -> Self {
+        self.href = Some(href.into());
+        self
+    }
+
     /// Disable the button and say why in a tooltip.
     pub fn reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
@@ -334,9 +348,18 @@ impl Widget for Button {
         } else {
             vec2(galley.size().x + lead + tail + pad * 2.0, height)
         } - vec2(if joined { BORDER } else { 0.0 }, 0.0);
+        // a link while it can be followed: shut, busy or still, it is the shut button
+        let link = self.href.as_deref().filter(|_| enabled && !self.busy && !self.still);
+        // a link follows on Enter alone: while Space is pressed on the focused link it senses no
+        // press, so egui's Space-as-a-click neither follows it nor reports it clicked
+        let spaced = link.is_some()
+            && ui.memory(|m| m.has_focus(ui.next_auto_id()))
+            && ui.input(|i| i.key_pressed(Key::Space) && !i.key_pressed(Key::Enter));
         // a busy button, and one disabled with a reason, keep their place in the tab order so the
         // reason can be read; a plain disabled button leaves it
-        let sense = if self.still {
+        let sense = if spaced {
+            Sense::focusable_noninteractive()
+        } else if self.still {
             Sense::hover()
         } else if enabled && !self.busy {
             Sense::click()
@@ -346,10 +369,22 @@ impl Widget for Button {
             Sense::hover()
         };
         let (rect, mut response) = ui.allocate_exact_size(size, sense);
-        response.widget_info(|| match self.pressed {
-            Some(pressed) => WidgetInfo::selected(Role::Button, enabled, pressed, &self.label),
-            None => WidgetInfo::labeled(Role::Button, enabled, &self.label),
+        response.widget_info(|| match (link, self.pressed) {
+            (Some(_), _) => WidgetInfo::labeled(Role::Link, true, &self.label),
+            (None, Some(pressed)) => WidgetInfo::selected(Role::Button, enabled, pressed, &self.label),
+            (None, None) => WidgetInfo::labeled(Role::Button, enabled, &self.label),
         });
+        if let Some(href) = link {
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            // a middle click, or the command key held, opens it in a new tab, as a browser does
+            if response.middle_clicked() || (response.clicked() && ui.input(|i| i.modifiers.command)) {
+                ui.ctx().open_url(OpenUrl::new_tab(href));
+            } else if response.clicked() {
+                ui.ctx().open_url(OpenUrl::same_tab(href));
+            }
+        }
         if let Some(reason) = &self.reason {
             response = super::tooltip(response, reason.clone());
         } else if square {
