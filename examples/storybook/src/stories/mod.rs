@@ -327,6 +327,11 @@ pub const STORIES: &[Story] = &[
         show: primitives::button,
     },
     Story {
+        path: "Primitives/Actions/Button link",
+        doc: "A button with an href: a link drawn as the button at its variant and size. A press or Enter opens it here, a middle click or the command key in a new tab, Space does not follow it, and a screen reader names a link; with a reason or busy it is the shut button.",
+        show: primitives::button_link,
+    },
+    Story {
         path: "Primitives/Actions/Icon button",
         doc: "A button that is an icon alone, its label what a screen reader hears and the pointer is told.",
         show: parts::icon_button,
