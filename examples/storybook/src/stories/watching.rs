@@ -441,3 +441,61 @@ pub fn rail_strip(_: &mut State, ui: &mut Ui) {
     });
     hold(ui, "rail-place", place);
 }
+
+/// The strip without labels, as the web's `labels={false}`: the collapsed rail's size, each place an
+/// icon named in a tooltip, a rule before each group after the first, and the foot's account in
+/// its compact face; beside it a labeled strip whose account takes the larger face, and the bare
+/// strip with More's flyout open.
+pub fn rail_strip_bare(_: &mut State, ui: &mut Ui) {
+    let groups = |nested: bool| {
+        let mut more = RailEntry::new("more", "More", Icon::Ellipsis);
+        if nested {
+            more = more.entries([
+                RailEntry::new("saved", "Saved", Icon::Bookmark),
+                RailEntry::new("schedules", "Schedules", Icon::CalendarClock),
+            ]);
+        }
+        vec![
+            RailGroup::new(
+                None,
+                [
+                    RailEntry::new("home", "Home", Icon::House),
+                    RailEntry::new("dms", "DMs", Icon::MessagesSquare).count(3),
+                    RailEntry::new("activity", "Activity", Icon::Bell),
+                ],
+            ),
+            RailGroup::new(
+                Some("Workspace"),
+                [RailEntry::new("files", "Files", Icon::Files).unread(true), more],
+            ),
+        ]
+    };
+    let mut place: String = held(ui, "rail-place-bare", || "home".to_owned());
+    section(
+        ui,
+        "Without labels, with labels, and without labels with More's flyout open",
+    );
+    ui.horizontal_top(|ui| {
+        for (labels, nested) in [(false, false), (true, false), (false, true)] {
+            let groups = groups(nested);
+            let width = if labels { 72.0 } else { 57.0 };
+            let (rect, _) = ui.allocate_exact_size(vec2(width, 480.0), Sense::hover());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                let mut rail = Rail::new("Tidevann", &groups, &mut place)
+                    .strip(true)
+                    .labels(labels)
+                    .mark(TIDEVANN_MARK)
+                    .foot(|ui| {
+                        sokkel_egui::AccountMenu::new("ada").show(ui);
+                        ui.add(IconButton::new(Icon::Plus, "Create"));
+                    });
+                if nested {
+                    rail = rail.default_flyout("more");
+                }
+                ui.add(rail);
+            });
+            ui.add_space(if nested { 0.0 } else { 120.0 });
+        }
+    });
+    hold(ui, "rail-place-bare", place);
+}

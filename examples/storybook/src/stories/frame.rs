@@ -1,8 +1,9 @@
 use eframe::egui::{Id, Sense, Stroke, Ui, UiBuilder, vec2};
 use sokkel_egui::{
     Badge, BoardChecklist, BoardItemPanel, Button, ButtonSize, ButtonVariant, ChecklistStep, Chip, ChipTone,
-    DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, Rail, RailEntry, RailGroup, Shell,
-    ShellPart, SidePanel, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar, panel_section, tokens,
+    DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, MenuItem, Rail, RailEntry, RailGroup,
+    Shell, ShellPart, SidePanel, SoleTab, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar,
+    panel_section, tokens,
 };
 
 use super::{State, section};
@@ -133,6 +134,63 @@ pub fn side_panel_story(_: &mut State, ui: &mut Ui) {
     side_panel(ui, "icons", 220.0, &tabs, &icons);
     section(ui, "Too narrow without icons: the labels scroll");
     side_panel(ui, "scroll", 220.0, &tabs, &[]);
+}
+
+/// A panel's head with one tab, and its strip with the add, the more and each tab's close.
+pub fn side_panel_heads(_: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    let framed = |ui: &mut Ui, width: f32, draw: &mut dyn FnMut(&mut Ui)| {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 120.0), Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, t.color("sidebar"));
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, t.color("border-strong")),
+            eframe::egui::StrokeKind::Inside,
+        );
+        let mut inner = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+        );
+        inner.set_clip_rect(rect);
+        draw(&mut inner);
+    };
+    let body = |ui: &mut Ui| {
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            ui.label(
+                TextRole::Body
+                    .rich(&t, "nightly-export ran at 02:00 UTC")
+                    .color(t.color("foreground")),
+            );
+        });
+    };
+    section(ui, "One tab: its label as the panel's title, or a strip of one");
+    ui.horizontal(|ui| {
+        framed(ui, 320.0, &mut |ui| {
+            let mut active = 0;
+            SidePanel::new("story-sole-title", &["Details"], &mut active).show(ui, |_, ui| body(ui));
+        });
+        ui.add_space(16.0);
+        framed(ui, 320.0, &mut |ui| {
+            let mut active = 0;
+            SidePanel::new("story-sole-tab", &["Details"], &mut active)
+                .sole_tab(SoleTab::Tab)
+                .show(ui, |_, ui| body(ui));
+        });
+    });
+    section(ui, "The strip's add and more, each tab's close");
+    let menu = [MenuItem::action("Pin the panel"), MenuItem::action("Close every tab")];
+    framed(ui, 420.0, &mut |ui| {
+        let mut active = 1;
+        SidePanel::new("story-strip", &["Details", "Log", "Outputs"], &mut active)
+            .add_button(true)
+            .menu(&menu)
+            .closable(true)
+            .show(ui, |_, ui| body(ui));
+    });
 }
 
 pub fn status_line_story(_: &mut State, ui: &mut Ui) {

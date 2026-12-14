@@ -1035,6 +1035,11 @@ pub const STORIES: &[Story] = &[
         show: frame::side_panel_story,
     },
     Story {
+        path: "Patterns/Side panel/Heads",
+        doc: "A panel with one tab, headed by its label as the panel's title or by a strip of one; and a strip with the add and more buttons at its end and a close on each tab.",
+        show: frame::side_panel_heads,
+    },
+    Story {
         path: "Patterns/Status line",
         doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
@@ -1568,6 +1573,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Rail strip",
         doc: "The rail as a strip: each place a tile over its short label, what waits at a tile's corner, the foot's account and button at the bottom; beside it More's places in a flyout.",
         show: watching::rail_strip,
+    },
+    Story {
+        path: "Patterns/Rail strip/Without labels",
+        doc: "A strip without labels at the collapsed rail's size, each place an icon named in a tooltip, the account's compact face in its foot; beside it a labeled strip's larger face, and More's flyout open.",
+        show: watching::rail_strip_bare,
     },
     Story {
         path: "Primitives/Chat/Bubble",

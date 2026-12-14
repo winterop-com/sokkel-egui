@@ -279,16 +279,63 @@ pub fn inspector_section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// How a side panel heads a single tab, as sokkel-ui's `soleTab`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SoleTab {
+    /// The tab's label as the panel's title.
+    #[default]
+    Title,
+    /// The tab as a tab strip of one, as a panel of several heads them.
+    Tab,
+}
+
+/// What a side panel was asked this frame.
+#[derive(Clone, Debug, Default)]
+pub struct SidePanelResponse {
+    /// The strip's add button was pressed, as the web's `onAdd`.
+    pub add: bool,
+    /// The entry chosen in the panel's menu behind the more button, by its index.
+    pub menu: Option<usize>,
+    /// A closable tab was closed, by its index, as the web's `onRemove`.
+    pub remove: Option<usize>,
+}
+
+fn panel_sheet_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-sheet")
+}
+
+/// Whether a side panel is drawn in the shell's sheet: its head then names the shown tab and keeps
+/// 8 at its end, the shell drawing neither its start edge nor its resize edge.
+pub(crate) fn set_panel_sheet(ctx: &egui::Context, sheet: bool) {
+    ctx.data_mut(|d| {
+        if sheet {
+            d.insert_temp(panel_sheet_id(), true);
+        } else {
+            d.remove::<bool>(panel_sheet_id());
+        }
+    });
+}
+
+fn panel_sheet(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(panel_sheet_id())).unwrap_or(false)
+}
+
 /// A side panel's content, after sokkel-ui's `SidePanel`, filling the shell's panel column: its
 /// head as tall as the top bar with a rule under it, holding its tabs (or the one tab's title), 48
 /// clear at its end for the shell's toggle; under it the chosen tab's content, scrolling. When the
 /// tabs' labels do not fit that room and every tab has an icon, each tab stands as its icon, its
-/// label in a tooltip; tabs without icons keep their labels and scroll sideways.
+/// label in a tooltip; tabs without icons keep their labels and scroll sideways. In the shell's
+/// sheet (below 1024) its head names the shown tab and keeps 8 at its end.
 pub struct SidePanel<'a> {
     id: egui::Id,
     tabs: &'a [&'a str],
     icons: &'a [Icon],
     active: &'a mut usize,
+    sole_tab: SoleTab,
+    add: bool,
+    menu: Option<&'a [crate::MenuItem]>,
+    closable: bool,
+    end_room: Option<f32>,
 }
 
 impl<'a> SidePanel<'a> {
@@ -298,6 +345,11 @@ impl<'a> SidePanel<'a> {
             tabs,
             icons: &[],
             active,
+            sole_tab: SoleTab::Title,
+            add: false,
+            menu: None,
+            closable: false,
+            end_room: None,
         }
     }
 
@@ -307,12 +359,49 @@ impl<'a> SidePanel<'a> {
         self
     }
 
+    /// How a single tab is headed: its label as the panel's title (the default), or a tab strip of
+    /// one. A panel with an add button or a menu heads one tab as tabs either way.
+    pub fn sole_tab(mut self, sole_tab: SoleTab) -> Self {
+        self.sole_tab = sole_tab;
+        self
+    }
+
+    /// The strip's add button at the tabs' end, as the web's `onAdd`, answered as
+    /// [`SidePanelResponse::add`].
+    pub fn add_button(mut self, add: bool) -> Self {
+        self.add = add;
+        self
+    }
+
+    /// The panel's menu behind the strip's more button, as the web's `menu`, answered as
+    /// [`SidePanelResponse::menu`].
+    pub fn menu(mut self, items: &'a [crate::MenuItem]) -> Self {
+        self.menu = Some(items);
+        self
+    }
+
+    /// Every tab closes, by its close button, a middle click, Delete or Backspace, as the web's
+    /// tabs `closable` with `onRemove`, answered as [`SidePanelResponse::remove`].
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+
+    /// The room the head keeps at its end: 48 for the shell's toggle by default, 8 for a panel
+    /// placed in the page or at the window's start, where no toggle stands over it.
+    pub fn end_room(mut self, room: f32) -> Self {
+        self.end_room = Some(room);
+        self
+    }
+
     /// Draws the panel, `content` asked for the chosen tab by its index.
-    pub fn show(self, ui: &mut Ui, content: impl FnOnce(usize, &mut Ui)) {
+    pub fn show(self, ui: &mut Ui, content: impl FnOnce(usize, &mut Ui)) -> SidePanelResponse {
         let t = tokens(ui.ctx());
+        let mut answer = SidePanelResponse::default();
         let room = ui.available_rect_before_wrap();
         let top = t.length("spacing-shell-top");
         let head = Rect::from_min_size(room.min, vec2(room.width(), top));
+        let sheet = panel_sheet(ui.ctx());
         // the content stands right under the head's rule
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.allocate_rect(head, Sense::hover());
@@ -321,16 +410,22 @@ impl<'a> SidePanel<'a> {
             head.bottom() - 0.5,
             Stroke::new(1.0, t.color("border-strong")),
         );
-        if self.tabs.len() == 1 {
+        let end = if sheet { 8.0 } else { self.end_room.unwrap_or(48.0) };
+        let titled =
+            sheet || (self.tabs.len() == 1 && self.sole_tab == SoleTab::Title && !self.add && self.menu.is_none());
+        let active = (*self.active).min(self.tabs.len().saturating_sub(1));
+        if titled {
+            // the shown tab's label, padded 6 across in the head's 8, cut short
+            let label = self.tabs.get(active).copied().unwrap_or_default();
             let galley = WidgetText::from(
                 TextRole::Body
-                    .rich(&t, self.tabs[0])
+                    .rich(&t, label)
                     .variation("wght", t.weight(crate::Weight::Medium)),
             )
             .into_galley(
                 ui,
                 Some(TextWrapMode::Truncate),
-                head.width() - 64.0,
+                (head.width() - 16.0 - end).max(1.0),
                 TextRole::Body.font(&t),
             );
             ui.painter().galley(
@@ -343,14 +438,14 @@ impl<'a> SidePanel<'a> {
             // toggle's 48, 8 in from the start, as the web's `PaneTabs` in the panel's head
             let room_rect = Rect::from_min_max(
                 pos2(head.left() + 8.0, head.top()),
-                pos2(head.right() - 48.0, head.bottom()),
+                pos2(head.right() - end, head.bottom()),
             );
             let tabs: Vec<super::PaneTab> = self
                 .tabs
                 .iter()
                 .enumerate()
                 .map(|(index, label)| {
-                    let tab = super::PaneTab::new(index.to_string(), *label);
+                    let tab = super::PaneTab::new(index.to_string(), *label).closable(self.closable);
                     match self.icons.get(index) {
                         Some(icon) if self.icons.len() == self.tabs.len() => tab.icon(*icon),
                         _ => tab,
@@ -363,13 +458,21 @@ impl<'a> SidePanel<'a> {
                     .max_rect(room_rect)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
-            let response = super::PaneTabs::new(self.id.with("tabs"), &tabs, &mut value)
+            let mut tabs_ui = super::PaneTabs::new(self.id.with("tabs"), &tabs, &mut value)
                 .flush(top - 1.0)
                 .side(super::PaneSide::Right)
-                .show(&mut strip, |_| {});
+                .add_button(self.add)
+                .removable(self.closable);
+            if let Some(menu) = self.menu {
+                tabs_ui = tabs_ui.menu(menu);
+            }
+            let response = tabs_ui.show(&mut strip, |_| {});
             if let Some(chosen) = response.value_change.and_then(|id| id.parse().ok()) {
                 *self.active = chosen;
             }
+            answer.add = response.add;
+            answer.menu = response.menu;
+            answer.remove = response.remove.and_then(|id| id.parse().ok());
         }
         let active = (*self.active).min(self.tabs.len().saturating_sub(1));
         egui::ScrollArea::vertical()
@@ -380,6 +483,7 @@ impl<'a> SidePanel<'a> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 content(active, ui);
             });
+        answer
     }
 }
 
