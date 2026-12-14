@@ -391,6 +391,19 @@ pub enum PageStateTone {
     Warning,
 }
 
+/// What a failed read's heading is to a screen reader, as the web's `headingLevel`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageStateHeading {
+    /// A plain line.
+    #[default]
+    Plain,
+    /// The page's own heading, where the state stands in for a whole page (a record that failed
+    /// to load), so the page still has one.
+    H1,
+    /// A part's heading under the page's own.
+    H2,
+}
+
 /// The words a page state says, English by default.
 #[derive(Clone, Debug)]
 pub struct PageStateWords {
@@ -433,6 +446,7 @@ pub struct PageState {
     tone: PageStateTone,
     framed: bool,
     retry: bool,
+    heading: PageStateHeading,
     words: PageStateWords,
 }
 
@@ -445,6 +459,7 @@ impl PageState {
             tone: PageStateTone::Critical,
             framed: true,
             retry: false,
+            heading: PageStateHeading::Plain,
             words: PageStateWords::default(),
         }
     }
@@ -500,12 +515,20 @@ impl PageState {
         self
     }
 
+    /// What a failure's heading is: a plain line (the default), the page's `H1` where the state
+    /// stands in for the whole page, or a part's `H2`.
+    pub fn heading_level(mut self, heading: PageStateHeading) -> Self {
+        self.heading = heading;
+        self
+    }
+
     pub fn words(mut self, words: PageStateWords) -> Self {
         self.words = words;
         self
     }
 
-    /// Draw the state; true when Try again was pressed.
+    /// Draw the state; true when Try again was pressed. Loading is said politely, a failure as an
+    /// alert (politely in the warning tone).
     pub fn show(self, ui: &mut Ui) -> bool {
         let t = tokens(ui.ctx());
         let warning = self.tone == PageStateTone::Warning;
@@ -522,6 +545,7 @@ impl PageState {
             Margin::symmetric(pad, 12)
         };
         let mut pressed = false;
+        let said_id = ui.next_auto_id().with("page-state-said");
         Frame::new()
             .fill(ground)
             .stroke(Stroke::new(1.0, edge))
@@ -536,7 +560,8 @@ impl PageState {
                         Kind::Loading => {
                             let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), egui::Sense::hover());
                             spinner(ui, ui.painter(), rect.center(), 6.0, muted);
-                            ui.label(TextRole::Body.rich(&t, &self.words.loading).color(muted));
+                            let word = ui.label(TextRole::Body.rich(&t, &self.words.loading).color(muted));
+                            super::announce(ui, said_id, word.rect, false, &self.words.loading);
                         }
                         Kind::Empty(message) => {
                             ui.label(TextRole::Body.rich(&t, message).color(muted));
@@ -547,8 +572,15 @@ impl PageState {
                             } else {
                                 (Icon::CircleAlert, t.color("destructive"))
                             };
-                            let (rect, _) = ui.allocate_exact_size(vec2(16.0, 22.0), egui::Sense::hover());
-                            icons::paint(ui.painter(), rect.center(), icon, 16.0, ink);
+                            // the mark 2 down, its center at 10, level with the heading's first line
+                            let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), egui::Sense::hover());
+                            icons::paint(
+                                ui.painter(),
+                                egui::pos2(rect.center().x, rect.top() + 10.0),
+                                icon,
+                                16.0,
+                                ink,
+                            );
                             ui.vertical(|ui| {
                                 let heading = match kind {
                                     Kind::Unreachable => &self.words.unreachable,
@@ -556,13 +588,48 @@ impl PageState {
                                     _ if warning => &self.words.part_refused,
                                     _ => &self.words.refused,
                                 };
-                                ui.label(TextRole::Action.rich(&t, heading).color(t.color("foreground")));
+                                let head = ui.label(TextRole::Action.rich(&t, heading).color(t.color("foreground")));
+                                let level = match self.heading {
+                                    PageStateHeading::Plain => None,
+                                    PageStateHeading::H1 => Some(1),
+                                    PageStateHeading::H2 => Some(2),
+                                };
+                                if let Some(level) = level {
+                                    ui.ctx().accesskit_node_builder(head.id, |node| {
+                                        node.set_role(egui::accesskit::Role::Heading);
+                                        node.set_level(level);
+                                    });
+                                }
+                                let mut said = heading.clone();
                                 if let Some(detail) = &self.detail {
-                                    prose(ui, &t, detail, muted);
+                                    prose(ui, &t, detail, muted, TextRole::Help);
+                                    said = format!("{said}. {}", detail.replace('`', ""));
                                 }
-                                for problem in &self.problems {
-                                    prose(ui, &t, &format!("•  {problem}"), muted);
+                                if !self.problems.is_empty() {
+                                    // the discs hang in the list's 16 at its start, so a wrapped
+                                    // line starts under its own words
+                                    let spacing = ui.spacing().item_spacing.y;
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.add_space(spacing);
+                                    for problem in &self.problems {
+                                        ui.horizontal_top(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 0.0;
+                                            ui.add_space(16.0);
+                                            let disc = ui.painter().layout_no_wrap(
+                                                "\u{2022} ".into(),
+                                                TextRole::Help.font(&t),
+                                                muted,
+                                            );
+                                            let at = ui.cursor().min;
+                                            ui.painter().galley(egui::pos2(at.x - disc.size().x, at.y), disc, muted);
+                                            prose(ui, &t, problem, muted, TextRole::Help);
+                                        });
+                                        said = format!("{said} {}", problem.replace('`', ""));
+                                    }
+                                    ui.spacing_mut().item_spacing.y = spacing;
                                 }
+                                let words_rect = ui.min_rect();
+                                super::announce(ui, said_id, words_rect, !warning, &said);
                                 if self.retry {
                                     ui.add_space(8.0);
                                     let button = Button::new(self.words.retry.clone())
@@ -580,9 +647,9 @@ impl PageState {
     }
 }
 
-/// A written diagnostic in `text.help`, its backticked parts in the code face on a muted chip
-/// padded 4 across, as the web's `ProseText`; an unmatched last backtick is drawn as written.
-fn prose(ui: &mut Ui, t: &crate::Tokens, text: &str, ink: egui::Color32) {
+/// Written words in `role`, their backticked parts in the code face on a muted chip padded 4
+/// across, as the web's `ProseText`; an unmatched last backtick is drawn as written.
+pub(crate) fn prose(ui: &mut Ui, t: &crate::Tokens, text: &str, ink: egui::Color32, role: TextRole) {
     const CHIP_PAD: f32 = 4.0;
     let parts: Vec<&str> = text.split('`').collect();
     let closed = parts.len() % 2 == 1;
@@ -601,9 +668,9 @@ fn prose(ui: &mut Ui, t: &crate::Tokens, text: &str, ink: egui::Color32) {
             continue;
         }
         let rich = if code {
-            egui::RichText::new(&words).font(crate::code_font(ui.ctx(), t, TextRole::Help))
+            egui::RichText::new(&words).font(crate::code_font(ui.ctx(), t, role))
         } else {
-            TextRole::Help.rich(t, &words)
+            role.rich(t, &words)
         };
         rich.color(ink)
             .append_to(&mut job, ui.style(), egui::FontSelection::Default, Align::Min);

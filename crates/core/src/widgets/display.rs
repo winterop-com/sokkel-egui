@@ -484,20 +484,74 @@ pub enum BannerTone {
     Good,
 }
 
-/// A line across the page about how things stand, after sokkel-ui's `Banner`: its tone's icon and
-/// words in the tone's ink, over the tone at 12% with a rule of it at 35% under it, 12 in and 6 over
-/// and under.
-pub struct Banner {
-    tone: BannerTone,
-    text: String,
+/// The words a banner says, English by default.
+#[derive(Clone, Debug)]
+pub struct BannerWords {
+    /// The dismiss button's name and tooltip.
+    pub dismiss: String,
 }
 
-impl Banner {
+impl Default for BannerWords {
+    fn default() -> Self {
+        Self {
+            dismiss: "Dismiss".into(),
+        }
+    }
+}
+
+/// A line across the page about how things stand, after sokkel-ui's `Banner`: its tone's mark (or
+/// the app's icon) and words in the tone's ink, over the tone at 12% with a rule of it at 35% under
+/// it, 12 in and 6 over and under; the app's actions and the dismiss at its end. Where less than
+/// 256 is left for the words, the actions and the dismiss move under them, 4 below, at the end.
+/// Said to a screen reader as an alert in the critical tone, politely (a status) in the others.
+pub struct Banner<'a> {
+    tone: BannerTone,
+    text: String,
+    icon: Option<crate::Icon>,
+    open: Option<&'a mut bool>,
+    words: BannerWords,
+    id_salt: Option<egui::Id>,
+}
+
+/// What a banner remembers between frames: its actions' size, which places them.
+#[derive(Clone, Copy, Default)]
+struct BannerEnd(egui::Vec2);
+
+impl<'a> Banner<'a> {
     pub fn new(tone: BannerTone, text: impl Into<String>) -> Self {
         Self {
             tone,
             text: text.into(),
+            icon: None,
+            open: None,
+            words: BannerWords::default(),
+            id_salt: None,
         }
+    }
+
+    /// An icon in place of the tone's mark.
+    pub fn icon(mut self, icon: crate::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Whether it shows, held by the app, as the web's `open` and `onOpenChange`: given, a dismiss
+    /// ends the row and sets it false, and while false nothing is drawn. Without it the banner
+    /// holds until the app stops drawing it.
+    pub fn open(mut self, open: &'a mut bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    pub fn words(mut self, words: BannerWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    /// Tells it apart from another banner in the same place, for the size of its actions it keeps.
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::Id::unique(salt));
+        self
     }
 
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
@@ -505,67 +559,120 @@ impl Banner {
     }
 
     /// The banner with `actions` at its end, 8 apart and level with its words' middle, as the
-    /// web's `actions` (a Check again).
+    /// web's `actions` (a Check again); under the words where the strip is narrow.
     pub fn show_with(self, ui: &mut egui::Ui, actions: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+        const PAD_X: f32 = 12.0;
+        const PAD_Y: f32 = 6.0;
+        const GAP: f32 = 8.0;
+        const ROW_GAP: f32 = 4.0;
+        const BASIS: f32 = 256.0;
+        const MARK: f32 = 16.0;
+        if self.open.as_deref() == Some(&false) {
+            return ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+        }
         let t = crate::tokens(ui.ctx());
-        let (key, icon) = match self.tone {
+        let (key, mark) = match self.tone {
             BannerTone::Critical => ("critical", crate::Icon::CircleAlert),
             BannerTone::Warning => ("warning", crate::Icon::TriangleAlert),
             BannerTone::Info => ("info", crate::Icon::Info),
             BannerTone::Good => ("good", crate::Icon::CircleCheck),
         };
+        let mark = self.icon.unwrap_or(mark);
         let ink = t.color(&format!("{key}-ink"));
+        let id = match self.id_salt {
+            Some(id) => id,
+            None => ui.next_auto_id().with("banner"),
+        };
+        let end_id = id.with("end");
+        let BannerEnd(acts) = ui.data(|d| d.get_temp(end_id)).unwrap_or_default();
+        let dismiss = if self.open.is_some() {
+            super::finger_tall(ui.ctx(), &t, t.density("control-sm"))
+        } else {
+            0.0
+        };
+        let end_w = acts.x + if dismiss > 0.0 && acts.x > 0.0 { GAP } else { 0.0 } + dismiss;
+        let end_h = acts.y.max(dismiss);
         let width = ui.available_width();
-        let top = ui.cursor().top();
-        let left = ui.cursor().left();
-        let ground = ui.painter().add(egui::Shape::Noop);
-        let rule = ui.painter().add(egui::Shape::Noop);
-        // the actions at the end first, so the words wrap in what they leave
-        let mut end = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(egui::Rect::from_min_size(
-                    egui::pos2(left, top + 6.0),
-                    egui::vec2(width - 12.0, 28.0),
-                ))
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-        );
-        end.spacing_mut().item_spacing.x = 8.0;
-        actions(&mut end);
-        let used = end.min_rect();
-        let taken = if used.width() > 0.0 { used.width() + 8.0 } else { 0.0 };
-        let tall_end = if used.width() > 0.0 { used.height() } else { 0.0 };
+        let inner = (width - 2.0 * PAD_X).max(1.0);
+        let start = MARK + GAP;
+        let shared = inner - start - if end_w > 0.0 { GAP + end_w } else { 0.0 };
+        let one_line = end_w <= 0.0 || shared >= BASIS;
         let words = egui::WidgetText::from(crate::TextRole::Body.rich(&t, &self.text)).into_galley(
             ui,
             Some(egui::TextWrapMode::Wrap),
-            (width - 24.0 - 24.0 - taken).max(1.0),
+            (if one_line { shared } else { inner - start }).max(1.0),
             crate::TextRole::Body.font(&t),
         );
-        let inner = words.size().y.max(20.0).max(tall_end);
-        let height = inner + 12.0;
+        let words_h = words.size().y.max(crate::TextRole::Body.line_height(&t));
+        let (first, second) = if one_line {
+            (words_h.max(end_h), 0.0)
+        } else {
+            (words_h, end_h)
+        };
+        let height = first + if one_line { 0.0 } else { ROW_GAP + second } + 2.0 * PAD_Y;
         let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        // what it says, for a screen reader
-        let said = self.text.clone();
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+        // what it says, announced: an alert in the critical tone, politely in the others
+        super::announce(ui, id.with("said"), rect, self.tone == BannerTone::Critical, &self.text);
         let painter = ui.painter();
-        painter.set(
-            ground,
-            egui::Shape::rect_filled(rect, egui::CornerRadius::ZERO, t.color_at(key, 0.12)),
+        painter.rect_filled(rect, egui::CornerRadius::ZERO, t.color_at(key, 0.12));
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            egui::Stroke::new(1.0, t.color_at(key, 0.35)),
         );
-        painter.set(
-            rule,
-            egui::Shape::hline(
-                rect.x_range(),
-                rect.bottom() - 0.5,
-                egui::Stroke::new(1.0, t.color_at(key, 0.35)),
-            ),
+        let middle = rect.top() + PAD_Y + first / 2.0;
+        crate::icons::paint(
+            painter,
+            egui::pos2(rect.left() + PAD_X + MARK / 2.0, middle),
+            mark,
+            MARK,
+            ink,
         );
-        let middle = rect.top() + 6.0 + inner / 2.0;
-        crate::icons::paint(painter, egui::pos2(rect.left() + 12.0 + 8.0, middle), icon, 16.0, ink);
         painter.galley(
-            egui::pos2(rect.left() + 12.0 + 24.0, middle - words.size().y / 2.0),
+            egui::pos2(rect.left() + PAD_X + start, middle - words.size().y / 2.0),
             words,
             ink,
         );
+        // the actions and the dismiss at the end of the line they stand on
+        let line = if one_line {
+            egui::Rect::from_min_size(
+                egui::pos2(rect.left() + PAD_X, rect.top() + PAD_Y),
+                egui::vec2(inner, first),
+            )
+        } else {
+            egui::Rect::from_min_size(
+                egui::pos2(rect.left() + PAD_X, rect.top() + PAD_Y + first + ROW_GAP),
+                egui::vec2(inner, second.max(1.0)),
+            )
+        };
+        let mut end = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(end_id)
+                .max_rect(egui::Rect::from_x_y_ranges(
+                    (line.right() - end_w).max(line.left())..=line.right(),
+                    line.y_range(),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        end.spacing_mut().item_spacing.x = GAP;
+        let before = end.cursor().left();
+        actions(&mut end);
+        let drawn = end.min_rect();
+        let measured = if end.cursor().left() > before {
+            egui::vec2(drawn.width(), drawn.height())
+        } else {
+            egui::Vec2::ZERO
+        };
+        if let Some(open) = self.open {
+            let button = super::IconButton::new(crate::Icon::X, self.words.dismiss.clone()).ink(ink);
+            if end.add(button).clicked() {
+                *open = false;
+            }
+        }
+        if (measured - acts).length() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(end_id, BannerEnd(measured)));
+            ui.ctx().request_discard("a banner's actions changed size");
+        }
         response
     }
 }

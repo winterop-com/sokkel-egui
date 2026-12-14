@@ -601,3 +601,53 @@ fn segmented_on_a_phone() {
         results.add(harness.try_snapshot(format!("{}_phone", slug(path))));
     }
 }
+
+/// A banner, a problem and a failed read are said as alerts, a warning and loading politely; the
+/// banner's dismiss takes it away, and a part's failed read is headed at its level.
+#[test]
+fn feedback_is_announced() {
+    use eframe::egui::accesskit::{Live, Role};
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let path = "Patterns/Banner";
+    if !chosen(path) {
+        return;
+    }
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let alert = harness.get_by_role_and_label(Role::Alert, "No answer from https://api.example.org.");
+    assert_eq!(alert.accesskit_node().live(), Live::Assertive);
+    let status = harness.get_by_role_and_label(
+        Role::Status,
+        "This instance is read-only while it is being upgraded to 1.5.0.",
+    );
+    assert_eq!(status.accesskit_node().live(), Live::Polite);
+    harness.get_by_label("Dismiss").click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_label("No answer from https://api.example.org.")
+            .is_none()
+    );
+
+    let harness = render("tidevann", Scheme::Light, "Patterns/Problem");
+    harness.get_by_role_and_label(
+        Role::Alert,
+        "37 rows have an amount that is not a number The first is row 112, where amount is n/a. Amounts are written like 12.50.",
+    );
+    harness.get_by_role_and_label(
+        Role::Status,
+        "12 rows had no currency They were read as EUR. Set currency on the source to stop guessing.",
+    );
+
+    let harness = render("tidevann", Scheme::Light, "Patterns/Page state");
+    harness.get_by_role_and_label(Role::Status, "Loading");
+    // a label's words are its value, a heading's too
+    let heading = harness
+        .query_all_by_role(Role::Heading)
+        .find(|n| n.accesskit_node().value().as_deref() == Some("The server refused this read"))
+        .expect("the refused read's heading");
+    assert_eq!(heading.accesskit_node().level(), Some(2));
+    harness.get_by_role_and_label(
+        Role::Status,
+        "Part of this page could not be read. The run history is hidden from your role.",
+    );
+}

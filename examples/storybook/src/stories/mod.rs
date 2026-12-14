@@ -60,6 +60,8 @@ pub struct State {
     pub empty: String,
     pub notify: bool,
     pub retry: bool,
+    /// Whether the banner story's dismissable banners still show, wide and narrow.
+    pub banners_shown: [bool; 2],
     pub paused: bool,
     pub icon_search: String,
     pub icon_size: f32,
@@ -165,6 +167,7 @@ impl Default for State {
             empty: String::new(),
             notify: true,
             retry: false,
+            banners_shown: [true; 2],
             paused: false,
             icon_search: String::new(),
             icon_size: 20.0,
@@ -753,8 +756,18 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Banner",
-        doc: "A line across the page about how things stand, in its tone.",
+        doc: "Banners across the top of a page in each tone: a server that does not answer, with Retry and a dismiss, a read-only upgrade, a new version to reload, and all jobs running.",
         show: parts::banner,
+    },
+    Story {
+        path: "Patterns/Banner/Narrow",
+        doc: "The same banners 320 wide, as on a phone: the words wrap rather than being cut, and the actions and the dismiss move under them, at the end; the new version with the app's own icon.",
+        show: parts::banner_narrow,
+    },
+    Story {
+        path: "Patterns/Problem",
+        doc: "A failure said for a person, the raw message folded away under the technical details, its machine words on code chips; an api that did not answer with Try now, and a warning with a way forward.",
+        show: parts::problem,
     },
     Story {
         path: "Patterns/Description list",
@@ -1113,8 +1126,13 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Page state",
-        doc: "What a page shows in place of its content: loading, a refused read with its problems, no answer, a part refused, and empty.",
+        doc: "What a page shows in place of its content: loading, a refused read with its problems (a part's heading), no answer, a part refused, and empty.",
         show: page::page_state,
+    },
+    Story {
+        path: "Patterns/Page state/Narrow",
+        doc: "A refused read 360 wide: a long problem wraps under its own words, its disc hanging in the list's start.",
+        show: page::page_state_narrow,
     },
     Story {
         path: "Patterns/Section",

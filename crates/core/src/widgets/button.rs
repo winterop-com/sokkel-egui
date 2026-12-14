@@ -575,6 +575,8 @@ pub struct IconButton {
     shortcut: Option<String>,
     /// Why it is shut, said in its tooltip in place of its name.
     reason: Option<String>,
+    /// The icon's ink at rest in place of the quiet ink.
+    ink: Option<Color32>,
 }
 
 /// What draws a button's glyph in place of its icon: the painter, its center, its size and its ink.
@@ -599,7 +601,15 @@ impl IconButton {
             painted: None,
             shortcut: None,
             reason: None,
+            ink: None,
         }
+    }
+
+    /// The icon in `ink` at rest rather than the quiet ink, as a ghost button given the ink of the
+    /// strip it ends (the web's `text-current`); under the pointer it takes the foreground ink.
+    pub fn ink(mut self, ink: Color32) -> Self {
+        self.ink = Some(ink);
+        self
     }
 
     /// Outlined over a map or a picture, as a map's own buttons: the `card` ground in either
@@ -807,7 +817,7 @@ impl egui::Widget for IconButton {
             (true, true) => t.color("critical-ink"),
             (true, false) => t.color("foreground"),
             _ if self.outline || on => t.color("foreground"),
-            _ => t.color("muted-foreground"),
+            _ => self.ink.unwrap_or_else(|| t.color("muted-foreground")),
         };
         let ink = super::dim(ink, enabled);
         let glyph = self.glyph.unwrap_or(if self.xs { 12.0 } else { 16.0 });

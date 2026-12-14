@@ -87,3 +87,18 @@ egui already renders one: `examples/storybook/tests/snapshots/`, every story in 
 foundations in tidevann dark, the sample in steel, and every theme's colors in both schemes. A fixed
 specimen list from sokkel-design maps onto those tests one to one, so the side-by-side comparison
 needs only the Storybook side.
+
+## (f) Feedback and states: where egui draws what fits
+
+From closing the gaps in banner, problem, page state, toast, tooltip and the dashboard panels (against
+sokkel-design 38132e8). Each entry says what egui draws in place of what the contract asks, and
+what the contract could say instead. Nothing here changes either repository.
+
+### (f1) A banner's lone dismiss, wrapped
+
+`Banner` gives its actions `ms-auto` but not the dismiss. Where the strip is too narrow for the
+words' 256 and a dismiss with no actions, the web wraps the dismiss to the start of the next line,
+under the mark, while with actions it ends their line. egui puts the dismiss at the end of the
+second line in both cases, as `banner.json` says of the actions ("pushed to the row's end, and to a
+line's end when they wrap"). The contract could say the dismiss goes with them: `ms-auto` on the
+dismiss too, or the two in one end group.
