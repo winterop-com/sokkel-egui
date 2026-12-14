@@ -228,7 +228,9 @@ pub use detection_gallery::{DetectionGallery, DetectionGalleryMin, DetectionGall
 pub use detection_overlay::{DetectionLook, DetectionOverlay, DetectionOverlayResponse, DetectionOverlayWords};
 pub use detection_timeline::{DetectionTimeline, DetectionTimelineWords, TimelineSpan};
 pub use diff_view::{DiffKind, DiffLine, DiffRow, DiffView, DiffViewWords, diff_counts, diff_lines, fold_diff};
-pub use display::{Alert, Badge, BadgeVariant, Banner, BannerTone, Card, Separator, Skeleton, TextLink, Unfoldable};
+pub use display::{
+    Alert, Badge, BadgeVariant, Banner, BannerTone, BannerWords, Card, Separator, Skeleton, TextLink, Unfoldable,
+};
 pub use document_tabs::{DocumentTab, DocumentTabs, DocumentTabsResponse, DocumentTabsWords};
 pub use dot::Dot;
 pub use download_button::{
@@ -319,7 +321,7 @@ pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, UnsavedChangesWords, tooltip,
     tooltip_aside, tooltip_keys, tooltip_shown, unsaved_changes,
 };
-pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateTone, PageStateWords};
+pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateHeading, PageStateTone, PageStateWords};
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
@@ -791,6 +793,23 @@ pub(crate) fn choice_row_height(ctx: &egui::Context, tokens: &Tokens) -> f32 {
     } else {
         tokens.density("control")
     }
+}
+
+/// Says `words` to a screen reader over `rect` as a live region, as the web's `role=alert` (said at
+/// once, `alert`) or `role=status` (said politely): AccessKit's alert or status role with its
+/// assertive or polite liveness, said when it appears and again when its words change.
+pub(crate) fn announce(ui: &Ui, id: egui::Id, rect: Rect, alert: bool, words: &str) -> Response {
+    let response = ui.interact(rect, id, egui::Sense::hover());
+    let role = if alert { egui::Role::Alert } else { egui::Role::Status };
+    response.widget_info(|| egui::WidgetInfo::labeled(role, true, words));
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_live(if alert {
+            egui::accesskit::Live::Assertive
+        } else {
+            egui::accesskit::Live::Polite
+        });
+    });
+    response
 }
 
 /// A color as a disabled control shows it.

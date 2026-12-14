@@ -6,10 +6,10 @@ use sokkel_egui::{
     ButtonSize, ButtonVariant, CalendarEvent, ChangeDirection, Chip, ChipBar, ChipTone, Choice, ChoiceList,
     DashboardArrange, DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget,
     DateTimeField, Day, DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow,
-    Letter, LetterSender, LogLevel, LogLine, LogView, Markdown, Moment, PanelFigure, PanelSpan, PersonRow, RepeatField,
-    RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog,
-    SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree,
-    TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
+    Letter, LetterSender, LogLevel, LogLine, LogView, Markdown, Moment, PanelFigure, PanelSpan, PersonRow, Problem,
+    ProblemTone, RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope,
+    SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole,
+    Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -183,16 +183,74 @@ pub fn save_bar(_: &mut State, ui: &mut Ui) {
     sokkel_egui::SaveBar::new(1).busy(true).show(ui);
 }
 
-pub fn banner(_: &mut State, ui: &mut Ui) {
-    for (title, tone, words) in [
-        ("Good", BannerTone::Good, "All systems operational, as of 09:00:04"),
-        ("Info", BannerTone::Info, "Maintenance in progress"),
-        ("Warning", BannerTone::Warning, "Some systems are degraded"),
-        ("Critical", BannerTone::Critical, "Some systems are down"),
-    ] {
-        section(ui, title);
-        Banner::new(tone, words).show(ui);
+pub fn banner(state: &mut State, ui: &mut Ui) {
+    banners(state, ui, 0, None);
+}
+
+pub fn banner_narrow(state: &mut State, ui: &mut Ui) {
+    ui.allocate_ui(vec2(320.0, 0.0), |ui| banners(state, ui, 1, Some(Icon::Rocket)));
+}
+
+/// The web story's banners stacked with no gap: the critical one dismissed into `shown[at]`, the
+/// info one with `icon` in place of its mark.
+fn banners(state: &mut State, ui: &mut Ui, at: usize, icon: Option<Icon>) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let retry = |ui: &mut Ui| {
+        ui.add(
+            Button::new("Retry")
+                .size(ButtonSize::Sm)
+                .variant(ButtonVariant::Outline),
+        );
+    };
+    if state.banners_shown[at] {
+        Banner::new(BannerTone::Critical, "No answer from https://api.example.org.")
+            .id_salt(("critical", at))
+            .open(&mut state.banners_shown[at])
+            .show_with(ui, retry);
     }
+    Banner::new(
+        BannerTone::Warning,
+        "This instance is read-only while it is being upgraded to 1.5.0.",
+    )
+    .show(ui);
+    let mut info = Banner::new(BannerTone::Info, "A newer version of the app is ready.").id_salt(("info", at));
+    if let Some(icon) = icon {
+        info = info.icon(icon);
+    }
+    info.show_with(ui, |ui| {
+        ui.add(
+            Button::new("Reload")
+                .size(ButtonSize::Sm)
+                .variant(ButtonVariant::Outline),
+        );
+    });
+    Banner::new(BannerTone::Good, "All 18 jobs ran in the last hour.").show(ui);
+}
+
+pub fn problem(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(896.0);
+    ui.spacing_mut().item_spacing.y = 24.0;
+    Problem::new("amount", "37 rows have an amount that is not a number")
+        .detail("The first is row 112, where `amount` is `n/a`. Amounts are written like `12.50`.")
+        .technical("at $.amount: 'n/a' does not match '^[0-9]+[.][0-9]{2}$'")
+        .show(ui);
+    Problem::new("api", "The api did not answer")
+        .detail("No answer from `https://api.example.org` within 30 seconds. The job tries again in 5 minutes.")
+        .technical("ConnectTimeout: timed out after 30000 ms\n  at fetch (worker/http.ts:88)")
+        .show_with(
+            ui,
+            Some(&mut |ui: &mut Ui| {
+                ui.add(
+                    Button::new("Try now")
+                        .size(ButtonSize::Sm)
+                        .variant(ButtonVariant::Outline),
+                );
+            }),
+        );
+    Problem::new("currency", "12 rows had no currency")
+        .tone(ProblemTone::Warning)
+        .detail("They were read as `EUR`. Set `currency` on the source to stop guessing.")
+        .show(ui);
 }
 
 pub fn timeline(_: &mut State, ui: &mut Ui) {

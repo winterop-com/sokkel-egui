@@ -27,9 +27,10 @@ impl Default for ProblemWords {
 }
 
 /// Something that went wrong, after sokkel-ui's `Problem`: what happened in one sentence at medium
-/// weight after its tone's icon, then where and what a right value looks like, muted, its
-/// backticked parts in the code face; the raw message a program produced folded away under the
-/// technical details. On the tone at 6% with a rule of it at its start, 10 over and under, 12 in.
+/// weight after its tone's mark in the tone's ink, then where and what a right value looks like,
+/// muted, its backticked parts in the code face on a muted chip; the raw message a program produced
+/// folded away under the technical details. On the tone at 6% with a rule of it at its start, 10
+/// over and under, 12 in. Said as an alert for an error, politely (a status) for a warning.
 pub struct Problem {
     id: egui::Id,
     title: String,
@@ -103,7 +104,8 @@ impl Problem {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let line = TextRole::Body.line_height(&t);
                     let (slot, _) = ui.allocate_exact_size(vec2(16.0, line), egui::Sense::hover());
-                    icons::paint(ui.painter(), slot.center(), icon, 16.0, t.color(key));
+                    let mark = egui::pos2(slot.center().x, slot.top() + 2.0 + 8.0);
+                    icons::paint(ui.painter(), mark, icon, 16.0, t.color(&format!("{key}-ink")));
                     ui.add(
                         egui::Label::new(
                             TextRole::Body
@@ -117,7 +119,8 @@ impl Problem {
                 if let Some(detail) = &self.detail {
                     ui.horizontal_top(|ui| {
                         ui.add_space(24.0);
-                        ui.add(egui::Label::new(prose(ui, &t, detail)).wrap());
+                        let muted = t.color("muted-foreground");
+                        super::page::prose(ui, &t, detail, muted, TextRole::Body);
                     });
                 }
                 if let Some(technical) = &self.technical {
@@ -163,33 +166,16 @@ impl Problem {
         let rect = frame.response.rect;
         ui.painter()
             .vline(rect.left() + 1.0, rect.y_range(), Stroke::new(2.0, t.color(key)));
+        // said as an alert for an error, politely for a warning
+        let said = match &self.detail {
+            Some(detail) => format!("{} {}", self.title, detail.replace('`', "")),
+            None => self.title.clone(),
+        };
+        super::announce(ui, self.id.with("said"), rect, self.tone == ProblemTone::Error, &said);
         frame.response
     }
 
     pub fn show(self, ui: &mut Ui) -> egui::Response {
         self.show_with(ui, None)
     }
-}
-
-/// Words with their backticked parts in the code face, muted, as the web's `ProseText`.
-fn prose(ui: &Ui, t: &crate::Tokens, text: &str) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
-    for (index, part) in text.split('`').enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        let rich = if index % 2 == 1 {
-            egui::RichText::new(part)
-                .font(crate::mono_font(
-                    ui.ctx(),
-                    crate::mono_small_size(t, TextRole::Help.font(t).size),
-                    400.0,
-                ))
-                .color(t.color("muted-foreground"))
-        } else {
-            TextRole::Body.rich(t, part).color(t.color("muted-foreground"))
-        };
-        rich.append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
-    }
-    job
 }

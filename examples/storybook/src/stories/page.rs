@@ -1,5 +1,5 @@
-use eframe::egui::Ui;
-use sokkel_egui::{Button, ButtonVariant, Icon, PageHeader, PageState, PageStateTone};
+use eframe::egui::{self, Ui};
+use sokkel_egui::{Button, ButtonVariant, Icon, PageHeader, PageState, PageStateHeading, PageStateTone};
 
 use super::{State, section};
 
@@ -51,6 +51,7 @@ pub fn page_state(_: &mut State, ui: &mut Ui) {
             "worker: no `runs:read` access to harbor",
         ])
         .retry(true)
+        .heading_level(PageStateHeading::H2)
         .show(ui);
     section(ui, "Not answering");
     PageState::unreachable("api.example.org did not answer within 10 seconds.")
@@ -62,6 +63,17 @@ pub fn page_state(_: &mut State, ui: &mut Ui) {
         .show(ui);
     section(ui, "Empty");
     PageState::empty("No runs yet. The first run of nightly-export starts at 02:00.").show(ui);
+}
+
+pub fn page_state_narrow(_: &mut State, ui: &mut Ui) {
+    ui.allocate_ui(egui::vec2(360.0, 0.0), |ui| {
+        PageState::refused("The token was revoked by ada at 09:12.")
+            .problems([
+                "scheduler: the token is not valid",
+                "worker: no `runs:read` access to harbor, juniper or larkspur, which its schedules read",
+            ])
+            .show(ui);
+    });
 }
 
 pub fn tour(state: &mut State, ui: &mut Ui) {
