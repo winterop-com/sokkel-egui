@@ -574,6 +574,69 @@ pub fn stat_panel_change(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// Each way a panel stands apart from its data, after the web's panel states story: a stat tile
+/// kept but stale, one whose read failed with Retry, an empty panel, a failed one with the raw
+/// message folded away, a stale one marked in its head, and two still reading.
+pub fn panel_states(_: &mut State, ui: &mut Ui) {
+    let jobs = |ui: &mut Ui| {
+        let bar = |label: &str, value: f64| BarListItem {
+            label: label.into(),
+            value,
+            ..Default::default()
+        };
+        let items = [
+            bar("nightly-export", 0.52),
+            bar("sync-inventory", 0.47),
+            bar("rebuild-index", 0.44),
+        ];
+        BarList::new(&items).show(ui);
+    };
+    DashboardGrid::new("story-panel-states").show(ui, |grid| {
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("Runs today", Some(248.0))
+                .stale_since("Updated 12 min ago")
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            let mut retry = false;
+            StatPanel::new("Failed now", None)
+                .failed(true)
+                .retry(&mut retry)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            DashboardPanel::new("Queue")
+                .subtitle("last hour")
+                .empty(true)
+                .show(ui, |_| {});
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            let mut retry = false;
+            DashboardPanel::new("Workers")
+                .subtitle("now")
+                .error("The workers could not be read.")
+                .technical("GET https://api.example.org/v1/workers: 503 Service Unavailable")
+                .retry(&mut retry)
+                .show(ui, |_| {});
+        });
+        grid.cell(PanelSpan::Half, move |ui| {
+            DashboardPanel::new("Busiest jobs")
+                .subtitle("October")
+                .stale_since("Updated 2 h ago")
+                .show(ui, jobs);
+        });
+        grid.cell(PanelSpan::Third, move |ui| {
+            DashboardPanel::new("Slowest jobs")
+                .subtitle("October")
+                .loading(true)
+                .show(ui, jobs);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("Running now", Some(3.0)).loading(true).show(ui);
+        });
+    });
+}
+
 /// Panels with a headline figure in the head: beside the title where the two fit one line, under it
 /// where they do not.
 pub fn dashboard_figure(_: &mut State, ui: &mut Ui) {

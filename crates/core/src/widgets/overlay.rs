@@ -11,8 +11,163 @@ use crate::{Button, ButtonVariant, Icon, Swatch, TextRole, icons, tokens};
 
 /// How long the pointer rests on a part before its tooltip shows, in seconds.
 const TOOLTIP_DELAY: f64 = 0.5;
+/// How soon after a grouped tooltip was last shown a neighbor's shows at once, as Base UI's
+/// provider's `timeout`, in seconds.
+const GROUP_TIMEOUT: f64 = 0.4;
 
-/// Say `text` in a tooltip under `response` once the pointer has rested on it, or while it has
+/// Which side of its trigger a tooltip opens on, as the web's `side`; it moves to the other side
+/// where there is no room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TooltipSide {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+    /// The side a line of text starts on: the left, as the library lays out left to right.
+    InlineStart,
+    /// The side a line of text ends on: the right.
+    InlineEnd,
+}
+
+/// Where along its side a tooltip stands, as the web's `align`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TooltipAlign {
+    #[default]
+    Center,
+    Start,
+    End,
+}
+
+/// egui's placement for a side and an alignment.
+fn placement(side: TooltipSide, align: TooltipAlign) -> RectAlign {
+    use TooltipAlign::{Center, End, Start};
+    match (side, align) {
+        (TooltipSide::Top, Center) => RectAlign::TOP,
+        (TooltipSide::Top, Start) => RectAlign::TOP_START,
+        (TooltipSide::Top, End) => RectAlign::TOP_END,
+        (TooltipSide::Bottom, Center) => RectAlign::BOTTOM,
+        (TooltipSide::Bottom, Start) => RectAlign::BOTTOM_START,
+        (TooltipSide::Bottom, End) => RectAlign::BOTTOM_END,
+        (TooltipSide::Left | TooltipSide::InlineStart, Center) => RectAlign::LEFT,
+        (TooltipSide::Left | TooltipSide::InlineStart, Start) => RectAlign::LEFT_START,
+        (TooltipSide::Left | TooltipSide::InlineStart, End) => RectAlign::LEFT_END,
+        (TooltipSide::Right | TooltipSide::InlineEnd, Center) => RectAlign::RIGHT,
+        (TooltipSide::Right | TooltipSide::InlineEnd, Start) => RectAlign::RIGHT_START,
+        (TooltipSide::Right | TooltipSide::InlineEnd, End) => RectAlign::RIGHT_END,
+    }
+}
+
+/// Where a tooltip placed at `align` may go when it does not fit, in order, as Base UI's: along its
+/// own side first (shifted to its start or end), then on the other side.
+fn fallbacks(align: RectAlign) -> Vec<RectAlign> {
+    const SIDES: [[RectAlign; 3]; 4] = [
+        [RectAlign::TOP, RectAlign::TOP_START, RectAlign::TOP_END],
+        [RectAlign::BOTTOM, RectAlign::BOTTOM_START, RectAlign::BOTTOM_END],
+        [RectAlign::LEFT, RectAlign::LEFT_START, RectAlign::LEFT_END],
+        [RectAlign::RIGHT, RectAlign::RIGHT_START, RectAlign::RIGHT_END],
+    ];
+    let Some(side) = SIDES.iter().position(|s| s.contains(&align)) else {
+        return align.symmetries().to_vec();
+    };
+    let other = side ^ 1;
+    let at = SIDES[side].iter().position(|a| *a == align).unwrap_or(0);
+    let mut out: Vec<RectAlign> = SIDES[side].iter().copied().filter(|a| *a != align).collect();
+    out.push(SIDES[other][at]);
+    out.extend(SIDES[other].iter().copied().filter(|a| *a != SIDES[other][at]));
+    out
+}
+
+/// `align`, or the other side's where the box (last seen `size`) has no room on its own side of
+/// `trigger` within `screen` and has it on the other, so a box wider than the window still keeps
+/// to the side with room rather than leaving the window.
+fn roomy(align: RectAlign, trigger: Rect, screen: Rect, size: egui::Vec2) -> RectAlign {
+    let room = |a: RectAlign| {
+        if [RectAlign::TOP, RectAlign::TOP_START, RectAlign::TOP_END].contains(&a) {
+            trigger.top() - 6.0 - screen.top() >= size.y
+        } else if [RectAlign::BOTTOM, RectAlign::BOTTOM_START, RectAlign::BOTTOM_END].contains(&a) {
+            screen.bottom() - trigger.bottom() - 6.0 >= size.y
+        } else if [RectAlign::LEFT, RectAlign::LEFT_START, RectAlign::LEFT_END].contains(&a) {
+            trigger.left() - 6.0 - screen.left() >= size.x
+        } else {
+            screen.right() - trigger.right() - 6.0 >= size.x
+        }
+    };
+    let other = fallbacks(align)[2];
+    if !room(align) && room(other) { other } else { align }
+}
+
+/// The library's tooltip with its options, after sokkel-ui's `Tooltip` and `TooltipContent`: a
+/// line on the foreground ground in the background's ink, `side` of its trigger (above by
+/// default) and `align`ed along it, 6 away with its arrow toward it, moving to the other side
+/// where there is no room; `keys` in a key cap after the words. It shows once the pointer has
+/// rested on the trigger for 500 ms (at once after a neighbor in a [`tooltip_group`] showed), or
+/// at once while the trigger has keyboard focus, and Escape hides it until both leave.
+#[must_use = "show it with `.show(response)`"]
+pub struct Tooltip {
+    text: String,
+    side: TooltipSide,
+    align: TooltipAlign,
+    keys: Option<String>,
+    always: bool,
+}
+
+impl Tooltip {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            side: TooltipSide::Top,
+            align: TooltipAlign::Center,
+            keys: None,
+            always: false,
+        }
+    }
+
+    pub fn side(mut self, side: TooltipSide) -> Self {
+        self.side = side;
+        self
+    }
+
+    pub fn align(mut self, align: TooltipAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// The key that does the same, in a key cap after the words (`Kbd`).
+    pub fn keys(mut self, keys: impl Into<String>) -> Self {
+        self.keys = Some(keys.into());
+        self
+    }
+
+    /// Shown whatever the pointer does, for a story or a guided tour.
+    pub fn shown(mut self, shown: bool) -> Self {
+        self.always = shown;
+        self
+    }
+
+    pub fn show(self, response: Response) -> Response {
+        let align = placement(self.side, self.align);
+        match self.keys {
+            Some(keys) => keyed(&response, self.always, &self.text, &keys, align),
+            None => show_tooltip_at(&response, self.text, self.always, align),
+        }
+        response
+    }
+}
+
+/// The tooltips drawn in `add` share one delay, as the web's `TooltipProvider`: once one has
+/// shown, a neighbor's shows at once if the pointer reaches it within 400 ms, rather than waiting
+/// its 500 ms.
+pub fn tooltip_group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let flag = Id::unique("sokkel-tooltip-group");
+    let outer = ui.data(|d| d.get_temp::<bool>(flag)).unwrap_or(false);
+    ui.data_mut(|d| d.insert_temp(flag, true));
+    let r = add(ui);
+    ui.data_mut(|d| d.insert_temp(flag, outer));
+    r
+}
+
+/// Say `text` in a tooltip above `response` once the pointer has rested on it, or while it has
 /// keyboard focus: the foreground ground with the background's ink, as sokkel-ui's tooltip.
 pub fn tooltip(response: Response, text: impl Into<String>) -> Response {
     show_tooltip(response, text.into(), false)
@@ -40,12 +195,17 @@ pub fn tooltip_aside(response: Response, text: impl Into<String>, align: RectAli
 /// 20 tall and at least as wide, 4 in at its sides, `text.xs` medium in `background` on
 /// `background/20` (`/10` in dark), and the tooltip 6 in on its right rather than 12.
 pub fn tooltip_keys(response: Response, text: impl Into<String>, keys: &str, align: RectAlign) -> Response {
+    keyed(&response, false, &text.into(), keys, align);
+    response
+}
+
+fn keyed(response: &Response, always: bool, text: &str, keys: &str, align: RectAlign) {
     let t = tokens(&response.ctx);
-    let text = text.into();
+    let text = text.to_owned();
     let keys = keys.to_owned();
     tooltip_framed(
-        &response,
-        false,
+        response,
+        always,
         align,
         Margin {
             left: 12,
@@ -69,16 +229,19 @@ pub fn tooltip_keys(response: Response, text: impl Into<String>, keys: &str, ali
             });
         },
     );
-    response
 }
 
 fn show_tooltip(response: Response, text: String, always: bool) -> Response {
+    show_tooltip_at(&response, text, always, RectAlign::TOP);
+    response
+}
+
+fn show_tooltip_at(response: &Response, text: String, always: bool, align: RectAlign) {
     let t = tokens(&response.ctx);
-    tooltip_with(&response, always, RectAlign::BOTTOM, |ui| {
+    tooltip_with(response, always, align, |ui| {
         ui.set_max_width(320.0);
         ui.label(TextRole::Help.rich(&t, &text).color(t.color("background")));
     });
-    response
 }
 
 /// A tooltip whose content the part draws (on the tooltip's `foreground` ground, its words in
@@ -106,10 +269,15 @@ fn tooltip_framed(
     let rest = ctx.data(|d| d.get_temp::<f64>(id));
     let now = ctx.input(|i| i.time);
     let held = tap_held(&ctx, response, id, now, &t);
+    // in a group, a neighbor shown a moment ago lets this one show at once
+    let group = Id::unique("sokkel-tooltip-group");
+    let grouped = ctx.data(|d| d.get_temp::<bool>(group)).unwrap_or(false);
+    let last = ctx.data(|d| d.get_temp::<f64>(group.with("shown")));
+    let warm = grouped && last.is_some_and(|at| now - at <= GROUP_TIMEOUT);
     let show = if held {
         true
     } else if response.hovered() {
-        let since = rest.unwrap_or(now);
+        let since = rest.unwrap_or(if warm { now - TOOLTIP_DELAY } else { now });
         ctx.data_mut(|d| d.insert_temp(id, since));
         if now - since < TOOLTIP_DELAY {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(TOOLTIP_DELAY));
@@ -118,22 +286,43 @@ fn tooltip_framed(
     } else {
         ctx.data_mut(|d| d.remove::<f64>(id));
         response.has_focus()
-    } || always;
+    };
+    // Escape hides it, the focus staying on the trigger, until the pointer and the focus leave
+    let escaped_id = id.with("escaped");
+    let mut escaped = ctx.data(|d| d.get_temp::<bool>(escaped_id)).unwrap_or(false);
+    if !response.hovered() && !response.has_focus() && !held {
+        escaped = false;
+    } else if show && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        escaped = true;
+    }
+    ctx.data_mut(|d| d.insert_temp(escaped_id, escaped));
+    let show = (show && !escaped) || always;
+    if show && grouped {
+        ctx.data_mut(|d| d.insert_temp(group.with("shown"), now));
+    }
     let frame = Frame::new()
         .fill(super::ground(&t, "tooltip.base.rest.box", "foreground"))
         .corner_radius(t.radius("md"))
         .inner_margin(margin);
+    let size_id = id.with("size");
+    let size = ctx
+        .data(|d| d.get_temp::<egui::Vec2>(size_id))
+        .unwrap_or(vec2(0.0, 28.0));
+    let align = roomy(align, response.rect, ctx.content_rect(), size);
+    let fallbacks = fallbacks(align);
     let shown = Popup::from_response(response)
         .kind(PopupKind::Tooltip)
         .open(show)
         .frame(frame)
         .gap(6.0)
         .align(align)
+        .align_alternatives(&fallbacks)
         .show(add);
     let showing = shown.is_some();
     // the arrow, 10 wide, from the tooltip's side that faces the trigger toward it
     if let Some(shown) = shown {
         let tip = shown.response.rect;
+        ctx.data_mut(|d| d.insert_temp(size_id, tip.size()));
         let painter = ctx.layer_painter(shown.response.layer_id);
         // beside the trigger, the arrow from the side that faces it
         let beside = tip.right() <= response.rect.left() || tip.left() >= response.rect.right();

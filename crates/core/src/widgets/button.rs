@@ -832,7 +832,7 @@ impl egui::Widget for IconButton {
         }
         match (self.tip, self.shortcut) {
             (align, Some(keys)) => {
-                super::overlay::tooltip_keys(response, label, &keys, align.unwrap_or(egui::RectAlign::BOTTOM))
+                super::overlay::tooltip_keys(response, label, &keys, align.unwrap_or(egui::RectAlign::TOP))
             }
             (Some(align), None) => super::overlay::tooltip_aside(response, label, align),
             (None, None) => response.on_hover_text(label),

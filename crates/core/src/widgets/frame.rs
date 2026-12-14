@@ -1198,7 +1198,10 @@ impl Widget for Rail<'_> {
                     ui.data_mut(|d| d.insert_temp(view_id, true));
                 }
                 let hit = if narrow {
-                    super::tooltip(hit, entry.label.clone())
+                    // to the rail's end, as sokkel-ui's Rail puts it
+                    super::Tooltip::new(entry.label.clone())
+                        .side(super::TooltipSide::Right)
+                        .show(hit)
                 } else {
                     hit
                 };

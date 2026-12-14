@@ -4,7 +4,7 @@
 use egui::{Color32, Mesh, Sense, Shape, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
 use super::dashboard::{cell_height, report_natural_height};
-use crate::{ChangeDirection, TextRole, icons, tokens};
+use crate::{ChangeDirection, Icon, TextRole, icons, tokens};
 
 /// One step of a threshold scale, as sokkel-ui's `Threshold`: from `value` up, a reading takes the
 /// color token `color`. The first step's `value` is ignored, so it covers everything below the second.
@@ -111,13 +111,26 @@ pub struct StatWords {
     pub no_data: String,
     /// What the info mark is called for a screen reader.
     pub info: String,
+    /// Said in the value's place when the read failed and the app gives no words of its own.
+    pub failed: String,
+    /// The failure's button.
+    pub retry: String,
+    /// Said under the value when it is stale and the app gives no time of its own.
+    pub stale: String,
+    /// The loading bar's name for a screen reader.
+    pub loading: String,
 }
 
 impl Default for StatWords {
     fn default() -> Self {
+        let panel = super::PanelStateWords::default();
         Self {
             no_data: "No data".into(),
             info: "About this panel".into(),
+            failed: panel.failed,
+            retry: panel.retry,
+            stale: panel.stale,
+            loading: panel.loading,
         }
     }
 }
@@ -157,6 +170,10 @@ pub struct StatPanel<'a> {
     info: Option<String>,
     note: Option<String>,
     words: StatWords,
+    loading: bool,
+    failure: Option<Option<String>>,
+    retry: Option<&'a mut bool>,
+    stale: Option<Option<String>>,
 }
 
 impl<'a> StatPanel<'a> {
@@ -179,7 +196,49 @@ impl<'a> StatPanel<'a> {
             info: None,
             note: None,
             words: StatWords::default(),
+            loading: false,
+            failure: None,
+            retry: None,
+            stale: None,
         }
+    }
+
+    /// Still reading: once that has lasted 300 ms the value dims to half under a sliding bar, as
+    /// the dashboard panel's.
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// The read failed: `words.failed` in the value's place, in the critical ink.
+    pub fn failed(mut self, failed: bool) -> Self {
+        self.failure = failed.then_some(None);
+        self
+    }
+
+    /// The read failed, said in the app's words in the value's place.
+    pub fn error(mut self, error: impl Into<String>) -> Self {
+        self.failure = Some(Some(error.into()));
+        self
+    }
+
+    /// A failure's Retry, a small quiet button with a turning arrow under its words, sets `retry`
+    /// when pressed.
+    pub fn retry(mut self, retry: &'a mut bool) -> Self {
+        self.retry = Some(retry);
+        self
+    }
+
+    /// The value kept from an earlier read: a clock and `words.stale` under it, in the warning ink.
+    pub fn stale(mut self, stale: bool) -> Self {
+        self.stale = stale.then_some(None);
+        self
+    }
+
+    /// The value kept from an earlier read, since when (`Updated 12 min ago`), under it.
+    pub fn stale_since(mut self, since: impl Into<String>) -> Self {
+        self.stale = Some(Some(since.into()));
+        self
     }
 
     /// Where the threshold color shows: the value (the default), the whole tile, or nowhere.
@@ -424,6 +483,92 @@ impl<'a> StatPanel<'a> {
             }
         }
         let head = head.with_max_y(head.bottom() + grown);
+        // still reading after 300 ms: what is under the head at half strength, the bar over it
+        let long = super::panel_state::long_wait(ui, cell, self.loading);
+        let painter = if long {
+            let mut dim = painter.clone();
+            dim.multiply_opacity(0.5);
+            dim
+        } else {
+            painter
+        };
+        if long {
+            let under = egui::Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
+            super::panel_state::loading_bar(ui, cell, under, &self.words.loading);
+        }
+        // a failed read in the value's place: what failed, then Retry
+        if let Some(error) = &self.failure {
+            let area = egui::Rect::from_min_max(
+                pos2(rect.left() + 10.0, head.bottom()),
+                pos2(rect.right() - 10.0, rect.bottom() - 12.0),
+            );
+            let said = error.clone().unwrap_or_else(|| self.words.failed.clone());
+            let ink = if filled {
+                t.color("on-fill").gamma_multiply(0.9)
+            } else {
+                t.color("critical-ink")
+            };
+            // each line centered, as the web's `text-center`
+            let mut job = egui::text::LayoutJob::default();
+            TextRole::Help.rich(&t, &said).append_to(
+                &mut job,
+                ui.style(),
+                egui::FontSelection::Default,
+                egui::Align::Center,
+            );
+            job.wrap.max_width = area.width().max(1.0);
+            job.halign = egui::Align::Center;
+            let words = ui.fonts_mut(|f| f.layout_job(job));
+            let label = self.retry.as_ref().map(|_| {
+                WidgetText::from(TextRole::Help.rich(&t, &self.words.retry)).into_galley(
+                    ui,
+                    Some(TextWrapMode::Extend),
+                    f32::INFINITY,
+                    TextRole::Help.font(&t),
+                )
+            });
+            let total = words.size().y + label.as_ref().map_or(0.0, |_| 6.0 + 20.0);
+            let top = area.center().y - total / 2.0;
+            let words_height = words.size().y;
+            painter.galley(pos2(area.center().x, top), words, ink);
+            if let (Some(retry), Some(label)) = (self.retry, label) {
+                // the head's tool, as wide as its words: a 12 arrow, 4, the words, 6 in each side
+                let size = vec2(6.0 + 12.0 + 4.0 + label.size().x + 6.0, 20.0);
+                let place =
+                    egui::Rect::from_min_size(pos2(area.center().x - size.x / 2.0, top + words_height + 6.0), size);
+                let pressed = ui.interact(place, cell.with("stat-retry"), Sense::click());
+                pressed.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.retry));
+                let ink = if pressed.hovered() {
+                    painter.rect_filled(place, t.radius("md"), t.color("hover"));
+                    t.color("foreground")
+                } else {
+                    muted
+                };
+                icons::paint(
+                    &painter,
+                    pos2(place.left() + 12.0, place.center().y),
+                    Icon::RotateCw,
+                    12.0,
+                    ink,
+                );
+                painter.galley(
+                    pos2(place.left() + 22.0, place.center().y - label.size().y / 2.0),
+                    label,
+                    ink,
+                );
+                super::focus_ring(&painter, &t, place, t.radius("md"), &pressed);
+                if pressed.clicked() {
+                    *retry = true;
+                }
+            }
+            return;
+        }
+        // the value kept from an earlier read: a clock and since when under it
+        let stale = self.stale.as_ref().map(|since| {
+            let said = since.clone().unwrap_or_else(|| self.words.stale.clone());
+            super::panel_state::StaleMark::lay(ui, &t, &said, rect.width() - 20.0)
+        });
+        let stale_height = stale.as_ref().map_or(0.0, |m| m.size().y);
         // the value, centered in what is left, 28 over the foot
         let body = egui::Rect::from_min_max(
             pos2(rect.left() + 10.0, head.bottom()),
@@ -437,7 +582,16 @@ impl<'a> StatPanel<'a> {
                     body.width(),
                     TextRole::DetailTitle.font(&t),
                 );
-                painter.galley(body.center() - galley.size() / 2.0, galley, muted);
+                let top = body.center().y - (galley.size().y + stale_height) / 2.0;
+                let galley_height = galley.size().y;
+                painter.galley(pos2(body.center().x - galley.size().x / 2.0, top), galley, muted);
+                if let Some(mark) = stale {
+                    let at = pos2(
+                        body.center().x - mark.size().x / 2.0,
+                        top + galley_height + stale_height / 2.0,
+                    );
+                    mark.paint(ui, &painter, cell, at, t.color("warning-ink"));
+                }
             }
             Some(value) => {
                 let written = match self.format {
@@ -505,15 +659,25 @@ impl<'a> StatPanel<'a> {
                 let total = figure.size().x + unit.as_ref().map_or(0.0, |u| u.size().x + 4.0);
                 let x = body.center().x - total / 2.0;
                 // the value, the note and the meter under it centered together
-                let top = body.center().y - (figure.size().y + note_height + meter_height) / 2.0;
+                let top = body.center().y - (figure.size().y + stale_height + note_height + meter_height) / 2.0;
+                if let Some(mark) = stale {
+                    let at = pos2(
+                        body.center().x - mark.size().x / 2.0,
+                        top + figure.size().y + stale_height / 2.0,
+                    );
+                    mark.paint(ui, &painter, cell, at, t.color("warning-ink"));
+                }
                 if let Some(note) = note {
-                    let at = pos2(body.center().x - note.size().x / 2.0, top + figure.size().y);
+                    let at = pos2(
+                        body.center().x - note.size().x / 2.0,
+                        top + figure.size().y + stale_height,
+                    );
                     painter.galley(at, note, muted);
                 }
                 if let (Some((target, range)), Some((label, figure_text))) = (self.target, target_line) {
                     let reading = ink.unwrap_or(muted);
                     let width = body.width().min(192.0);
-                    let track_top = top + figure.size().y + note_height + 8.0;
+                    let track_top = top + figure.size().y + stale_height + note_height + 8.0;
                     let track =
                         egui::Rect::from_min_size(pos2(body.center().x - width / 2.0, track_top), vec2(width, 6.0));
                     let (low, high) = range.unwrap_or((0.0, value.max(target)));

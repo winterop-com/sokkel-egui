@@ -17,6 +17,16 @@ pub enum ToastKind {
     Loading,
 }
 
+/// How a toast is said when it comes, as the web's `priority`; neither changes how it looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToastPriority {
+    /// Said politely, after what the reader is hearing.
+    #[default]
+    Low,
+    /// Said at once, as an alert.
+    High,
+}
+
 /// A toast to add: its kind, title and description, and how long it stays.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
@@ -29,6 +39,8 @@ pub struct Toast {
     /// A button's words before the close, as the web's `actionProps`: pressed, the toast's id comes
     /// back from [`toast_acted`].
     pub action: Option<String>,
+    /// How it is said when it comes: politely, or at once.
+    pub priority: ToastPriority,
 }
 
 /// How long a toast takes to move, as the web's `transform 500ms`.
@@ -61,13 +73,27 @@ struct Tween {
 }
 
 impl Tween {
-    fn at(&self, now: f64) -> Rect {
-        let k = ease(((now - self.since) / MOVE) as f32);
+    /// Where it stands at `now`, moving over `span` (none while motion is off).
+    fn at(&self, now: f64, span: f64) -> Rect {
+        let k = if span <= 0.0 {
+            1.0
+        } else {
+            ease(((now - self.since) / span) as f32)
+        };
         Rect::from_min_max(self.from.min.lerp(self.to.min, k), self.from.max.lerp(self.to.max, k))
     }
 
-    fn done(&self, now: f64) -> bool {
-        now - self.since >= MOVE
+    fn done(&self, now: f64, span: f64) -> bool {
+        now - self.since >= span
+    }
+}
+
+/// How far along a move begun at `since` is at `now`, eased over `span`; done at once with none.
+fn along(now: f64, since: f64, span: f64) -> f32 {
+    if span <= 0.0 {
+        1.0
+    } else {
+        ease(((now - since) / span) as f32)
     }
 }
 
@@ -95,6 +121,11 @@ struct Shown {
     back: Option<(u64, Vec2, f64)>,
     /// The toasts whose action was pressed, until [`toast_acted`] takes them.
     acted: Vec<u64>,
+    /// Where the focus was before F6 brought it to the toasts, to give back on leaving them.
+    before: Option<Id>,
+    /// The toast the focus was in last frame, if any: egui lets the focus go on Escape before a
+    /// part hears it, so Escape closes the one it was in.
+    inside: Option<u64>,
 }
 
 fn store() -> Id {
@@ -109,6 +140,7 @@ impl Toast {
             description: None,
             timeout: Some(5.0),
             action: None,
+            priority: ToastPriority::Low,
         }
     }
 
@@ -132,6 +164,12 @@ impl Toast {
 
     pub fn timeout(mut self, seconds: Option<f64>) -> Self {
         self.timeout = seconds;
+        self
+    }
+
+    /// Said at once as an alert (`High`) rather than politely, as the web's `priority`.
+    pub fn priority(mut self, priority: ToastPriority) -> Self {
+        self.priority = priority;
         self
     }
 
@@ -181,12 +219,15 @@ pub fn toasts(ctx: &Context) -> Vec<Toast> {
 #[derive(Clone, Debug)]
 pub struct ToasterWords {
     pub close: String,
+    /// The toasts' region, as a screen reader names it.
+    pub region: String,
 }
 
 impl Default for ToasterWords {
     fn default() -> Self {
         Self {
             close: "Close toast".into(),
+            region: "Notifications".into(),
         }
     }
 }
@@ -197,7 +238,14 @@ impl Default for ToasterWords {
 /// a popover with the surface's corners, its icon, title and description, and a close button.
 /// They move as the web's, over half a second, quick then settling: a new one rises from below,
 /// one closed or timed out sinks away, the rest close up; one dragged down or right past 40 is
-/// swiped away that way, and one let go sooner springs back.
+/// swiped away that way, and one let go sooner springs back; all at once while motion is off.
+///
+/// The toasts stand in a region named `words.region` that says each new one politely, or at once
+/// for a high priority one. F6 brings the focus to the newest toast from anywhere; Tab then reaches
+/// each toast, its action and its close, newest first, and Tab past the last (or Shift Tab before
+/// the first) gives the focus back where it was. Escape closes the toast that has the focus. Every
+/// timer is held while the pointer is over the toasts, the focus is in them, or the window is in the
+/// background.
 pub struct Toaster {
     words: ToasterWords,
     limit: usize,
@@ -228,6 +276,11 @@ impl Toaster {
             return;
         }
         let t = tokens(ctx);
+        let span = if ctx.global_style().animation_time <= 0.0 {
+            0.0
+        } else {
+            MOVE
+        };
         let window = ctx.content_rect();
         let width = if window.width() < 640.0 {
             window.width() - 32.0
@@ -315,7 +368,7 @@ impl Toaster {
             let tween = match shown.places.iter().find(|(i, _)| i == id) {
                 Some((_, tween)) if tween.to == *target => *tween,
                 Some((_, tween)) => Tween {
-                    from: tween.at(now),
+                    from: tween.at(now, span),
                     to: *target,
                     since: now,
                 },
@@ -325,7 +378,7 @@ impl Toaster {
                     since: now,
                 },
             };
-            let mut rect = tween.at(now);
+            let mut rect = tween.at(now, span);
             if let Some((i, offset)) = shown.dragged
                 && i == *id
             {
@@ -333,14 +386,29 @@ impl Toaster {
             } else if let Some((i, from, since)) = shown.back
                 && i == *id
             {
-                rect = rect.translate(from * (1.0 - ease(((now - since) / MOVE) as f32)));
+                rect = rect.translate(from * (1.0 - along(now, since, span)));
             }
             places.push((*id, tween));
             rects.push(rect);
         }
 
+        // F6 brings the focus to the newest toast from anywhere, remembering where it was
+        let body = |id: u64| store().with(("swipe", id));
+        let focused = ctx.memory(|m| m.focused());
+        if let Some((newest, _)) = front.first()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F6))
+        {
+            if shown.inside.is_none() {
+                shown.before = focused;
+            }
+            ctx.memory_mut(|m| m.request_focus(body(*newest)));
+        }
+
         let mut closed: Vec<(u64, Vec2)> = Vec::new();
         let mut pressed: Vec<u64> = Vec::new();
+        // each shown toast's widgets, the toast itself first, to know whether the focus is in them
+        let mut widgets: Vec<(u64, Id)> = Vec::new();
+        let region = self.words.region.clone();
         let mut hovered = false;
         let mut swiped: Option<(u64, Vec2)> = None;
         let mut let_go: Option<(u64, Vec2)> = None;
@@ -351,6 +419,12 @@ impl Toaster {
             .interactable(true);
         area.show(ctx, |ui| {
             ui.set_clip_rect(window);
+            // the region a screen reader finds the toasts in, saying each as it comes
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(egui::accesskit::Role::Region);
+                node.set_label(region);
+                node.set_live(egui::accesskit::Live::Polite);
+            });
             let whole = targets
                 .iter()
                 .fold(Rect::NOTHING, |all, r| all.union(*r))
@@ -360,16 +434,50 @@ impl Toaster {
             let _ = ui.interact(whole, store().with("ground"), Sense::hover());
             // the ones leaving behind the rest, each sliding the way it goes
             for leaving in &shown.leaving {
-                let k = ease(((now - leaving.since) / MOVE) as f32);
+                let k = along(now, leaving.since, span);
                 let rect = leaving.rect.translate(leaving.to * k);
-                let _ = paint(ui, &t, rect, &leaving.toast, leaving.words, None, pad, gap, &text_width);
+                let _ = paint(
+                    ui,
+                    &t,
+                    rect,
+                    &leaving.toast,
+                    leaving.words,
+                    None,
+                    None,
+                    pad,
+                    gap,
+                    &text_width,
+                );
             }
-            // behind ones first, so the front is drawn over them
-            for (index, ((id, toast), rect)) in front.iter().zip(&rects).enumerate().rev() {
+            // each toast's card has its place in the painting, behind ones first so the front is
+            // drawn over them; the toasts themselves come newest first, for the keyboard's order
+            let mut slots = vec![None; front.len()];
+            for slot in slots.iter_mut().rev() {
+                *slot = Some(ui.painter().add(egui::Shape::Noop));
+            }
+            for (index, ((id, toast), rect)) in front.iter().zip(&rects).enumerate() {
                 let words = expanded || index == 0;
-                // the toast itself is dragged, down or right, its close button aside
+                // the toast itself is dragged, down or right, its close button aside, and takes
+                // the focus, a dialog named by its title
                 if words {
-                    let hold = ui.interact(*rect, store().with(("swipe", id)), Sense::drag());
+                    let hold = ui.interact(*rect, body(*id), Sense::drag());
+                    let role = match toast.priority {
+                        ToastPriority::Low => egui::Role::Dialog,
+                        ToastPriority::High => egui::Role::AlertDialog,
+                    };
+                    hold.widget_info(|| egui::WidgetInfo::labeled(role, true, &toast.title));
+                    ui.ctx().accesskit_node_builder(hold.id, |node| {
+                        if let Some(description) = &toast.description {
+                            node.set_description(description.clone());
+                        }
+                        if toast.priority == ToastPriority::High {
+                            node.set_live(egui::accesskit::Live::Assertive);
+                        }
+                    });
+                    widgets.push((*id, hold.id));
+                    if hold.has_focus() {
+                        super::focus_ring(ui.painter(), &t, *rect, t.radius("surface"), &hold);
+                    }
                     if hold.dragged() {
                         let moved = dragged.filter(|(i, _)| i == id).map_or(Vec2::ZERO, |(_, o)| o) + hold.drag_delta();
                         swiped = Some((*id, vec2(moved.x.max(0.0), moved.y.max(0.0))));
@@ -381,25 +489,57 @@ impl Toaster {
                     }
                 }
                 let close = if words { Some(self.words.close.as_str()) } else { None };
-                let (shut, acted) = paint(
+                let drawn = paint(
                     ui,
                     &t,
                     *rect,
                     toast,
                     words,
                     close.map(|c| (c, *id)),
+                    slots[index],
                     pad,
                     gap,
                     &text_width,
                 );
-                if acted {
+                widgets.extend(drawn.widgets.iter().map(|w| (*id, *w)));
+                if drawn.acted {
                     pressed.push(*id);
                 }
-                if shut || acted {
+                if drawn.shut || drawn.acted {
                     closed.push((*id, Vec2::ZERO));
                 }
             }
         });
+        // the focus in the toasts holds them open; Escape closes the one it is in, and leaving
+        // them by Tab or Shift Tab gives it back to where F6 took it from
+        let focused = ctx.memory(|m| m.focused());
+        let holding = focused.and_then(|f| widgets.iter().find(|(_, w)| *w == f).map(|(id, _)| *id));
+        let escaped = holding
+            .or(shown.inside)
+            .filter(|_| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+        let holding = if escaped.is_some() { None } else { holding };
+        if let Some(id) = escaped {
+            closed.push((id, Vec2::ZERO));
+            let next = front.iter().map(|(i, _)| *i).find(|i| *i != id);
+            match (next, shown.before) {
+                (Some(next), _) => ctx.memory_mut(|m| m.request_focus(body(next))),
+                (None, Some(before)) => ctx.memory_mut(|m| m.request_focus(before)),
+                (None, None) => ctx.memory_mut(|m| m.surrender_focus(body(id))),
+            }
+        } else if holding.is_none() && shown.inside.is_some() {
+            let by_tab = matches!(
+                ctx.memory(|m| m.focused_via()),
+                Some(egui::FocusDirection::Next | egui::FocusDirection::Previous)
+            );
+            if by_tab && let Some(before) = shown.before {
+                ctx.memory_mut(|m| m.request_focus(before));
+            }
+            shown.before = None;
+        }
+        shown.inside = escaped
+            .and_then(|id| front.iter().map(|(i, _)| *i).find(|i| *i != id))
+            .or(holding);
+        let hovered = hovered || shown.inside.is_some();
         if hovered != expanded {
             ctx.data_mut(|d| d.insert_temp(expanded_id, hovered));
         }
@@ -419,12 +559,14 @@ impl Toaster {
                 shown.back = Some((id, offset, now));
             }
         }
-        if shown.back.is_some_and(|(_, _, since)| now - since >= MOVE) {
+        if shown.back.is_some_and(|(_, _, since)| now - since >= span) {
             shown.back = None;
         }
 
         let dt = ctx.input(|i| i.stable_dt as f64).min(0.1);
-        if !hovered {
+        // the window in the background holds every timer too
+        let away = ctx.input(|i| i.viewport().focused == Some(false));
+        if !hovered && !away {
             for (_, _, left) in &mut shown.toasts {
                 *left -= dt;
             }
@@ -460,14 +602,15 @@ impl Toaster {
             });
         }
         shown.closing.clear();
-        shown.leaving.retain(|l| now - l.since < MOVE);
+        shown.leaving.retain(|l| now - l.since < span);
         shown.places = places
             .into_iter()
             .filter(|(id, _)| shown.toasts.iter().any(|(i, ..)| i == id))
             .collect();
 
-        let moving =
-            !shown.leaving.is_empty() || shown.back.is_some() || shown.places.iter().any(|(_, tween)| !tween.done(now));
+        let moving = !shown.leaving.is_empty()
+            || shown.back.is_some()
+            || shown.places.iter().any(|(_, tween)| !tween.done(now, span));
         if moving {
             ctx.request_repaint();
         } else if let Some(soonest) = shown
@@ -483,8 +626,17 @@ impl Toaster {
     }
 }
 
-/// Draws one toast in `rect`: the popover, and with `words` its icon, title, description and, given
-/// `close`, its close button; returns whether the close button was pressed.
+/// What drawing a toast did: whether its close or its action was pressed, and its buttons' ids.
+#[derive(Default)]
+struct Drawn {
+    shut: bool,
+    acted: bool,
+    widgets: Vec<Id>,
+}
+
+/// Draws one toast in `rect`: the popover (into `slot` where given, so it stands behind what is
+/// drawn later), and with `words` its mark, title, description and, given `close`, its close
+/// button.
 #[allow(clippy::too_many_arguments)]
 fn paint(
     ui: &mut Ui,
@@ -493,35 +645,50 @@ fn paint(
     toast: &Toast,
     words: bool,
     close: Option<(&str, u64)>,
+    slot: Option<egui::layers::ShapeIdx>,
     pad: f32,
     gap: f32,
     text_width: &dyn Fn(&Toast) -> f32,
-) -> (bool, bool) {
+) -> Drawn {
     let frame = t.radius("surface");
     let painter = ui.painter().clone();
-    painter.add(t.shadow("elevation-pop").as_shape(rect, frame));
-    painter.rect(
-        rect,
-        frame,
-        t.color("popover"),
-        Stroke::new(1.0, t.color("border")),
-        StrokeKind::Inside,
-    );
+    let card = egui::Shape::Vec(vec![
+        t.shadow("elevation-pop").as_shape(rect, frame).into(),
+        egui::Shape::Rect(egui::epaint::RectShape::new(
+            rect,
+            frame,
+            t.color("popover"),
+            Stroke::new(1.0, t.color("border")),
+            StrokeKind::Inside,
+        )),
+    ]);
+    match slot {
+        Some(slot) => painter.set(slot, card),
+        None => {
+            painter.add(card);
+        }
+    }
+    let mut drawn = Drawn::default();
     if !words {
-        return (false, false);
+        return drawn;
     }
     let content = rect.shrink(pad);
     let mut x = content.left();
-    let icon = match toast.kind {
+    // the mark in its type's ink, as the banner's tones; loading turns in the card's ink
+    let mark = match toast.kind {
         ToastKind::Plain => None,
-        ToastKind::Success => Some((Icon::CircleCheck, t.color("popover-foreground"))),
-        ToastKind::Info => Some((Icon::Info, t.color("popover-foreground"))),
-        ToastKind::Warning => Some((Icon::TriangleAlert, t.color("popover-foreground"))),
-        ToastKind::Error => Some((Icon::OctagonX, t.color("destructive"))),
-        ToastKind::Loading => Some((Icon::LoaderCircle, t.color("popover-foreground"))),
+        ToastKind::Success => Some((Some(Icon::CircleCheck), t.color("good-ink"))),
+        ToastKind::Info => Some((Some(Icon::Info), t.color("info-ink"))),
+        ToastKind::Warning => Some((Some(Icon::TriangleAlert), t.color("warning-ink"))),
+        ToastKind::Error => Some((Some(Icon::OctagonX), t.color("critical-ink"))),
+        ToastKind::Loading => Some((None, t.color("popover-foreground"))),
     };
-    if let Some((glyph, ink)) = icon {
-        icons::paint(&painter, pos2(x + 8.0, content.center().y), glyph, 16.0, ink);
+    if let Some((glyph, ink)) = mark {
+        let center = pos2(x + 8.0, content.center().y);
+        match glyph {
+            Some(glyph) => icons::paint(&painter, center, glyph, 16.0, ink),
+            None => super::spinner(ui, &painter, center, 6.0, ink),
+        }
         x += 16.0 + gap;
     }
     let w = text_width(toast);
@@ -552,7 +719,6 @@ fn paint(
     let side = t.density("control-sm");
     let place = Rect::from_center_size(pos2(content.right() - side / 2.0, content.center().y), vec2(side, side));
     // the action, an outline small button, `gap` before the close
-    let mut acted = false;
     if let (Some(label), Some(width)) = (&toast.action, action_width(ui.ctx(), t, toast)) {
         let spot = Rect::from_center_size(
             pos2(place.left() - gap - width / 2.0, content.center().y),
@@ -563,19 +729,22 @@ fn paint(
         let button = crate::Button::new(label.as_str())
             .variant(crate::ButtonVariant::Outline)
             .size(crate::ButtonSize::Sm);
-        acted = action_ui.put(spot, button).clicked() && close.is_some();
+        let response = action_ui.put(spot, button);
+        drawn.widgets.push(response.id);
+        drawn.acted = response.clicked() && close.is_some();
     }
-    let shut = match close {
+    match close {
         Some((label, id)) => {
             let mut close_ui = ui.new_child(UiBuilder::new().max_rect(place).id_salt(("toast-close", id)));
-            close_ui.put(place, IconButton::new(Icon::X, label)).clicked()
+            let response = close_ui.put(place, IconButton::new(Icon::X, label));
+            drawn.widgets.push(response.id);
+            drawn.shut = response.clicked();
         }
         None => {
             icons::paint(&painter, place.center(), Icon::X, 16.0, t.color("muted-foreground"));
-            false
         }
-    };
-    (shut, acted)
+    }
+    drawn
 }
 
 /// How wide a toast's action button is: its words in a small button's type, 10 in each side.
