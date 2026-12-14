@@ -425,6 +425,11 @@ pub const STORIES: &[Story] = &[
         show: overlays::dialog,
     },
     Story {
+        path: "Primitives/Overlays/Dialog/Parts",
+        doc: "A dialog with every part: the close in its corner, a header bar under the title that does not scroll, a note at the footer's start and the form's issue count beside the verbs.",
+        show: overlays::dialog_parts,
+    },
+    Story {
         path: "Primitives/Overlays/Tooltip",
         doc: "A short line on the foreground ground, above its part after the pointer rests or while the part has focus; near the edge it shifts along its side, or goes under where there is no room above.",
         show: overlays::tooltips,
@@ -1028,6 +1033,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Settings dialog",
         doc: "The settings every app has, as one dialog over the page, open with the story: its sections, the appearance rows every app shares, and the footer that resets a section and closes.",
         show: settings::settings_dialog,
+    },
+    Story {
+        path: "Patterns/Settings dialog/Search",
+        doc: "The settings open on a search: the column keeps the sections with a match, the pane the matching rows of the one shown, under its lead and over its foot.",
+        show: settings::settings_search,
     },
     Story {
         path: "Patterns/Side panel",

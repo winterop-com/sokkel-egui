@@ -1,7 +1,7 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Button, ButtonVariant, Dialog, Icon, Select, Switch, TextField, TextRole, Toast, ToastKind, ToastPriority, Toaster,
-    Tooltip, TooltipAlign, TooltipSide, tokens, tooltip, tooltip_shown,
+    Button, ButtonVariant, Dialog, Icon, IssueCount, Select, Switch, Tabs, TextField, TextRole, Toast, ToastKind,
+    ToastPriority, Toaster, Tooltip, TooltipAlign, TooltipSide, tokens, tooltip, tooltip_shown,
 };
 
 use super::{State, section};
@@ -48,6 +48,39 @@ pub fn dialog(state: &mut State, ui: &mut Ui) {
             state.dialog_open = false;
         }
     }
+}
+
+/// A dialog with every part: the corner close, a header bar under the title, the footer's note at
+/// its start and the form's issue count beside the verbs.
+pub fn dialog_parts(state: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "Edit a job: the corner close, a header bar, a note and the issue count",
+    );
+    let tab_id = egui::Id::unique("story-dialog-parts-tab");
+    let mut tab: usize = ui.data(|d| d.get_temp(tab_id)).unwrap_or(0);
+    let job = &mut state.job;
+    Dialog::new("edit-job", "Edit nightly-export")
+        .description("Changes apply from the next run.")
+        .corner_close("Close")
+        .header(|ui| {
+            ui.add(Tabs::new(&mut tab, ["General", "Schedule", "Notify"]));
+        })
+        .note("Drafts are kept for a day")
+        .count(|ui| {
+            IssueCount::counts("story-dialog-parts-issues", 2, 1).show(ui);
+        })
+        .show(
+            ui.ctx(),
+            |ui| {
+                ui.add(TextField::new("Name", job).width(352.0));
+            },
+            |ui| {
+                ui.add(Button::new("Save"));
+                ui.add(Button::new("Cancel").variant(ButtonVariant::Outline));
+            },
+        );
+    ui.data_mut(|d| d.insert_temp(tab_id, tab));
 }
 
 pub fn select(state: &mut State, ui: &mut Ui) {

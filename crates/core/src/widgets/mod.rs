@@ -244,7 +244,6 @@ pub use emoji_picker::{
     PopoverSide,
 };
 pub use empty::Empty;
-pub(crate) use fields::search_field;
 pub use fields::{
     DueState, DueText, Field, FieldWords, FormBar, QuickAdd, SaveBar, SaveBarResponse, SaveBarWords, SearchField,
     SwitchField, due_state, field, form_bar, pane_toolbar, toolbar, toolbar_search,
@@ -378,8 +377,8 @@ pub use service_notice::{
     ServiceNotice, ServiceNoticeKind, ServiceNoticeLine, ServiceNoticeLink, ServiceNoticeResponse, ServiceNoticeWords,
 };
 pub use settings::{
-    SettingRow, SettingsDialog, SettingsOutcome, SettingsSection, SettingsWords, ThemeWords, setting_row,
-    setting_row_below, setting_row_found_by, theme_settings, theme_settings_listed, theme_settings_of,
+    PhoneStart, ResetScope, SettingRow, SettingsDialog, SettingsOutcome, SettingsSection, SettingsWords, ThemeWords,
+    setting_row, setting_row_below, setting_row_found_by, theme_settings, theme_settings_listed, theme_settings_of,
 };
 pub use sheet::{DetailSheet, DetailSheetWords};
 pub use show_more::{ShowMore, ShowMoreWords};

@@ -72,3 +72,23 @@ pub fn settings_dialog(state: &mut State, ui: &mut Ui) {
         }
     }
 }
+
+/// The settings open on a search for "fail": the column keeps the one section with a match, the
+/// pane its matching row, under the section's lead and over its foot.
+pub fn settings_search(state: &mut State, ui: &mut Ui) {
+    section(ui, "A search for fail");
+    let sections = vec![
+        SettingsSection::new("appearance", "Appearance", Icon::Palette),
+        SettingsSection::new("notifications", "Notifications", Icon::Bell)
+            .group("Tidevann")
+            .lead("Ada hears of these by mail and in the inbox.")
+            .foot("Mail goes to ada@tidevann.example."),
+        SettingsSection::new("runs", "Runs", Icon::Play).group("Tidevann"),
+    ];
+    let mut active = String::from("appearance");
+    let mut search = String::from("fail");
+    let mut appearance = Appearance::default();
+    SettingsDialog::new("story-settings-search", &sections, &mut active)
+        .search(&mut search)
+        .show(ui.ctx(), |section, ui| rows(state, &mut appearance, section, ui));
+}
