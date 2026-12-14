@@ -23,6 +23,8 @@ const TRACK_LEAST: f32 = 40.0;
 const SUBTITLE_GAP: f32 = 8.0;
 /// The head's padding above and below (`py-2`).
 const HEAD_PAD_Y: f32 = 8.0;
+/// The padding above and below the line saying how many more (`py-1.5`).
+const MORE_PAD_Y: f32 = 6.0;
 /// The empty board's padding above and below its words (`py-6`).
 const EMPTY_PAD_Y: f32 = 24.0;
 /// The weight of the lighter subtitle (`font-normal`).
@@ -55,11 +57,37 @@ impl DepartureStatus {
     /// The mark beside a status that changes the journey: a triangle cancelled, a bus replaced, an
     /// i on another track.
     pub fn mark(self) -> Option<Icon> {
+        self.mark_with(None)
+    }
+
+    /// The mark beside this status in a departure given `tone`: a toned departure takes one
+    /// whatever its status, a triangle for a critical one, an i for a warning one, unless the
+    /// status names its own (a bus replaced, a triangle cancelled).
+    pub fn mark_with(self, tone: Option<DepartureTone>) -> Option<Icon> {
+        match (self, tone) {
+            (Self::OnTime | Self::Delayed, None) => None,
+            (Self::Replaced, _) => Some(Icon::Bus),
+            (Self::Cancelled, _) | (_, Some(DepartureTone::Critical)) => Some(Icon::TriangleAlert),
+            _ => Some(Icon::Info),
+        }
+    }
+}
+
+/// How loud a departure is beyond its status: one to watch, or one about to be lost. Its time, mark,
+/// status word and note take the tone's ink (`warning-ink`, `critical-ink`), a critical mark
+/// pulsing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DepartureTone {
+    Warning,
+    Critical,
+}
+
+impl DepartureTone {
+    /// The tone's name in sokkel-ui (`data-tone`) and the contract's states.
+    pub fn key(self) -> &'static str {
         match self {
-            Self::OnTime | Self::Delayed => None,
-            Self::Cancelled => Some(Icon::TriangleAlert),
-            Self::Replaced => Some(Icon::Bus),
-            Self::Changed => Some(Icon::Info),
+            Self::Warning => "warning",
+            Self::Critical => "critical",
         }
     }
 }
@@ -86,6 +114,11 @@ pub struct Departure {
     pub note: Option<String>,
     /// Who runs it, such as an operator's mark, at the row's end once the board is wide.
     pub operator: Option<WidgetText>,
+    /// The row's own ink in place of the status's warning: its time, mark, word and note. Given to
+    /// an on-time departure, it draws the mark and the note too.
+    pub tone: Option<DepartureTone>,
+    /// The row's own word in the status column, in place of the board's word for its status.
+    pub status_word: Option<String>,
 }
 
 impl Departure {
@@ -102,6 +135,8 @@ impl Departure {
             status: DepartureStatus::OnTime,
             note: None,
             operator: None,
+            tone: None,
+            status_word: None,
         }
     }
 
@@ -142,6 +177,19 @@ impl Departure {
         self
     }
 
+    /// Draws its time, mark, word and note in `tone`'s ink, the critical mark pulsing; an on-time
+    /// departure given a tone takes the mark and the note too.
+    pub fn tone(mut self, tone: DepartureTone) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// The row's own word in the status column, in place of the board's word for its status.
+    pub fn status_word(mut self, word: impl Into<String>) -> Self {
+        self.status_word = Some(word.into());
+        self
+    }
+
     /// Late with a new time to show.
     fn late(&self) -> bool {
         self.status == DepartureStatus::Delayed && self.expected.is_some()
@@ -164,6 +212,9 @@ pub struct DepartureBoardWords {
     pub via: String,
     /// Said where there is nothing to leave.
     pub empty: String,
+    /// The last line where rows are left out: `{count}` stands for how many
+    /// (`departureBoard.more`).
+    pub more: String,
 }
 
 impl Default for DepartureBoardWords {
@@ -177,13 +228,18 @@ impl Default for DepartureBoardWords {
             delayed: "New time {time}".into(),
             via: "via".into(),
             empty: "No departures".into(),
+            more: "and {count} more".into(),
         }
     }
 }
 
 impl DepartureBoardWords {
-    /// What a departure's status says, if anything: nothing on time, nor late without a new time.
+    /// What a departure's status says, if anything: its own word where it has one, else nothing on
+    /// time, nor late without a new time.
     pub fn status(&self, departure: &Departure) -> Option<String> {
+        if let Some(word) = &departure.status_word {
+            return Some(word.clone());
+        }
         match departure.status {
             DepartureStatus::OnTime => None,
             DepartureStatus::Delayed => departure
@@ -200,6 +256,25 @@ impl DepartureBoardWords {
     pub fn stops(&self, via: &[String]) -> String {
         format!("{} {}", self.via, via.join(" · "))
     }
+
+    /// The last line saying how many rows are left out, its thousands grouped.
+    pub fn more(&self, count: usize) -> String {
+        self.more.replace("{count}", &super::table::thousands(count))
+    }
+}
+
+/// How many rows fit a room `room` tall, given each row's bottom edge from the room's top and the
+/// height `line` of the line saying how many more there are, as sokkel-ui's `rowsThatFit`: every
+/// row when all fit and nothing is left out beyond them (`more` 0), else as many as fit above that
+/// line.
+pub fn rows_that_fit(bottoms: &[f32], room: f32, line: f32, more: usize) -> usize {
+    if more == 0 && bottoms.last().is_none_or(|&last| last <= room + 0.5) {
+        return bottoms.len();
+    }
+    bottoms
+        .iter()
+        .position(|&bottom| bottom > room - line + 0.5)
+        .unwrap_or(bottoms.len())
 }
 
 /// `Md` for a board in a page, `Lg` for a screen on a wall read from across a hall: its rows 56
@@ -343,6 +418,8 @@ struct Row<'d> {
     /// The stops or the note, and its ink.
     aside: Option<(String, Color32)>,
     operator: Option<Arc<Galley>>,
+    /// The row's own ink: its tone's, else the status's warning.
+    own: Color32,
 }
 
 /// The columns' widths and where each starts.
@@ -365,6 +442,13 @@ struct Columns {
 /// destination, the mark and the track at its end, and the status is said only to a screen
 /// reader. With nothing to leave, the board says so under its head. It takes no keys: each row is
 /// one list item that says the whole departure.
+///
+/// A departure's [`tone`](Departure::tone) draws its time, mark, word and note in `warning-ink` or
+/// `critical-ink`, the critical mark breathing with the live pulse (still with motion off), and
+/// gives an on-time departure the mark too; its [`status_word`](Departure::status_word) takes the
+/// board's word's place. With [`fit`](DepartureBoard::fit) the board fills the height it is given
+/// and draws only the rows that fit it, then a line in muted-foreground saying how many more,
+/// counting [`more`](DepartureBoard::more), the rows the app did not send.
 pub struct DepartureBoard<'a> {
     id: Id,
     departures: &'a [Departure],
@@ -372,6 +456,8 @@ pub struct DepartureBoard<'a> {
     clock: Option<String>,
     show_via: bool,
     size: DepartureBoardSize,
+    fit: bool,
+    more: usize,
     words: DepartureBoardWords,
 }
 
@@ -385,6 +471,8 @@ impl<'a> DepartureBoard<'a> {
             clock: None,
             show_via: true,
             size: DepartureBoardSize::Md,
+            fit: false,
+            more: 0,
             words: DepartureBoardWords::default(),
         }
     }
@@ -412,6 +500,19 @@ impl<'a> DepartureBoard<'a> {
         self
     }
 
+    /// Fills the height it is given and draws only the rows that fit it, the last line saying how
+    /// many more there are, as a board on a wall that never scrolls.
+    pub fn fit(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Departures the app leaves out beyond those given, counted in the last line.
+    pub fn more(mut self, more: usize) -> Self {
+        self.more = more;
+        self
+    }
+
     pub fn words(mut self, words: DepartureBoardWords) -> Self {
         self.words = words;
         self
@@ -433,6 +534,19 @@ impl<'a> DepartureBoard<'a> {
         let warning_ink = paint("status").and_then(|p| p.ink).unwrap_or(t.color("warning-ink"));
         let mark_ground = paint("mark").and_then(|p| p.ground).unwrap_or(t.color("warning"));
         let mark_ink = paint("mark").and_then(|p| p.ink).unwrap_or(t.color("background"));
+        let critical_ink = t
+            .paint("departure-board.base.critical.status")
+            .and_then(|p| p.ink)
+            .unwrap_or(t.color("critical-ink"));
+        let critical_mark = t.paint("departure-board.base.critical.mark");
+        let critical_mark_ground = critical_mark.and_then(|p| p.ground).unwrap_or(t.color("critical-ink"));
+        let critical_mark_ink = critical_mark.and_then(|p| p.ink).unwrap_or(t.color("background"));
+        let more_ink = paint("more").and_then(|p| p.ink).unwrap_or(t.color("muted-foreground"));
+        // a row's own ink: its tone's, else the status's warning
+        let tone_ink = |tone: Option<DepartureTone>| match tone {
+            Some(DepartureTone::Critical) => critical_ink,
+            _ => warning_ink,
+        };
         let muted = paint("via").and_then(|p| p.ink).unwrap_or(t.color("muted-foreground"));
         let empty_ink = paint("empty")
             .and_then(|p| p.ink)
@@ -467,19 +581,28 @@ impl<'a> DepartureBoard<'a> {
             .iter()
             .map(|departure| {
                 let late = departure.late();
+                let own = tone_ink(departure.tone);
                 let time_ink = Ink {
-                    color: if late { muted } else { ink },
+                    color: if late {
+                        muted
+                    } else if departure.tone.is_some() {
+                        own
+                    } else {
+                        ink
+                    },
                     tabular: true,
                     struck: late,
                 };
                 let said = self.words.status(departure);
                 let aside = match (&departure.note, departure.status) {
-                    (Some(note), status) if status != DepartureStatus::OnTime => Some((note.clone(), warning_ink)),
+                    (Some(note), status) if status != DepartureStatus::OnTime || departure.tone.is_some() => {
+                        Some((note.clone(), own))
+                    }
                     _ if self.show_via && !departure.via.is_empty() => Some((self.words.stops(&departure.via), muted)),
                     _ => None,
                 };
                 let track_ink = if departure.status == DepartureStatus::Changed {
-                    warning_ink
+                    own
                 } else {
                     ink
                 };
@@ -490,7 +613,7 @@ impl<'a> DepartureBoard<'a> {
                         .expected
                         .as_ref()
                         .filter(|_| late)
-                        .map(|expected| galley(ui, time_face.tight(), expected, figures(warning_ink), None)),
+                        .map(|expected| galley(ui, time_face.tight(), expected, figures(own), None)),
                     badge: departure.line.as_ref().map(|line| {
                         let mut badge = LineBadge::new(&line.code).size(m.badge);
                         if let Some(hue) = line.hue {
@@ -505,14 +628,15 @@ impl<'a> DepartureBoard<'a> {
                     word: said
                         .as_ref()
                         .filter(|_| wide)
-                        .map(|said| galley(ui, word_face, said, plain(warning_ink), None)),
+                        .map(|said| galley(ui, word_face, said, plain(own), None)),
                     said,
-                    mark: departure.status.mark(),
+                    mark: departure.status.mark_with(departure.tone),
                     track: departure
                         .track
                         .as_ref()
                         .map(|track| galley(ui, track_face, track, figures(track_ink), None)),
                     aside,
+                    own,
                     operator: departure.operator.clone().map(|operator| {
                         operator.into_galley(
                             ui,
@@ -524,6 +648,50 @@ impl<'a> DepartureBoard<'a> {
                 }
             })
             .collect();
+
+        // with fit, only the rows that fit the height given under the head, then the line saying
+        // how many more; each row's height as it will be laid out, its text one line each
+        let more_line = Face::of(&t, m.aside).line_height + 2.0 * MORE_PAD_Y + 1.0;
+        let mut rows = rows;
+        let room = ui.available_height();
+        let fitted = self.fit && room.is_finite();
+        if fitted || self.more > 0 {
+            let head_h = [
+                Some(Face::of(&t, m.head).line_height),
+                self.clock.as_ref().map(|_| Face::of(&t, m.clock).line_height),
+                wide.then(|| Face::of(&t, m.track_head).line_height),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(0.0, f32::max)
+                + 2.0 * HEAD_PAD_Y;
+            let mut bottom = 0.0;
+            let bottoms: Vec<f32> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let aside = row.aside.as_ref().map_or(0.0, |_| aside_face.line_height);
+                    let content = [
+                        row.time.size().y + row.expected.as_ref().map_or(0.0, |g| g.size().y),
+                        row.badge.as_ref().map_or(0.0, |(_, s)| s.y),
+                        destination_face.line_height + if wide { 0.0 } else { aside },
+                        row.word.as_ref().map_or(0.0, |g| g.size().y),
+                        if row.mark.is_some() { m.mark } else { 0.0 },
+                        row.track.as_ref().map_or(0.0, |g| g.size().y),
+                        if wide { aside } else { 0.0 },
+                        row.operator.as_ref().map_or(0.0, |g| g.size().y),
+                    ]
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                    let border = if i > 0 { 1.0 } else { 0.0 };
+                    bottom += (content + 2.0 * m.row_pad + border).max(m.row_least);
+                    bottom
+                })
+                .collect();
+            let room = if fitted { room - head_h } else { f32::INFINITY };
+            rows.truncate(rows_that_fit(&bottoms, room, more_line, self.more));
+        }
+        let hidden = self.departures.len() - rows.len() + self.more;
 
         let track_head = wide.then(|| galley(ui, Face::of(&t, m.track_head), &self.words.track, plain(head_ink), None));
         let clock = self.clock.as_ref().map(|clock| {
@@ -684,7 +852,7 @@ impl<'a> DepartureBoard<'a> {
                 }
             })
             .collect();
-        let empty = rows.is_empty().then(|| {
+        let empty = self.departures.is_empty().then(|| {
             galley(
                 ui,
                 Face::of(&t, TextRole::Body),
@@ -693,12 +861,28 @@ impl<'a> DepartureBoard<'a> {
                 Some(width - 2.0 * pad),
             )
         });
+        let more = (empty.is_none() && hidden > 0).then(|| {
+            galley(
+                ui,
+                aside_face,
+                &self.words.more(hidden),
+                plain(more_ink),
+                Some(width - 2.0 * pad),
+            )
+        });
         let body_h = match &empty {
             Some(g) => g.size().y + 2.0 * EMPTY_PAD_Y,
-            None => laid.iter().map(|l| l.height).sum(),
+            None => {
+                laid.iter().map(|l| l.height).sum::<f32>()
+                    + more.as_ref().map_or(0.0, |g| {
+                        g.size().y + 2.0 * MORE_PAD_Y + if rows.is_empty() { 0.0 } else { 1.0 }
+                    })
+            }
         };
+        // fitted, the board fills the height it is given
+        let height = if fitted { room } else { head_h + body_h };
 
-        let (rect, response) = ui.allocate_exact_size(vec2(width, head_h + body_h), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let surface = t.radius("surface");
         let mut board = ui.new_child(UiBuilder::new().id_salt(self.id).max_rect(rect));
         let title_said = match &self.subtitle {
@@ -790,7 +974,7 @@ impl<'a> DepartureBoard<'a> {
             painter.galley(pos2(at(columns.x[0]), y), row.time.clone(), ink);
             y += time_size.y;
             if let Some(g) = &row.expected {
-                painter.galley(pos2(at(columns.x[0]), y), g.clone(), warning_ink);
+                painter.galley(pos2(at(columns.x[0]), y), g.clone(), row.own);
             }
 
             if let Some((badge, size)) = &row.badge {
@@ -815,12 +999,23 @@ impl<'a> DepartureBoard<'a> {
             }
             if let Some(icon) = row.mark {
                 let center = pos2(end - m.mark / 2.0, inner_top + inner_h / 2.0);
-                painter.circle_filled(center, m.mark / 2.0, mark_ground);
-                icons::paint(&painter, center, icon, m.icon, mark_ink);
+                // a critical mark in critical-ink, breathing with the live pulse (still with motion off)
+                let (ground, glyph) = match row.departure.tone {
+                    Some(DepartureTone::Critical) => {
+                        let pulse = super::freshness::live_pulse(&board);
+                        (
+                            critical_mark_ground.gamma_multiply(pulse),
+                            critical_mark_ink.gamma_multiply(pulse),
+                        )
+                    }
+                    _ => (mark_ground, mark_ink),
+                };
+                painter.circle_filled(center, m.mark / 2.0, ground);
+                icons::paint(&painter, center, icon, m.icon, glyph);
                 end -= m.mark + MARK_GAP;
             }
             if let Some(g) = &row.word {
-                painter.galley(pos2(end - g.size().x, middle(g.size().y)), g.clone(), warning_ink);
+                painter.galley(pos2(end - g.size().x, middle(g.size().y)), g.clone(), row.own);
             }
 
             if wide {
@@ -839,6 +1034,25 @@ impl<'a> DepartureBoard<'a> {
 
             let said = row_said(&self.words, &row);
             say(&rows_ui, ("row", i), row_rect, egui::Role::ListItem, &said);
+        }
+        // the line saying how many more, a rule over it after the rows
+        if let Some(g) = more {
+            let border = if top > head.bottom() { 1.0 } else { 0.0 };
+            let line = Rect::from_min_size(
+                pos2(rect.left(), top),
+                vec2(width, g.size().y + 2.0 * MORE_PAD_Y + border),
+            );
+            if border > 0.0 {
+                painter.hline(line.x_range(), line.top() + 0.5, Stroke::new(1.0, rule));
+            }
+            say(
+                &rows_ui,
+                ("more", 0),
+                line,
+                egui::Role::ListItem,
+                &self.words.more(hidden),
+            );
+            painter.galley(pos2(rect.left() + pad, line.top() + border + MORE_PAD_Y), g, more_ink);
         }
         response
     }

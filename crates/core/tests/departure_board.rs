@@ -1,15 +1,16 @@
 //! The departure board: a region under its heading, each row one list item saying the whole
 //! departure; wide, the rows on one grid and at least 40 tall; narrow, the stops or note under the
 //! destination and the track column's head gone; large, rows at least 56; empty, its words under
-//! the head; a note only in trouble; the words; and no keys.
+//! the head; a note only in trouble; a tone's note and the row's own word; fit drawing only the
+//! rows that fit and then how many more; the words; and no keys.
 
 use egui::Key;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{
-    ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureBoardWords, DepartureStatus, ServiceNoticeLine,
-    install,
+    ChipHue, Departure, DepartureBoard, DepartureBoardSize, DepartureBoardWords, DepartureStatus, DepartureTone,
+    ServiceNoticeLine, install, rows_that_fit,
 };
 
 fn departures() -> Vec<Departure> {
@@ -171,6 +172,8 @@ fn the_default_words_are_the_contracts() {
     assert_eq!(words.changed, "New track");
     assert_eq!(words.via, "via");
     assert_eq!(words.empty, "No departures");
+    assert_eq!(words.more(4), "and 4 more");
+    assert_eq!(words.more(1200), "and 1,200 more");
     let late = Departure::new("d", "12:09", "Old town").expected("12:16");
     assert_eq!(words.status(&late).as_deref(), Some("New time 12:16"));
     assert_eq!(
@@ -222,4 +225,101 @@ fn it_takes_no_keys() {
             .all(|n| !n.accesskit_node().is_focused()),
         "no row takes focus"
     );
+}
+
+#[test]
+fn a_tone_gives_an_on_time_departure_its_mark_and_note_and_a_word_of_its_own_stands_in() {
+    let mark = |status: DepartureStatus, tone| status.mark_with(tone).map(|icon| format!("{icon:?}"));
+    assert_eq!(mark(DepartureStatus::OnTime, None), None);
+    assert_eq!(
+        mark(DepartureStatus::OnTime, Some(DepartureTone::Warning)).as_deref(),
+        Some("Info")
+    );
+    assert_eq!(
+        mark(DepartureStatus::Delayed, Some(DepartureTone::Critical)).as_deref(),
+        Some("TriangleAlert")
+    );
+    assert_eq!(
+        mark(DepartureStatus::Replaced, Some(DepartureTone::Critical)).as_deref(),
+        Some("Bus"),
+        "the status names its own mark"
+    );
+    let rows = vec![
+        Departure::new("a", "12:00", "Riverside")
+            .via(["Juniper"])
+            .tone(DepartureTone::Warning)
+            .note("Boarding at the front"),
+        Departure::new("b", "12:10", "Hillcrest")
+            .status(DepartureStatus::Cancelled)
+            .tone(DepartureTone::Critical)
+            .status_word("Gone")
+            .note("Cancelled to Hillcrest"),
+        Departure::new("c", "12:20", "Airport").status_word("Boarding"),
+    ];
+    let mut harness = Harness::builder().with_size([900.0, 500.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        DepartureBoard::new("a", &rows).show(ui);
+    });
+    harness.run_steps(3);
+    assert_eq!(
+        rows_said(&harness),
+        [
+            "12:00, Riverside, Boarding at the front",
+            "12:10, Hillcrest, Cancelled to Hillcrest, Gone",
+            "12:20, Airport, Boarding",
+        ]
+    );
+}
+
+#[test]
+fn rows_that_fit_leave_room_for_the_line_saying_how_many_more() {
+    // rows 40 tall, a line of 33
+    let bottoms = [40.0, 81.0, 122.0, 163.0];
+    assert_eq!(rows_that_fit(&bottoms, 163.0, 33.0, 0), 4, "all fit, nothing more");
+    assert_eq!(
+        rows_that_fit(&bottoms, 150.0, 33.0, 0),
+        2,
+        "the line takes the last row's room"
+    );
+    assert_eq!(rows_that_fit(&bottoms, 400.0, 33.0, 3), 4, "all fit above the line");
+    assert_eq!(rows_that_fit(&bottoms, 163.0, 33.0, 3), 3);
+    assert_eq!(rows_that_fit(&[], 100.0, 33.0, 0), 0);
+}
+
+#[test]
+fn fit_draws_the_rows_that_fit_the_height_then_how_many_more() {
+    let rows: Vec<Departure> = (0..12)
+        .map(|i| Departure::new(format!("d{i}"), format!("12:{:02}", i * 5), "Riverside").track("1"))
+        .collect();
+    let mut harness = Harness::builder().with_size([900.0, 600.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        ui.allocate_ui(egui::vec2(ui.available_width(), 260.0), |ui| {
+            DepartureBoard::new("fit", &rows).fit(true).more(5).show(ui);
+        });
+    });
+    harness.run_steps(3);
+    let said = rows_said(&harness);
+    let shown = said.iter().filter(|s| s.starts_with("12:")).count();
+    assert!((3..12).contains(&shown), "{said:?}");
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some(format!("and {} more", 12 - shown + 5).as_str())
+    );
+    let board = harness.get_by_role_and_label(Role::Region, "Departures").rect();
+    assert!(
+        (board.height() - 260.0).abs() < 0.5,
+        "the board fills the height given: {board:?}"
+    );
+
+    // without fit every row is drawn, and more alone says how many the app left out
+    let rows: Vec<Departure> = (0..3)
+        .map(|i| Departure::new(format!("d{i}"), format!("12:{:02}", i * 5), "Riverside"))
+        .collect();
+    let mut harness = Harness::builder().with_size([900.0, 600.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        DepartureBoard::new("more", &rows).more(7).show(ui);
+    });
+    harness.run_steps(3);
+    assert_eq!(rows_said(&harness).last().map(String::as_str), Some("and 7 more"));
+    assert_eq!(rows_said(&harness).len(), 4);
 }

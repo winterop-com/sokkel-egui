@@ -529,3 +529,57 @@ fn the_keys_scroll_the_aside_while_the_frame_fits() {
     press(&mut harness, Key::Home);
     assert_eq!(harness.state().aside_top, aside);
 }
+
+#[test]
+fn the_room_scale_is_the_screens_share_never_under_the_pages_own() {
+    use sokkel_egui::kiosk_room_scale;
+    assert_eq!(kiosk_room_scale(1920.0, 1080.0), 1.25, "a root of 20 at 1920 by 1080");
+    assert_eq!(kiosk_room_scale(3840.0, 2160.0), 2.5, "40 at 3840 by 2160");
+    assert_eq!(kiosk_room_scale(3840.0, 1080.0), 1.25, "the smaller of the two shares");
+    assert_eq!(kiosk_room_scale(1280.0, 800.0), 1.0, "never under the page's own size");
+}
+
+/// What the room test holds: whether the kiosk is drawn this frame.
+struct Room {
+    shown: bool,
+}
+
+/// A kiosk with the room scale zooms the window to the screen while it is drawn, and the page's
+/// own zoom comes back once it is not.
+#[test]
+fn a_room_scaled_kiosk_zooms_the_window_while_it_is_drawn() {
+    let mut harness = Harness::builder().with_size([1920.0, 1080.0]).build_ui_state(
+        |ui, room: &mut Room| {
+            install(ui.ctx(), &Default::default());
+            if room.shown {
+                let rect = ui.ctx().content_rect();
+                let _ = Kiosk::new("kiosk", "Tidevann operations")
+                    .clock("14:30:00")
+                    .scale(sokkel_egui::KioskScale::Room)
+                    .show(ui, rect, |_| {});
+            }
+        },
+        Room { shown: false },
+    );
+    // the harness sends its window in unzoomed points on its first two frames, as no backend does
+    // once zoomed; the kiosk comes after them
+    harness.run_steps(2);
+    harness.state_mut().shown = true;
+    harness.run_steps(4);
+    assert_eq!(harness.ctx.zoom_factor(), 1.25);
+    // the window is as wide as before in pixels, 1536 by 864 in the zoomed points
+    let window = harness.ctx.content_rect().size();
+    assert!(
+        (window.x - 1536.0).abs() < 0.5 && (window.y - 864.0).abs() < 0.5,
+        "{window:?}"
+    );
+    harness.run_steps(4);
+    assert_eq!(harness.ctx.zoom_factor(), 1.25, "it holds, not growing on its own zoom");
+    harness.state_mut().shown = false;
+    harness.run_steps(4);
+    assert_eq!(
+        harness.ctx.zoom_factor(),
+        1.0,
+        "the page's own zoom once the kiosk is gone"
+    );
+}

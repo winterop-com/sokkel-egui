@@ -10,9 +10,11 @@ use crate::{Icon, icons, tokens};
 /// filled in.
 #[derive(Clone, Debug)]
 pub struct RatingWords {
-    /// A star of a choice, when it is one (`rating.star`, one).
+    /// A star of a choice, in a rating of one star (`rating.star`, one): the plural follows the
+    /// total, `1 of 1 star`.
     pub star_one: String,
-    /// A star of a choice, for any other count (`rating.star`, other).
+    /// A star of a choice, in a rating of any other number of stars (`rating.star`, other):
+    /// `1 of 5 stars`.
     pub star_other: String,
     /// A rating shown, not chosen (`rating.rated`).
     pub rated: String,
@@ -30,7 +32,8 @@ impl Default for RatingWords {
 
 impl RatingWords {
     fn star(&self, count: u32, total: u32) -> String {
-        let phrase = if count == 1 { &self.star_one } else { &self.star_other };
+        // the plural follows the total, as the contract's message does: 1 of 5 stars
+        let phrase = if total == 1 { &self.star_one } else { &self.star_other };
         phrase
             .replace("{count}", &count.to_string())
             .replace("{total}", &total.to_string())

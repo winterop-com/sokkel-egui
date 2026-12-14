@@ -772,6 +772,11 @@ pub const STORIES: &[Story] = &[
         show: wall::status_wall,
     },
     Story {
+        path: "Patterns/Status wall/Fill and columns",
+        doc: "A few tiles in a wide room keep the empty places at the row's end, or with fill share the row; columns sets at most so many tiles to a row, each at least its share of it.",
+        show: wall::status_wall_fill,
+    },
+    Story {
         path: "Patterns/Kiosk",
         doc: "The frame of a wall for a screen across a room, with nobody at a keyboard: no rail and no top bar, only a head with the mark, the title and a large clock over a stage that takes all the room left.",
         show: wall::kiosk_frame,
@@ -787,6 +792,11 @@ pub const STORIES: &[Story] = &[
         show: wall::kiosk_narrow,
     },
     Story {
+        path: "Patterns/Kiosk/Room",
+        doc: "The frame with the room scale: on a screen 1920 by 1080 or larger everything grows with it, a quarter more at 1920 by 1080 and two and a half times at 3840 by 2160; a smaller window keeps the page's own size.",
+        show: wall::kiosk_scaled,
+    },
+    Story {
         path: "Patterns/Service notice",
         doc: "A notice of trouble on a line, as a traffic page lists them: folded, its kind's mark, the stretch and its times; unfolded, what happens, the lines and the stations it may touch and the links out, each saying it opens another site. Then one of each kind: an incident with no end yet, work under way and planned work.",
         show: wall::service_notice,
@@ -795,6 +805,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Departure board",
         doc: "A station's departures as its board shows them: the time, the line, where it goes, how it runs, the track and where it calls, under a head with the clock. A cancelled, late, replaced or moved departure is said in the warning color with its mark, and what it means takes the place of its stops. Narrow, each row's stops or note go under where it goes; empty, the board says so; large, for a wall.",
         show: wall::departure_board,
+    },
+    Story {
+        path: "Patterns/Departure board/Tones and fit",
+        doc: "Departures with a tone of their own: a warning one in warning-ink with its mark even on time, a critical one in critical-ink with its mark pulsing, each with its own word. Then a board fitted to its height on a wall: only the rows that fit, and how many more.",
+        show: wall::departure_board_tones,
     },
     Story {
         path: "Patterns/Task card",
@@ -1122,6 +1137,11 @@ pub const STORIES: &[Story] = &[
         show: parts::stats,
     },
     Story {
+        path: "Patterns/Stat/Direction",
+        doc: "A change's arrow: up for a rise, down for a change written with a minus or the minus sign a locale writes, across for a change the app says is flat, and down where the app says so and the written change does not.",
+        show: parts::stat_direction,
+    },
+    Story {
         path: "Patterns/Tag chips",
         doc: "Tags in the code face, wrapping where they run out of room.",
         show: parts::tag_chips,
@@ -1212,9 +1232,19 @@ pub const STORIES: &[Story] = &[
         show: parts::dashboard_panels,
     },
     Story {
+        path: "Charts/Dashboard panels/Change",
+        doc: "A stat panel's change beside its title while both fit whole, with what it is against; in a narrow tile under the title, what it is against cut short. Its arrow by the sign, or as the app says: across for a flat change.",
+        show: parts::stat_panel_change,
+    },
+    Story {
         path: "Charts/Dashboard",
         doc: "Panels in a dashboard's grid: a time series of latency beside a panel holding an uptime bar.",
         show: parts::dashboard,
+    },
+    Story {
+        path: "Charts/Dashboard/Figure",
+        doc: "Panels with a headline figure in the head: the value, its unit, the change with its arrow inked by whether it is good, and what it is against, beside the title on one line, or under it where the two do not fit.",
+        show: parts::dashboard_figure,
     },
     Story {
         path: "Charts/Bars from rows",

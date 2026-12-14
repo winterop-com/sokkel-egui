@@ -3,13 +3,13 @@
 use eframe::egui::{self, Ui, vec2};
 use sokkel_egui::{
     ActivityItem, ActivityList, ActivityTone, Agenda, AppBar, Banner, BannerTone, BarList, BarListItem, Button,
-    ButtonSize, ButtonVariant, CalendarEvent, Chip, ChipBar, ChipTone, Choice, ChoiceList, DashboardArrange,
-    DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget, DateTimeField, Day,
-    DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow, Letter, LetterSender,
-    LogLevel, LogLine, LogView, Markdown, Moment, PanelSpan, PersonRow, RepeatField, RepeatFrequency, RepeatRule,
-    SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat,
-    StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar,
-    UptimeDay, WeekGrid, form_bar, tokens,
+    ButtonSize, ButtonVariant, CalendarEvent, ChangeDirection, Chip, ChipBar, ChipTone, Choice, ChoiceList,
+    DashboardArrange, DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget,
+    DateTimeField, Day, DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow,
+    Letter, LetterSender, LogLevel, LogLine, LogView, Markdown, Moment, PanelFigure, PanelSpan, PersonRow, RepeatField,
+    RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog,
+    SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole, Threshold, Timeline, TimelineEvent, Tree,
+    TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -406,6 +406,180 @@ pub fn stats(_: &mut State, ui: &mut Ui) {
             };
             tile.tile(ui, width);
         });
+}
+
+/// A change's arrow: up for a rise, down for a leading minus (`-` or the minus sign a locale
+/// writes), across for a change the app says is flat, and as the app says where the written change
+/// does not.
+pub fn stat_direction(_: &mut State, ui: &mut Ui) {
+    section(ui, "By the sign: up, down for -, down for the minus sign \u{2212}");
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 40.0;
+        ui.add(Stat::new("Runs today", "1,284").change("+12%", Some(true)));
+        ui.add(Stat::new("p95", 180).unit("ms").change("-0.4s", Some(true)));
+        ui.add(Stat::new("Exports", 96).change("\u{2212}3", None));
+    });
+    section(ui, "As the app says: flat across, down where the sign does not say");
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 40.0;
+        ui.add(
+            Stat::new("Failed", 3)
+                .change("0%", None)
+                .direction(ChangeDirection::Flat),
+        );
+        ui.add(
+            Stat::new("Queue", 42)
+                .change("(3)", Some(true))
+                .direction(ChangeDirection::Down),
+        );
+    });
+    section(ui, "Tiles");
+    sokkel_egui::Columns::new(3)
+        .min(160.0)
+        .gap(12.0)
+        .show(ui, 3, |ui, index, width| {
+            let tile = match index {
+                0 => Stat::new("Succeeded", "1,281").change("+12%", Some(true)),
+                1 => Stat::new("Duration", "4.2")
+                    .unit("min")
+                    .change("\u{2212}0.4", Some(true)),
+                _ => Stat::new("Waiting", 12)
+                    .change("0", None)
+                    .direction(ChangeDirection::Flat),
+            };
+            tile.tile(ui, width);
+        });
+}
+
+/// A stat panel's change: beside the title while both fit whole, with what it is against; under
+/// the title in a narrow tile; flat across, and down for the minus sign.
+pub fn stat_panel_change(_: &mut State, ui: &mut Ui) {
+    let runs = [38.0, 41.0, 44.0, 40.0, 46.0, 49.0, 45.0, 51.0, 48.0, 53.0, 55.0, 52.0];
+    section(
+        ui,
+        "The change and what it is against beside the title, where both fit whole",
+    );
+    DashboardGrid::new("story-stat-change-wide").show(ui, |grid| {
+        grid.cell(PanelSpan::Third, move |ui| {
+            StatPanel::new("Runs", Some(3526.0))
+                .color("chart-1")
+                .sparkline(&runs)
+                .delta("+4%")
+                .compared("vs yesterday")
+                .good(Some(true))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            StatPanel::new("Failed runs", Some(12.0))
+                .delta("\u{2212}3")
+                .compared("vs yesterday")
+                .good(Some(true))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            StatPanel::new("Queue depth", Some(42.0))
+                .delta("0")
+                .direction(ChangeDirection::Flat)
+                .compared("vs an hour ago")
+                .show(ui);
+        });
+    });
+    section(
+        ui,
+        "In a narrow tile the change drops under the title, what it is against cut short",
+    );
+    DashboardGrid::new("story-stat-change-narrow").show(ui, |grid| {
+        grid.cell(PanelSpan::Sixth, move |ui| {
+            StatPanel::new("Runs since midnight", Some(3526.0))
+                .color("chart-1")
+                .sparkline(&runs)
+                .delta("+4%")
+                .compared("vs yesterday at this time")
+                .good(Some(true))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("api latency p95", Some(271.0))
+                .unit("ms")
+                .delta("+80%")
+                .compared("vs last week")
+                .good(Some(false))
+                .info("The slowest twentieth of api requests.")
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("Exports", Some(96.0))
+                .delta("(3)")
+                .direction(ChangeDirection::Down)
+                .show(ui);
+        });
+    });
+}
+
+/// Panels with a headline figure in the head: beside the title where the two fit one line, under it
+/// where they do not.
+pub fn dashboard_figure(_: &mut State, ui: &mut Ui) {
+    let jobs = |ui: &mut Ui| {
+        let bar = |label: &str, value: f64| BarListItem {
+            label: label.into(),
+            value,
+            ..Default::default()
+        };
+        let items = [
+            bar("nightly-export", 0.52),
+            bar("sync-inventory", 0.47),
+            bar("rebuild-index", 0.44),
+        ];
+        BarList::new(&items).show(ui);
+    };
+    section(ui, "Beside the title, on one line");
+    DashboardGrid::new("story-dashboard-figure").show(ui, |grid| {
+        grid.cell(PanelSpan::Half, move |ui| {
+            DashboardPanel::new("Runs")
+                .subtitle("today")
+                .figure(
+                    PanelFigure::new("81")
+                        .unit("runs")
+                        .change("+40%", Some(true))
+                        .compared("vs. yesterday at this time"),
+                )
+                .show(ui, jobs);
+        });
+        grid.cell(PanelSpan::Half, move |ui| {
+            DashboardPanel::new("Failures")
+                .figure(PanelFigure::new("3").change("\u{2212}2", Some(true)))
+                .show(ui, jobs);
+        });
+    });
+    section(ui, "Under the title where the two do not fit one line; flat across");
+    DashboardGrid::new("story-dashboard-figure-narrow").show(ui, |grid| {
+        grid.cell(PanelSpan::Third, move |ui| {
+            DashboardPanel::new("Runs by job")
+                .subtitle("since midnight")
+                .figure(
+                    PanelFigure::new("143")
+                        .unit("runs")
+                        .change("+12%", Some(true))
+                        .compared("vs. yesterday at this time"),
+                )
+                .show(ui, jobs);
+        });
+        grid.cell(PanelSpan::Third, move |ui| {
+            DashboardPanel::new("Queue")
+                .figure(
+                    PanelFigure::new("42")
+                        .change("0", None)
+                        .direction(ChangeDirection::Flat)
+                        .compared("vs. an hour ago"),
+                )
+                .show(ui, jobs);
+        });
+        grid.cell(PanelSpan::Third, move |ui| {
+            DashboardPanel::new("Rows written")
+                .figure(PanelFigure::new("48,210").change("+9%", Some(false)))
+                .show(ui, jobs);
+        });
+    });
 }
 
 /// Sixty readings, two seconds apart, of a calm service.

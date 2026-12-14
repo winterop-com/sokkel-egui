@@ -193,7 +193,7 @@ fn the_wall_parts_in_dark_held_still() {
     }
 }
 
-/// The status wall, the departure board, the task cards and the board item panel whole, taller than a story's canvas, in
+/// The status wall (with fill and columns), the departure board, the task cards and the board item panel whole, taller than a story's canvas, in
 /// tidevann light, and all with the service notice in dark, with motion off: the down tile's dot and glow held
 /// still at their full color, as principle 21 draws a pulse where it cannot move.
 #[test]
@@ -201,6 +201,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
     let mut results = SnapshotResults::new();
     for path in [
         "Patterns/Status wall",
+        "Patterns/Status wall/Fill and columns",
         "Patterns/Service notice",
         "Patterns/Departure board",
         "Patterns/Task card",
@@ -229,6 +230,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
                         "Patterns/Departure board" => 1380.0,
                         "Patterns/Task card" => 1260.0,
                         "Patterns/Board item panel" => 1000.0,
+                        "Patterns/Status wall/Fill and columns" => 1640.0,
                         _ => 1320.0,
                     },
                 ])
@@ -242,6 +244,28 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
             results.add(harness.try_snapshot(name));
         }
     }
+}
+
+/// The kiosk with the room scale on a screen 1920 by 1080: the whole window zoomed a quarter, as
+/// the web's root type is 20 there. The story is chosen after the harness's first frames, which
+/// send its window in unzoomed points as no backend does once zoomed.
+#[test]
+fn the_kiosk_scaled_to_a_room_1920_by_1080() {
+    let path = "Patterns/Kiosk/Room";
+    if !chosen(path) {
+        return;
+    }
+    let mut harness = render_with(
+        "tidevann",
+        Scheme::Light,
+        "Foundations/Colors",
+        [1920.0, 1080.0],
+        |ui, book| book.show_story(ui),
+    );
+    assert!(harness.state_mut().select(path), "no story {path}");
+    harness.run_steps(4);
+    assert_eq!(harness.ctx.zoom_factor(), 1.25);
+    harness.snapshot("patterns_kiosk_room_1920");
 }
 
 /// The pending track's card under the keyboard: Tab rings it with the focus outline, the next Tab
