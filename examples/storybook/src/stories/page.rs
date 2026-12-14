@@ -134,3 +134,76 @@ pub fn tour(state: &mut State, ui: &mut Ui) {
     }
     Tour::new("story-tour", &steps).show(ui.ctx(), open, step);
 }
+
+pub fn page_header_trail(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{AvatarSize, ChipTone, Crumb, PersonAvatar};
+    section(ui, "A trail over the title, a back button and an aside");
+    PageHeader::new("nightly-export")
+        .code("job_7f3a91")
+        .description("Exports the day's runs to harbor at 02:00.")
+        .trail([Crumb::new("Tidevann").link(true), Crumb::new("Jobs").link(true)])
+        .back("Back to jobs")
+        .aside(|ui| {
+            ui.add(PersonAvatar::new("ada").size(AvatarSize::Lg));
+        })
+        .lead(|ui| {
+            ui.add(sokkel_egui::Chip::new("Running").tone(ChipTone::Info));
+        })
+        .show(ui, |ui| {
+            ui.add(Button::new("Run now").icon(Icon::Play));
+        });
+    section(ui, "A code standing as the title, on one line");
+    PageHeader::new("")
+        .code("run_2024_10_31_0200_nightly-export_harbor_7f3a91")
+        .trail([Crumb::new("Runs").link(true), Crumb::new("harbor").code(true)])
+        .show(ui, |ui| {
+            ui.add(Button::new("Retry").variant(ButtonVariant::Outline));
+        });
+    section(ui, "A long title kept to one line, 420 wide");
+    ui.allocate_ui(egui::vec2(420.0, 0.0), |ui| {
+        PageHeader::new("Weekly inventory reconciliation for juniper and larkspur")
+            .single_line(true)
+            .count(12)
+            .show(ui, |_| {});
+    });
+}
+
+fn folding_header(ui: &mut Ui, words_only: bool) {
+    use sokkel_egui::{ChipTone, ToolbarItem};
+    PageHeader::new("sync-inventory")
+        .count("41 runs")
+        .lead(|ui| {
+            ui.add(sokkel_egui::Chip::new("Paused").tone(ChipTone::Warning));
+        })
+        .items([
+            ToolbarItem::new("edit", "Edit job").face("Edit").icon(Icon::Pencil),
+            ToolbarItem::new("duplicate", "Duplicate").icon(Icon::Copy),
+            ToolbarItem::new("schedule", "Schedule")
+                .icon(Icon::Clock)
+                .reason("Paused jobs keep their schedule."),
+            ToolbarItem::new("delete", "Delete")
+                .icon(Icon::Trash2)
+                .destructive(true),
+        ])
+        .primary(
+            ToolbarItem::new("run", "Run now")
+                .icon(Icon::Play)
+                .ways(["Run with the last input", "Run a dry run"]),
+        )
+        .words_only(words_only)
+        .show(ui, |_| {});
+}
+
+pub fn page_header_items(_: &mut State, ui: &mut Ui) {
+    for (width, title) in [
+        (960.0, "Items in the row, 960 wide"),
+        (640.0, "Two folded into More, 640 wide"),
+        (520.0, "All folded, 520 wide"),
+        (400.0, "Below 512 the actions wrap under the title, 400 wide"),
+    ] {
+        section(ui, title);
+        ui.allocate_ui(egui::vec2(width, 0.0), |ui| folding_header(ui, false));
+    }
+    section(ui, "By their words alone, 960 wide");
+    ui.allocate_ui(egui::vec2(960.0, 0.0), |ui| folding_header(ui, true));
+}

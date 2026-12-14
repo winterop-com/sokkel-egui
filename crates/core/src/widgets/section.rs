@@ -3,10 +3,22 @@
 
 use egui::{CornerRadius, Rect, Sense, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
-use crate::{AvatarSize, TextRole, tokens};
+use crate::{AvatarSize, Icon, TextRole, icons, tokens};
 
 /// Something drawn into a part's room later: a section head's controls, an event's content.
 pub type Tools<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+
+/// How a section is marked, as sokkel-ui's `SectionTone`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SectionTone {
+    #[default]
+    Plain,
+    /// The body on the canvas with a dot grid, as a graph's ground.
+    Graph,
+    /// A warning mark before the title and a `critical` rule: 2 across the box's top, or the flat
+    /// head's rule.
+    Critical,
+}
 
 /// A boxed section: a head bar with its title, a meta beside it and a description under it, over
 /// its body, in one box with the surface's corners.
@@ -16,6 +28,8 @@ pub struct Section<'a> {
     description: Option<String>,
     flush: bool,
     flat: bool,
+    fill: bool,
+    tone: SectionTone,
     actions: Option<Tools<'a>>,
 }
 
@@ -27,6 +41,8 @@ impl<'a> Section<'a> {
             description: None,
             flush: false,
             flat: false,
+            fill: false,
+            tone: SectionTone::Plain,
             actions: None,
         }
     }
@@ -62,6 +78,18 @@ impl<'a> Section<'a> {
         self
     }
 
+    /// The box takes the height it is given and its body scrolls inside it, as the web's `fill`.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    /// The body as a graph's dot grid, or the section marked critical.
+    pub fn tone(mut self, tone: SectionTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
     pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
         if self.flat {
             return self.show_flat(ui, body);
@@ -70,124 +98,315 @@ impl<'a> Section<'a> {
         let width = ui.available_width();
         let pad = t.density("panel-pad");
         let radius = t.radius("surface");
+        let critical = self.tone == SectionTone::Critical;
+        let graph = self.tone == SectionTone::Graph;
+        let fill = self.fill;
+        // the height a filling box takes, its edge included
+        let tall = ui.available_height();
+        let fill = fill && tall.is_finite();
         let frame = egui::Frame::new()
             .fill(t.color("card"))
             .stroke(Stroke::new(1.0, t.color("border-strong")))
             .corner_radius(radius);
+        let Section {
+            title,
+            meta,
+            description,
+            flush,
+            actions,
+            ..
+        } = self;
         frame
             .show(ui, |ui| {
                 ui.set_width(width - 2.0);
+                if fill {
+                    ui.set_min_height((tall - 2.0).max(0.0));
+                }
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                // the head: at least panel-head tall; 8 over and under a described one, the title 4
-                // over and under in a bare one
-                let inner = width - 2.0 - 2.0 * pad;
-                let title = WidgetText::from(TextRole::Head.rich(&t, &self.title)).into_galley(
-                    ui,
-                    Some(TextWrapMode::Truncate),
-                    inner.max(1.0),
-                    TextRole::Head.font(&t),
-                );
-                let meta = self.meta.as_ref().map(|m| {
-                    WidgetText::from(TextRole::Help.rich(&t, m)).into_galley(
-                        ui,
-                        Some(TextWrapMode::Truncate),
-                        inner.max(1.0),
-                        TextRole::Help.font(&t),
-                    )
-                });
-                // the description keeps clear of the actions at the head's end, 12 before them, as
-                // the web's head row lays its words beside them; their width as last drawn
-                let tools_id = ui.scope_id().with("section-actions-width");
-                let tools_width: f32 = if self.actions.is_some() {
-                    ui.data(|d| d.get_temp(tools_id)).unwrap_or(0.0)
-                } else {
-                    0.0
-                };
-                let words_width = if tools_width > 0.0 {
-                    (inner - tools_width - 12.0).max(inner / 2.0)
-                } else {
-                    inner
-                };
-                let description = self.description.as_ref().map(|d| {
-                    WidgetText::from(TextRole::Help.rich(&t, d)).into_galley(
-                        ui,
-                        Some(TextWrapMode::Wrap),
-                        words_width.max(1.0),
-                        TextRole::Help.font(&t),
-                    )
-                });
-                let line = 20.0_f32.max(title.size().y);
-                let block = line + description.as_ref().map_or(0.0, |d| d.size().y);
-                let height = match &description {
-                    Some(_) => block + 16.0,
-                    None => (block + 8.0).max(t.density("panel-head")),
-                };
-                let (head, _) = ui.allocate_exact_size(vec2(width - 2.0, height), Sense::hover());
-                let top_corners = CornerRadius {
-                    sw: 0,
-                    se: 0,
-                    ..CornerRadius::from(radius.nw.saturating_sub(1))
-                };
-                ui.painter()
-                    .rect_filled(head, top_corners, t.color("section-head-ground"));
-                ui.painter().hline(
-                    head.x_range(),
-                    head.bottom() - 0.5,
-                    Stroke::new(1.0, t.color("section-head-line")),
-                );
-                let top = head.top() + (height - block) / 2.0;
-                let x = head.left() + pad;
-                let title_width = title.size().x;
-                ui.painter().galley(
-                    pos2(x, top + line / 2.0 - title.size().y / 2.0),
-                    title,
-                    t.color("section-head-ink"),
-                );
-                if let Some(meta) = meta {
-                    ui.painter().galley(
-                        pos2(x + title_width + 8.0, top + line / 2.0 - meta.size().y / 2.0),
-                        meta,
-                        t.color("muted-foreground"),
+                let outer = Rect::from_min_size(ui.cursor().min - vec2(1.0, 1.0), vec2(width, 0.0));
+                // a critical box's top edge is a 2 wide rule, painted under the head
+                if critical {
+                    let band = Rect::from_min_max(
+                        outer.min,
+                        pos2(outer.right(), outer.top() + f32::from(radius.nw).max(2.0)),
                     );
-                }
-                if let Some(description) = description {
-                    ui.painter()
-                        .galley(pos2(x, top + line), description, t.color("muted-foreground"));
-                }
-                if let Some(actions) = self.actions {
-                    // centered on the title's line, at the head's end, with room for a control
-                    // taller than the line
-                    let middle = top + line / 2.0;
-                    let half = (t.density("panel-head") / 2.0).max(line / 2.0);
-                    let end = egui::Rect::from_min_max(
-                        pos2(head.left() + pad, middle - half),
-                        pos2(head.right() - pad, middle + half),
+                    let box_rect = Rect::from_min_max(
+                        outer.min,
+                        pos2(outer.right(), outer.top() + 2.0 * f32::from(radius.nw) + 4.0),
                     );
-                    let mut tools = ui.new_child(
-                        egui::UiBuilder::new()
-                            .id_salt("section-actions")
-                            .max_rect(end)
-                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                    let painter = ui.painter().with_clip_rect(band);
+                    painter.rect_filled(box_rect, radius, t.color("critical"));
+                    let inner = Rect::from_min_max(
+                        pos2(box_rect.left() + 1.0, box_rect.top() + 2.0),
+                        pos2(box_rect.right() - 1.0, box_rect.bottom()),
                     );
-                    tools.spacing_mut().item_spacing.x = 8.0;
-                    actions(&mut tools);
-                    let drawn = tools.min_rect().width();
-                    if (drawn - tools_width).abs() > 0.5 {
-                        ui.data_mut(|d| d.insert_temp(tools_id, drawn));
-                        ui.ctx().request_repaint();
-                    }
+                    painter.rect_filled(
+                        inner,
+                        CornerRadius::from(radius.nw.saturating_sub(1)),
+                        t.color("section-head-ground"),
+                    );
+                    ui.add_space(1.0);
                 }
-                // the body, padded unless flush
-                let margin = if self.flush { 0 } else { pad as i8 };
-                egui::Frame::new()
+                let head = SectionHead {
+                    title: &title,
+                    meta: meta.as_deref(),
+                    description: description.as_deref(),
+                    actions,
+                    critical,
+                    flat: false,
+                };
+                head.show(ui, &t, width - 2.0, pad, radius);
+                // the body, padded unless flush, on a graph's dot grid with that tone
+                let margin = if flush { 0 } else { pad as i8 };
+                let ground = graph.then(|| ui.painter().add(egui::Shape::Noop));
+                let shown = egui::Frame::new()
                     .inner_margin(egui::Margin::same(margin))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        body(ui)
-                    })
-                    .inner
+                        if fill {
+                            // the rest of the box, its body scrolling inside it
+                            let height = ui.available_height().max(0.0);
+                            egui::ScrollArea::vertical()
+                                .id_salt("section-fill")
+                                .auto_shrink([false, false])
+                                .max_height(height)
+                                .show(ui, body)
+                                .inner
+                        } else {
+                            body(ui)
+                        }
+                    });
+                if let Some(ground) = ground {
+                    let mut place = shown.response.rect;
+                    if fill {
+                        place.max.y = place.max.y.max(ui.max_rect().bottom());
+                    }
+                    let bottom = CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        ..CornerRadius::from(radius.nw.saturating_sub(1))
+                    };
+                    ui.painter().set(ground, graph_ground(&t, place, bottom));
+                }
+                shown.inner
             })
             .inner
+    }
+}
+
+/// A graph's ground: `canvas` with a dot of `panel-dot`, 1 in radius, every 18 both ways, the grid
+/// centered on `rect`, as the web's `GRAPH`.
+fn graph_ground(t: &crate::Tokens, rect: Rect, radius: CornerRadius) -> egui::Shape {
+    let mut shapes = vec![egui::Shape::rect_filled(rect, radius, t.color("canvas"))];
+    let dot = t.color("panel-dot");
+    let center = rect.center();
+    let first = |from: f32, middle: f32| middle - ((middle - from) / 18.0).floor() * 18.0;
+    let mut y = first(rect.top(), center.y);
+    while y <= rect.bottom() {
+        let mut x = first(rect.left(), center.x);
+        while x <= rect.right() {
+            shapes.push(egui::Shape::circle_filled(pos2(x, y), 1.0, dot));
+            x += 18.0;
+        }
+        y += 18.0;
+    }
+    egui::Shape::Vec(shapes)
+}
+
+/// A section's head, boxed or flat: the mark, the title with its meta, the description, and the
+/// actions at the end. The actions stay beside the title while it has 160 or its own width, and
+/// go under it otherwise, wrapping from the end; the meta stays beside the title while both fit
+/// with the title at 96 or its own width, and drops under it otherwise.
+struct SectionHead<'s, 'a> {
+    title: &'s str,
+    meta: Option<&'s str>,
+    description: Option<&'s str>,
+    actions: Option<Tools<'a>>,
+    critical: bool,
+    flat: bool,
+}
+
+impl SectionHead<'_, '_> {
+    fn show(self, ui: &mut Ui, t: &crate::Tokens, width: f32, pad: f32, radius: CornerRadius) {
+        let inset = if self.flat { 0.0 } else { pad };
+        let inner = (width - 2.0 * inset).max(1.0);
+        let role = if self.flat {
+            TextRole::SectionTitle
+        } else {
+            TextRole::Head
+        };
+        let line = t.text(role.key()).line_height;
+        let own = |ui: &Ui, role: TextRole, text: &str| {
+            WidgetText::from(role.rich(t, text))
+                .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, role.font(t))
+                .size()
+                .x
+        };
+        let title_own = own(ui, role, self.title);
+        let meta_own = self.meta.map_or(0.0, |m| own(ui, TextRole::Help, m));
+        let description_own = self.description.map_or(0.0, |d| own(ui, TextRole::Help, d));
+        // the column's own width: its title line with the meta beside it, or the description
+        let column_own = (title_own + self.meta.map_or(0.0, |_| 8.0 + meta_own)).max(description_own);
+        let mark = if self.critical { 16.0 + 8.0 } else { 0.0 };
+        // the actions' size as last drawn
+        // each head its own, by its place among its parent's parts
+        let tools_id = ui.next_auto_id().with("section-actions-size");
+        let tools: egui::Vec2 = if self.actions.is_some() {
+            ui.data(|d| d.get_temp(tools_id)).unwrap_or(egui::Vec2::ZERO)
+        } else {
+            egui::Vec2::ZERO
+        };
+        let wrapped = tools.x > 0.0 && mark + column_own.min(160.0) + 8.0 + tools.x > inner;
+        let column = if tools.x > 0.0 && !wrapped {
+            column_own.min(inner - mark - 8.0 - tools.x)
+        } else {
+            column_own.min(inner - mark)
+        }
+        .max(1.0);
+        // the meta drops under the title when both do not fit with the title at 96 or its own width
+        let dropped = self.meta.is_some() && title_own.min(96.0) + 8.0 + meta_own > column;
+        let title_width = if self.meta.is_some() && !dropped {
+            (column - 8.0 - meta_own).max(title_own.min(96.0))
+        } else {
+            column
+        };
+        let galley = |ui: &Ui, role: TextRole, text: &str, wrap: TextWrapMode, room: f32| {
+            WidgetText::from(role.rich(t, text)).into_galley(ui, Some(wrap), room.max(1.0), role.font(t))
+        };
+        let title = galley(ui, role, self.title, TextWrapMode::Truncate, title_width);
+        let meta = self.meta.map(|m| {
+            let room = if dropped { column } else { column - title.size().x - 8.0 };
+            galley(ui, TextRole::Help, m, TextWrapMode::Truncate, room)
+        });
+        let description = self
+            .description
+            .map(|d| galley(ui, TextRole::Help, d, TextWrapMode::Wrap, column));
+        let help = t.text(TextRole::Help.key()).line_height;
+        let lines = line.max(title.size().y)
+            + if dropped { help } else { 0.0 }
+            + description.as_ref().map_or(0.0, |d| d.size().y);
+        let described = description.is_some();
+        // a bare title's column is 4 over and under; a described head is padded 8 and sets its
+        // pieces at the top
+        let column_height = lines + if described { 0.0 } else { 8.0 };
+        let first = if wrapped {
+            column_height.max(16.0)
+        } else {
+            column_height.max(16.0).max(tools.y)
+        };
+        let rows = if wrapped { first + 8.0 + tools.y } else { first };
+        let height = if described {
+            rows + 16.0
+        } else {
+            rows.max(t.density("panel-head"))
+        };
+        let (head, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        if self.flat {
+            let rule = if self.critical {
+                t.color("critical")
+            } else {
+                t.color("border")
+            };
+            ui.painter()
+                .hline(head.x_range(), head.bottom() - 0.5, Stroke::new(1.0, rule));
+        } else {
+            let top_corners = CornerRadius {
+                sw: 0,
+                se: 0,
+                ..CornerRadius::from(radius.nw.saturating_sub(1))
+            };
+            // under a critical rule the ground was painted with it
+            if !self.critical {
+                ui.painter()
+                    .rect_filled(head, top_corners, t.color("section-head-ground"));
+            } else {
+                let below = Rect::from_min_max(
+                    pos2(head.left(), head.top() + f32::from(radius.nw).max(2.0) - 2.0),
+                    head.max,
+                );
+                ui.painter()
+                    .rect_filled(below, CornerRadius::ZERO, t.color("section-head-ground"));
+            }
+            ui.painter().hline(
+                head.x_range(),
+                head.bottom() - 0.5,
+                Stroke::new(1.0, t.color("section-head-line")),
+            );
+        }
+        // the first line's place: centered in a bare head as tall as its first line (the rest of a
+        // taller head is shared by its lines), at the top of a described one
+        let top = if described {
+            head.top() + 8.0
+        } else {
+            head.top() + (height - rows) / 2.0
+        };
+        let x = head.left() + inset;
+        let text_top = top + if described { 0.0 } else { (first - lines) / 2.0 };
+        let title_line = text_top + line / 2.0;
+        if self.critical {
+            icons::paint(
+                ui.painter(),
+                pos2(x + 8.0, if described { title_line } else { top + first / 2.0 }),
+                Icon::TriangleAlert,
+                16.0,
+                t.color("critical"),
+            );
+        }
+        let x = x + mark;
+        let title_width = title.size().x;
+        let ink = t.color_or("section-head-ink", t.color("foreground"));
+        ui.painter()
+            .galley(pos2(x, title_line - title.size().y / 2.0), title, ink);
+        let mut y = text_top + line;
+        if let Some(meta) = meta {
+            if dropped {
+                ui.painter().galley(pos2(x, y), meta, t.color("muted-foreground"));
+                y += help;
+            } else {
+                ui.painter().galley(
+                    pos2(x + title_width + 8.0, title_line - meta.size().y / 2.0),
+                    meta,
+                    t.color("muted-foreground"),
+                );
+            }
+        }
+        if let Some(description) = description {
+            ui.painter()
+                .galley(pos2(x, y), description, t.color("muted-foreground"));
+        }
+        if let Some(actions) = self.actions {
+            // beside the title, centered on the first line (at the top of a described head); under
+            // it, a row of their own from the end, wrapping from the end where wider than the head
+            let left = head.left() + inset;
+            let right = head.right() - inset;
+            let place = if wrapped {
+                let y = top + first + 8.0;
+                Rect::from_min_max(pos2(left, y), pos2(right, y + tools.y.max(1.0)))
+            } else {
+                let middle = top + first / 2.0;
+                let half = (tools.y / 2.0).max(first / 2.0);
+                Rect::from_min_max(pos2(left, middle - half), pos2(right, middle + half))
+            };
+            let layout = egui::Layout::right_to_left(if described && !wrapped {
+                egui::Align::Min
+            } else {
+                egui::Align::Center
+            })
+            .with_main_wrap(wrapped);
+            let mut row = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("section-actions")
+                    .max_rect(place)
+                    .layout(layout),
+            );
+            row.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            actions(&mut row);
+            let drawn = row.min_rect().size();
+            if (drawn - tools).length() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(tools_id, drawn));
+                ui.ctx().request_discard("a section head's actions were measured");
+            }
+        }
     }
 }
 
@@ -195,72 +414,39 @@ impl Section<'_> {
     fn show_flat<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
         let t = tokens(ui.ctx());
         let width = ui.available_width();
+        let radius = t.radius("surface");
+        let graph = self.tone == SectionTone::Graph;
+        let Section {
+            title,
+            meta,
+            description,
+            actions,
+            tone,
+            ..
+        } = self;
         ui.vertical(|ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let title = WidgetText::from(TextRole::SectionTitle.rich(&t, &self.title)).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                width.max(1.0),
-                TextRole::SectionTitle.font(&t),
-            );
-            let meta = self.meta.as_ref().map(|m| {
-                WidgetText::from(TextRole::Help.rich(&t, m)).into_galley(
-                    ui,
-                    Some(TextWrapMode::Truncate),
-                    width.max(1.0),
-                    TextRole::Help.font(&t),
-                )
-            });
-            let description = self.description.as_ref().map(|d| {
-                WidgetText::from(TextRole::Help.rich(&t, d)).into_galley(
-                    ui,
-                    Some(TextWrapMode::Wrap),
-                    width.max(1.0),
-                    TextRole::Help.font(&t),
-                )
-            });
-            // the head: at least panel-head tall, 8 over and under a described one, its rule under it
-            let line = title.size().y.max(20.0);
-            let block = line + description.as_ref().map_or(0.0, |d| d.size().y);
-            let height = match &description {
-                Some(_) => block + 16.0,
-                None => (block + 8.0).max(t.density("panel-head")),
+            let head = SectionHead {
+                title: &title,
+                meta: meta.as_deref(),
+                description: description.as_deref(),
+                actions,
+                critical: tone == SectionTone::Critical,
+                flat: true,
             };
-            let (head, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            ui.painter()
-                .hline(head.x_range(), head.bottom() - 0.5, Stroke::new(1.0, t.color("border")));
-            let top = head.top() + (height - block) / 2.0;
-            let title_width = title.size().x;
-            ui.painter().galley(
-                pos2(head.left(), top + line / 2.0 - title.size().y / 2.0),
-                title,
-                t.color("section-head-ink"),
-            );
-            if let Some(meta) = meta {
-                ui.painter().galley(
-                    pos2(head.left() + title_width + 8.0, top + line / 2.0 - meta.size().y / 2.0),
-                    meta,
-                    t.color("muted-foreground"),
-                );
-            }
-            if let Some(description) = description {
-                ui.painter()
-                    .galley(pos2(head.left(), top + line), description, t.color("muted-foreground"));
-            }
-            if let Some(actions) = self.actions {
-                let end = Rect::from_min_max(pos2(head.left(), head.top()), pos2(head.right(), head.bottom()));
-                let mut tools = ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt("section-actions")
-                        .max_rect(end)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                );
-                tools.spacing_mut().item_spacing.x = 4.0;
-                actions(&mut tools);
-            }
+            head.show(ui, &t, width, 0.0, radius);
             ui.add_space(t.density("section-gap"));
-            body(ui)
+            // a graph's body on its dot grid, rounded as a surface
+            let ground = graph.then(|| ui.painter().add(egui::Shape::Noop));
+            let shown = ui.vertical(|ui| {
+                ui.set_width(width);
+                body(ui)
+            });
+            if let Some(ground) = ground {
+                ui.painter().set(ground, graph_ground(&t, shown.response.rect, radius));
+            }
+            shown.inner
         })
         .inner
     }

@@ -124,3 +124,14 @@ part hears the key, so Tab past the last toast (or Shift Tab before the first) r
 control for one frame before the focus goes back to where F6 took it from, and Escape is heard as
 the focus leaves the toast it was in. Nothing for the contract to change unless it wants the
 assertive node named as the high priority form.
+
+## (f, continued) The app frame: where egui draws what fits
+
+### (f4) A page's stated trail reaches the top bar a frame late
+
+`patterns/shell` has a page state its trail for the top bar (`useShellTrail`), and the bar draws
+it. In egui the shell draws the top bar before the page, so a page states its trail
+(`PageHeader::in_shell`, or `state_shell_trail`) into the frame's memory and the bar reads what was
+stated last frame; when the trail changes the frame is discarded and drawn again, so no frame shows
+the old trail. Nothing for the contract to change, unless it wants to say the trail may come from
+the route rather than the page, which would let a renderer draw the bar first without a second pass.

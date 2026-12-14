@@ -266,8 +266,8 @@ pub use form_fields::{
     read_time,
 };
 pub use frame::{
-    AppBar, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords, Shell,
-    ShellPart, ShellWords, StatusLine, StatusTone, TopBar, desktop_viewport, is_phone,
+    AppBar, Crumb, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords,
+    Shell, ShellPart, ShellWords, StatusLine, StatusTone, TopBar, desktop_viewport, is_phone, state_shell_trail,
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
@@ -322,7 +322,10 @@ pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign, TooltipSide,
     UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown, unsaved_changes,
 };
-pub use page::{Page, PageHeader, PageHeaderResponse, PageState, PageStateHeading, PageStateTone, PageStateWords};
+pub use page::{
+    Page, PageHeader, PageHeaderResponse, PageHeaderWords, PageState, PageStateHeading, PageStateTone, PageStateWords,
+    ToolbarItem,
+};
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
@@ -366,7 +369,7 @@ pub use search_results::{
     SearchResultsResponse, SearchResultsWords, toggle_chosen,
 };
 pub use secret_field::{SecretField, SecretFieldWords};
-pub use section::{DescriptionLayout, DescriptionList, PersonRow, Section, Timeline, TimelineEvent};
+pub use section::{DescriptionLayout, DescriptionList, PersonRow, Section, SectionTone, Timeline, TimelineEvent};
 pub use series_scope_dialog::{
     SeriesAction, SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SeriesScopeDialogWords,
 };

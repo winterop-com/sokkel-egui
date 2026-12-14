@@ -411,6 +411,92 @@ pub fn sections(_: &mut State, ui: &mut Ui) {
     });
 }
 
+fn section_body(ui: &mut Ui, words: &str) {
+    let t = tokens(ui.ctx());
+    ui.label(TextRole::Body.rich(&t, words).color(t.color("foreground")));
+}
+
+pub fn section_tones(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::SectionTone;
+    ui.set_max_width(640.0);
+    section(ui, "Critical, boxed and flat");
+    Section::new("Failed runs")
+        .meta("3 today")
+        .tone(SectionTone::Critical)
+        .actions(|ui| {
+            ui.add(
+                Button::new("Retry all")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm),
+            );
+        })
+        .show(ui, |ui| {
+            section_body(ui, "sync-inventory failed at 02:14, 03:14 and 04:14.")
+        });
+    ui.add_space(16.0);
+    Section::new("Failed runs")
+        .flat(true)
+        .tone(SectionTone::Critical)
+        .show(ui, |ui| {
+            section_body(ui, "sync-inventory failed at 02:14, 03:14 and 04:14.")
+        });
+    section(ui, "Graph, boxed and flat");
+    Section::new("Pipeline").tone(SectionTone::Graph).show(ui, |ui| {
+        ui.add_space(64.0);
+        section_body(ui, "fetch, transform, validate, upload, notify");
+        ui.add_space(64.0);
+    });
+    ui.add_space(16.0);
+    Section::new("Pipeline")
+        .flat(true)
+        .tone(SectionTone::Graph)
+        .show(ui, |ui| {
+            ui.add_space(48.0);
+            ui.add_space(48.0);
+        });
+}
+
+pub fn section_narrow(_: &mut State, ui: &mut Ui) {
+    for width in [480.0, 300.0] {
+        section(ui, &format!("{width} wide"));
+        ui.allocate_ui(vec2(width, 0.0), |ui| {
+            Section::new("nightly-export")
+                .meta("last ran 02:00")
+                .actions(|ui| {
+                    ui.add(Button::new("Run now").size(ButtonSize::Sm));
+                    ui.add(Button::new("Edit").variant(ButtonVariant::Outline).size(ButtonSize::Sm));
+                    ui.add(
+                        Button::new("Pause")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm),
+                    );
+                })
+                .show(ui, |ui| section_body(ui, "Exports the day's runs to harbor."));
+            ui.add_space(16.0);
+            Section::new("Owners")
+                .description("Who is told when it fails.")
+                .actions(|ui| {
+                    ui.add(
+                        Button::new("Add owner")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm),
+                    );
+                })
+                .show(ui, |ui| section_body(ui, "ada, grace"));
+        });
+    }
+}
+
+pub fn section_fill(_: &mut State, ui: &mut Ui) {
+    ui.allocate_ui(vec2(480.0, 240.0), |ui| {
+        Section::new("Runs").meta("24 today").fill(true).show(ui, |ui| {
+            for hour in 0..24 {
+                section_body(ui, &format!("nightly-export ran at {hour:02}:00 and succeeded."));
+            }
+        });
+    });
+}
+
 pub fn stats(_: &mut State, ui: &mut Ui) {
     section(ui, "Key figures in a row");
     KpiRow::new([

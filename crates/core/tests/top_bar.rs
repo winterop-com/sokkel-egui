@@ -120,3 +120,50 @@ fn below_768_the_search_field_gives_way_to_the_palette_button() {
     harness.run_steps(2);
     harness.snapshot("top_bar_phone_field");
 }
+
+/// A trail ending at the place above: below 768 its last crumb alone, after a chevron pointing
+/// back, is the way back.
+fn ancestor_bar(width: f32) -> Harness<'static, Option<usize>> {
+    let appearance = Appearance::default();
+    let mut harness = Harness::builder().with_size(vec2(width, 56.0)).build_ui_state(
+        move |ui, pressed: &mut Option<usize>| {
+            install(ui.ctx(), &appearance);
+            let trail = ["Tidevann", "Jobs", "nightly-export"];
+            let tall = tokens(ui.ctx()).length("spacing-shell-top");
+            let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, tall));
+            let out = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                TopBar::new(&trail).linked(true).ancestor(true).show(ui, |_| {})
+            });
+            if let Some(crumb) = out.inner.crumb {
+                *pressed = Some(crumb);
+            }
+        },
+        None,
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn an_ancestor_trail_links_every_crumb_and_ends_on_a_chevron() {
+    let mut harness = ancestor_bar(1024.0);
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 3);
+    harness.get_by_role_and_label(Role::Link, "nightly-export").click();
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), Some(2));
+    harness.remove_cursor();
+    harness.run_steps(2);
+    harness.snapshot("top_bar_ancestor");
+}
+
+#[test]
+fn below_768_an_ancestor_trail_is_the_way_back() {
+    let mut harness = ancestor_bar(400.0);
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
+    harness.get_by_role_and_label(Role::Link, "nightly-export").click();
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), Some(2));
+    harness.remove_cursor();
+    harness.run_steps(2);
+    harness.snapshot("top_bar_phone_ancestor");
+}
