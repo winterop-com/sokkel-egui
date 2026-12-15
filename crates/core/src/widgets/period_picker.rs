@@ -185,6 +185,8 @@ impl<'a> PeriodPicker<'a> {
             let picked = ui.add(
                 crate::Select::new(&mut at, labels, &words.placeholder)
                     .codes(codes)
+                    // a rule before Other period, with no name over it
+                    .groups([(0, ""), (periods.len(), "")])
                     .placeholder(&words.placeholder)
                     .width(width),
             );

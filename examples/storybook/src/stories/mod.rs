@@ -17,6 +17,7 @@ mod dates;
 mod dhis2;
 mod display;
 mod fhir;
+mod field_options;
 mod files;
 mod filters;
 mod foundations;
@@ -2087,6 +2088,36 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Data table entry grid",
         doc: "The entry grid is the table with editing: a list grouped with each group's sums in its head, the counts under band heads, each count edited in place and kept on its own (the arrows move the active cell; Enter, F2 or a character opens it; Tab saves and moves on; Escape drops). Below its stackBelow each row stacks into a field per count, named by its band and its own name.",
         show: spec::table_entry_grid,
+    },
+    Story {
+        path: "Primitives/Inputs/Text field options",
+        doc: "The options every field takes, on the text field: the required word and a description, a setting's key as the hint with the fallback under the help, a warning with its detail and action behind the mark held open, and an error and a warning said under the control.",
+        show: field_options::text_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Text field states",
+        doc: "A text field busy with its spinner, read only, disabled, and shut with a reason; and a text area held between two and four lines, scrolling past them.",
+        show: field_options::text_field_states,
+    },
+    Story {
+        path: "Primitives/Inputs/Secret field options",
+        doc: "A secret field with a description, the required word and a warning edging its frame; refused, said under it; set two days before the moment given; and shut with a reason.",
+        show: field_options::secret_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Select options",
+        doc: "A select as wide as its widest label with icons before the labels; details at the rows' ends, the chosen one's in the trigger, and an option that cannot be chosen; and invalid, read only, disabled and shut.",
+        show: field_options::select,
+    },
+    Story {
+        path: "Primitives/Inputs/Select groups and details",
+        doc: "A select's list open under its trigger, as a list opened by no pointer stands: in groups with a rule between, each option's detail under its label, the chosen row highlighted.",
+        show: field_options::select_groups,
+    },
+    Story {
+        path: "Primitives/Inputs/Yes or no and number shut",
+        doc: "A yes or no field disabled, and one shut with a reason; a number field shut with a reason, and one past its bound said under it with the bound's action.",
+        show: field_options::yes_no_and_number,
     },
     Story {
         path: "Primitives/Inputs/Secret field",

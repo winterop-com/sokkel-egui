@@ -338,8 +338,9 @@ pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbo
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
 pub use one_time_code_field::{CodeCharacters, OneTimeCodeField, OneTimeCodeFieldResponse, code_groups};
 pub use overlay::{
-    ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign, TooltipSide,
-    UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown, unsaved_changes,
+    ConfirmAnswer, ConfirmDialog, DetailPlacement, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign,
+    TooltipSide, UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown,
+    unsaved_changes,
 };
 pub use page::{
     Page, PageHeader, PageHeaderResponse, PageHeaderWords, PageState, PageStateHeading, PageStateTone, PageStateWords,
