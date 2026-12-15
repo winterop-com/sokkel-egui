@@ -305,6 +305,49 @@ frame, so a `FieldIssue` carries its actions' words and a field answers the one 
 it means. Icons on actions are not drawn. The contract could type an action by its words and an id
 the renderer reports back, leaving the call to the app.
 
+## (f, continued) Dates, times and periods
+
+From closing the date field, the time field and the period picker (against sokkel-design de9caa2).
+
+### (f20) A typed field's own issue is answered each frame
+
+`date-field.json`, `time-field.json` and `period-picker.json` tell `onIssueChange` the field's own
+issue (text that does not read, a value out of its bounds, a typed id of another type) each time it
+changes, and null once it is gone. egui's parts hold no callbacks, so `DateField::show_full`,
+`TimeField::show_full` and `PeriodPicker::show_full` answer the issue on every frame it holds, and
+`None` once it is put right; an app counts it as it would a value. The issue is answered at once,
+before the field says it (once the field is left), as the web tells it. The contract could describe
+the field's own issue as state the field gives out, leaving how a renderer hands it over to the
+renderer.
+
+### (f21) A zone's offsets come from the app
+
+`date-field.json` reads an instant (`valueAs="instant"`) as its day in an IANA `zone`, which the web
+works out with `Intl`. egui carries no zone database, and Rust's standard library has none, so
+`DateField::instant` takes a `Zone`: `Zone::utc()`, `Zone::fixed(name, minutes)`, or
+`Zone::with_rules(name, offset)`, where the app gives the zone's offset at each moment from the
+database it carries. A day's first moment is then found as the web's `instantOf` finds it (a first
+moment the clock skips moved on by the gap, one it shows twice taken at its first). The contract
+could say `zone` names the zone and a renderer may be given its rules by the app.
+
+### (f22) An open picker takes its keys from the input
+
+On the web the calendar and the time list take the focus when they open (the chosen day, the
+chosen time), and the arrows move the focus among their buttons. egui's popup is an area with no
+focus of its own, so while it is open the field takes the arrows, PageUp, PageDown, Home, End,
+Enter, Space and Escape before the input reads them, and moves a place of its own that the calendar
+or the list rings, the focus staying where it was (the input, or the pick button); Escape closes it
+and puts the focus on the pick button, as the web does. A screen reader hears the ringed place as
+the list's option or the calendar's day, not as the focused control. The contract could say the
+picker's place may be held by the field rather than by focus.
+
+### (f23) The calendar draws at once
+
+`date-field.json` draws a spinner, 224 by 288, in the calendar's place while the web loads its
+calendar and date library the first time (`prefetchCalendar`). egui's calendar is part of the
+library and draws on the frame it opens, so there is no loading state. The contract could move the
+`spinner` piece and `calendarLoading` to `rendererSpecific.sokkel-ui`.
+
 ## (f, continued) Answers asked again, chosen from a tree, and emoji kept
 
 From closing the computed field, the repeated group, the tree select and the emoji picker (against
