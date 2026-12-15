@@ -1028,7 +1028,8 @@ impl Widget for Select<'_> {
         } else {
             t.radius("control")
         };
-        let painter = if enabled {
+        // a disabled parent has faded the painter already
+        let painter = if enabled || !ui.is_enabled() {
             ui.painter().clone()
         } else {
             let mut faded = ui.painter().clone();
