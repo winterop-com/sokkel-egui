@@ -64,6 +64,7 @@ pub struct Calendar<'a> {
     words: CalendarWords,
     focused: Option<Day>,
     min: Option<Day>,
+    max: Option<Day>,
 }
 
 impl<'a> Calendar<'a> {
@@ -76,6 +77,7 @@ impl<'a> Calendar<'a> {
             words: CalendarWords::default(),
             focused: None,
             min: None,
+            max: None,
         }
     }
 
@@ -88,6 +90,13 @@ impl<'a> Calendar<'a> {
     /// and take no press.
     pub fn min(mut self, min: Option<Day>) -> Self {
         self.min = min;
+        self
+    }
+
+    /// The last day that can be picked, as the web's `max`: the days after it are drawn faded and
+    /// take no press, and the months past it are not offered.
+    pub fn max(mut self, max: Option<Day>) -> Self {
+        self.max = max;
         self
     }
 
@@ -149,13 +158,29 @@ impl Widget for Calendar<'_> {
             (6, Icon::ChevronRight, &self.words.next, 1),
         ] {
             let place = Rect::from_center_size(pos2(column(c), head), vec2(CELL, CELL));
-            let hit = ui.interact(place, self.id.with(("step", step)), Sense::click());
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-            if hit.hovered() {
+            // a month wholly past a bound is not offered
+            let offered = if step < 0 {
+                self.min.is_none_or(|min| Day::from_ymd(year, month, 1) > min)
+            } else {
+                self.max.is_none_or(|max| {
+                    let index = year * 12 + month as i32;
+                    Day::from_ymd(index.div_euclid(12), index.rem_euclid(12) as u32 + 1, 1) <= max
+                })
+            };
+            let sense = if offered { Sense::click() } else { Sense::hover() };
+            let hit = ui.interact(place, self.id.with(("step", step)), sense);
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, offered, label));
+            if hit.hovered() && offered {
                 painter.rect_filled(place, t.radius("control"), t.color("hover"));
             }
-            icons::paint(&painter, place.center(), icon, 16.0, t.color("foreground"));
-            if hit.clicked() {
+            icons::paint(
+                &painter,
+                place.center(),
+                icon,
+                16.0,
+                super::dim(t.color("foreground"), offered),
+            );
+            if hit.clicked() && offered {
                 let index = year * 12 + month as i32 - 1 + step;
                 shown = (index.div_euclid(12), index.rem_euclid(12) as u32 + 1);
             }
@@ -207,7 +232,7 @@ impl Widget for Calendar<'_> {
                     pos2(left + c as f32 * CELL, weeks + week as f32 * WEEK),
                     vec2(CELL, CELL),
                 );
-                let shut = self.min.is_some_and(|min| day < min);
+                let shut = self.min.is_some_and(|min| day < min) || self.max.is_some_and(|max| day > max);
                 let sense = if shut { Sense::hover() } else { Sense::click() };
                 let hit = ui.interact(place, self.id.with(("day", day.0)), sense);
                 let chosen = *self.chosen == Some(day);

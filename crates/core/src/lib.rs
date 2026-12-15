@@ -12,6 +12,7 @@ use egui::{
 };
 
 pub mod captions;
+pub mod dates;
 mod day;
 pub mod detections;
 mod download;
@@ -28,6 +29,7 @@ pub mod tokens;
 mod widgets;
 pub mod words;
 
+pub use dates::{TimeFormat, Zone};
 pub use day::Day;
 pub use detections::{Detection, DetectionSample, TrackAffiliation};
 pub use download::{download, download_picture, png_of};

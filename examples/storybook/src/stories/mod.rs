@@ -13,6 +13,7 @@ mod chart_kinds;
 mod charts;
 mod chat;
 mod codes;
+mod dates;
 mod dhis2;
 mod display;
 mod fhir;
@@ -166,6 +167,8 @@ pub struct State {
     pub money: money::MoneyStory,
     /// The scene stories' objects, selections and events.
     pub scene: scene::SceneStories,
+    /// The date, time and period stories' days, times and periods.
+    pub dates: dates::DatesStory,
 }
 
 impl Default for State {
@@ -270,6 +273,7 @@ impl Default for State {
             inspector: inspector::InspectorStory::default(),
             money: money::MoneyStory::default(),
             scene: Default::default(),
+            dates: Default::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
                     h: 212.0,
@@ -1783,6 +1787,51 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Number field own issue",
         doc: "A bare number field in a property row, after sokkel-ui's NumberField onIssueChange: a throw past its bound, or text that is not a number, is told to the app at once, and the app says it in its own words under the row and gives them back to edge the input.",
         show: inspector::number_field_own_issue,
+    },
+    Story {
+        path: "Primitives/Inputs/Date field",
+        doc: "A day typed with a calendar beside it: a day, an empty optional one with its format as the placeholder and a clear button once it holds text, a required one, one read only with no buttons, one shut with its reason, and one disabled.",
+        show: dates::date_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Date field formats",
+        doc: "The same day written in three formats, each reading what it writes and a pasted ISO day; and an instant read as the day it falls on in a zone.",
+        show: dates::date_field_formats,
+    },
+    Story {
+        path: "Primitives/Inputs/Date field bounds",
+        doc: "A day before the first allowed, said at once with the issue mark, its popover open on the action that puts the bound in; and one within the bounds.",
+        show: dates::date_field_bounds,
+    },
+    Story {
+        path: "Primitives/Inputs/Date field open",
+        doc: "The calendar open under the frame on the chosen day, today marked, the days past the bounds shut and the months past them not offered.",
+        show: dates::date_field_open,
+    },
+    Story {
+        path: "Primitives/Inputs/Time field",
+        doc: "A time of day typed with a list beside it: on the 24-hour clock, empty and optional, on the 12-hour clock, with seconds, and naming its zone after the input.",
+        show: dates::time_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Time field bounds",
+        doc: "A time after the latest allowed, said as a line under the frame with its action; one within the bounds; one shut with its reason and one disabled.",
+        show: dates::time_field_bounds,
+    },
+    Story {
+        path: "Primitives/Inputs/Time field open",
+        doc: "The list of times every 15 minutes between the bounds, lined up with the frame's start and scrolled to the chosen time on secondary.",
+        show: dates::time_field_open,
+    },
+    Story {
+        path: "Patterns/Period picker",
+        doc: "A period picker for each type of period, each on its newest: days, ISO weeks, months, two months, quarters, half years and years, each with its id in the code face.",
+        show: dates::period_picker,
+    },
+    Story {
+        path: "Patterns/Period picker typed",
+        doc: "Other period: an id older than the list holds on the typed input in the code face; an id of another type refused by the issue mark at the input's end, its edge critical; and the picker disabled.",
+        show: dates::period_picker_typed,
     },
     Story {
         path: "Primitives/Inputs/One-time code field",
