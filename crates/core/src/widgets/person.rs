@@ -272,8 +272,102 @@ impl AccountMenu {
         }
     }
 
-    /// Fill the rail's foot cell with the account; returns what its menu was asked.
+    /// The compact face a strip's foot draws, after the web's account in `RailStripFoot`: the
+    /// avatar alone on a square tile as large as the strip's other foot controls (`control-lg`
+    /// with labels, its avatar 32; `control` without, its avatar 24), the name in a tooltip beside
+    /// it, and the menu opening beside the strip, level with its foot.
+    fn show_compact(self, ui: &mut Ui, labels: bool) -> Option<AccountAction> {
+        let t = tokens(ui.ctx());
+        let (side, avatar, size) = if labels {
+            (t.density("control-lg"), 32.0, AvatarSize::Md)
+        } else {
+            (t.density("control"), 24.0, AvatarSize::Sm)
+        };
+        let (tile, trigger) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+        trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.account));
+        let popup_id = trigger.id.with("menu");
+        let open = Popup::is_id_open(ui.ctx(), popup_id);
+        if trigger.hovered() || open {
+            ui.painter().rect_filled(tile, t.radius("md"), t.color("hover"));
+        }
+        super::focus_ring(ui.painter(), &t, tile, t.radius("md"), &trigger);
+        self.paint_avatar(
+            ui,
+            &t,
+            Rect::from_center_size(tile.center(), vec2(avatar, avatar)),
+            size,
+        );
+        let trigger = if open {
+            trigger
+        } else {
+            super::tooltip_aside(trigger, self.name.clone(), egui::RectAlign::RIGHT)
+        };
+        let mut action = None;
+        let frame = super::popup_frame(&t).inner_margin(egui::Margin::same(4));
+        Popup::menu(&trigger)
+            .id(popup_id)
+            .frame(frame)
+            .align(egui::RectAlign::RIGHT_END)
+            .gap(8.0)
+            .width(252.0)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| action = self.menu(ui, &t));
+        action
+    }
+
+    /// The menu's rows: the account with its avatar, name and place, Settings and Appearance.
+    fn menu(&self, ui: &mut Ui, t: &Tokens) -> Option<AccountAction> {
+        let mut action = None;
+        ui.set_width(244.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // the account: its avatar, name and where it is signed in
+        let (head, _) = ui.allocate_exact_size(vec2(244.0, 58.0), Sense::hover());
+        let big = Rect::from_center_size(pos2(head.left() + 8.0 + 16.0, head.center().y), vec2(32.0, 32.0));
+        self.paint_avatar(ui, t, big, AvatarSize::Md);
+        let text_x = big.right() + 10.0;
+        let name = egui::WidgetText::from(TextRole::Action.rich(t, &self.name)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            180.0,
+            TextRole::Action.font(t),
+        );
+        let name_h = name.size().y;
+        let top = if self.place.is_some() {
+            head.center().y - name_h
+        } else {
+            head.center().y - name_h / 2.0
+        };
+        ui.painter()
+            .galley(pos2(text_x, top), name, t.color("popover-foreground"));
+        if let Some(place) = &self.place {
+            // in the code face at `text-xs`, as the web's `font-mono text-xs`
+            let mono = crate::mono_font(ui.ctx(), crate::mono_small_size(t, t.text("xs").size), 400.0);
+            ui.painter().text(
+                pos2(text_x, top + name_h + 2.0),
+                egui::Align2::LEFT_TOP,
+                place,
+                mono,
+                t.color("muted-foreground"),
+            );
+        }
+        separator(ui, t);
+        if menu_row(ui, t, Some(Icon::Settings), &self.words.settings, false).clicked() {
+            action = Some(AccountAction::Settings);
+            ui.close();
+        }
+        if self.appearance && menu_row(ui, t, Some(Icon::Palette), &self.words.appearance, false).clicked() {
+            action = Some(AccountAction::Appearance);
+            ui.close();
+        }
+        action
+    }
+
+    /// Fill the rail's foot cell with the account; returns what its menu was asked. In a strip's
+    /// foot ([`Rail::foot`](crate::Rail::foot)) it draws its compact face instead.
     pub fn show(self, ui: &mut Ui) -> Option<AccountAction> {
+        if let Some(labels) = super::frame::strip_foot(ui.ctx()) {
+            return self.show_compact(ui, labels);
+        }
         let t = tokens(ui.ctx());
         let cell = ui.available_rect_before_wrap();
         ui.painter()
@@ -339,49 +433,7 @@ impl AccountMenu {
             .gap(4.0)
             .width(252.0)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(244.0);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // the account: its avatar, name and where it is signed in
-                let (head, _) = ui.allocate_exact_size(vec2(244.0, 58.0), Sense::hover());
-                let big = Rect::from_center_size(pos2(head.left() + 8.0 + 16.0, head.center().y), vec2(32.0, 32.0));
-                self.paint_avatar(ui, &t, big, AvatarSize::Md);
-                let text_x = big.right() + 10.0;
-                let name = egui::WidgetText::from(TextRole::Action.rich(&t, &self.name)).into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    180.0,
-                    TextRole::Action.font(&t),
-                );
-                let name_h = name.size().y;
-                let top = if self.place.is_some() {
-                    head.center().y - name_h
-                } else {
-                    head.center().y - name_h / 2.0
-                };
-                ui.painter()
-                    .galley(pos2(text_x, top), name, t.color("popover-foreground"));
-                if let Some(place) = &self.place {
-                    // in the code face at `text-xs`, as the web's `font-mono text-xs`
-                    let mono = crate::mono_font(ui.ctx(), crate::mono_small_size(&t, t.text("xs").size), 400.0);
-                    ui.painter().text(
-                        pos2(text_x, top + name_h + 2.0),
-                        egui::Align2::LEFT_TOP,
-                        place,
-                        mono,
-                        t.color("muted-foreground"),
-                    );
-                }
-                separator(ui, &t);
-                if menu_row(ui, &t, Some(Icon::Settings), &self.words.settings, false).clicked() {
-                    action = Some(AccountAction::Settings);
-                    ui.close();
-                }
-                if self.appearance && menu_row(ui, &t, Some(Icon::Palette), &self.words.appearance, false).clicked() {
-                    action = Some(AccountAction::Appearance);
-                    ui.close();
-                }
-            });
+            .show(|ui| action = self.menu(ui, &t));
         action
     }
 }

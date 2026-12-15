@@ -156,6 +156,8 @@ pub struct Rail<'a> {
     default_flyout: Option<String>,
     resizable: bool,
     strip: bool,
+    /// A strip draws each entry's short label; without, it is the collapsed rail's size.
+    labels: bool,
     foot: Option<ShellBanner<'a>>,
     reorders: Option<&'a mut Option<RailReorder>>,
 }
@@ -230,6 +232,7 @@ impl<'a> Rail<'a> {
             default_flyout: None,
             resizable: true,
             strip: false,
+            labels: true,
             foot: None,
             reorders: None,
             mark: None,
@@ -320,8 +323,9 @@ impl<'a> Rail<'a> {
     /// The rail's width as drawn: collapsed, 57; open, the width the reader dragged its edge to
     /// (200 to 360), else 240, as the web's rail holds its own size from `defaultSize`.
     pub fn width_in(ctx: &egui::Context, collapsed: bool) -> f32 {
-        if ctx.data(|d| d.get_temp::<bool>(rail_strip_id())).unwrap_or(false) {
-            return 72.0;
+        let strip = ctx.data(|d| d.get_temp::<f32>(rail_strip_id())).unwrap_or(0.0);
+        if strip > 0.0 {
+            return strip;
         }
         if collapsed {
             return Self::width(true);
@@ -335,6 +339,16 @@ impl<'a> Rail<'a> {
     /// neither collapses nor resizes, and the shell lays it out 72 wide.
     pub fn strip(mut self, strip: bool) -> Self {
         self.strip = strip;
+        self
+    }
+
+    /// Whether a strip draws each entry's short label (the default). Without, as the web's
+    /// `labels={false}`, it is the collapsed rail's size for an icon strip beside a sidebar of the
+    /// app's own: 57 wide, its tile 32, each entry an icon named in a tooltip, a parent's flyout and
+    /// the groups' rules as the collapsed rail draws them, and its foot's items stacked at the
+    /// bottom, 4 apart.
+    pub fn labels(mut self, labels: bool) -> Self {
+        self.labels = labels;
         self
     }
 
@@ -428,13 +442,42 @@ impl<'a> Rail<'a> {
     }
 }
 
+/// From this window width the side panel is a column; below it, a sheet over the frame
+/// (`breakpoint-lg`).
+const PANEL_COLUMN_FROM: f32 = 1024.0;
+/// The narrowest and the widest the side panel's edge drags it, as the web's `minSize` and `maxSize`.
+const PANEL_MIN: f32 = 280.0;
+const PANEL_MAX: f32 = 640.0;
+
+fn panel_size_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-panel-size")
+}
+
 /// The narrowest and the widest a reader can drag the rail, as the web's `minSize` and `maxSize`.
 const RAIL_MIN: f32 = 200.0;
 const RAIL_MAX: f32 = 360.0;
 
-/// Whether the rail drawn last was a strip, for the shell to lay it out 72 wide.
+/// The width of the strip drawn last (72, or 57 without labels; 0 for a rail that is not one), for
+/// the shell to lay it out that wide.
 fn rail_strip_id() -> egui::Id {
     egui::Id::unique("sokkel-rail-strip")
+}
+
+fn rail_strip_foot_id() -> egui::Id {
+    egui::Id::unique("sokkel-rail-strip-foot")
+}
+
+/// Whether a part is drawn in a strip's foot, and whether that strip has labels, after sokkel-ui's
+/// `RailStripFoot`: the account takes its compact face there.
+pub(crate) fn strip_foot(ctx: &egui::Context) -> Option<bool> {
+    ctx.data(|d| d.get_temp::<bool>(rail_strip_foot_id()))
+}
+
+/// Draws a strip's foot with `strip_foot` answering `labels` while it does.
+fn draw_strip_foot(ui: &mut Ui, labels: bool, foot: impl FnOnce(&mut Ui)) {
+    ui.ctx().data_mut(|d| d.insert_temp(rail_strip_foot_id(), labels));
+    foot(ui);
+    ui.ctx().data_mut(|d| d.remove::<bool>(rail_strip_foot_id()));
 }
 
 /// Where the width the reader dragged the rail to is kept, for the shell to lay it out by.
@@ -743,7 +786,7 @@ impl Rail<'_> {
                     .layout(Layout::bottom_up(Align::Center)),
             );
             child.spacing_mut().item_spacing.y = 12.0;
-            foot(&mut child);
+            draw_strip_foot(&mut child, true, foot);
         }
         // a parent's flyout, 8 beside the strip's entry
         if let Some((parent, trigger)) = flyout_at {
@@ -798,13 +841,25 @@ impl Widget for Rail<'_> {
         let in_drawer = drawer(ui.ctx()).drawing;
         // a strip, outside the drawer, draws on its own; the shell is told so it lays it out 72 wide
         let strip = self.strip && !in_drawer;
-        let was = ui.ctx().data(|d| d.get_temp::<bool>(rail_strip_id())).unwrap_or(false);
-        if was != strip {
-            ui.ctx().data_mut(|d| d.insert_temp(rail_strip_id(), strip));
+        let width = match (strip, self.labels) {
+            (false, _) => 0.0,
+            (true, true) => 72.0,
+            (true, false) => Self::width(true),
+        };
+        let was = ui.ctx().data(|d| d.get_temp::<f32>(rail_strip_id())).unwrap_or(0.0);
+        if was != width {
+            ui.ctx().data_mut(|d| d.insert_temp(rail_strip_id(), width));
             ui.ctx().request_repaint();
         }
-        if strip {
+        if strip && self.labels {
             return self.show_strip(ui, &t, lights);
+        }
+        // a strip without labels is the collapsed rail, neither collapsing nor resizing, with a foot
+        let bare = strip;
+        if bare {
+            self.collapsed = true;
+            self.toggle = None;
+            self.resizable = false;
         }
         let narrow = self.collapsed && !in_drawer;
         let rect = ui.available_rect_before_wrap();
@@ -1424,6 +1479,21 @@ impl Widget for Rail<'_> {
         // the end edge resizes the rail, or expands it collapsed; not in the drawer
         if self.resizable && !in_drawer {
             self.edge(ui, &t, response.id, rect, narrow);
+        }
+        // a strip without labels stacks its foot's items at the bottom, 4 apart, 12 over the edge
+        if bare && let Some(foot) = self.foot.take() {
+            let room = Rect::from_min_max(
+                pos2(rect.left() + 8.0, y + 8.0),
+                pos2(rect.right() - 9.0, rect.bottom() - 12.0),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("rail-strip-foot")
+                    .max_rect(room)
+                    .layout(Layout::bottom_up(Align::Center)),
+            );
+            child.spacing_mut().item_spacing.y = 4.0;
+            draw_strip_foot(&mut child, false, foot);
         }
         // the open flyout: the parent's entries beside its icon
         if let Some((parent, trigger)) = flyout_at {
@@ -2467,6 +2537,8 @@ pub struct Shell<'a> {
     words: ShellWords,
     banner: Option<ShellBanner<'a>>,
     panel: Option<(&'a mut bool, ShellBanner<'a>)>,
+    /// The open panel kept to be drawn as a sheet over the frame once its parts are drawn.
+    sheet: Option<(&'a mut bool, ShellBanner<'a>)>,
     panel_width: f32,
     /// What the top bar leaves at its end for the shut panel's toggle.
     top_inset: f32,
@@ -2492,6 +2564,7 @@ impl<'a> Shell<'a> {
             words: ShellWords::default(),
             banner: None,
             panel: None,
+            sheet: None,
             panel_width: 352.0,
             top_inset: 0.0,
             bottom: None,
@@ -2553,12 +2626,30 @@ impl<'a> Shell<'a> {
         self
     }
 
-    /// Draws the open side panel at the end of `column` and answers with what is left of it.
+    /// Draws the open side panel at the end of `column` and answers with what is left of it. Below
+    /// 1024 the open panel is kept for [`Shell::place_sheet`], and the column keeps the shut
+    /// panel's toggle.
     fn place_panel(&mut self, ui: &mut Ui, column: Rect) -> Rect {
         let Some((open, panel)) = self.panel.take() else {
             return column;
         };
+        let sheet = ui.ctx().content_rect().width() < PANEL_COLUMN_FROM;
+        if *open && sheet {
+            self.panel_toggle(ui, column, None);
+            self.sheet = Some((open, panel));
+            return column;
+        }
         if !*open {
+            self.panel_toggle(ui, column, Some(open));
+            return column;
+        }
+        self.place_column(ui, column, open, panel)
+    }
+
+    /// The shut panel's toggle at the top bar's end, a control square 8 from the edge, the bar
+    /// keeping clear of it; a press opens the panel.
+    fn panel_toggle(&mut self, ui: &mut Ui, column: Rect, open: Option<&mut bool>) {
+        {
             // shut, its toggle stands at the top bar's end, a control square 8 from the edge, and
             // the bar keeps clear of it
             let t = tokens(ui.ctx());
@@ -2588,19 +2679,24 @@ impl<'a> Shell<'a> {
                 t.color("muted-foreground")
             };
             icons::paint(ui.painter(), toggle.center(), Icon::PanelRight, 16.0, ink);
-            if hit.clicked() {
+            if hit.clicked()
+                && let Some(open) = open
+            {
                 *open = true;
             }
             self.top_inset = control + 8.0;
-            return column;
         }
+    }
+
+    /// The open panel as the column's end, its start edge resizing it.
+    fn place_column(&mut self, ui: &mut Ui, column: Rect, open: &mut bool, panel: ShellBanner<'_>) -> Rect {
         let t = tokens(ui.ctx());
-        let size_id = egui::Id::unique("sokkel-shell-panel-size");
+        let size_id = panel_size_id();
         let width: f32 = ui
             .ctx()
             .data(|d| d.get_temp(size_id))
             .unwrap_or(self.panel_width)
-            .clamp(280.0, (column.width() - 320.0).max(280.0));
+            .clamp(PANEL_MIN, (column.width() - 320.0).clamp(PANEL_MIN, PANEL_MAX));
         let area = Rect::from_min_max(pos2(column.right() - width, column.top()), column.max);
         ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
         ui.scope_builder(
@@ -2633,24 +2729,107 @@ impl<'a> Shell<'a> {
         if hit.clicked() {
             *open = false;
         }
-        // its start edge drags it wider or narrower; a double press puts it back
+        // its start edge drags it wider or narrower, the arrows move it 16 a press (ArrowLeft wider),
+        // Home and End go to the ends, and Enter or a double press puts back its width; a 2 wide
+        // primary line shows while it is hovered, focused or dragged
         let edge = Rect::from_min_max(
             pos2(area.left() - 4.0, area.top()),
             pos2(area.left() + 4.0, area.bottom()),
         );
         let grip = ui.interact(edge, size_id.with("edge"), Sense::click_and_drag());
-        grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &self.words.resize_panel));
+        grip.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, &self.words.resize_panel);
+            info.value = Some(f64::from(width));
+            info
+        });
         if grip.hovered() || grip.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
+        let mut next: Option<Option<f32>> = None;
         if grip.dragged() {
-            let next = (width - grip.drag_delta().x).max(280.0);
-            ui.ctx().data_mut(|d| d.insert_temp(size_id, next));
+            next = Some(Some((width - grip.drag_delta().x).clamp(PANEL_MIN, PANEL_MAX)));
         }
         if grip.double_clicked() {
-            ui.ctx().data_mut(|d| d.remove::<f32>(size_id));
+            next = Some(None);
+        }
+        if grip.has_focus() {
+            ui.input_mut(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    next = Some(Some((width + 16.0).clamp(PANEL_MIN, PANEL_MAX)));
+                } else if i.key_pressed(egui::Key::ArrowRight) {
+                    next = Some(Some((width - 16.0).clamp(PANEL_MIN, PANEL_MAX)));
+                } else if super::take_key(i, egui::Key::Home) {
+                    next = Some(Some(PANEL_MIN));
+                } else if super::take_key(i, egui::Key::End) {
+                    next = Some(Some(PANEL_MAX));
+                } else if i.key_pressed(egui::Key::Enter) {
+                    next = Some(None);
+                }
+            });
+        }
+        if let Some(next) = next {
+            ui.ctx().data_mut(|d| match next {
+                Some(width) => {
+                    d.insert_temp(size_id, width);
+                }
+                None => d.remove::<f32>(size_id),
+            });
+            ui.ctx().request_repaint();
+        }
+        if grip.hovered() || grip.dragged() || grip.has_focus() {
+            ui.painter().rect_filled(
+                Rect::from_center_size(pos2(area.left() + 1.0, area.center().y), vec2(2.0, area.height())),
+                0.0,
+                t.color("primary"),
+            );
         }
         Rect::from_min_max(column.min, pos2(area.left(), column.bottom()))
+    }
+
+    /// Below 1024 the open panel as a sheet over the frame, from the window's end, after the web's
+    /// shell sheet: on a scrim a press on which (or Escape) lowers it, the panel's width at most 48
+    /// short of the window's far edge, on the sidebar's ground with the popups' elevation, and no
+    /// start edge or resize edge; the panel's head names the shown tab.
+    fn place_sheet(&mut self, ctx: &egui::Context, rect: Rect) {
+        let Some((open, panel)) = self.sheet.take() else {
+            return;
+        };
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            *open = false;
+            return;
+        }
+        let t = tokens(ctx);
+        let width: f32 = ctx
+            .data(|d| d.get_temp(panel_size_id()))
+            .unwrap_or(self.panel_width)
+            .clamp(PANEL_MIN, PANEL_MAX)
+            .min(rect.width() - 48.0);
+        egui::Area::new(egui::Id::unique("sokkel-shell-sheet"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                let scrim = ui.interact(rect, egui::Id::unique("sokkel-shell-sheet-scrim"), Sense::click());
+                scrim.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.hide_panel));
+                ui.painter().rect_filled(rect, CornerRadius::ZERO, t.color("scrim"));
+                if scrim.clicked() {
+                    *open = false;
+                }
+                let area = Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max);
+                let shadow = t.shadow("elevation-pop");
+                ui.painter().add(shadow.as_shape(area, CornerRadius::ZERO));
+                ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
+                // the panel's own presses stay with it, not the scrim under it
+                let _ = ui.interact(area, egui::Id::unique("sokkel-shell-sheet-ground"), Sense::click());
+                ui.scope_builder(
+                    UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
+                    |ui| {
+                        ui.set_clip_rect(area);
+                        super::panes::set_panel_sheet(ui.ctx(), true);
+                        panel(ui);
+                        super::panes::set_panel_sheet(ui.ctx(), false);
+                    },
+                );
+            });
     }
 
     /// A line across the page's column between the top bar and the page, such as a `Banner` saying
@@ -2812,6 +2991,7 @@ impl<'a> Shell<'a> {
             );
         }
         ui.allocate_rect(rect, Sense::hover());
+        self.place_sheet(ui.ctx(), rect);
     }
 
     /// Below 768: no rail in the frame; the top bar, the page and the status line across the
@@ -2837,6 +3017,16 @@ impl<'a> Shell<'a> {
         // the top bar's ground and rule under the menu button, then its own row after it, 8 on
         ui.painter()
             .rect_filled(top_bar, CornerRadius::ZERO, t.color("sidebar"));
+        // the panel's toggle at the bar's end; open, the panel is a sheet over the frame
+        if let Some((open, panel)) = self.panel.take() {
+            if *open {
+                self.panel_toggle(ui, rect, None);
+                self.sheet = Some((open, panel));
+            } else {
+                self.panel_toggle(ui, rect, Some(open));
+            }
+        }
+        let top_bar = Rect::from_min_max(top_bar.min, pos2(top_bar.right() - self.top_inset, top_bar.bottom()));
         // after the window's buttons, where they stand over the bar
         let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
         // without a rail there is no drawer to open: the bar's own row starts where the menu would
@@ -2875,6 +3065,7 @@ impl<'a> Shell<'a> {
             Stroke::new(1.0, t.color("border-strong")),
         );
         ui.allocate_rect(rect, Sense::hover());
+        self.place_sheet(&ctx, rect);
 
         if !self.rail || !drawer(&ctx).open {
             return;
