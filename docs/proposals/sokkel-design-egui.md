@@ -153,6 +153,40 @@ rows the search keeps. That is right for any number of settings an app has, but 
 row code twice a frame while a search holds words. The contract could let a renderer take a
 setting's words as data beside its control, as `settings-dialog.json` already models them.
 
+## (f, continued) Money: where egui draws what fits
+
+### (f7) Sums are written from CLDR data egui carries, not from `Intl`
+
+`money.md`, `money-field.md`, `money-choice-field.md` and `line-items.md` write each sum as
+`Intl.NumberFormat` writes it in the locale (`formatMoney`, `currencyMark`, `moneyNumber`). egui has
+no `Intl`, so `MoneyFormat` carries what a sum needs of the locales it knows, as CLDR has them:
+the decimal and group marks, where the currency's mark stands and the symbols each writes its own
+way, for en-US, en-GB, nb-NO, sv-SE, da-DK, de-DE, fr-FR and ja-JP, and the exponent, symbols and
+English name of sixteen currencies. Another locale is written as en-US, another currency as its
+code with two decimals, and `display` name in a locale other than English names the currency by
+its code. Every sum in the parts' samples and stories reads the same as on the web. The contract
+could carry the locale data itself (per locale: the marks, the mark's place and spacing, and the
+symbols that differ from en-US; per currency: its exponent and symbols), so a renderer without
+`Intl` writes the same sums from data rather than from a table of its own.
+
+### (f8) A sum takes the ink and text of what holds it as options
+
+`money.json` gives the sum `ink: inherit` and the text of what holds it, as CSS inherits both.
+egui hands a widget no ink or text from its parent, so `Money` takes the `Ui`'s text color and the
+body's text (`text.sm`) unless given (`role`, `weight`, `ink`), and the parts that hold a sum give
+it theirs: a list row's aside (`RowAside::Money`) the help text in `muted-foreground`, line items
+the body text with `good-ink` for a credit and 600 for the total. A stat tile's value is the sum as
+`MoneyFormat::write` writes it, in the stat's own type. As (e) 1 says, the contract could list the
+holders a sum stands in (a stat's value, a table's cell, a row's aside) with the ink and text each
+gives it.
+
+### (f9) A money field cannot ask a phone for the decimal keyboard
+
+`money-field.json` asks for the decimal keyboard on a phone while the currency has decimals (the
+web's `inputMode`). egui's text input has no input mode to hand the platform's keyboard, so a phone
+shows its own text keyboard; what is typed is read the same either way. The contract could mark the
+keyboard as a renderer's choice (`rendererSpecific`) rather than part of the input's anatomy.
+
 ## (f, continued) Codes, time, a phone number and a screen's panel
 
 From building the one-time code field, the phone number, the code readout, the countdown and the

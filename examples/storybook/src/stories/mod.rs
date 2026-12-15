@@ -28,6 +28,7 @@ mod map_tools;
 mod maps;
 mod media;
 mod menus;
+mod money;
 mod overlays;
 mod page;
 mod parts;
@@ -160,6 +161,7 @@ pub struct State {
     pub trees: trees::TreeStories,
     /// The inspector's parts' stories: their numbers, vectors, colors and the console's log.
     pub inspector: inspector::InspectorStory,
+    pub money: money::MoneyStory,
     /// The scene stories' objects, selections and events.
     pub scene: scene::SceneStories,
 }
@@ -256,6 +258,7 @@ impl Default for State {
             assets: Default::default(),
             trees: Default::default(),
             inspector: inspector::InspectorStory::default(),
+            money: money::MoneyStory::default(),
             scene: Default::default(),
             colors: [
                 Some(sokkel_egui::from_hsv(sokkel_egui::Hsv {
@@ -1672,6 +1675,16 @@ pub const STORIES: &[Story] = &[
         show: display::line_badge,
     },
     Story {
+        path: "Patterns/Line items",
+        doc: "Lines of money with their total, after sokkel-ui's LineItems: each sum at the right in tabular figures, a credit in the good ink with the minus sign, a rule before the total in the strong weight, and a note under it.",
+        show: money::line_items,
+    },
+    Story {
+        path: "Patterns/Money",
+        doc: "A sum of money given in minor units, after sokkel-ui's Money: written in the locale with its currency's decimals and mark, a negative one with the minus sign, in tabular figures; a former sum struck through before it.",
+        show: money::money,
+    },
+    Story {
         path: "Patterns/Conversation history",
         doc: "The conversations beside a chat, newest first under Pinned, Today and Earlier, each with its time (the hour today, the day this year, the date before), the current one marked; each row's menu pins, renames in place and deletes.",
         show: chat::conversation_history,
@@ -1735,6 +1748,21 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/One-time code field",
         doc: "A short code typed into its places, one character each from one input: digits only by default, a paste taken whole; in groups with a dash between, refused with the error under the places or behind the issue mark, letters and digits, and shut with a reason.",
         show: codes::one_time_code_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Money field",
+        doc: "A sum of money typed in and held in minor units of its currency, after sokkel-ui's MoneyField: written in the locale with the currency's decimals and its symbol or code where the locale puts it. A sum finer than one minor unit, and a sum outside the bounds, are said with the issue mark.",
+        show: money::money_field,
+    },
+    Story {
+        path: "Primitives/Inputs/Money field locales",
+        doc: "The same sum in money fields of three locales and by its code, after sokkel-ui's MoneyField Locales story: the mark and the decimal mark move with the locale, and the yen has no decimals.",
+        show: money::money_field_locales,
+    },
+    Story {
+        path: "Primitives/Inputs/Money choice field",
+        doc: "A sum chosen from a few or typed, after sokkel-ui's MoneyChoiceField: the sums offered as one segmented choice and Other, which opens a money field under them with the focus in it. The value is in minor units either way.",
+        show: money::money_choice_field,
     },
     Story {
         path: "Primitives/Inputs/Slider field editable",
