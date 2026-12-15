@@ -145,6 +145,8 @@ pub struct State {
     pub reaction_said: String,
     /// The map tools' stories' maps and rulers.
     pub tool_maps: map_tools::Maps,
+    /// The swatch picker story's choices: skies, shading, the three sizes and the disabled one.
+    pub swatches: [Option<String>; 6],
     /// Each call bar story's call, as its bar has left it.
     pub calls: std::collections::HashMap<&'static str, call::CallState>,
     /// The pane tabs' and the dock layout's stories: their tabs, their layouts, the hierarchy.
@@ -244,6 +246,14 @@ impl Default for State {
             reactions_given: vec!["\u{2764}\u{FE0F}".into(), "\u{1F389}".into()],
             reaction_said: "Nothing given yet".into(),
             tool_maps: map_tools::Maps::default(),
+            swatches: [
+                Some("dusk".into()),
+                Some("lit".into()),
+                Some("night".into()),
+                Some("night".into()),
+                Some("night".into()),
+                Some("clear".into()),
+            ],
             calls: std::collections::HashMap::new(),
             workspace: Default::default(),
             assets: Default::default(),
@@ -1445,6 +1455,36 @@ pub const STORIES: &[Story] = &[
         show: map_tools::tools,
     },
     Story {
+        path: "Maps/Controls/Note",
+        doc: "A note in the map's top left saying what a press does, then which site is chosen once one is; on a narrow map a longer note wraps in the bottom right.",
+        show: map_tools::note,
+    },
+    Story {
+        path: "Maps/Controls/Area",
+        doc: "A box drawn over harbor with its handles: a corner moves its two edges (past the opposite corner the box turns over), the middle moves it whole, by pointer or by the arrow keys on a focused handle, and Delete clears it. The area button among the map's controls draws a new one by a drag, or Enter in the middle of the view; the sites inside are drawn larger and counted in a note.",
+        show: map_tools::area,
+    },
+    Story {
+        path: "Maps/Controls/Circle area",
+        doc: "The same with a circle round harbor, its center moving it and the handle on its edge, due east, setting its radius.",
+        show: map_tools::circle_area,
+    },
+    Story {
+        path: "Maps/Controls/Place search",
+        doc: "A place search over the map beside the go-to field: what is typed goes to the story's own geocoder, the places it names are listed under the field, and choosing one flies there, framing the district or going to a site; a note in the bottom left says what was chosen.",
+        show: map_tools::place_search,
+    },
+    Story {
+        path: "Maps/Controls/Layer toggles",
+        doc: "Two layers each shown or hidden by a button among the map's controls, pressed while the layer is shown: the sites shown, the patrol's route hidden. The layer's name is the button's tooltip.",
+        show: map_tools::layer_toggles,
+    },
+    Story {
+        path: "Maps/Basemap gallery",
+        doc: "Every basemap as a preview tile with its name, three to a row, the one drawn ringed: a swatch picker, so the arrow keys move between them and choose.",
+        show: map_tools::basemap_gallery,
+    },
+    Story {
         path: "Media/Track list",
         doc: "Songs or episodes: the number or a cover, the title over a second line, a quiet album column, the length in the code face, and the row's own actions. The current row marked, a speaker while it plays; a head over each disc of a set.",
         show: players::track_list,
@@ -1703,6 +1743,16 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Number field own issue",
         doc: "A bare number field in a property row, after sokkel-ui's NumberField onIssueChange: a throw past its bound, or text that is not a number, is told to the app at once, and the app says it in its own words under the row and gives them back to edge the input.",
         show: inspector::number_field_own_issue,
+    },
+    Story {
+        path: "Primitives/Inputs/Swatch picker",
+        doc: "One of a few pictures to choose: a scene's sky, dusk chosen, ringed in the primary color; drawn pictures in the theme's inks; and shut, dimmed. The arrow keys move between the tiles and choose, as in any radio group, and Tab enters at the chosen one.",
+        show: inputs::swatch_picker,
+    },
+    Story {
+        path: "Primitives/Inputs/Swatch picker sizes",
+        doc: "The three sizes, small, medium and large: each tile at least 64, 88 and 128 wide, as many to a row as fit, sharing the row's rest.",
+        show: inputs::swatch_picker_sizes,
     },
     Story {
         path: "Primitives/Inputs/Slider field editable",

@@ -152,3 +152,36 @@ which sections match by calling each section's rows once more, unseen and off sc
 rows the search keeps. That is right for any number of settings an app has, but it calls the app's
 row code twice a frame while a search holds words. The contract could let a renderer take a
 setting's words as data beside its control, as `settings-dialog.json` already models them.
+
+## (f, continued) Map controls: where egui draws what fits
+
+From map-note, map-layer-toggle, map-search, map-area and swatch-picker (the basemap gallery is a
+swatch picker). The note, the layer toggle and the swatch picker draw as the contract has them;
+what follows is where the map's input reaches egui differently.
+
+### (f7) The map is not a focus stop, so an area's keys are heard while nothing has the keyboard
+
+`MapArea.tsx` hears Enter (draw in the middle of the view) and Escape (stop drawing) on the map's
+own container, which the browser can focus. egui's map is a sensed area, never a focus stop, so
+the area hears the two keys while no control has the keyboard: a field, a menu or a handle that
+has it keeps them. When a control has the focus, Escape first takes the focus from it and a second
+Escape stops drawing, as on the web when the focus was in a control over the map. The contract could say the keys are
+the map's while the focus is on it or on nothing.
+
+### (f8) Drawing holds the map still from the frame after it is turned on
+
+`MapArea.tsx` turns MapLibre's drag pan off while drawing. In egui the map takes its pan buttons as
+it is laid out, before the area tool (drawn over the map once it has a size) says it is drawing, so
+the map reads the tool's hold from the last frame. A press in the frame drawing turns on still
+draws (the area starts from the press's origin, and egui waits its drag threshold before either
+moves), so nothing pans under a drag that draws. Nothing for the contract to change.
+
+### (f9) A place search asks the app through state rather than an async callback
+
+`MapSearch` takes `search(query, signal)` and awaits it, aborting a stale query. egui's parts own no
+tasks, so `MapSearch` returns the query to ask (`MapSearchResponse::ask`, after the same debounce
+and minimum length) and the app answers when it can with `MapSearchState::answer(query, places)`
+or `fail(reason)`; an answer for a query no longer typed is kept but drawn stale, as an aborted
+one is dropped on the web. The list over the map is a foreground area kept within the map's
+rectangle rather than a portal into the map's container. The contract could describe the search as
+query out, places in, leaving how a renderer waits to the renderer.
