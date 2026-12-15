@@ -256,7 +256,7 @@ pub use download_button::{
 pub use edit_preview::{EditPreview, EditPreviewView};
 pub use emoji_picker::{
     EmojiPicker, EmojiPickerPopover, EmojiPickerPopoverResponse, EmojiPickerResponse, EmojiPickerWords, PopoverAlign,
-    PopoverSide,
+    PopoverSide, recent_after,
 };
 pub use empty::Empty;
 pub use fields::{
@@ -448,7 +448,7 @@ pub use tree::{
     TreeStatus, TreeTrail, TreeUnavailable, TreeWords, drop_part, label_tail, move_tree_node, rename_tree_node,
     tail_starts, tree_ancestors, tree_children, tree_matches, tree_node, visible_rows, visible_rows_in,
 };
-pub use tree_select::{TreeSelect, TreeSelectWords};
+pub use tree_select::{TreeSelect, TreeSelectResponse, TreeSelectWords};
 pub use uptime::{UptimeBar, UptimeBarWords, UptimeDay, format_uptime, overall_uptime, uptime_color};
 pub use vector_field::{VectorAxes, VectorField, VectorFieldWords};
 pub use video_follow::{VideoFollow, VideoFollowWords, follow_region};

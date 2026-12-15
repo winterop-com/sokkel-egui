@@ -59,6 +59,31 @@ impl Default for EmojiPickerWords {
 }
 
 impl EmojiPickerWords {
+    /// The words from the catalog installed on `ctx` (`emojiPicker.*`), English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let e = Self::default();
+        let word = |id: &str, english: &str| catalog.word(&format!("emojiPicker.{id}"), english);
+        Self {
+            search: word("search", &e.search),
+            search_label: word("searchLabel", &e.search_label),
+            recent: word("groups.recent", &e.recent),
+            smileys: word("groups.smileys", &e.smileys),
+            people: word("groups.people", &e.people),
+            animals: word("groups.animals", &e.animals),
+            food: word("groups.food", &e.food),
+            activities: word("groups.activities", &e.activities),
+            travel: word("groups.travel", &e.travel),
+            objects: word("groups.objects", &e.objects),
+            symbols: word("groups.symbols", &e.symbols),
+            flags: word("groups.flags", &e.flags),
+            results: word("results", &e.results),
+            empty: word("empty", &e.empty),
+            tabs: word("tabs", &e.tabs),
+            label: word("label", &e.label),
+        }
+    }
+
     fn group(&self, group: EmojiGroup) -> &str {
         match group {
             EmojiGroup::Smileys => &self.smileys,
@@ -96,7 +121,29 @@ pub struct EmojiPickerResponse {
     pub select: Option<(String, String)>,
     /// Escape with no query: the picker asks to close (`onOpenChange`, with false).
     pub open_change: Option<bool>,
+    /// The recent list after a pick (`onRecentChange`): the emoji first, the rest after it with it
+    /// taken out, cut to the limit.
+    pub recent: Option<Vec<String>>,
 }
+
+/// The recent list once `emoji` is picked, as the web's: the emoji first, the rest after it with it
+/// taken out, cut to `limit`.
+pub fn recent_after(recent: &[String], emoji: &str, limit: usize) -> Vec<String> {
+    std::iter::once(emoji.to_owned())
+        .chain(recent.iter().filter(|e| *e != emoji).cloned())
+        .take(limit)
+        .collect()
+}
+
+/// Where a picker that is not given its recent emoji keeps them, under its store key.
+fn store_id(key: &str) -> Id {
+    Id::unique(("sokkel-emoji-store", key, "recent"))
+}
+
+/// The box's height (`layout.boxHeight`): the head, the grid and the tabs.
+const BOX_HEIGHT: f32 = 384.0;
+/// The tabs along the foot: 28 and 4 over and under.
+const FOOT: f32 = 28.0 + 8.0;
 
 /// The emoji in a row of the grid.
 const COLUMNS: usize = 8;
@@ -114,26 +161,44 @@ struct Section<'s> {
 /// that shows it. `recent` heads the list. Escape clears a query, then asks to close.
 pub struct EmojiPicker<'a> {
     id_salt: Id,
-    recent: &'a [String],
+    recent: Option<&'a [String]>,
+    recent_limit: usize,
+    store_key: String,
     auto_focus: bool,
     default_query: Option<String>,
-    words: EmojiPickerWords,
+    words: Option<EmojiPickerWords>,
 }
 
 impl<'a> EmojiPicker<'a> {
     pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
         Self {
             id_salt: Id::unique(id_salt),
-            recent: &[],
+            recent: None,
+            recent_limit: 24,
+            store_key: "emoji".into(),
             auto_focus: true,
             default_query: None,
-            words: EmojiPickerWords::default(),
+            words: None,
         }
     }
 
-    /// The emoji picked lately, newest first: a Recent section and tab ahead of the groups.
+    /// The emoji picked lately, newest first, held by the app: a Recent section and tab ahead of
+    /// the groups. Not given, the picker keeps them itself under `store_key` for as long as the app
+    /// runs; either way a pick answers the new list ([`EmojiPickerResponse::recent`]).
     pub fn recent(mut self, recent: &'a [String]) -> Self {
-        self.recent = recent;
+        self.recent = Some(recent);
+        self
+    }
+
+    /// How many recent emoji are kept (24).
+    pub fn recent_limit(mut self, limit: usize) -> Self {
+        self.recent_limit = limit;
+        self
+    }
+
+    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`).
+    pub fn store_key(mut self, key: impl Into<String>) -> Self {
+        self.store_key = key.into();
         self
     }
 
@@ -149,13 +214,23 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: EmojiPickerWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
     pub fn show(self, ui: &mut Ui) -> EmojiPickerResponse {
         let t = tokens(ui.ctx());
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| EmojiPickerWords::from_catalog(ui.ctx()));
+        let store = store_id(&self.store_key);
+        let recent: Vec<String> = match self.recent {
+            Some(recent) => recent.to_vec(),
+            None => ui.data(|d| d.get_temp(store)).unwrap_or_default(),
+        };
         let id = ui.make_persistent_id(self.id_salt);
         let list = emoji_list(ui.ctx());
         let mut out = EmojiPickerResponse::default();
@@ -174,19 +249,18 @@ impl<'a> EmojiPicker<'a> {
         if searching {
             sections.push(Section {
                 group: None,
-                title: self.words.results.clone(),
+                title: words.results.clone(),
                 items: search_emoji(&list, &query),
             });
         } else {
-            let recent: Vec<&EmojiItem> = self
-                .recent
+            let recent: Vec<&EmojiItem> = recent
                 .iter()
                 .filter_map(|emoji| list.iter().find(|item| &item.emoji == emoji))
                 .collect();
             if !recent.is_empty() {
                 sections.push(Section {
                     group: None,
-                    title: self.words.recent.clone(),
+                    title: words.recent.clone(),
                     items: recent,
                 });
             }
@@ -195,7 +269,7 @@ impl<'a> EmojiPicker<'a> {
                 if !items.is_empty() {
                     sections.push(Section {
                         group: Some(group),
-                        title: self.words.group(group).to_owned(),
+                        title: words.group(group).to_owned(),
                         items,
                     });
                 }
@@ -220,7 +294,7 @@ impl<'a> EmojiPicker<'a> {
                 .horizontal(|ui| {
                     ui.add_space(8.0);
                     SearchField::new(id.with("search"), &mut query)
-                        .placeholder(&self.words.search)
+                        .placeholder(&words.search)
                         .width(width - 16.0)
                         .show(ui)
                 })
@@ -255,14 +329,16 @@ impl<'a> EmojiPicker<'a> {
                 }
             }
             ui.add_space(6.0);
+            // the grid takes what the box has left between the head and the tabs
+            let grid_height = (BOX_HEIGHT - (ui.cursor().top() - ui.min_rect().top()) - FOOT).max(1.0);
 
             // the grid, 8 in at its sides and foot, a section per group
             let mut at = 0;
             let mut tops: Vec<(Option<EmojiGroup>, f32)> = Vec::new();
             let scroll = ScrollArea::vertical()
                 .id_salt(id.with("grid"))
-                .max_height(280.0)
-                .min_scrolled_height(280.0)
+                .max_height(grid_height)
+                .min_scrolled_height(grid_height)
                 .auto_shrink([false, false]);
             let wanted_tab: Option<Option<EmojiGroup>> = ui.data(|d| d.get_temp(id.with("tab")));
             let mut head = 0.0;
@@ -271,11 +347,7 @@ impl<'a> EmojiPicker<'a> {
                 if cells.is_empty() {
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(
-                            TextRole::Body
-                                .rich(&t, &self.words.empty)
-                                .color(t.color("muted-foreground")),
-                        );
+                        ui.label(TextRole::Body.rich(&t, &words.empty).color(t.color("muted-foreground")));
                     });
                     return;
                 }
@@ -440,11 +512,11 @@ impl<'a> EmojiPicker<'a> {
                 .map(|(group, _)| *group);
 
             // the tabs along the foot, ruled over in border, 6 by 4, 2 between
-            let (foot, _) = ui.allocate_exact_size(vec2(width, 28.0 + 8.0), Sense::hover());
+            let (foot, _) = ui.allocate_exact_size(vec2(width, FOOT), Sense::hover());
             ui.painter()
                 .hline(foot.x_range(), foot.top(), Stroke::new(1.0, t.color("border")));
             let mut tabs: Vec<Option<EmojiGroup>> = Vec::new();
-            if !self.recent.is_empty() {
+            if !recent.is_empty() {
                 tabs.push(None);
             }
             tabs.extend(sections.iter().filter_map(|section| section.group).map(Some));
@@ -460,7 +532,7 @@ impl<'a> EmojiPicker<'a> {
                     pos2(foot.left() + 6.0 + index as f32 * 30.0, foot.top() + 4.0),
                     vec2(28.0, 28.0),
                 );
-                let name = group.map_or(self.words.recent.as_str(), |group| self.words.group(group));
+                let name = group.map_or(words.recent.as_str(), |group| words.group(group));
                 let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("emoji-tab", index)));
                 let (rect, press) = child.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
                 press.widget_info(|| WidgetInfo::labeled(egui::Role::Tab, true, name));
@@ -508,6 +580,13 @@ impl<'a> EmojiPicker<'a> {
             d.insert_temp(query_id, query);
             d.insert_temp(cursor_id, cursor);
         });
+        if let Some((emoji, _)) = &out.select {
+            let next = recent_after(&recent, emoji, self.recent_limit);
+            if self.recent.is_none() {
+                ui.data_mut(|d| d.insert_temp(store, next.clone()));
+            }
+            out.recent = Some(next);
+        }
         out
     }
 }
@@ -581,6 +660,8 @@ pub struct EmojiPickerPopoverResponse {
     pub opened: bool,
     /// It closed this frame.
     pub closed: bool,
+    /// The recent list after a pick (`onRecentChange`).
+    pub recent: Option<Vec<String>>,
 }
 
 /// Whether the popover is open, and which opening it is: each opening draws a fresh picker, its
@@ -604,32 +685,49 @@ const POPOVER_EDGE: f32 = 8.0;
 /// closes it.
 pub struct EmojiPickerPopover<'a> {
     id: Id,
-    recent: &'a [String],
+    recent: Option<&'a [String]>,
+    recent_limit: usize,
+    store_key: String,
     side: PopoverSide,
     align: PopoverAlign,
     side_offset: f32,
     close_on_pick: bool,
     default_open: bool,
-    words: EmojiPickerWords,
+    words: Option<EmojiPickerWords>,
 }
 
 impl<'a> EmojiPickerPopover<'a> {
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(id_salt),
-            recent: &[],
+            recent: None,
+            recent_limit: 24,
+            store_key: "emoji".into(),
             side: PopoverSide::Top,
             align: PopoverAlign::Start,
             side_offset: 4.0,
             close_on_pick: true,
             default_open: false,
-            words: EmojiPickerWords::default(),
+            words: None,
         }
     }
 
-    /// The emoji picked lately, newest first, heading the list.
+    /// The emoji picked lately, newest first, heading the list; kept by the picker under
+    /// `store_key` when not given.
     pub fn recent(mut self, recent: &'a [String]) -> Self {
-        self.recent = recent;
+        self.recent = Some(recent);
+        self
+    }
+
+    /// How many recent emoji are kept (24).
+    pub fn recent_limit(mut self, limit: usize) -> Self {
+        self.recent_limit = limit;
+        self
+    }
+
+    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`).
+    pub fn store_key(mut self, key: impl Into<String>) -> Self {
+        self.store_key = key.into();
         self
     }
 
@@ -663,8 +761,9 @@ impl<'a> EmojiPickerPopover<'a> {
         self
     }
 
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: EmojiPickerWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
@@ -720,24 +819,30 @@ impl<'a> EmojiPickerPopover<'a> {
                 POPOVER_EDGE,
             );
             let count = was.count + u64::from(!was.open);
-            let words = self.words;
+            let words = self.words.unwrap_or_else(|| EmojiPickerWords::from_catalog(&ctx));
             let recent = self.recent;
+            let (limit, store_key) = (self.recent_limit, self.store_key.clone());
             let area = egui::Area::new(area_id)
                 .order(egui::Order::Foreground)
                 .fixed_pos(at)
                 .show(&ctx, |ui| {
                     super::popup_frame(&t)
                         .show(ui, |ui| {
-                            EmojiPicker::new(self.id.with(("picker", count)))
-                                .recent(recent)
-                                .words(words.clone())
-                                .show(ui)
+                            let mut picker = EmojiPicker::new(self.id.with(("picker", count)))
+                                .recent_limit(limit)
+                                .store_key(store_key)
+                                .words(words.clone());
+                            if let Some(recent) = recent {
+                                picker = picker.recent(recent);
+                            }
+                            picker.show(ui)
                         })
                         .inner
                 });
             area.response
                 .widget_info(|| WidgetInfo::labeled(egui::Role::Dialog, true, &words.label));
             let asked = area.inner;
+            out.recent = asked.recent;
             if let Some(picked) = asked.select {
                 out.select = Some(picked);
                 if self.close_on_pick {

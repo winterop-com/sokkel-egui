@@ -579,8 +579,8 @@ fn question_field(
             .required(question.required)
             .min(1)
             .words(RepeatedGroupWords {
-                item: |index| format!("Answer {}", index + 1),
-                ..Default::default()
+                item: "Answer {place}".into(),
+                ..RepeatedGroupWords::from_catalog(ui.ctx())
             })
             .show(ui, |ui, index| {
                 let name = format!("{}, {}", question.label, item(index));
