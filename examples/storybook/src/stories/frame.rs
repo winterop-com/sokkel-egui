@@ -262,6 +262,80 @@ pub fn shell_stated_trail(state: &mut State, ui: &mut Ui) {
         .show(&mut bar, |_| {});
 }
 
+/// The runs screen handing the shell its side panel: the chosen run's details as the shell's
+/// right column, the screen holding whether it is open, so choosing a row opens it on that run and
+/// the toggle in the window's corner, named for the run, closes it.
+pub fn shell_screen_panel(state: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{ListRow, ListRows, Page, PageHeader, ShellPanel, ShellPanelWords};
+    const RUNS: [(&str, &str, &str); 4] = [
+        ("run_4821", "nightly-export", "succeeded"),
+        ("run_4820", "sync-inventory", "failed"),
+        ("run_4819", "nightly-export", "succeeded"),
+        ("run_4818", "sync-inventory", "succeeded"),
+    ];
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 420.0), Sense::hover());
+    let groups = places();
+    let (chosen, open) = &mut state.screen_panel;
+    Shell::new().framed(true).show(ui, rect, |part, ui| match part {
+        ShellPart::Rail => {
+            ui.add(Rail::new("Tidevann", &groups, &mut state.place));
+        }
+        ShellPart::Top => {
+            TopBar::new(&["Tidevann", "Runs"]).show(ui, |_| {});
+        }
+        ShellPart::Page => {
+            Page::show(ui, |ui| {
+                PageHeader::new("Runs")
+                    .description("Every run of every job in harbor, newest first.")
+                    .show(ui, |_| {});
+                let rows = RUNS
+                    .iter()
+                    .enumerate()
+                    .map(|(at, (id, job, run_state))| {
+                        ListRow::new(*job)
+                            .detail(format!("{id} \u{b7} {run_state}"))
+                            .pressable(true)
+                            .current(*open && at == *chosen)
+                    })
+                    .collect();
+                if let Some(at) = ListRows::new(rows).show(ui) {
+                    *chosen = at;
+                    *open = true;
+                }
+            });
+            let (id, job, run_state) = RUNS[*chosen];
+            let _ = ShellPanel::new("story-runs-panel")
+                .open(open)
+                .words(ShellPanelWords {
+                    show: "Show the run".into(),
+                    hide: "Hide the run".into(),
+                })
+                .show(ui, |ui| {
+                    let tabs = [id];
+                    let mut active = 0;
+                    SidePanel::new("story-runs-panel-tabs", &tabs, &mut active).show(ui, |_, ui| {
+                        panel_section(ui, job, |ui| {
+                            DescriptionList::new()
+                                .item("State", |ui| {
+                                    let tone = if run_state == "failed" {
+                                        ChipTone::Critical
+                                    } else {
+                                        ChipTone::Good
+                                    };
+                                    ui.add(Chip::new(run_state).tone(tone));
+                                })
+                                .text("Project", "harbor")
+                                .text("Started by", "scheduler")
+                                .show(ui);
+                        });
+                    });
+                });
+        }
+        _ => {}
+    });
+}
+
 fn t_top(ui: &Ui) -> f32 {
     tokens(ui.ctx()).length("spacing-shell-top")
 }
