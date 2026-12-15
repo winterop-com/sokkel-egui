@@ -55,7 +55,7 @@ impl MapView {
 }
 
 /// Draw `part` over the map: in its layer (a full screen map's too) and in the scheme it wears.
-fn over_map<R>(ui: &mut Ui, map: &mut MapView, part: impl FnOnce(&mut Ui, &mut MapView) -> R) -> R {
+pub(crate) fn over_map<R>(ui: &mut Ui, map: &mut MapView, part: impl FnOnce(&mut Ui, &mut MapView) -> R) -> R {
     let mut layered = ui.new_child(UiBuilder::new().layer_id(map.layer()).max_rect(map.room()));
     if map.dark_ground() {
         let theme = tokens(ui.ctx()).theme.clone();
@@ -67,7 +67,7 @@ fn over_map<R>(ui: &mut Ui, map: &mut MapView, part: impl FnOnce(&mut Ui, &mut M
 
 /// One of the map's buttons in a corner, as the web's `ControlButton`: `control-sm` square,
 /// outlined on the card, its name in a tooltip opening away from the corner.
-fn control_button(ui: &mut Ui, map: &mut MapView, corner: MapCorner, button: IconButton) -> egui::Response {
+pub(crate) fn control_button(ui: &mut Ui, map: &mut MapView, corner: MapCorner, button: IconButton) -> egui::Response {
     let t = tokens(ui.ctx());
     // a finger tall on a phone, as the button is
     let side = if sokkel_egui::is_phone(ui.ctx()) {
@@ -623,4 +623,48 @@ fn draw_ruler(ui: &mut Ui, map: &MapView, shown: &Measurement, unit: DistanceUni
     painter.galley(chip.min + vec2(6.0, 2.0), galley, Color32::PLACEHOLDER);
     let response = ui.interact(chip, ui.scope_id().with("map-ruler-chip"), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+}
+
+/// A button among the map's controls that shows or hides one layer, after sokkel-ui-maps'
+/// `MapLayerToggle`: the layer's icon on the controls' card ground and shadow, pressed (the accent
+/// ground and a primary edge) while the layer is shown, so its state reads at a glance over any
+/// basemap, the layer's name its tooltip and its name for a screen reader, which hears it pressed
+/// or not. The app holds whether the layer is shown and hands the same to the layer; for many
+/// layers with their opacity, a layer list is the panel.
+pub struct MapLayerToggle<'a> {
+    label: String,
+    icon: Icon,
+    visible: &'a mut bool,
+    corner: MapCorner,
+}
+
+impl<'a> MapLayerToggle<'a> {
+    /// A toggle for the layer named `label`, drawn with `icon`, showing it while `visible`.
+    pub fn new(label: impl Into<String>, icon: Icon, visible: &'a mut bool) -> Self {
+        Self {
+            label: label.into(),
+            icon,
+            visible,
+            corner: MapCorner::TopRight,
+        }
+    }
+
+    /// The corner it stands in; the top right, under the map's own controls, by default.
+    pub fn corner(mut self, corner: MapCorner) -> Self {
+        self.corner = corner;
+        self
+    }
+
+    /// Draws the button in its corner, after the map has been drawn this frame; a press turns the
+    /// layer on or off, and the response is marked changed.
+    pub fn show(self, ui: &mut Ui, map: &mut MapView) -> egui::Response {
+        let button = IconButton::new(self.icon, &self.label).pressed(*self.visible);
+        let corner = self.corner;
+        let mut response = over_map(ui, map, |ui, map| control_button(ui, map, corner, button));
+        if response.clicked() {
+            *self.visible = !*self.visible;
+            response.mark_changed();
+        }
+        response
+    }
 }

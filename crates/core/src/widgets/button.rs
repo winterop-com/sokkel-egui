@@ -748,7 +748,11 @@ impl egui::Widget for IconButton {
             response = ui.interact(hit, response.id.with("finger"), sense);
             response.rect = rect;
         }
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &self.label));
+        // a toggle says whether it is pressed, as the web's `aria-pressed`
+        response.widget_info(|| match self.pressed {
+            Some(pressed) => egui::WidgetInfo::selected(egui::Role::Button, enabled, pressed, &self.label),
+            None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, &self.label),
+        });
         let hot = response.hovered() && enabled;
         let on = self.pressed == Some(true);
         if self.on_card {

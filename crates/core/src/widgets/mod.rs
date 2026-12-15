@@ -124,6 +124,7 @@ mod star_button;
 mod stat;
 mod stat_panel;
 mod status_wall;
+mod swatch_picker;
 mod switch;
 mod table;
 mod table_edit;
@@ -411,6 +412,7 @@ pub use status_wall::{
     StatusTile, StatusWall, StatusWallResponse, StatusWallWords, WALL_STATUSES, WallStatus, WallTile,
     status_wall_columns, wall_columns, wall_series_points,
 };
+pub use swatch_picker::{PaintSwatch, SwatchOption, SwatchPicker, SwatchPicture, SwatchSize};
 pub use switch::Switch;
 pub use table::{
     Aggregate, Cell, CellEdit, CellFocus, CellRun, Column, DataTable, GroupLabel, ReadOutcome, RowActions, RowCard,

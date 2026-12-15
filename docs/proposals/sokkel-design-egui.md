@@ -187,12 +187,45 @@ web's `inputMode`). egui's text input has no input mode to hand the platform's k
 shows its own text keyboard; what is typed is read the same either way. The contract could mark the
 keyboard as a renderer's choice (`rendererSpecific`) rather than part of the input's anatomy.
 
+## (f, continued) Map controls: where egui draws what fits
+
+From map-note, map-layer-toggle, map-search, map-area and swatch-picker (the basemap gallery is a
+swatch picker). The note, the layer toggle and the swatch picker draw as the contract has them;
+what follows is where the map's input reaches egui differently.
+
+### (f10) The map is not a focus stop, so an area's keys are heard while nothing has the keyboard
+
+`MapArea.tsx` hears Enter (draw in the middle of the view) and Escape (stop drawing) on the map's
+own container, which the browser can focus. egui's map is a sensed area, never a focus stop, so
+the area hears the two keys while no control has the keyboard: a field, a menu or a handle that
+has it keeps them. When a control has the focus, Escape first takes the focus from it and a second
+Escape stops drawing, as on the web when the focus was in a control over the map. The contract could say the keys are
+the map's while the focus is on it or on nothing.
+
+### (f11) Drawing holds the map still from the frame after it is turned on
+
+`MapArea.tsx` turns MapLibre's drag pan off while drawing. In egui the map takes its pan buttons as
+it is laid out, before the area tool (drawn over the map once it has a size) says it is drawing, so
+the map reads the tool's hold from the last frame. A press in the frame drawing turns on still
+draws (the area starts from the press's origin, and egui waits its drag threshold before either
+moves), so nothing pans under a drag that draws. Nothing for the contract to change.
+
+### (f12) A place search asks the app through state rather than an async callback
+
+`MapSearch` takes `search(query, signal)` and awaits it, aborting a stale query. egui's parts own no
+tasks, so `MapSearch` returns the query to ask (`MapSearchResponse::ask`, after the same debounce
+and minimum length) and the app answers when it can with `MapSearchState::answer(query, places)`
+or `fail(reason)`; an answer for a query no longer typed is kept but drawn stale, as an aborted
+one is dropped on the web. The list over the map is a foreground area kept within the map's
+rectangle rather than a portal into the map's container. The contract could describe the search as
+query out, places in, leaving how a renderer waits to the renderer.
+
 ## (f, continued) Codes, time, a phone number and a screen's panel
 
 From building the one-time code field, the phone number, the code readout, the countdown and the
 shell panel (against sokkel-design 5cddba1).
 
-### (f10) A one-time code field without the platform's code hints
+### (f13) A one-time code field without the platform's code hints
 
 `one-time-code-field.json` reads the code from one input with `autocomplete="one-time-code"` and
 `inputmode="numeric"`, so a phone offers the code from a message and brings up its number pad.
@@ -204,7 +237,7 @@ characters is (spaces left out) and refused otherwise, as sokkel-tui reads it. T
 move `autocomplete` and `inputmode` to `rendererSpecific.sokkel-ui`, and say how a paste with a
 character the places do not take is met, which input-otp's pattern decides on the web.
 
-### (f11) A screen's panel reaches the shell a pass late
+### (f14) A screen's panel reaches the shell a pass late
 
 `shell-panel.md` portals a screen's panel into the shell's panel box while the screen is mounted.
 In egui the shell lays its frame out (the column, or the sheet below 1024) before the page part
@@ -218,7 +251,7 @@ is also drawn again. egui's shell has no `panelStrip` yet, so the panel's tabs i
 drawn. Nothing for the contract to change, unless it wants to say a renderer may take a screen's
 panel as stated data beside the route, which would let it lay the frame out once.
 
-### (f12) A countdown's moments and its end, as egui hears them
+### (f15) A countdown's moments and its end, as egui hears them
 
 `countdown.json` takes `start`, `end` and `now` as moments (a date, milliseconds or an ISO 8601
 instant) and calls `onExpire`. egui takes milliseconds since the epoch (the app parses an instant

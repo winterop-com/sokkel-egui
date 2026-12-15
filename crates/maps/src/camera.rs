@@ -189,6 +189,29 @@ impl MapView {
         Rect::from_min_size(pos2(x, y), size)
     }
 
+    /// The position (`(lat, lon)`) and zoom that frame `bounds` (`[west, south, east, north]`) in
+    /// the map's room with `pad` round it, no deeper than `most`, as maplibre's `fitBounds` with
+    /// its `padding` and `maxZoom`.
+    pub(crate) fn bounds_view(&self, bounds: [f64; 4], pad: f32, most: f64) -> ((f64, f64), f64) {
+        let [west, south, east, north] = bounds;
+        let y = |lat: f64| {
+            let r = lat.clamp(-85.0, 85.0).to_radians();
+            (1.0 - (r.tan() + 1.0 / r.cos()).ln() / std::f64::consts::PI) / 2.0
+        };
+        let (top, bottom) = (y(north), y(south));
+        let wide = ((east - west) / 360.0).max(1e-9);
+        let tall = (bottom - top).max(1e-9);
+        let room = |side: f32| f64::from((side - pad * 2.0).max(1.0));
+        let size = self.room.size();
+        let zoom = (room(size.x) / (wide * 256.0))
+            .log2()
+            .min((room(size.y) / (tall * 256.0)).log2())
+            .clamp(0.0, most.max(0.0));
+        let middle = (top + bottom) / 2.0;
+        let lat = (std::f64::consts::PI * (1.0 - 2.0 * middle)).sinh().atan().to_degrees();
+        ((lat, (west + east) / 2.0), zoom)
+    }
+
     /// The widest an overlay in a corner may be: the map less its corners' insets.
     pub fn corner_width(&self) -> f32 {
         (self.room.width() - INSET * 2.0).max(0.0)
