@@ -227,7 +227,9 @@ impl<'a> TextField<'a> {
     /// Draws the field, and answers the input's response with the issue mark's state and the issue
     /// action pressed.
     pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
-        let width = self.width;
+        // the room it is given down a column; in a row, where egui gives a part what is left of the
+        // row rather than a share of it, 280 unless given a width
+        let width = self.width.or_else(|| ui.layout().is_horizontal().then_some(280.0));
         let mut field = super::Field::new(&self.label)
             .description_if(self.description.clone())
             .help_if(self.help.clone())
@@ -256,23 +258,39 @@ impl<'a> TextField<'a> {
             self.enabled && self.reason.is_none(),
         );
         let value = self.value;
-        field.show_full(ui, move |ui| {
-            let width = width.unwrap_or_else(|| ui.available_width());
-            let mut input = Input::new(value)
-                .width(width)
-                .multiline(multiline)
-                .rows(rows)
-                .max_rows(max_rows)
-                .mono(mono)
-                .tabular(numeric)
-                .held(held)
-                .enabled(enabled)
-                .name(label);
-            if let Some(placeholder) = placeholder {
-                input = input.placeholder(placeholder);
+        let draw = move |ui: &mut Ui| {
+            field.show_full(ui, move |ui| {
+                let width = width.unwrap_or_else(|| ui.available_width());
+                let mut input = Input::new(value)
+                    .width(width)
+                    .multiline(multiline)
+                    .rows(rows)
+                    .max_rows(max_rows)
+                    .mono(mono)
+                    .tabular(numeric)
+                    .held(held)
+                    .enabled(enabled);
+                if let Some(placeholder) = placeholder {
+                    input = input.placeholder(placeholder);
+                }
+                // named by the field's label, as the web's `htmlFor`
+                match super::fields::peek_field_control(ui.ctx()).and_then(|told| told.label) {
+                    Some(label) => ui.add(input).labelled_by(label),
+                    None => ui.add(input.name(label)),
+                }
+            })
+        };
+        match width {
+            // a width of its own holds the whole field, so its issue mark stands at the input's end
+            Some(width) => {
+                ui.allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_max_width(width);
+                    draw(ui)
+                })
+                .inner
             }
-            ui.add(input)
-        })
+            None => draw(ui),
+        }
     }
 }
 
@@ -645,7 +663,7 @@ impl Widget for Input<'_> {
             .font(face.clone())
             .text_color(ink)
             .frame(Frame::NONE)
-            .desired_width(width - 2.0 * pad - room - lead)
+            .desired_width((width - 2.0 * pad - room - lead).max(1.0))
             .interactive(!self.read_only)
             .margin(Margin::symmetric(0, 0));
         if self.tabular {

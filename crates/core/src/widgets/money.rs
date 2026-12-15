@@ -273,6 +273,8 @@ pub struct MoneyField<'a> {
     help: Option<String>,
     error: Option<String>,
     issues: Vec<(IssueTone, String)>,
+    reason: Option<String>,
+    below: bool,
     words: Option<NumberFieldWords>,
     focus: bool,
 }
@@ -307,6 +309,8 @@ impl<'a> MoneyField<'a> {
             help: None,
             error: None,
             issues: Vec::new(),
+            reason: None,
+            below: false,
             words: None,
             focus: false,
         }
@@ -425,6 +429,18 @@ impl<'a> MoneyField<'a> {
         self
     }
 
+    /// Why the sum cannot be changed now: shut, and said on hover, focus and a tap.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
+        self
+    }
+
+    /// The issues said as lines under the input rather than behind its mark.
+    pub fn issues_below(mut self, below: bool) -> Self {
+        self.below = below;
+        self
+    }
+
     /// The number field's words; its catalog's (`numberField.*`) when not given.
     pub fn words(mut self, words: NumberFieldWords) -> Self {
         self.words = Some(words);
@@ -470,6 +486,8 @@ impl Widget for MoneyField<'_> {
             .help(self.help)
             .error(self.error)
             .issues(self.issues)
+            .reason(self.reason)
+            .issues_below(self.below)
             .focus(self.focus)
             .words(words);
         if let Some(min) = self.min {
