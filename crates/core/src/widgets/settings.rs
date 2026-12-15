@@ -21,6 +21,10 @@ pub struct SettingsSection {
     pub reset: bool,
     /// The title over its rows, when it says more than its label (`Subscribers (2)`).
     pub heading: Option<String>,
+    /// Muted words under the heading, over the rows, as the web's section `lead`.
+    pub lead: Option<String>,
+    /// Words under the rows, as the web's section `foot`.
+    pub foot: Option<String>,
 }
 
 impl SettingsSection {
@@ -33,7 +37,21 @@ impl SettingsSection {
             group: None,
             reset: true,
             heading: None,
+            lead: None,
+            foot: None,
         }
+    }
+
+    /// Muted words under the section's heading, over its rows, 12 apart, as the web's `lead`.
+    pub fn lead(mut self, lead: impl Into<String>) -> Self {
+        self.lead = Some(lead.into());
+        self
+    }
+
+    /// Words under the section's rows, 12 under them, as the web's `foot`.
+    pub fn foot(mut self, foot: impl Into<String>) -> Self {
+        self.foot = Some(foot.into());
+        self
     }
 
     /// The title over the section's rows in place of its label, as the web's section `heading`.
@@ -62,6 +80,17 @@ struct RowsState {
     query: String,
     heading: Option<String>,
     shown: usize,
+    /// The section's label and heading, which a search finds every one of its rows by.
+    section: String,
+    /// Only count the rows that match, drawing none.
+    counting: bool,
+}
+
+/// Whether every word of `query` is in `words` or in the section's own words.
+fn found(query: &str, words: &str, section: &str) -> bool {
+    query
+        .split_whitespace()
+        .all(|word| words.contains(word) || section.contains(word))
 }
 
 fn rows_state_id() -> Id {
@@ -77,9 +106,22 @@ pub struct SettingsWords {
     pub done: String,
     pub saved: String,
     pub search: String,
+    /// The search field's name.
+    pub search_label: String,
+    /// The search field's clear button.
+    pub clear: String,
     pub no_match: String,
     /// On a phone, the button in a section's head that goes back to the list of sections.
     pub back: String,
+    /// The reset's question for the shown section: `{section}` its label.
+    pub reset_section: String,
+    pub reset_section_detail: String,
+    /// The reset's question with [`ResetScope::All`].
+    pub reset_all: String,
+    pub reset_all_detail: String,
+    /// The question's answer that resets.
+    pub reset_confirm: String,
+    pub cancel: String,
 }
 
 impl Default for SettingsWords {
@@ -91,8 +133,16 @@ impl Default for SettingsWords {
             done: "Done".into(),
             saved: "Changes are saved as you make them".into(),
             search: "Search".into(),
-            no_match: "No setting matches".into(),
+            search_label: "Search the settings".into(),
+            clear: "Clear the search".into(),
+            no_match: "No setting matches the search.".into(),
             back: "Back".into(),
+            reset_section: "Reset {section} to its defaults?".into(),
+            reset_section_detail: "Every setting in {section} goes back to its default.".into(),
+            reset_all: "Reset every setting to its default?".into(),
+            reset_all_detail: "Every setting in every section goes back to its default.".into(),
+            reset_confirm: "Reset".into(),
+            cancel: "Cancel".into(),
         }
     }
 }
@@ -102,8 +152,29 @@ impl Default for SettingsWords {
 pub struct SettingsOutcome {
     /// Done, Close, Escape or a press on the shade.
     pub close: bool,
-    /// Reset to defaults, for the section shown.
+    /// Reset to defaults, answered Reset to its question: the section shown, or every setting with
+    /// [`ResetScope::All`].
     pub reset: bool,
+}
+
+/// Where a settings dialog opens on a phone, as the web's `phoneStart`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhoneStart {
+    /// The list of sections to go into.
+    #[default]
+    List,
+    /// The shown section, Back leading to the list.
+    Section,
+}
+
+/// What Reset to defaults resets, as the web's `resetScope`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ResetScope {
+    /// The shown section.
+    #[default]
+    Section,
+    /// Every setting.
+    All,
 }
 
 /// The settings dialog: `sections` in a column, the active one's rows drawn by `rows`.
@@ -112,6 +183,9 @@ pub struct SettingsDialog<'a> {
     sections: &'a [SettingsSection],
     active: &'a mut String,
     words: SettingsWords,
+    phone_start: PhoneStart,
+    reset_scope: ResetScope,
+    search: Option<&'a mut String>,
 }
 
 impl<'a> SettingsDialog<'a> {
@@ -121,6 +195,9 @@ impl<'a> SettingsDialog<'a> {
             sections,
             active,
             words: SettingsWords::default(),
+            phone_start: PhoneStart::List,
+            reset_scope: ResetScope::Section,
+            search: None,
         }
     }
 
@@ -129,9 +206,60 @@ impl<'a> SettingsDialog<'a> {
         self
     }
 
-    /// Draw the dialog; `rows` draws a section's rows with `setting_row`, called for the section shown
-    /// or, while the search holds words, for every section, its rows narrowed to those that match.
-    pub fn show(self, ctx: &Context, mut rows: impl FnMut(&str, &mut Ui)) -> SettingsOutcome {
+    /// Where it opens on a phone: the list of sections (the default) or the shown section.
+    pub fn phone_start(mut self, start: PhoneStart) -> Self {
+        self.phone_start = start;
+        self
+    }
+
+    /// The search, held by the app, as the web's `search`; by default the dialog holds its own and
+    /// clears it on closing.
+    pub fn search(mut self, search: &'a mut String) -> Self {
+        self.search = Some(search);
+        self
+    }
+
+    /// What Reset to defaults resets: the shown section (the default) or every setting.
+    pub fn reset_scope(mut self, scope: ResetScope) -> Self {
+        self.reset_scope = scope;
+        self
+    }
+
+    /// The sections with a row the search finds, by drawing nothing and counting what would show.
+    fn matching(&self, ctx: &Context, query: &str, rows: &mut impl FnMut(&str, &mut Ui)) -> Vec<&'a SettingsSection> {
+        let sections = self.sections;
+        let mut kept = Vec::new();
+        egui::Area::new(self.id.with("counting"))
+            .fixed_pos(pos2(-10_000.0, -10_000.0))
+            .order(egui::Order::Background)
+            .show(ctx, |ui| {
+                let mut hidden = ui.new_child(UiBuilder::new().id_salt("settings-counting").invisible());
+                for section in sections {
+                    let state = RowsState {
+                        query: query.to_owned(),
+                        section: section_words(section),
+                        counting: true,
+                        ..Default::default()
+                    };
+                    ctx.data_mut(|d| d.insert_temp(rows_state_id(), state));
+                    rows(&section.id, &mut hidden);
+                    if ctx
+                        .data(|d| d.get_temp::<RowsState>(rows_state_id()))
+                        .is_some_and(|s| s.shown > 0)
+                    {
+                        kept.push(section);
+                    }
+                }
+                ctx.data_mut(|d| d.remove::<RowsState>(rows_state_id()));
+            });
+        kept
+    }
+
+    /// Draw the dialog; `rows` draws a section's rows with `setting_row`, called for the section
+    /// shown. While the search holds words the column keeps the sections with a match and the pane
+    /// the shown section's matching rows (the first section left when the chosen one has none).
+    /// Reset to defaults asks once more, a `ConfirmDialog` over it, before it answers.
+    pub fn show(mut self, ctx: &Context, mut rows: impl FnMut(&str, &mut Ui)) -> SettingsOutcome {
         let t = tokens(ctx);
         let mut outcome = SettingsOutcome::default();
         // 896 wide and 704 tall, at most the window less 32 across and 64 down; on a phone a sheet
@@ -155,15 +283,40 @@ impl<'a> SettingsDialog<'a> {
             super::dialog_frame(&t)
         };
         let query_id = self.id.with("search");
-        let mut query: String = ctx.data(|d| d.get_temp(query_id)).unwrap_or_default();
+        let held = self.search.take();
+        let mut query: String = match &held {
+            Some(search) => (**search).clone(),
+            None => ctx.data(|d| d.get_temp(query_id)).unwrap_or_default(),
+        };
         // on a phone, whether a section is open (else the list of sections); it opens on the list
+        // unless it starts in the section
         let pass = ctx.cumulative_pass_nr();
         let seen_id = self.id.with("seen");
         let opening = ctx
             .data(|d| d.get_temp::<u64>(seen_id))
             .is_none_or(|last| last + 1 < pass);
         let in_section_id = self.id.with("in-section");
-        let mut in_section = !opening && ctx.data(|d| d.get_temp::<bool>(in_section_id)).unwrap_or(false);
+        let mut in_section = if opening {
+            self.phone_start == PhoneStart::Section
+        } else {
+            ctx.data(|d| d.get_temp::<bool>(in_section_id)).unwrap_or(false)
+        };
+        // the reset's question, standing over the dialog while it is asked
+        let asking_id = self.id.with("asking");
+        let mut asking = !opening && ctx.data(|d| d.get_temp::<bool>(asking_id)).unwrap_or(false);
+        // the sections the search leaves, and the one shown among them
+        let searching = !query.trim().is_empty();
+        let needle = query.trim().to_lowercase();
+        let kept: Vec<&SettingsSection> = if searching {
+            self.matching(ctx, &needle, &mut rows)
+        } else {
+            self.sections.iter().collect()
+        };
+        let shown: Option<&SettingsSection> = kept
+            .iter()
+            .find(|s| s.id == *self.active)
+            .or_else(|| kept.first())
+            .copied();
         let response = egui::Modal::new(self.id)
             .backdrop_color(t.color_at("shade", 0.1))
             .frame(frame)
@@ -236,12 +389,13 @@ impl<'a> SettingsDialog<'a> {
                     painter.rect_filled(close, t.radius("control"), t.color("hover"));
                 }
                 icons::paint(&painter, close.center(), Icon::X, 16.0, t.color("popover-foreground"));
+                super::focus_ring(&painter, &t, close, t.radius("control"), &close_hit);
                 if close_hit.clicked() {
                     outcome.close = true;
                 }
 
                 // the column, on the dialog's own ground: the search, then the sections under
-                // their group titles
+                // their group titles, narrowed to those the search finds
                 if !phone {
                     painter.vline(nav.right() - 0.5, nav.y_range(), rule);
                 }
@@ -251,7 +405,12 @@ impl<'a> SettingsDialog<'a> {
                 );
                 if show_nav {
                     let mut child = ui.new_child(UiBuilder::new().max_rect(field));
-                    let search = super::search_field(&mut child, &mut query, &self.words.search);
+                    let search = super::SearchField::new(child.scope_id().with("search"), &mut query)
+                        .placeholder(&self.words.search)
+                        .clear_word(&self.words.clear)
+                        .show(&mut child);
+                    let label = self.words.search_label.clone();
+                    search.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, &label));
                     // from 768 the search takes the focus as the dialog opens; on a phone nothing
                     // does, so no keyboard rises
                     if opening && !phone {
@@ -259,12 +418,9 @@ impl<'a> SettingsDialog<'a> {
                     }
                 }
                 ctx.data_mut(|d| d.insert_temp(seen_id, pass));
-                // on a phone with words in the search, the matching rows show under it in place of
-                // the sections
-                let phone_search = phone && !in_section && !query.trim().is_empty();
                 let mut y = field.bottom();
                 let mut group: Option<&String> = None;
-                let entries = if show_nav && !phone_search { self.sections } else { &[] };
+                let entries: &[&SettingsSection] = if show_nav { &kept } else { &[] };
                 for (index, section) in entries.iter().enumerate() {
                     if section.group.is_some() && section.group.as_ref() != group {
                         group = section.group.as_ref();
@@ -299,11 +455,10 @@ impl<'a> SettingsDialog<'a> {
                     };
                     let row = Rect::from_min_size(pos2(nav.left() + 12.0, y), vec2(nav.width() - 24.0, entry));
                     let hit = ui.interact(row, self.id.with(("section", &section.id)), Sense::click());
-                    let active = !phone && *self.active == section.id && query.trim().is_empty();
+                    let active = !phone && shown.is_some_and(|s| s.id == section.id);
                     hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &section.label));
                     if hit.clicked() {
                         *self.active = section.id.clone();
-                        query.clear();
                         in_section = true;
                     }
                     if active {
@@ -311,8 +466,11 @@ impl<'a> SettingsDialog<'a> {
                     } else if hit.hovered() {
                         painter.rect_filled(row, t.radius("md"), t.color("hover"));
                     }
-                    let ink = if active {
+                    super::focus_ring(&painter, &t, row, t.radius("md"), &hit);
+                    let ink = if active || hit.hovered() {
                         t.color("foreground")
+                    } else if phone {
+                        t.color("popover-foreground")
                     } else {
                         t.color("muted-foreground")
                     };
@@ -348,60 +506,58 @@ impl<'a> SettingsDialog<'a> {
                     y += row.height() + 2.0;
                 }
 
-                // the rows: the section shown, or every section's rows that match the search; 32 in,
-                // 16 on a phone; under the search while a phone searches the list
+                // the pane: the shown section's heading, its lead, its rows narrowed by the search,
+                // and its foot; 32 in, 16 on a phone
                 let across = if phone { 16.0 } else { 32.0 };
-                let inner = if phone_search {
-                    Rect::from_min_max(
-                        pos2(body.left() + across, field.bottom() + 12.0),
-                        body.max - vec2(across, 0.0),
-                    )
-                } else {
-                    Rect::from_min_max(body.min + vec2(across, 20.0), body.max - vec2(across, 0.0))
-                };
-                if show_body || phone_search {
+                let inner = Rect::from_min_max(body.min + vec2(across, 20.0), body.max - vec2(across, 0.0));
+                if show_body {
                     ui.scope_builder(
                         UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)),
                         |ui| {
                             egui::ScrollArea::vertical()
-                                .id_salt(self.id.with("rows"))
+                                .id_salt(self.id.with(("rows", shown.map(|s| s.id.as_str()))))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
-                                    let searching = !query.trim().is_empty();
-                                    let sections: Vec<&SettingsSection> = if searching {
-                                        self.sections.iter().collect()
-                                    } else {
-                                        self.sections.iter().filter(|s| s.id == *self.active).take(1).collect()
-                                    };
-                                    let sections = if sections.is_empty() {
-                                        self.sections.iter().take(1).collect()
-                                    } else {
-                                        sections
-                                    };
-                                    let mut shown = 0;
-                                    for section in sections {
-                                        let state = RowsState {
-                                            query: query.trim().to_lowercase(),
-                                            heading: Some(
-                                                section.heading.clone().unwrap_or_else(|| section.label.clone()),
-                                            ),
-                                            shown: 0,
-                                        };
-                                        ui.ctx().data_mut(|d| d.insert_temp(rows_state_id(), state));
-                                        rows(&section.id, ui);
-                                        shown += ui
-                                            .ctx()
-                                            .data(|d| d.get_temp::<RowsState>(rows_state_id()))
-                                            .map_or(0, |s| s.shown);
-                                    }
-                                    ui.ctx().data_mut(|d| d.remove::<RowsState>(rows_state_id()));
-                                    if shown == 0 && searching {
-                                        ui.add_space(8.0);
+                                    let Some(section) = shown else {
                                         ui.label(
                                             TextRole::Body
                                                 .rich(&t, &self.words.no_match)
                                                 .color(t.color("muted-foreground")),
+                                        );
+                                        return;
+                                    };
+                                    // the section's title, 28 tall: a detail title and 4 under it
+                                    ui.label(
+                                        TextRole::DetailTitle
+                                            .rich(&t, section.heading.as_deref().unwrap_or(&section.label))
+                                            .color(t.color("popover-foreground")),
+                                    );
+                                    ui.add_space(4.0);
+                                    if let Some(lead) = &section.lead {
+                                        ui.add(
+                                            egui::Label::new(
+                                                TextRole::Body.rich(&t, lead).color(t.color("muted-foreground")),
+                                            )
+                                            .wrap(),
+                                        );
+                                        ui.add_space(12.0);
+                                    }
+                                    let state = RowsState {
+                                        query: needle.clone(),
+                                        section: section_words(section),
+                                        ..Default::default()
+                                    };
+                                    ui.ctx().data_mut(|d| d.insert_temp(rows_state_id(), state));
+                                    rows(&section.id, ui);
+                                    ui.ctx().data_mut(|d| d.remove::<RowsState>(rows_state_id()));
+                                    if let Some(foot) = &section.foot {
+                                        ui.add_space(12.0);
+                                        ui.add(
+                                            egui::Label::new(
+                                                TextRole::Body.rich(&t, foot).color(t.color("popover-foreground")),
+                                            )
+                                            .wrap(),
                                         );
                                     }
                                     ui.add_space(20.0);
@@ -425,21 +581,15 @@ impl<'a> SettingsDialog<'a> {
                         }
                         ui.add_space(8.0);
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            // no Reset on a phone's list of sections
-                            let resets = query.trim().is_empty()
-                                && (!phone || in_section)
-                                && self
-                                    .sections
-                                    .iter()
-                                    .find(|s| s.id == *self.active)
-                                    .or(self.sections.first())
-                                    .is_some_and(|s| s.reset);
+                            // no Reset on a phone's list of sections, nor while the shown section
+                            // has nothing to put back
+                            let resets = (!phone || in_section) && shown.is_some_and(|s| s.reset);
                             if resets
                                 && ui
                                     .add(Button::new(self.words.reset.clone()).variant(ButtonVariant::Ghost))
                                     .clicked()
                             {
-                                outcome.reset = true;
+                                asking = true;
                             }
                             ui.add(
                                 egui::Label::new(
@@ -452,18 +602,58 @@ impl<'a> SettingsDialog<'a> {
                         });
                     },
                 );
+                // under the reset's question, the nested shade over the whole box
+                if asking {
+                    ui.painter().rect_filled(rect, radius, t.color_at("shade", 0.4));
+                }
             });
+        // the reset's question over the dialog: Reset answers it, Cancel and Escape leave it
+        if asking {
+            let section = shown.map_or("", |s| s.label.as_str());
+            let (question, detail) = match self.reset_scope {
+                ResetScope::Section => (
+                    self.words.reset_section.replace("{section}", section),
+                    self.words.reset_section_detail.replace("{section}", section),
+                ),
+                ResetScope::All => (self.words.reset_all.clone(), self.words.reset_all_detail.clone()),
+            };
+            match super::ConfirmDialog::new(self.id.with("reset"), question, &self.words.reset_confirm)
+                .detail(detail)
+                .destructive(true)
+                .cancel(&self.words.cancel)
+                .show(ctx)
+            {
+                Some(super::ConfirmAnswer::Confirm) => {
+                    outcome.reset = true;
+                    asking = false;
+                }
+                Some(_) => asking = false,
+                None => {}
+            }
+        } else {
+            outcome.close |= response.should_close();
+        }
         ctx.data_mut(|d| {
-            d.insert_temp(query_id, query);
             d.insert_temp(in_section_id, in_section);
+            d.insert_temp(asking_id, asking);
         });
-        outcome.close |= response.should_close();
+        match held {
+            Some(search) => *search = query,
+            None => {
+                ctx.data_mut(|d| d.insert_temp(query_id, query));
+            }
+        }
         if outcome.close {
             // opened again later, the search is empty
             ctx.data_mut(|d| d.remove::<String>(query_id));
         }
         outcome
     }
+}
+
+/// A section's own words, lowercased, which a search finds all its rows by.
+fn section_words(section: &SettingsSection) -> String {
+    format!("{} {}", section.label, section.heading.as_deref().unwrap_or_default()).to_lowercase()
 }
 
 /// One setting: its title and description at the start, its control at the end, a rule under it.
@@ -568,8 +758,13 @@ fn setting_row_laid(
     let mut ruled_after = true;
     if let Some(mut state) = ui.ctx().data(|d| d.get_temp::<RowsState>(rows_state_id())) {
         let words = format!("{title} {description} {}", keywords.join(" ")).to_lowercase();
-        let matches = state.query.is_empty() || words.contains(&state.query);
-        if !matches {
+        if !found(&state.query, &words, &state.section) {
+            return;
+        }
+        // counting what a search finds: nothing drawn
+        if state.counting {
+            state.shown += 1;
+            ui.ctx().data_mut(|d| d.insert_temp(rows_state_id(), state));
             return;
         }
         if let Some(heading) = state.heading.take() {

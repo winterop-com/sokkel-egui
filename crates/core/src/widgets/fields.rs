@@ -357,12 +357,6 @@ impl<'a> SearchField<'a> {
     }
 }
 
-/// The search field a part draws in the room it is given.
-pub(crate) fn search_field(ui: &mut Ui, text: &mut String, placeholder: &str) -> Response {
-    let id = ui.scope_id().with("search");
-    SearchField::new(id, text).placeholder(placeholder).show(ui)
-}
-
 /// A switch with its label before it, a control tall: a setting turned on and off in place. In a
 /// column it takes the row across, the switch at the right edge; in a row, its own width.
 #[must_use = "add it with `ui.add(...)`"]

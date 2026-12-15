@@ -70,6 +70,9 @@ fn a_setting_changed_and_put_back() {
     assert!(harness.state().watch.settings.ids);
     harness.get_by_label("Reset to defaults").click();
     harness.run_steps(3);
+    // the reset asks once more
+    harness.get_by_label("Reset").click();
+    harness.run_steps(3);
     let options = harness.state().watch.settings;
     assert_eq!(options.look, DetectionLook::Brackets);
     assert!(!options.ids);

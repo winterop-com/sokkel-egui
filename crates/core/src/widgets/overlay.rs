@@ -931,9 +931,15 @@ impl Widget for Select<'_> {
     }
 }
 
+/// Something drawn into a dialog's room: its header bar, its count.
+type DialogPart<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+
 /// A dialog over the page: the shade over everything else, a box in the popover ground with its
 /// title and description, its body, and a footer band holding its actions at the end.
-pub struct Dialog {
+///
+/// Opening focuses the first control in the body (the footer's first verb where the body has none),
+/// Tab stays inside it, and once it asks to close the focus goes back to what had it when it opened.
+pub struct Dialog<'a> {
     id: Id,
     title: String,
     description: Option<String>,
@@ -942,9 +948,34 @@ pub struct Dialog {
     pub(crate) sheet: bool,
     /// Held between the body and the footer: a problem line saying why the dialog's work failed.
     status: Option<String>,
+    close: Option<String>,
+    header: Option<DialogPart<'a>>,
+    note: Option<String>,
+    count: Option<DialogPart<'a>>,
+    dismissible: bool,
+    outside_press: bool,
+    /// The app's footer focuses its own verb on opening, in place of the first control.
+    pub(crate) focus_verb: bool,
 }
 
-impl Dialog {
+/// The dialog's focus when it opened, and the frame it was last drawn in.
+#[derive(Clone, Copy, Debug)]
+struct DialogOpened {
+    frame: u64,
+    opener: Option<Id>,
+    /// Its first control has taken the focus, the frame after it opened, once its layer holds it.
+    settled: bool,
+}
+
+/// Whether the dialog `id` gives the focus to its first control this frame: the frame after it
+/// opened, once the page under it is out of reach.
+fn dialog_settling(ctx: &Context, id: Id) -> bool {
+    let frame_nr = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<DialogOpened>(id.with("opened")))
+        .is_some_and(|was| !was.settled && was.frame + 1 == frame_nr)
+}
+
+impl<'a> Dialog<'a> {
     pub fn new(id: impl egui::AsIdSalt, title: impl Into<String>) -> Self {
         Self {
             id: Id::unique(id),
@@ -953,7 +984,55 @@ impl Dialog {
             width: 512.0,
             sheet: true,
             status: None,
+            close: None,
+            header: None,
+            note: None,
+            count: None,
+            dismissible: true,
+            outside_press: true,
+            focus_verb: false,
         }
+    }
+
+    /// The corner close, named `label` ("Close"): a ghost square at `sm`, 8 from the top and the
+    /// end, the header keeping 32 clear of it, for a dialog with nothing to confirm. A press asks to
+    /// close. Not drawn while the dialog is held ([`Dialog::dismissible`] false).
+    pub fn corner_close(mut self, label: impl Into<String>) -> Self {
+        self.close = Some(label.into());
+        self
+    }
+
+    /// What stands under the title, outside the scroll, as the web's `header`: a step indicator,
+    /// a tab bar.
+    pub fn header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.header = Some(Box::new(header));
+        self
+    }
+
+    /// A note at the footer's start, small and muted, as the web's `footer`.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// The form's issue count (an [`IssueCount`](crate::IssueCount)), just before the verbs it
+    /// stops, as the web's `count`.
+    pub fn count(mut self, count: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.count = Some(Box::new(count));
+        self
+    }
+
+    /// Whether Escape, the backdrop and the corner close may close it (the default). Held, it
+    /// never asks to close and draws no corner close.
+    pub fn dismissible(mut self, dismissible: bool) -> Self {
+        self.dismissible = dismissible;
+        self
+    }
+
+    /// Whether a press on the backdrop asks to close it (the default); Escape still does.
+    pub fn close_on_outside_press(mut self, close: bool) -> Self {
+        self.outside_press = close;
+        self
     }
 
     /// Why the dialog's work failed, in its status slot between the body and the footer: a
@@ -976,7 +1055,7 @@ impl Dialog {
     }
 
     /// Show the dialog; `body` draws its content and `footer` its actions, laid out from the end.
-    /// True when it asks to close: Escape, or a press on the shade.
+    /// True when it asks to close: Escape, a press on the shade, or the corner close.
     pub fn show(self, ctx: &Context, body: impl FnOnce(&mut Ui), footer: impl FnOnce(&mut Ui)) -> bool {
         self.draw(ctx, Some(body), footer)
     }
@@ -984,6 +1063,42 @@ impl Dialog {
     /// The dialog with no body: its title and description, 16 over the footer.
     pub(crate) fn draw(self, ctx: &Context, body: Option<impl FnOnce(&mut Ui)>, footer: impl FnOnce(&mut Ui)) -> bool {
         let t = tokens(ctx);
+        // opening: what had the focus, to give it back on close; the first control takes it
+        let frame_nr = ctx.cumulative_frame_nr();
+        let opened_id = self.id.with("opened");
+        let was: Option<DialogOpened> = ctx.data(|d| d.get_temp(opened_id));
+        let opening = was.is_none_or(|was| was.frame + 1 < frame_nr);
+        let settling = dialog_settling(ctx, self.id);
+        let opener = if opening {
+            ctx.memory(|m| m.focused())
+        } else {
+            was.and_then(|was| was.opener)
+        };
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                opened_id,
+                DialogOpened {
+                    frame: frame_nr,
+                    opener,
+                    settled: !opening && (settling || was.is_some_and(|was| was.settled)),
+                },
+            );
+        });
+        if settling && !self.focus_verb {
+            // the first control in the body, or the footer's first verb, takes the focus
+            ctx.memory_mut(|m| {
+                if let Some(focused) = m.focused() {
+                    m.surrender_focus(focused);
+                }
+                m.move_focus(egui::FocusDirection::Next);
+            });
+        }
+        // the footer is drawn while it holds something: verbs, a note or a count
+        let footed_id = self.id.with("footed");
+        let footed = self.note.is_some() || self.count.is_some() || ctx.data(|d| d.get_temp(footed_id)).unwrap_or(true);
+        let closing = std::cell::Cell::new(false);
+        let mut header = self.header;
+        let mut count = self.count;
         // below 768 a sheet over the whole window, with no corners, edge or shadow
         let sheet = self.sheet && super::is_phone(ctx);
         let frame = if sheet {
@@ -1009,19 +1124,35 @@ impl Dialog {
                 let room_down = if sheet { 0.0 } else { 64.0 };
                 // the footer: 16 over and under a control (a finger tall on a phone), and its rule
                 let band_height = 1.0 + 16.0 + super::finger_tall(ctx, &t, t.density("control")) + 16.0;
+                let band_height = if footed { band_height } else { 0.0 };
                 let top = ui.cursor().top();
+                let box_top = ui.max_rect().top();
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
+                let close = self.close.as_ref().filter(|_| self.dismissible);
                 Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
                     ui.set_width(width - 32.0);
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    ui.label(
-                        TextRole::DetailTitle
-                            .rich(&t, &self.title)
-                            .color(t.color("popover-foreground")),
-                    );
-                    if let Some(description) = &self.description {
-                        ui.label(TextRole::Body.rich(&t, description).color(t.color("muted-foreground")));
+                    // the header keeps 32 at its end while the corner close stands there
+                    let words = (width - 32.0 - if close.is_some() { 32.0 } else { 0.0 }).max(1.0);
+                    ui.scope(|ui| {
+                        ui.set_max_width(words);
+                        ui.label(
+                            TextRole::DetailTitle
+                                .rich(&t, &self.title)
+                                .color(t.color("popover-foreground")),
+                        );
+                        if let Some(description) = &self.description {
+                            ui.label(TextRole::Body.rich(&t, description).color(t.color("muted-foreground")));
+                        }
+                    });
+                    // the header bar under the title, outside the scroll, 16 down
+                    if let Some(header) = header.take() {
+                        ui.add_space(8.0);
+                        ui.scope(|ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            header(ui);
+                        });
                     }
                     if let Some(body) = body {
                         ui.add_space(8.0);
@@ -1038,10 +1169,37 @@ impl Dialog {
                         problem_line(ui, &t, status);
                     }
                 });
+                // the corner close, 8 from the top and the end, drawn after the body so opening
+                // focuses the body's first control before it
+                if let Some(label) = close {
+                    let side = super::finger_tall(ctx, &t, t.density("control-sm"));
+                    let at = Rect::from_min_size(
+                        pos2(ui.max_rect().right() - 8.0 - side, box_top + 8.0),
+                        vec2(side, side),
+                    );
+                    let mut corner = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(at)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    if corner.add(super::IconButton::new(Icon::X, label)).clicked() {
+                        closing.set(true);
+                    }
+                }
                 // a sheet's footer stands at the window's foot
                 if sheet {
                     let used = ui.cursor().top() - top;
                     ui.add_space((window.height() - used - band_height).max(0.0));
+                }
+                if !footed {
+                    // nothing in the footer last time: draw it out of sight to see whether it is still empty
+                    let mut hidden = ui.new_child(egui::UiBuilder::new().id_salt("dialog-footer-probe").invisible());
+                    footer(&mut hidden);
+                    if hidden.min_rect().width() > 0.0 {
+                        ctx.data_mut(|d| d.insert_temp(footed_id, true));
+                        ctx.request_discard("a dialog's footer came to hold something");
+                    }
+                    return;
                 }
                 // the footer band: muted at half, a rule above, the surface's lower corners
                 let (band, _) = ui.allocate_exact_size(vec2(width, band_height), Sense::hover());
@@ -1056,17 +1214,48 @@ impl Dialog {
                 ui.painter()
                     .hline(band.x_range(), band.top() + 0.5, Stroke::new(1.0, t.color("border")));
                 let inner = Rect::from_min_max(band.min + vec2(16.0, 0.0), band.max - vec2(16.0, 0.0));
-                ui.scope_builder(
+                let verbs = ui.scope_builder(
                     egui::UiBuilder::new()
                         .max_rect(inner)
                         .layout(Layout::right_to_left(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         footer(ui);
+                        // the form's count just before the verbs, then the note at the start
+                        if let Some(count) = count.take() {
+                            count(ui);
+                        }
+                        ui.min_rect()
                     },
                 );
+                let drew = verbs.inner.width() > 0.0;
+                if let Some(note) = &self.note {
+                    let room = (verbs.inner.left() - 8.0 - inner.left()).max(1.0);
+                    let galley = egui::WidgetText::from(TextRole::Help.rich(&t, note)).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        room,
+                        TextRole::Help.font(&t),
+                    );
+                    ui.painter().galley(
+                        pos2(inner.left(), inner.center().y - galley.size().y / 2.0),
+                        galley,
+                        t.color("muted-foreground"),
+                    );
+                }
+                if !drew && self.note.is_none() {
+                    ctx.data_mut(|d| d.insert_temp(footed_id, false));
+                    ctx.request_discard("a dialog's footer was empty");
+                }
             });
-        response.should_close()
+        // held, it never asks to close; a press on the backdrop asks only where it may
+        let escape = response.should_close() && !response.backdrop_response.clicked();
+        let outside = response.backdrop_response.clicked() && self.outside_press;
+        let asked = self.dismissible && (escape || outside || closing.get());
+        if asked && let Some(opener) = opener {
+            ctx.memory_mut(|m| m.request_focus(opener));
+        }
+        asked
     }
 }
 
@@ -1084,24 +1273,27 @@ pub enum ConfirmAnswer {
 /// A dialog with Cancel and its confirm, as sokkel-ui's `DialogShell` with `confirm`: the confirm
 /// shut with `why` (said while it is pointed at) until it can go, at the footer's end with Cancel
 /// before it.
-pub struct DialogShell {
-    dialog: Dialog,
+pub struct DialogShell<'a> {
+    dialog: Dialog<'a>,
     confirm: String,
     cancel: String,
     why: Option<String>,
     destructive: bool,
     other: Option<String>,
+    back: Option<String>,
 }
 
-/// How a dialog shell was answered: its confirm, its other action, or Cancel (Escape, the shade).
+/// How a dialog shell was answered: its confirm, its other action, Back, or Cancel (Escape, the
+/// shade).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAnswer {
     Confirm,
     Other,
+    Back,
     Cancel,
 }
 
-impl DialogShell {
+impl<'a> DialogShell<'a> {
     pub fn new(id: impl egui::AsIdSalt, title: impl Into<String>, confirm: impl Into<String>) -> Self {
         Self {
             dialog: Dialog::new(id, title),
@@ -1110,7 +1302,52 @@ impl DialogShell {
             why: None,
             destructive: false,
             other: None,
+            back: None,
         }
+    }
+
+    /// Back before the confirm, an outline button named `label` ("Back"), for a dialog of steps,
+    /// answered as [`ShellAnswer::Back`].
+    pub fn back(mut self, label: impl Into<String>) -> Self {
+        self.back = Some(label.into());
+        self
+    }
+
+    /// Held: no Cancel, and Escape and the backdrop leave it open, as the web's `dismissible={false}`.
+    pub fn dismissible(mut self, dismissible: bool) -> Self {
+        self.dialog = self.dialog.dismissible(dismissible);
+        self
+    }
+
+    /// Whether a press on the backdrop answers Cancel (the default); Escape still does.
+    pub fn close_on_outside_press(mut self, close: bool) -> Self {
+        self.dialog = self.dialog.close_on_outside_press(close);
+        self
+    }
+
+    /// Opening focuses the confirm, so Enter confirms, as the web's `initialFocus="confirm"`; by
+    /// default the body's first control takes the focus.
+    pub fn focus_confirm(mut self, focus: bool) -> Self {
+        self.dialog.focus_verb = focus;
+        self
+    }
+
+    /// What stands under the title, outside the scroll, as [`Dialog::header`].
+    pub fn header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.dialog = self.dialog.header(header);
+        self
+    }
+
+    /// A note at the footer's start, as [`Dialog::note`].
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.dialog = self.dialog.note(note);
+        self
+    }
+
+    /// The form's issue count just before the verbs, as [`Dialog::count`].
+    pub fn count(mut self, count: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.dialog = self.dialog.count(count);
+        self
     }
 
     pub fn description(mut self, description: impl Into<String>) -> Self {
@@ -1162,8 +1399,16 @@ impl DialogShell {
     /// Show it, with its other action among the answers.
     pub fn answer(self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<ShellAnswer> {
         let mut answer = None;
-        let (confirm, cancel, why, destructive, other) =
-            (self.confirm, self.cancel, self.why, self.destructive, self.other);
+        let (confirm, cancel, why, destructive, other, back) = (
+            self.confirm,
+            self.cancel,
+            self.why,
+            self.destructive,
+            self.other,
+            self.back,
+        );
+        let held = !self.dialog.dismissible;
+        let settling = self.dialog.focus_verb && dialog_settling(ctx, self.dialog.id);
         let closed = self.dialog.show(ctx, body, |ui: &mut Ui| {
             let mut go = super::Button::new(&confirm);
             if destructive {
@@ -1172,7 +1417,11 @@ impl DialogShell {
             if let Some(why) = &why {
                 go = go.reason(why);
             }
-            if ui.add(go).clicked() && why.is_none() {
+            let go = ui.add(go);
+            if settling {
+                go.request_focus();
+            }
+            if go.clicked() && why.is_none() {
                 answer = Some(ShellAnswer::Confirm);
             }
             if let Some(other) = &other
@@ -1182,9 +1431,17 @@ impl DialogShell {
             {
                 answer = Some(ShellAnswer::Other);
             }
-            if ui
-                .add(super::Button::new(&cancel).variant(super::ButtonVariant::Ghost))
-                .clicked()
+            if let Some(back) = &back
+                && ui
+                    .add(super::Button::new(back).variant(super::ButtonVariant::Outline))
+                    .clicked()
+            {
+                answer = Some(ShellAnswer::Back);
+            }
+            if !held
+                && ui
+                    .add(super::Button::new(&cancel).variant(super::ButtonVariant::Ghost))
+                    .clicked()
             {
                 answer = Some(ShellAnswer::Cancel);
             }

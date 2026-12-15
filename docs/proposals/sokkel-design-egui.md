@@ -135,3 +135,20 @@ it. In egui the shell draws the top bar before the page, so a page states its tr
 stated last frame; when the trail changes the frame is discarded and drawn again, so no frame shows
 the old trail. Nothing for the contract to change, unless it wants to say the trail may come from
 the route rather than the page, which would let a renderer draw the bar first without a second pass.
+
+### (f5) A dialog's first control takes the focus the frame after it opens
+
+`dialog.md` gives the focus to the body's first control (or to the confirm with `initialFocus`) as
+the dialog opens. egui moves the focus among the controls that asked for it in the last frame, and
+the modal layer that keeps the page out of reach is only known after the frame that opened it, so
+the focus lands the frame after opening (and Escape, Tab and Enter are heard from then). No frame is
+drawn between the two. The contract could note that a renderer may give the focus one frame late.
+
+### (f6) The settings search finds rows by drawing them unseen
+
+`settings-dialog.md` narrows the column by every setting's words, which the web reads from its
+`groups` data. egui's sections draw their rows with code (`setting_row`), so the dialog learns
+which sections match by calling each section's rows once more, unseen and off screen, counting the
+rows the search keeps. That is right for any number of settings an app has, but it calls the app's
+row code twice a frame while a search holds words. The contract could let a renderer take a
+setting's words as data beside its control, as `settings-dialog.json` already models them.
