@@ -353,11 +353,17 @@ fn the_playback_timeline_in_dark_and_under_the_keyboard() {
     }
 }
 
-/// The map's follow banner and go-to field in tidevann dark too.
+/// The map's follow banner, go-to field, note, area and layer toggles in tidevann dark too.
 #[test]
 fn the_map_follow_and_go_to_in_dark() {
     let mut results = SnapshotResults::new();
-    for path in ["Maps/Tracks/Follow", "Maps/Tracks/Go to"] {
+    for path in [
+        "Maps/Tracks/Follow",
+        "Maps/Tracks/Go to",
+        "Maps/Controls/Note",
+        "Maps/Controls/Area",
+        "Maps/Controls/Layer toggles",
+    ] {
         if !chosen(path) {
             continue;
         }
@@ -706,4 +712,24 @@ fn tooltips_share_a_delay() {
     harness.key_press(Key::Escape);
     harness.run_steps(2);
     assert!(!shown(&harness, "Check every row against the rules"));
+}
+
+/// The place search with the places it found listed under its field, the first highlighted, in
+/// tidevann light and dark.
+#[test]
+fn the_place_search_lists_the_places_found() {
+    use egui_kittest::kittest::Queryable;
+    let path = "Maps/Controls/Place search";
+    if !chosen(path) {
+        return;
+    }
+    let mut results = SnapshotResults::new();
+    for (scheme, suffix) in [(Scheme::Light, ""), (Scheme::Dark, "_dark")] {
+        let mut harness = render("tidevann", scheme, path);
+        harness.get_by_label("Search places").click();
+        harness.run();
+        harness.get_by_label("Search places").type_text("site");
+        harness.run_steps(4);
+        results.add(harness.try_snapshot(format!("{}_listed{suffix}", slug(path))));
+    }
 }

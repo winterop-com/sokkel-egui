@@ -1,6 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Checkbox, Icon, Input, Segmented, SegmentedSize, SegmentedVariant, Tabs, TabsVariant, TextRole, tokens,
+    Checkbox, Icon, Input, Segmented, SegmentedSize, SegmentedVariant, SwatchOption, SwatchPicker, SwatchPicture,
+    SwatchSize, Tabs, TabsVariant, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -232,5 +233,114 @@ pub fn color_field(state: &mut State, ui: &mut Ui) {
             .swatches(&swatches)
             .default_open(true)
             .show(ui);
+    });
+}
+
+/// A sky drawn as the web's SVG data draws it: a gradient from top to bottom through its stops.
+fn sky(stops: &'static [[u8; 3]]) -> sokkel_egui::PaintSwatch {
+    std::sync::Arc::new(move |painter, rect, _| {
+        let color = |c: [u8; 3]| eframe::egui::Color32::from_rgb(c[0], c[1], c[2]);
+        let mut mesh = eframe::egui::Mesh::default();
+        let last = stops.len().saturating_sub(1).max(1) as f32;
+        for (i, stop) in stops.iter().enumerate() {
+            let y = rect.top() + rect.height() * i as f32 / last;
+            mesh.colored_vertex(eframe::egui::pos2(rect.left(), y), color(*stop));
+            mesh.colored_vertex(eframe::egui::pos2(rect.right(), y), color(*stop));
+            if i > 0 {
+                let at = (i as u32) * 2;
+                mesh.add_triangle(at - 2, at - 1, at);
+                mesh.add_triangle(at - 1, at, at + 1);
+            }
+        }
+        painter.add(mesh);
+    })
+}
+
+/// The skies a scene picks from, as the web's story draws them.
+fn skies() -> Vec<SwatchOption> {
+    let sky_option = |value: &str, label: &str, stops: &'static [[u8; 3]]| {
+        SwatchOption::new(value, label, SwatchPicture::Paint(sky(stops)))
+    };
+    vec![
+        sky_option(
+            "dusk",
+            "Dusk",
+            &[[0x2b, 0x3a, 0x67], [0xc9, 0x6f, 0x53], [0xf2, 0xb3, 0x6b]],
+        ),
+        sky_option("clear", "Clear", &[[0x5e, 0xa7, 0xe0], [0xcf, 0xe8, 0xf7]]),
+        sky_option("overcast", "Overcast", &[[0x7d, 0x87, 0x90], [0xc3, 0xc9, 0xce]]),
+        sky_option("night", "Night", &[[0x06, 0x0b, 0x16], [0x1b, 0x2a, 0x44]]),
+        sky_option("fog", "Fog", &[[0xb9, 0xc3, 0xc9], [0xe5, 0xe9, 0xeb]]),
+    ]
+}
+
+/// A sphere in a shading mode, drawn in the theme's inks.
+fn sphere(mode: &'static str) -> SwatchOption {
+    let label = match mode {
+        "lit" => "Lit",
+        "unlit" => "Unlit",
+        _ => "Wireframe",
+    };
+    SwatchOption::painted(mode, label, move |painter, rect, t| {
+        painter.rect_filled(rect, 0.0, t.color("muted"));
+        let center = rect.center();
+        let r = rect.height() / 3.0;
+        if mode == "wireframe" {
+            let stroke = eframe::egui::Stroke::new(1.0, t.color("foreground"));
+            painter.circle_stroke(center, r, stroke);
+            painter.add(eframe::egui::Shape::ellipse_stroke(
+                center,
+                eframe::egui::vec2(r, r * 0.375),
+                stroke,
+            ));
+            painter.add(eframe::egui::Shape::ellipse_stroke(
+                center,
+                eframe::egui::vec2(r * 0.375, r),
+                stroke,
+            ));
+        } else {
+            painter.circle_filled(center, r, t.color("primary"));
+            if mode == "lit" {
+                painter.circle_filled(
+                    center - eframe::egui::vec2(r * 0.375, r * 0.375),
+                    r * 0.375,
+                    t.color_at("primary-foreground", 0.4),
+                );
+            }
+        }
+    })
+}
+
+pub fn swatch_picker(state: &mut State, ui: &mut Ui) {
+    let skies = skies();
+    let shading = [sphere("lit"), sphere("unlit"), sphere("wireframe")];
+    let [sky, shade, _, _, _, shut] = &mut state.swatches;
+    ui.scope(|ui| {
+        ui.set_max_width(560.0);
+        section(ui, "Skies, dusk chosen");
+        let _ = SwatchPicker::new("skies", sky, &skies).label("Sky").show(ui);
+        section(ui, "Drawn pictures: a viewport's shading in the theme's inks");
+        let _ = SwatchPicker::new("shading", shade, &shading).label("Shading").show(ui);
+        section(ui, "Disabled");
+        let _ = SwatchPicker::new("sky-off", shut, &skies)
+            .label("Sky")
+            .enabled(false)
+            .show(ui);
+    });
+}
+
+pub fn swatch_picker_sizes(state: &mut State, ui: &mut Ui) {
+    let skies = skies();
+    let [_, _, small, medium, large, _] = &mut state.swatches;
+    ui.scope(|ui| {
+        ui.set_max_width(560.0);
+        for (title, id, size, chosen) in [
+            ("Small, each tile at least 64 wide", "sky-sm", SwatchSize::Sm, small),
+            ("Medium, at least 88", "sky-md", SwatchSize::Md, medium),
+            ("Large, at least 128", "sky-lg", SwatchSize::Lg, large),
+        ] {
+            section(ui, title);
+            let _ = SwatchPicker::new(id, chosen, &skies).label("Sky").size(size).show(ui);
+        }
     });
 }

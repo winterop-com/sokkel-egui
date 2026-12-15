@@ -8,6 +8,7 @@
 
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText, pos2, vec2};
 use sokkel_egui::{Icon, TextRole, Tokens, icons, tokens};
+mod area;
 mod camera;
 mod coordinates;
 mod coverage;
@@ -16,12 +17,15 @@ pub mod geodesy;
 mod go_to;
 mod layer;
 mod link;
+mod note;
 mod popup;
 mod scale;
+mod search;
 mod tone;
 mod tools;
 mod track;
 mod zone;
+pub use area::{AreaHandle, DrawnArea, MapArea, MapAreaResponse, MapAreaShape, MapAreaWords};
 pub use camera::MapCorner;
 pub use coordinates::{CoordinateFormat, Hemispheres, format_coordinates, round_scale, scale_bar};
 pub use coverage::{CoverageLayer, CoverageSweep, RangeRings, SensorCone};
@@ -30,12 +34,14 @@ pub use geodesy::DistanceUnit;
 pub use go_to::{MapGoTo, MapGoToState, MapGoToWords, parse_coordinates};
 pub use layer::{LayerFrame, MapLayer, id_phase};
 pub use link::{ARC_HEIGHT, LinkLayer, LinkPath, LinkWords, MapLink, SayMeasured};
+pub use note::MapNote;
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
 pub use scale::{ClassWords, ScaleFormat, SequentialScale};
+pub use search::{MapPlace, MapSearch, MapSearchResponse, MapSearchState, MapSearchWords};
 pub use tone::{MapTone, ToneColors};
 pub use tools::{
-    MapCompass, MapCompassWords, MapCoordinates, MapCoordinatesWords, MapRuler, MapRulerResponse, MapRulerWords,
-    Measurement,
+    MapCompass, MapCompassWords, MapCoordinates, MapCoordinatesWords, MapLayerToggle, MapRuler, MapRulerResponse,
+    MapRulerWords, Measurement,
 };
 pub use track::{Track, TrackCluster, TrackEffects, TrackLayer, TrackMotion, track_scale};
 pub use zone::{Zone, ZoneEdge, ZoneFill, ZoneLayer};
@@ -530,6 +536,12 @@ pub struct MapView {
     /// the tool's. `taking` is set by the tool as it draws, `taken` read from the frame before.
     taking: bool,
     taken: bool,
+    /// A tool (the area's drawing) holds the map still under a drag: `holding` is set by the tool
+    /// as it draws, `held` read from the frame before.
+    holding: bool,
+    held: bool,
+    /// Where a press on the map itself (not on an overlay over it) began, while it is held down.
+    down: Option<Pos2>,
 }
 
 impl MapView {
@@ -568,6 +580,9 @@ impl MapView {
             press: None,
             taking: false,
             taken: false,
+            holding: false,
+            held: false,
+            down: None,
         }
     }
 
@@ -705,6 +720,7 @@ impl MapView {
         layers: &mut [&mut dyn MapLayer],
     ) -> Response {
         self.taken = std::mem::take(&mut self.taking);
+        self.held = std::mem::take(&mut self.holding);
         if !self.full {
             return self.draw(ui, size, markers, routes, layers);
         }
@@ -818,6 +834,8 @@ impl MapView {
         let mut anchors: Vec<(String, Pos2)> = Vec::new();
         let mut area_hit: Option<String> = None;
         let mut dragged = false;
+        let held = self.held;
+        let mut down = None;
         let mut layer_hit: Option<String> = None;
         let selected = self.selected.clone();
         let response = ui
@@ -833,9 +851,19 @@ impl MapView {
                 ui.painter().rect_filled(room, corners, t.color("card"));
                 Map::new(tiles, &mut self.memory, home)
                     .zoom_with_ctrl(false)
+                    // a tool drawing on the map holds it still under a drag
+                    .drag_pan_buttons(if held {
+                        egui::DragPanButtons::empty()
+                    } else {
+                        egui::DragPanButtons::PRIMARY
+                    })
                     .show(ui, |ui, response, projector, _| {
                         let painter = ui.painter_at(response.rect);
                         dragged = response.drag_started();
+                        down = response
+                            .is_pointer_button_down_on()
+                            .then(|| ui.input(|i| i.pointer.press_origin()))
+                            .flatten();
                         if self.bare {
                             painter.rect_filled(response.rect, corners, t.color("card"));
                         } else if !has_tiles {
@@ -920,6 +948,7 @@ impl MapView {
             .flatten()
             .filter(|at| rect.contains(*at));
         self.press = response.clicked().then(|| response.interact_pointer_pos()).flatten();
+        self.down = down;
         if response.clicked() && !self.taken {
             self.selected = response
                 .interact_pointer_pos()
@@ -1233,6 +1262,66 @@ impl MapView {
 }
 
 /// A basemap's preview as a texture, decoded once and kept by the context.
+impl MapView {
+    /// Every basemap as a preview tile with its name, the drawn one ringed, after sokkel-ui-maps'
+    /// `BasemapGallery`: the choice laid out in a panel rather than behind the map's switcher. A
+    /// [`SwatchPicker`](sokkel_egui::SwatchPicker) three to a row at its small size, named
+    /// `label` (`basemap.label`, "Basemap"), so the arrow keys move between the basemaps and
+    /// choose; marked changed when one is chosen.
+    pub fn basemap_gallery(&mut self, ui: &mut Ui, label: Option<&str>) -> Response {
+        let ctx = ui.ctx().clone();
+        let label = label.map_or_else(
+            || sokkel_egui::Catalog::of(&ctx).word("basemap.label", "Basemap"),
+            str::to_owned,
+        );
+        let options: Vec<sokkel_egui::SwatchOption> = Basemap::ALL
+            .into_iter()
+            .map(|basemap| {
+                let picture = match basemap
+                    .preview()
+                    .and_then(|bytes| preview_texture(&ctx, basemap.name(), bytes))
+                {
+                    Some(texture) => sokkel_egui::SwatchPicture::Image(egui::ImageSource::Texture(
+                        egui::load::SizedTexture::from_handle(&texture),
+                    )),
+                    None => sokkel_egui::SwatchPicture::Paint(std::sync::Arc::new(|painter, rect, t| {
+                        blank_preview(painter, t, rect)
+                    })),
+                };
+                sokkel_egui::SwatchOption::new(basemap.name(), basemap.name(), picture)
+            })
+            .collect();
+        let shown = self.shown(ui.visuals().dark_mode);
+        let mut chosen = Some(shown.name().to_owned());
+        let response = sokkel_egui::SwatchPicker::new(("basemap-gallery", ui.scope_id()), &mut chosen, &options)
+            .size(sokkel_egui::SwatchSize::Sm)
+            .columns(3)
+            .label(label)
+            .show(ui);
+        if response.changed()
+            && let Some(basemap) = Basemap::ALL.into_iter().find(|b| Some(b.name()) == chosen.as_deref())
+        {
+            self.basemap = Some(basemap);
+        }
+        response
+    }
+}
+
+/// The ground alone, as the blank basemap's preview: the card with a dot every 6, as the web's.
+fn blank_preview(painter: &egui::Painter, t: &Tokens, preview: Rect) {
+    painter.rect_filled(preview, t.radius("mini"), t.color("card"));
+    let dots = painter.with_clip_rect(preview.shrink(1.0).intersect(painter.clip_rect()));
+    let mut y = preview.top() + 3.0;
+    while y < preview.bottom() {
+        let mut x = preview.left() + 3.0;
+        while x < preview.right() {
+            dots.circle_filled(pos2(x, y), 0.5, t.color("border-strong"));
+            x += 6.0;
+        }
+        y += 6.0;
+    }
+}
+
 fn preview_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<egui::TextureHandle> {
     let id = egui::Id::unique(("sokkel-map-preview", name));
     if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
