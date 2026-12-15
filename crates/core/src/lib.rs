@@ -18,6 +18,7 @@ mod download;
 pub mod emoji;
 pub mod icons;
 pub mod mentions;
+pub mod money;
 pub mod numbers;
 pub mod periods;
 pub mod plugins;
@@ -31,6 +32,7 @@ pub use day::Day;
 pub use detections::{Detection, DetectionSample, TrackAffiliation};
 pub use download::{download, download_picture, png_of};
 pub use icons::Icon;
+pub use money::{MoneyDisplay, MoneyFormat, MoneySign};
 pub use reactions::{Reaction, toggle_reaction};
 pub use text::TextRole;
 pub use tokens::{
@@ -38,7 +40,7 @@ pub use tokens::{
     text_sizes, themes,
 };
 pub use widgets::*;
-pub use words::Catalog;
+pub use words::{Catalog, install_locale, locale};
 
 /// IBM Plex Sans, variable on its `wght` axis (OFL), as sokkel-ui ships it: Latin and Latin Extended.
 const PLEX_SANS: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Variable-Latin.ttf");

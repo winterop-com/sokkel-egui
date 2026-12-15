@@ -56,6 +56,59 @@ impl Catalog {
     }
 }
 
+/// Makes `tag` (a BCP 47 locale, `nb-NO`) the app's locale, as sokkel-ui's `LocaleProvider` gives
+/// it: the locale a part writes sums in when it is not given one of its own.
+pub fn install_locale(ctx: &Context, tag: impl Into<String>) {
+    let tag: String = tag.into();
+    ctx.data_mut(|d| d.insert_temp(locale_key(), Arc::new(tag)));
+}
+
+/// The app's locale: the one installed with [`install_locale`], else `en-US`, as the web's.
+pub fn locale(ctx: &Context) -> String {
+    ctx.data(|d| d.get_temp::<Arc<String>>(locale_key()))
+        .map_or_else(|| "en-US".to_owned(), |tag| tag.as_ref().clone())
+}
+
+fn locale_key() -> Id {
+    Id::unique("sokkel-egui-locale")
+}
+
+/// The two forms of a message that counts in ICU's plural (`Enter at most {count, plural, one {#
+/// decimal} other {# decimals}}`), each with `{count}` where the count goes; a message without a
+/// plural is both forms.
+pub fn plural_forms(message: &str) -> (String, String) {
+    let Some(start) = message.find(", plural,").and_then(|at| message[..at].rfind('{')) else {
+        return (message.to_owned(), message.to_owned());
+    };
+    let name = &message[start + 1..message[start..].find(',').map_or(start, |at| start + at)];
+    // the plural's end: the brace that closes the one opened at `start`
+    let mut depth = 0;
+    let mut end = message.len();
+    for (at, c) in message[start..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = start + at;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let body = &message[start..end];
+    let form = |key: &str| {
+        let open = body.find(&format!("{key} {{"))? + key.len() + 2;
+        let close = body[open..].find('}')? + open;
+        Some(body[open..close].replace('#', &format!("{{{name}}}")))
+    };
+    let (before, after) = (&message[..start], message.get(end + 1..).unwrap_or(""));
+    let other = form("other").unwrap_or_default();
+    let one = form("one").unwrap_or_else(|| other.clone());
+    (format!("{before}{one}{after}"), format!("{before}{other}{after}"))
+}
+
 /// A phrase with its arguments filled in: each `{name}` in `message` by its value.
 pub fn say(message: &str, args: &[(&str, &str)]) -> String {
     let mut said = message.to_owned();
@@ -82,5 +135,17 @@ mod tests {
             ),
             "Fjern Kind"
         );
+    }
+
+    #[test]
+    fn a_plural_message_gives_its_two_forms() {
+        assert_eq!(
+            plural_forms("Enter at most {count, plural, one {# decimal} other {# decimals}}"),
+            (
+                "Enter at most {count} decimal".to_owned(),
+                "Enter at most {count} decimals".to_owned()
+            )
+        );
+        assert_eq!(plural_forms("Total"), ("Total".to_owned(), "Total".to_owned()));
     }
 }
