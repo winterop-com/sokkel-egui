@@ -880,6 +880,13 @@ pub(crate) struct FieldControl {
     /// The room at the control's end past the 8 a button there keeps from the edge: 28 for the
     /// mark or the spinner (the web's `pr-9`), 56 for both (`pr-16`).
     pub room: f32,
+    /// The label's id, for the control to be named by it.
+    pub label: Option<egui::Id>,
+}
+
+/// What the field round the control being drawn tells it, read without taking it.
+pub(crate) fn peek_field_control(ctx: &egui::Context) -> Option<FieldControl> {
+    ctx.data(|d| d.get_temp::<FieldControl>(field_control_id()))
 }
 
 fn field_control_id() -> egui::Id {
@@ -1216,14 +1223,16 @@ impl Field {
                 if let Some(note) = &self.note {
                     after(note, false);
                 }
-                match self.handle {
+                let label_id = match self.handle {
                     Some(id) => {
                         let label = ui.add(
                             egui::Label::new(line)
                                 .selectable(false)
                                 .sense(egui::Sense::click_and_drag()),
                         );
+                        let label_id = label.id;
                         ui.data_mut(|d| d.insert_temp(id, label));
+                        label_id
                     }
                     None => {
                         let label = ui.add(egui::Label::new(line).wrap());
@@ -1232,8 +1241,9 @@ impl Field {
                             let said = format!("{} {}", self.label, words.required);
                             label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
                         }
+                        label.id
                     }
-                }
+                };
                 had[0] = ui.cursor().top() - top;
                 if lined && wanted.parts[0] > had[0] {
                     ui.add_space(wanted.parts[0] - had[0]);
@@ -1267,6 +1277,7 @@ impl Field {
                         (true, false) | (false, true) => 28.0,
                         (false, false) => 0.0,
                     },
+                    label: Some(label_id),
                 };
                 let before: Option<FieldControl> = ui.data(|d| d.get_temp(field_control_id()));
                 ui.data_mut(|d| d.insert_temp(field_control_id(), told));
@@ -1285,19 +1296,12 @@ impl Field {
                         && !taken
                         && rect.right() >= end - 1.0
                     {
-                        let edge = egui::Rect::from_min_max(
-                            rect.min,
-                            egui::pos2(
-                                rect.right(),
-                                rect.top() + rect.height().min(t.density("control").max(32.0)),
-                            ),
-                        );
-                        super::schema_form::mark::paint_edge(ui, &t, edge, tone);
+                        super::schema_form::mark::paint_edge(ui, &t, rect, tone);
                     }
                     let side = t.density("control-sm");
-                    let line_center = rect.top() + rect.height().min(t.density("control").max(32.0)) / 2.0;
+                    // centered on the control's height, as the web's `inset-y-0 my-auto`
                     let spot = egui::Rect::from_center_size(
-                        egui::pos2(end - 4.0 - side / 2.0, line_center),
+                        egui::pos2(end - 4.0 - side / 2.0, rect.center().y),
                         egui::vec2(side, side),
                     );
                     if self.busy {
@@ -1372,7 +1376,20 @@ impl Field {
                         // the help, the fallback and the lines 2 apart, as the web's `gap-0.5`
                         ui.spacing_mut().item_spacing.y = 2.0;
                         if below {
-                            action = issue_lines(ui, &t, &issues, &words);
+                            // the error's fix, as an action under its line
+                            let mut lines = issues.clone();
+                            if fixing && let (Some(first), Some((label, _, _))) = (lines.first_mut(), &self.fix) {
+                                first.actions.insert(0, label.clone());
+                            }
+                            action = issue_lines(ui, &t, &lines, &words);
+                            if fixing && let (Some((0, at)), Some((_, value, key))) = (action, &self.fix) {
+                                if at == 0 {
+                                    ui.data_mut(|d| d.insert_temp(*key, value.clone()));
+                                    action = None;
+                                } else {
+                                    action = Some((0, at - 1));
+                                }
+                            }
                         }
                         for text in [&self.help, &self.fallback].into_iter().flatten() {
                             ui.add(

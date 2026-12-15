@@ -156,6 +156,20 @@ pub struct YesNoFieldWords {
     pub unanswered: String,
 }
 
+impl YesNoFieldWords {
+    /// The words from the catalog installed on `ctx` (`yesNoField.*`), English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            yes: catalog.word("yesNoField.yes", &english.yes),
+            no: catalog.word("yesNoField.no", &english.no),
+            clear: catalog.word("yesNoField.clear", &english.clear),
+            unanswered: catalog.word("yesNoField.unanswered", &english.unanswered),
+        }
+    }
+}
+
 impl Default for YesNoFieldWords {
     fn default() -> Self {
         Self {
@@ -169,17 +183,24 @@ impl Default for YesNoFieldWords {
 
 /// A yes or no, or not answered: Yes and No as a segmented choice, "Not answered" beside them while
 /// neither is chosen, and Clear once one is, unless the question is required. A question that keeps
-/// no No (`yes_only`) offers Yes alone.
+/// no No (`yes_only`) offers Yes alone. Disabled, the choice fades and leaves the tab order and
+/// Clear is disabled; `reason` shuts it and says why.
 pub struct YesNoField<'a> {
     label: String,
     value: &'a mut Option<bool>,
     required: bool,
+    required_mark: super::RequiredMark,
     yes_only: bool,
     description: Option<String>,
     help: Option<String>,
     error: Option<String>,
-    issues: Vec<(super::IssueTone, String)>,
-    words: YesNoFieldWords,
+    issues: Vec<super::FieldIssue>,
+    issue_open: Option<bool>,
+    below: bool,
+    enabled: bool,
+    reason: Option<String>,
+    words: Option<YesNoFieldWords>,
+    field_words: Option<super::FieldWords>,
 }
 
 impl<'a> YesNoField<'a> {
@@ -188,13 +209,57 @@ impl<'a> YesNoField<'a> {
             label: label.into(),
             value,
             required: false,
+            required_mark: super::RequiredMark::Star,
             yes_only: false,
             description: None,
             help: None,
             error: None,
             issues: Vec::new(),
-            words: YesNoFieldWords::default(),
+            issue_open: None,
+            below: false,
+            enabled: true,
+            reason: None,
+            words: None,
+            field_words: None,
         }
+    }
+
+    pub fn required_mark(mut self, mark: super::RequiredMark) -> Self {
+        self.required_mark = mark;
+        self
+    }
+
+    /// Whether the issue mark's popover is open, held from outside; `None` leaves it to the field.
+    pub fn issue_open(mut self, open: Option<bool>) -> Self {
+        self.issue_open = open;
+        self
+    }
+
+    /// The issues said as lines under the choice rather than behind its mark.
+    pub fn issues_below(mut self, below: bool) -> Self {
+        self.below = below;
+        self
+    }
+
+    /// Can be answered; while off, the choice fades and leaves the tab order, and Clear is
+    /// disabled.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Why it cannot be answered now: shut as disabled, yet one stop named by the label that says
+    /// the reason on hover, focus and a tap.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
+        self
+    }
+
+    /// The field's own words (the required word, the issue words); from the catalog when not
+    /// given.
+    pub fn field_words(mut self, words: super::FieldWords) -> Self {
+        self.field_words = Some(words);
+        self
     }
 
     pub fn required(mut self, required: bool) -> Self {
@@ -223,43 +288,62 @@ impl<'a> YesNoField<'a> {
     }
 
     /// What is wrong with the answer, each in its tone, on the field's issue mark.
-    pub fn issues(mut self, issues: impl IntoIterator<Item = (super::IssueTone, String)>) -> Self {
-        self.issues = issues.into_iter().collect();
+    pub fn issues<I: Into<super::FieldIssue>>(mut self, issues: impl IntoIterator<Item = I>) -> Self {
+        self.issues = issues.into_iter().map(Into::into).collect();
         self
     }
 
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: YesNoFieldWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
     /// Draws the field; true when its answer changed.
     pub fn show(self, ui: &mut Ui) -> bool {
+        self.show_full(ui).inner
+    }
+
+    /// Draws the field, and answers whether its answer changed with the issue mark's state and the
+    /// issue action pressed.
+    pub fn show_full(self, ui: &mut Ui) -> super::FieldOutput<bool> {
         let t = tokens(ui.ctx());
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| YesNoFieldWords::from_catalog(ui.ctx()));
         let mut field = Field::new(&self.label)
             .required(self.required)
+            .required_mark(self.required_mark)
             .help_if(self.help.clone())
             .error(self.error.clone())
-            .issues(self.issues.clone());
+            .issues(self.issues.clone())
+            .issue_open(self.issue_open)
+            .issues_below(self.below)
+            .reason(self.reason.clone());
+        if let Some(words) = self.field_words.clone() {
+            field = field.words(words);
+        }
         if let Some(description) = &self.description {
             field = field.description(description);
         }
+        let enabled = self.enabled;
         let mut changed = false;
         // the choice wears its issue's edge itself, the worst one's, at 80 percent
         let issue_edge =
-            if self.error.is_some() || self.issues.iter().any(|(tone, _)| *tone == super::IssueTone::Critical) {
+            if self.error.is_some() || self.issues.iter().any(|issue| issue.tone == super::IssueTone::Critical) {
                 Some(t.color_at("critical", 0.8))
             } else if !self.issues.is_empty() {
                 Some(t.color_at("warning", 0.8))
             } else {
                 None
             };
-        field.show(ui, |ui| {
+        let out = field.show_full(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let mut options = vec![self.words.yes.clone()];
+                let mut options = vec![words.yes.clone()];
                 if !self.yes_only {
-                    options.push(self.words.no.clone());
+                    options.push(words.no.clone());
                 }
                 let mut at = match *self.value {
                     Some(true) => 0,
@@ -271,6 +355,7 @@ impl<'a> YesNoField<'a> {
                     .add(
                         Segmented::new(&mut at, options)
                             .size(super::SegmentedSize::Md)
+                            .enabled(enabled)
                             .edge(issue_edge),
                     )
                     .changed()
@@ -281,14 +366,15 @@ impl<'a> YesNoField<'a> {
                 if self.value.is_none() {
                     ui.label(
                         TextRole::Help
-                            .rich(&t, &self.words.unanswered)
+                            .rich(&t, &words.unanswered)
                             .color(t.color("muted-foreground")),
                     );
                 } else if !self.required {
-                    let clear = Button::new(&self.words.clear)
+                    let clear = Button::new(&words.clear)
                         .icon(Icon::Eraser)
                         .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm);
+                        .size(ButtonSize::Sm)
+                        .enabled(enabled);
                     if ui.add(clear).clicked() {
                         *self.value = None;
                         changed = true;
@@ -296,7 +382,12 @@ impl<'a> YesNoField<'a> {
                 }
             });
         });
-        changed
+        super::FieldOutput {
+            inner: changed,
+            issue_open: out.issue_open,
+            action: out.action,
+            shut_pressed: out.shut_pressed,
+        }
     }
 }
 

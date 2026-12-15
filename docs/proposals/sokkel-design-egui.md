@@ -260,6 +260,51 @@ it has run out already, once for each end, in place of a callback. Without `now`
 clock and asks to be drawn again every 250 ms until the end. The contract could type the moments as
 an instant rather than text, so each renderer reads them as its platform holds time.
 
+## (f, continued) Fields: where egui draws what fits
+
+From building the shared field options (the required word, the fallback, the note, the key hint,
+busy, issues with their details and actions, the issue mark held from outside, the reason), the
+text field, the secret field, the select, the yes or no field and the number field's reason
+(against sokkel-design 7f94c6b).
+
+### (f16) A text field in a row is 280 wide unless given a width
+
+`text-field.json` says the field fills the room it is given. Down a column egui gives a part the
+column's width, and the field fills it. Across a row egui gives each part what is left of the row
+as it is laid, not a share of it, so a field that filled it would take the whole row and leave
+nothing for the parts after it; there the field is 280 wide unless given a width, as egui's
+`Input` already was. The contract could say a field in a row of parts takes the width the row's
+layout gives it, leaving how a renderer shares a row to the renderer.
+
+### (f17) A select's highlighted row is drawn, not focused
+
+On the web Base UI moves the focus to the highlighted row, so a screen reader reads each row as the
+arrows reach it. egui's popup takes no keyboard focus of its own: the trigger keeps it while the
+list is open, the arrows, Home, End and typing move a highlight the select holds, and Enter or
+Space chooses it. AccessKit has an active descendant, but egui gives a widget no way to name one,
+so a screen reader hears the rows only as the pointer or a press reaches them. The list also opens
+on a press's release rather than on its start (egui's toggle), and is laid out unseen in the
+frame it opens, so it shows a frame after the press, over the trigger when a pointer opened it and
+the whole list has room there. The contract could say the highlight may stay with the trigger,
+the highlighted row named to assistive technology where the toolkit can.
+
+### (f18) What a screen reader hears of a field is said through its parts
+
+The web says a required star's word in a visually hidden span, `aria-busy` on a busy control, and
+points the control's `aria-describedby` at its description, help, fallback and reason. egui has no
+hidden text and no `aria-busy`: the label says the word after its text (`Owner required`), a busy
+text field is held read only with its spinner and says nothing more, and only a shut field's
+reason is a description (AccessKit's), on the field's one stop. The contract could list what each
+renderer must say and leave how to the renderer.
+
+### (f19) An issue's actions are answered, not called
+
+`Issue.actions` are `{ label, icon, onClick }` on the web. egui's parts hold no callbacks over a
+frame, so a `FieldIssue` carries its actions' words and a field answers the one pressed in
+`FieldOutput::action`, as the issue's place (the error first) and the action's; the app does what
+it means. Icons on actions are not drawn. The contract could type an action by its words and an id
+the renderer reports back, leaving the call to the app.
+
 ## (f, continued) Answers asked again, chosen from a tree, and emoji kept
 
 From closing the computed field, the repeated group, the tree select and the emoji picker (against

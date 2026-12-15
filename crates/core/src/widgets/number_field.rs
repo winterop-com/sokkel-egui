@@ -159,6 +159,8 @@ pub struct NumberField<'a> {
     keep_emptied: bool,
     focus_from_row: bool,
     own_issue: Option<&'a mut Option<NumberFieldIssue>>,
+    reason: Option<String>,
+    below: bool,
 }
 
 /// How a number field writes its value, as the web's `format`.
@@ -240,7 +242,23 @@ impl<'a> NumberField<'a> {
             keep_emptied: false,
             focus_from_row: true,
             own_issue: None,
+            reason: None,
+            below: false,
         }
+    }
+
+    /// Why the number cannot be changed now, as the web's `reason`: shut as disabled (no buttons,
+    /// no scrub), yet one stop named by the label that says the reason on hover, focus and a tap.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
+        self
+    }
+
+    /// The issues said as lines under the input rather than behind its mark, as the web's
+    /// `issuePlacement="below"`; the bound's action is then a link under its line.
+    pub fn issues_below(mut self, below: bool) -> Self {
+        self.below = below;
+        self
     }
 
     /// The label as a scrub handle, as the web's `scrub`: a drag sideways on it moves the number a
@@ -464,6 +482,10 @@ struct Typing {
 
 impl Widget for NumberField<'_> {
     fn ui(mut self, ui: &mut Ui) -> Response {
+        if self.reason.is_some() {
+            // shut: drawn as disabled, the field's stop saying why
+            self.enabled = false;
+        }
         let key = self.id.with("typing");
         let shown = self.value.get();
         let format = self.format.take();
@@ -552,7 +574,7 @@ impl Widget for NumberField<'_> {
         let stepper = self.stepper && !self.read_only;
         // the field's issue mark stands at the control's end: the unit and the stepper keep clear
         // of it, as the web's `pr-9`
-        let mark = if !self.bare && (issue.is_some() || !self.issues.is_empty()) {
+        let mark = if !self.bare && !self.below && (issue.is_some() || !self.issues.is_empty()) {
             32.0
         } else {
             0.0
@@ -743,7 +765,9 @@ impl Widget for NumberField<'_> {
                 .help_if(self.help.clone())
                 .error(issue.clone())
                 .error_fix(fix, self.id.with("fix"))
-                .issues(self.issues.clone());
+                .issues(self.issues.clone())
+                .issues_below(self.below)
+                .reason(self.reason.clone());
             if let Some(description) = &self.description {
                 field = field.description(description);
             }
