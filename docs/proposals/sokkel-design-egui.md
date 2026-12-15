@@ -391,3 +391,41 @@ so a picker without `recent` keeps them in egui's memory under the key for as lo
 Skin tones and the flags made of two letters still wait on egui shaping emoji sequences, as the
 spec's note records. The contract could say where a native renderer keeps what the web keeps in
 storage.
+
+## (f, continued) The app's chrome: where egui draws what fits
+
+From closing the shell's keys and panel strip and the side panel's options (against sokkel-design
+5f6e6e0).
+
+### (f53) The shell hears its keys after the page has drawn
+
+`patterns/shell.json` binds `?` and the G sequences through a registry that screens add to while
+they are mounted (`useShortcuts`), answered by one listener on the window. egui has no mounting and
+no listener: the app hands `Shell::keys` its bindings each frame, the shell hears them once the
+page has drawn (so a control that took a key for itself, a field or a list's arrows, has it first),
+and the ids of those that ran come back in a list the app answers in the same frame. `?` and `/` are
+heard as the character typed (egui's text event) and a letter by its key, so both work on a
+Norwegian keyboard; "under an overlay" is egui's modal layer (a dialog, the palette), an open popup,
+or the shell's own sheet and drawer. The contract could describe the bindings as data handed in
+with ids answered back, leaving how they are dispatched to the renderer.
+
+### (f54) The panel strip learns its tabs from the panel drawn unseen
+
+`patterns/shell.json`'s `panelStrip` stands a `SidePanel`'s tabs at the foot below 768; the web's
+panel, mounted all along, hands the shell its tabs. egui draws a panel only where the shell has room
+for it, so while the sheet is down the shell draws it unseen where the sheet would stand, and the
+strip reads the tabs it handed over. The strip first stands the frame after; that frame is laid out
+again, so none shows the toggle first. A tab chosen in the strip reaches the panel's `active` on its
+next pass. Every tab of the strip is a Tab stop, since egui has no roving tab index; the arrows,
+Home and End move between them as the web's do. The contract could say the strip's tabs come from
+the panel's tab data, as `side-panel.json` models them.
+
+### (f55) A side panel's sizing reaches the shell's column a pass late
+
+`side-panel.json` puts `minSize`, `maxSize`, `resizable`, `defaultSize` and `size` on the panel, but
+egui's shell lays its column out before the panel in it is drawn. The panel hands its options to
+the shell on each pass, the shell lays out with the last pass's, and a change has the frame laid
+out again (as f4 and f14 do); a width the app holds, changed by the edge, reaches the app on the
+next pass. Outside the shell, `SidePanel::side` places the panel in the room it is given at its own
+width, its edge and resize edge on its inner side. Nothing for the contract to change, unless it
+wants to say a renderer may read a panel's sizing before drawing it.

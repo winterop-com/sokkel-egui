@@ -3,7 +3,7 @@ use sokkel_egui::{
     Badge, BoardChecklist, BoardItemPanel, Button, ButtonSize, ButtonVariant, ChecklistStep, Chip, ChipTone,
     DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, MenuItem, Rail, RailEntry, RailGroup,
     Shell, ShellPart, SidePanel, SoleTab, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar,
-    panel_section, tokens,
+    panel_section, panel_section_last, tokens,
 };
 
 use super::{State, section};
@@ -191,6 +191,104 @@ pub fn side_panel_heads(_: &mut State, ui: &mut Ui) {
             .closable(true)
             .show(ui, |_, ui| body(ui));
     });
+}
+
+/// A panel an app sets beside its page: at the page's start with `side` left, its edge and resize
+/// edge at its end; at the end held still with `resizable` off; and one held between 240 and 320.
+pub fn side_panel_placed(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::SidePanelSide;
+    let t = tokens(ui.ctx());
+    let page = |ui: &mut Ui, draw: &mut dyn FnMut(&mut Ui)| {
+        let (rect, _) = ui.allocate_exact_size(vec2(720.0, 180.0), Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, t.color("background"));
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, t.color("border-strong")),
+            eframe::egui::StrokeKind::Inside,
+        );
+        let mut inner = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink(1.0))
+                .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+        );
+        inner.set_clip_rect(rect.shrink(1.0));
+        draw(&mut inner);
+    };
+    let body = |ui: &mut Ui| {
+        panel_section_last(ui, "Schedule", |ui| {
+            ui.label(
+                TextRole::Body
+                    .rich(&t, "nightly-export runs at 02:00 UTC")
+                    .color(t.color("foreground")),
+            );
+        });
+    };
+    section(
+        ui,
+        "Left: the edge and the resize edge at its end, 8 kept at the head's end",
+    );
+    page(ui, &mut |ui| {
+        let mut active = 0;
+        SidePanel::new("story-placed-left", &["Jobs", "Schedules"], &mut active)
+            .side(SidePanelSide::Left)
+            .show(ui, |_, ui| body(ui));
+    });
+    section(ui, "Right and held still: the edge, no resize edge");
+    page(ui, &mut |ui| {
+        let mut active = 0;
+        SidePanel::new("story-placed-fixed", &["Details"], &mut active)
+            .side(SidePanelSide::Right)
+            .resizable(false)
+            .default_size(300.0)
+            .show(ui, |_, ui| body(ui));
+    });
+    section(ui, "Held between 240 and 320, the app keeping its width");
+    page(ui, &mut |ui| {
+        let key = Id::unique("story-placed-size");
+        let mut size: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(260.0);
+        let mut active = 0;
+        SidePanel::new("story-placed-held", &["Details", "Log"], &mut active)
+            .side(SidePanelSide::Right)
+            .min_size(240.0)
+            .max_size(320.0)
+            .size(&mut size)
+            .show(ui, |_, ui| body(ui));
+        ui.data_mut(|d| d.insert_temp(key, size));
+    });
+}
+
+/// The shortcuts dialog over the page: the keys bound with a label grouped, a sequence's two
+/// presses with "then" between, the shell's own `?`, then the keys the app answers itself.
+pub fn shell_shortcuts(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{KeyBinding, Shortcut, ShortcutGroup, ShortcutsDialog};
+    section(ui, "Opened on ?: every key with a label, grouped");
+    let bindings = [
+        KeyBinding::new("go-runs", "g")
+            .then("r")
+            .label("Go to runs")
+            .group("Navigation"),
+        KeyBinding::new("go-jobs", "g")
+            .then("j")
+            .label("Go to jobs")
+            .group("Navigation"),
+        KeyBinding::new("search", "/").label("Search runs"),
+        KeyBinding::new("new-run", "n").label("Start a run"),
+        KeyBinding::new("shortcuts", "?").label("Show the keyboard shortcuts"),
+    ];
+    let groups = [ShortcutGroup::new(
+        "Runs",
+        [
+            Shortcut::new("next", "Next run", &["J"]),
+            Shortcut::new("previous", "Previous run", &["K"]),
+            Shortcut::new("rerun", "Run again", &["Shift", "R"]),
+        ],
+    )];
+    let mut open = true;
+    ShortcutsDialog::new(&mut open)
+        .bindings(&bindings)
+        .groups(&groups)
+        .show(ui.ctx());
 }
 
 pub fn status_line_story(_: &mut State, ui: &mut Ui) {
