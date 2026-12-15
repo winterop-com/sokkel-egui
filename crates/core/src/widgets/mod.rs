@@ -72,6 +72,7 @@ mod message_composer;
 mod meta_line;
 mod meter;
 mod mini_month;
+mod money;
 mod not_found;
 mod notification_inbox;
 mod number_field;
@@ -314,6 +315,9 @@ pub use message_composer::{
 pub use meta_line::{MetaLine, MetaLineResponse};
 pub use meter::{Meter, MeterOptimum, MeterTone, meter_tone};
 pub use mini_month::{MiniMonth, MiniMonthResponse, MiniMonthWords};
+pub use money::{
+    LineItem, LineItems, LineItemsWords, Money, MoneyChoiceField, MoneyChoiceFieldWords, MoneyField, MoneyWords,
+};
 pub use not_found::{NotFound, NotFoundWords};
 pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
