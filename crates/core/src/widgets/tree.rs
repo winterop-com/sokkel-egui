@@ -316,6 +316,15 @@ fn node_in<'a>(nodes: &'a [TreeNode], id: &str, loads: Option<&'a TreeLoads>) ->
     None
 }
 
+/// The ids of every node with one of `chosen` somewhere under it, as far as the tree is loaded:
+/// the branches a picker opens to.
+pub(crate) fn tree_holding(nodes: &[TreeNode], chosen: &[String], loads: Option<&TreeLoads>) -> HashSet<String> {
+    let chosen: HashSet<&str> = chosen.iter().map(String::as_str).collect();
+    let mut out = HashSet::new();
+    holding_in(nodes, &chosen, loads, &mut out);
+    out
+}
+
 /// The ids of every node with a chosen node somewhere under it, as far as the tree is loaded.
 fn holding_in(nodes: &[TreeNode], chosen: &HashSet<&str>, loads: Option<&TreeLoads>, out: &mut HashSet<String>) {
     fn visit(node: &TreeNode, chosen: &HashSet<&str>, loads: Option<&TreeLoads>, out: &mut HashSet<String>) -> bool {
@@ -487,6 +496,12 @@ impl TreeSearch {
         if self.asked.as_deref() == Some(query) {
             self.answer = TreeSearchAnswer::Failed;
         }
+    }
+
+    /// The answers the tree knows of: the last query's and those chosen, for a part that names a
+    /// choice by its path.
+    pub(crate) fn known(&self) -> impl Iterator<Item = &TreeTrail> {
+        self.seen.iter().chain(self.trails.iter())
     }
 
     /// Whether the tree waits on an answer to `query`.
