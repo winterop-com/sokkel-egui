@@ -539,6 +539,7 @@ fn gather(
             text: said.text,
             detail: said.detail,
             fix: issue.fix,
+            actions: Vec::new(),
         });
     }
     // text typed into a number field that does not read as one leaves the value as it was, and says so
@@ -557,6 +558,7 @@ fn gather(
             text: said.text,
             detail: said.detail,
             fix: None,
+            actions: Vec::new(),
         });
     }
     for (at, text) in &state.held {
@@ -565,6 +567,7 @@ fn gather(
             text: text.clone(),
             detail: None,
             fix: None,
+            actions: Vec::new(),
         });
     }
     for at in state.drafts.keys() {
@@ -581,6 +584,7 @@ fn gather(
             text: words.not_json.clone(),
             detail: None,
             fix: None,
+            actions: Vec::new(),
         });
     }
     // each refusal at its item's place now, gone with an item that was taken out
@@ -599,6 +603,7 @@ fn gather(
             text: issue.text.clone(),
             detail: issue.detail.clone(),
             fix: None,
+            actions: Vec::new(),
         });
     }
     let places: BTreeSet<String> = all.keys().chain(refused.keys()).cloned().collect();

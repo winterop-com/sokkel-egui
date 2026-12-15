@@ -784,6 +784,114 @@ impl SaveBar {
     }
 }
 
+/// One thing a field says is wrong with its value, as the web's `Issue`: its tone, its message,
+/// what to do when the message alone does not say it, and the actions that put it right. A tuple of
+/// a tone and the message is an issue with neither.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldIssue {
+    pub tone: super::IssueTone,
+    pub text: String,
+    /// What to do, said quiet under the message.
+    pub detail: Option<String>,
+    /// The actions' words: a press on one is answered by [`FieldOutput::action`].
+    pub actions: Vec<String>,
+}
+
+impl FieldIssue {
+    pub fn new(tone: super::IssueTone, text: impl Into<String>) -> Self {
+        Self {
+            tone,
+            text: text.into(),
+            detail: None,
+            actions: Vec::new(),
+        }
+    }
+
+    pub fn critical(text: impl Into<String>) -> Self {
+        Self::new(super::IssueTone::Critical, text)
+    }
+
+    pub fn warning(text: impl Into<String>) -> Self {
+        Self::new(super::IssueTone::Warning, text)
+    }
+
+    /// What to do, when the message alone does not say it.
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// An action that puts it right, by its words.
+    pub fn action(mut self, label: impl Into<String>) -> Self {
+        self.actions.push(label.into());
+        self
+    }
+}
+
+impl From<(super::IssueTone, String)> for FieldIssue {
+    fn from((tone, text): (super::IssueTone, String)) -> Self {
+        Self::new(tone, text)
+    }
+}
+
+impl From<(super::IssueTone, &str)> for FieldIssue {
+    fn from((tone, text): (super::IssueTone, &str)) -> Self {
+        Self::new(tone, text)
+    }
+}
+
+impl From<(super::IssueTone, &String)> for FieldIssue {
+    fn from((tone, text): (super::IssueTone, &String)) -> Self {
+        Self::new(tone, text.clone())
+    }
+}
+
+/// How a required field is marked, as the web's `requiredMark`: a star after the label, said as
+/// the word to a screen reader, or the word itself after the label and outside it, so the control
+/// is named by the label alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RequiredMark {
+    #[default]
+    Star,
+    Word,
+}
+
+/// What a field answers besides its control's own answer.
+#[derive(Debug)]
+pub struct FieldOutput<R> {
+    /// What the control answered.
+    pub inner: R,
+    /// Whether the issue mark's popover is open after this frame, for an app holding it with
+    /// [`Field::issue_open`].
+    pub issue_open: bool,
+    /// The issue action pressed this frame: the issue's place among those given (an `error` first)
+    /// and the action's.
+    pub action: Option<(usize, usize)>,
+    /// The field is shut by a reason and its stop was pressed or tapped.
+    pub shut_pressed: bool,
+}
+
+/// What a field tells the control it holds while it draws it: the worst issue's tone, for the
+/// control to wear its edge and ring, and the room its end keeps for the issue mark and the busy
+/// spinner. An [`Input`] takes it; another control leaves it, and the field edges it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct FieldControl {
+    pub tone: Option<super::IssueTone>,
+    /// The room at the control's end past the 8 a button there keeps from the edge: 28 for the
+    /// mark or the spinner (the web's `pr-9`), 56 for both (`pr-16`).
+    pub room: f32,
+}
+
+fn field_control_id() -> egui::Id {
+    egui::Id::unique("sokkel-field-control")
+}
+
+/// What the field around the control being drawn tells it, taken once, so a control drawn inside
+/// it (an input in a picker) is not told again.
+pub(crate) fn take_field_control(ctx: &egui::Context) -> Option<FieldControl> {
+    ctx.data_mut(|d| d.remove_temp::<FieldControl>(field_control_id()))
+}
+
 /// The heights of the four parts of the fields in one row of a fields grid: the label line, the
 /// description, the control and the help, so the fields beside each other line up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -796,19 +904,29 @@ pub(crate) fn field_row_id() -> egui::Id {
     egui::Id::unique("sokkel-field-row")
 }
 
-/// A label over a control, after sokkel-ui's `Field`: the label with a required mark and a hint
-/// beside it, a description under it, the control, and help under that. An error edges the control
-/// in the critical ink and puts a mark at its end that says the error on hover. In a fields grid
+/// A label over a control, after sokkel-ui's `Field`: the label with a required mark, a hint and a
+/// note beside it, a description under it, the control, and help and the fallback under that. An
+/// error or issues edge the control in the worst tone and put the issue mark at its end, which
+/// opens what is wrong, or say them as lines under it (`issues_below`). `busy` turns a spinner at
+/// the control's end; `reason` shuts the field and says why. In a fields grid
 /// (`Columns::fields`) the four parts line up with the fields beside it.
 pub struct Field {
     label: String,
     description: Option<String>,
     help: Option<String>,
+    fallback: Option<String>,
     hint: Option<String>,
+    key_hint: bool,
+    note: Option<String>,
+    mono: bool,
     required: bool,
+    required_mark: RequiredMark,
     error: Option<String>,
-    issues: Vec<(super::IssueTone, String)>,
-    words: FieldWords,
+    issues: Vec<FieldIssue>,
+    issue_open: Option<bool>,
+    busy: bool,
+    reason: Option<String>,
+    words: Option<FieldWords>,
     help_ui: Option<super::section::Tools<'static>>,
     /// Where the label, a scrub handle, leaves its response for the control drawn under it.
     handle: Option<egui::Id>,
@@ -818,11 +936,14 @@ pub struct Field {
     below: bool,
 }
 
-/// The words a field's issue mark says before each issue, for a screen reader.
+/// The words a field says: the required word, and what its issue mark says before each issue, for
+/// a screen reader (`field.required`, `issue.issueCritical`, `issue.issueWarning`).
 #[derive(Clone, Debug)]
 pub struct FieldWords {
     pub critical: String,
     pub warning: String,
+    /// Said by the star to a screen reader, or drawn after the label with [`RequiredMark::Word`].
+    pub required: String,
 }
 
 impl Default for FieldWords {
@@ -830,6 +951,20 @@ impl Default for FieldWords {
         Self {
             critical: "Error: ".into(),
             warning: "Warning: ".into(),
+            required: "required".into(),
+        }
+    }
+}
+
+impl FieldWords {
+    /// The words from the catalog installed on `ctx`, English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            critical: catalog.word("issue.issueCritical", &english.critical),
+            warning: catalog.word("issue.issueWarning", &english.warning),
+            required: catalog.word("field.required", &english.required),
         }
     }
 }
@@ -840,11 +975,19 @@ impl Field {
             label: label.into(),
             description: None,
             help: None,
+            fallback: None,
             hint: None,
+            key_hint: false,
+            note: None,
+            mono: false,
             required: false,
+            required_mark: RequiredMark::Star,
             error: None,
             issues: Vec::new(),
-            words: FieldWords::default(),
+            issue_open: None,
+            busy: false,
+            reason: None,
+            words: None,
             help_ui: None,
             handle: None,
             fix: None,
@@ -854,8 +997,8 @@ impl Field {
 
     /// The issues said as lines under the control, as the web's `issuePlacement="below"`: each a
     /// line in its tone's ink after its 14 mark, 4 apart, before the help, said after "Error: " or
-    /// "Warning: " to a screen reader. The control wears the issue's edge itself, and no mark
-    /// stands at its end.
+    /// "Warning: " to a screen reader, its detail quiet after it and its actions as links. The
+    /// control wears the issue's edge itself, and no mark stands at its end.
     pub fn issues_below(mut self, below: bool) -> Self {
         self.below = below;
         self
@@ -878,14 +1021,23 @@ impl Field {
 
     /// What is wrong with the value, each in its tone, as the web's `issues`: the control edged in
     /// the worst tone and the issue mark at its end, which opens the list. An `error` is listed
-    /// first, as a critical issue.
-    pub fn issues(mut self, issues: impl IntoIterator<Item = (super::IssueTone, String)>) -> Self {
-        self.issues = issues.into_iter().collect();
+    /// first, as a critical issue. Each is a [`FieldIssue`], or a tone and its message.
+    pub fn issues<I: Into<FieldIssue>>(mut self, issues: impl IntoIterator<Item = I>) -> Self {
+        self.issues = issues.into_iter().map(Into::into).collect();
         self
     }
 
+    /// Whether the issue mark's popover is open, held by the app, as the web's `issueOpen`, so a
+    /// form's issue count can open it; [`FieldOutput::issue_open`] says what a press made it.
+    /// `None` leaves the field to hold it.
+    pub fn issue_open(mut self, open: Option<bool>) -> Self {
+        self.issue_open = open;
+        self
+    }
+
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: FieldWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
@@ -902,6 +1054,11 @@ impl Field {
         self
     }
 
+    pub fn description_if(mut self, description: Option<impl Into<String>>) -> Self {
+        self.description = description.map(Into::into);
+        self
+    }
+
     /// Small words under the control, such as what the chosen value means.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
@@ -913,9 +1070,36 @@ impl Field {
         self
     }
 
-    /// A short word after the label in the faint ink, such as a unit.
+    /// What applies when the field is left empty, as "Default is 3 retries": a line under the help
+    /// in its type and ink, as the web's `fallback`.
+    pub fn fallback(mut self, fallback: Option<impl Into<String>>) -> Self {
+        self.fallback = fallback.map(Into::into);
+        self
+    }
+
+    /// A short word after the label in the help's type and the muted ink, such as a unit.
     pub fn hint(mut self, hint: Option<impl Into<String>>) -> Self {
         self.hint = hint.map(Into::into);
+        self
+    }
+
+    /// The hint is the setting's key, as a document or a command line writes it: drawn in the code
+    /// face and never translated, as the web's `keyHint`.
+    pub fn key_hint(mut self, key: bool) -> Self {
+        self.key_hint = key;
+        self
+    }
+
+    /// Words beside the label after the hint, in the help's type and the muted ink, as the web's
+    /// `note` (a badge's or a docs link's words).
+    pub fn note(mut self, note: Option<impl Into<String>>) -> Self {
+        self.note = note.map(Into::into);
+        self
+    }
+
+    /// The label names a key, so it is drawn in the code face, as the web's `mono`.
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
         self
     }
 
@@ -925,42 +1109,112 @@ impl Field {
         self
     }
 
-    /// What is wrong with the value: the control edged in the critical ink, a mark at its end.
+    /// How `required` is marked: the star, or the word after the label.
+    pub fn required_mark(mut self, mark: RequiredMark) -> Self {
+        self.required_mark = mark;
+        self
+    }
+
+    /// What is wrong with the value, as one critical issue: the control edged in the critical ink
+    /// and the issue mark at its end.
     pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
         self.error = error.map(Into::into);
         self
     }
 
-    pub fn show<R>(mut self, ui: &mut egui::Ui, control: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    /// The app is working on the value, such as saving it: a spinner at the control's end, before
+    /// the issue mark if one shows, as the web's `busy`.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    /// Why the value cannot be changed now, as the web's `reason`: the control is drawn shut, and
+    /// the field stays one stop named by its label that says the reason in a tooltip on hover, on
+    /// focus and on a tap; the reason is its description to a screen reader.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
+        self
+    }
+
+    pub fn show<R>(self, ui: &mut egui::Ui, control: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        self.show_full(ui, control).inner
+    }
+
+    /// Draws the field as [`show`](Self::show) does, and answers the issue mark's state and the
+    /// issue action pressed besides the control's answer.
+    pub fn show_full<R>(mut self, ui: &mut egui::Ui, control: impl FnOnce(&mut egui::Ui) -> R) -> FieldOutput<R> {
         let t = crate::tokens(ui.ctx());
+        let words = self.words.take().unwrap_or_else(|| FieldWords::from_catalog(ui.ctx()));
         let row: Option<(egui::Id, FieldRow)> = ui.data(|d| d.get_temp(field_row_id()));
         let lined = row.is_some();
         let (row_id, wanted) = row.unwrap_or((egui::Id::NULL, FieldRow::default()));
         let mut had = [0.0_f32; 4];
+        let mut issue_open = false;
+        let mut action = None;
+        let mut shut_pressed = false;
+        let fixing = self.error.is_some() && self.fix.is_some();
+        // every issue, the error first, as the mark and the lines say them
+        let issues: Vec<FieldIssue> = self
+            .error
+            .iter()
+            .map(|text| FieldIssue::critical(text.clone()))
+            .chain(self.issues.iter().cloned())
+            .collect();
+        let tone = if issues.iter().any(|i| i.tone == super::IssueTone::Critical) {
+            Some(super::IssueTone::Critical)
+        } else {
+            issues.first().map(|_| super::IssueTone::Warning)
+        };
+        let marked = tone.is_some() && !self.below;
+        let below = tone.is_some() && self.below;
+        let shut = self.reason.is_some();
         let out = ui
             .vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = if lined { 0.0 } else { 6.0 };
-                // the label line: the label, the star, and the hint 8 after them on its baseline
                 let top = ui.cursor().top();
-                // the label line as one text: the label, the star, and the hint after them
+                // the label line as one text: the label, the star, then 8 apart the required word,
+                // the hint and the note, on its baseline
                 let mut line = egui::text::LayoutJob::default();
                 let style = ui.style().clone();
-                crate::TextRole::Label
+                let label_face = self
+                    .mono
+                    .then(|| crate::mono_font(ui.ctx(), crate::TextRole::Label.font(&t).size, 500.0));
+                let mut label = crate::TextRole::Label
                     .rich(&t, &self.label)
-                    .color(t.color("foreground"))
-                    .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
-                if self.required {
+                    .color(t.color("foreground"));
+                if let Some(face) = &label_face {
+                    label = label.font(face.clone());
+                }
+                label.append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
+                if self.required && self.required_mark == RequiredMark::Star {
                     crate::TextRole::Label
                         .rich(&t, " *")
                         .color(t.color("critical-ink"))
                         .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
                 }
+                let mut after = |words: &str, mono: bool| {
+                    // 8 of room before it, as the web's `gap-x-2`
+                    crate::TextRole::Help.rich(&t, "\u{2002}\u{2009}").append_to(
+                        &mut line,
+                        &style,
+                        egui::FontSelection::Default,
+                        egui::Align::BOTTOM,
+                    );
+                    let mut text = crate::TextRole::Help.rich(&t, words).color(t.color("muted-foreground"));
+                    if mono {
+                        text = text.font(crate::mono_font(ui.ctx(), crate::TextRole::Help.font(&t).size, 400.0));
+                    }
+                    text.append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
+                };
+                if self.required && self.required_mark == RequiredMark::Word {
+                    after(&words.required, false);
+                }
                 if let Some(hint) = &self.hint {
-                    // 8 of room before the hint, as the web's `gap-x-2`
-                    crate::TextRole::Help
-                        .rich(&t, format!("\u{2002}\u{2009}{hint}"))
-                        .color(t.color("faint"))
-                        .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
+                    after(hint, self.key_hint);
+                }
+                if let Some(note) = &self.note {
+                    after(note, false);
                 }
                 match self.handle {
                     Some(id) => {
@@ -972,7 +1226,12 @@ impl Field {
                         ui.data_mut(|d| d.insert_temp(id, label));
                     }
                     None => {
-                        ui.label(line);
+                        let label = ui.add(egui::Label::new(line).wrap());
+                        if self.required && self.required_mark == RequiredMark::Star {
+                            // the star said as the word, as the web's screen reader text
+                            let said = format!("{} {}", self.label, words.required);
+                            label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+                        }
                     }
                 }
                 had[0] = ui.cursor().top() - top;
@@ -1000,121 +1259,130 @@ impl Field {
                 if lined {
                     ui.add_space(6.0);
                 }
-                let inner = ui.scope(|ui| control(ui));
-                let fixing = self.error.is_some() && self.fix.is_some();
-                let below: Vec<(super::IssueTone, String)> = if self.below {
-                    self.error
-                        .iter()
-                        .map(|text| (super::IssueTone::Critical, text.clone()))
-                        .chain(self.issues.iter().cloned())
-                        .collect()
-                } else {
-                    Vec::new()
+                // what the control is told: the worst tone, and the room for the mark and spinner
+                let told = FieldControl {
+                    tone,
+                    room: match (marked, self.busy) {
+                        (true, true) => 56.0,
+                        (true, false) | (false, true) => 28.0,
+                        (false, false) => 0.0,
+                    },
                 };
-                if self.below {
-                    // said under the control, with the help
-                } else if !self.issues.is_empty() || fixing {
-                    use super::schema_form::mark::{MarkWords, Shown, issue_mark, paint_edge, worst};
-                    let shown: Vec<Shown> = self
-                        .error
-                        .iter()
-                        .map(|text| (super::IssueTone::Critical, text.clone()))
-                        .chain(self.issues.iter().cloned())
-                        .enumerate()
-                        .map(|(at, (tone, text))| Shown {
-                            tone,
-                            text,
-                            detail: None,
-                            // the error, listed first, carries the action
-                            fix: (at == 0 && fixing)
-                                .then(|| self.fix.as_ref().map(|(_, value, _)| value.clone()))
-                                .flatten(),
-                        })
-                        .collect();
-                    let rect = inner.response.rect;
-                    // a control across the field's width (an input, an editor) wears the edge; the
-                    // mark stands at the field's end either way
+                let before: Option<FieldControl> = ui.data(|d| d.get_temp(field_control_id()));
+                ui.data_mut(|d| d.insert_temp(field_control_id(), told));
+                let inner = ui.scope(|ui| {
+                    if shut {
+                        ui.disable();
+                    }
+                    let inner = control(ui);
+                    // the control took what it was told unless it is still there
+                    let taken = ui.data(|d| d.get_temp::<FieldControl>(field_control_id())).is_none();
+                    let rect = ui.min_rect();
                     let end = ui.max_rect().right();
-                    if let Some(tone) = worst(&shown)
+                    // a control across the field's width (an input, an editor) wears the edge; the
+                    // mark and the spinner stand at the field's end either way
+                    if let Some(tone) = tone
+                        && !taken
                         && rect.right() >= end - 1.0
                     {
-                        paint_edge(ui, &t, rect, tone);
+                        let edge = egui::Rect::from_min_max(
+                            rect.min,
+                            egui::pos2(
+                                rect.right(),
+                                rect.top() + rect.height().min(t.density("control").max(32.0)),
+                            ),
+                        );
+                        super::schema_form::mark::paint_edge(ui, &t, edge, tone);
                     }
                     let side = t.density("control-sm");
+                    let line_center = rect.top() + rect.height().min(t.density("control").max(32.0)) / 2.0;
                     let spot = egui::Rect::from_center_size(
-                        egui::pos2(end - 4.0 - side / 2.0, rect.center().y),
+                        egui::pos2(end - 4.0 - side / 2.0, line_center),
                         egui::vec2(side, side),
                     );
-                    let id = ui.scope_id().with(("issues", &self.label));
-                    let open: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false);
-                    let fix_words = self.fix.as_ref().map(|(label, _, _)| label.clone()).unwrap_or_default();
-                    let use_fix = move |_: &serde_json::Value| fix_words.clone();
-                    let words = MarkWords {
-                        critical: &self.words.critical,
-                        warning: &self.words.warning,
-                        use_fix: &use_fix,
-                    };
-                    let out = issue_mark(ui, id, spot, &shown, open, &words);
-                    if let (Some(value), Some((_, _, key))) = (out.fix, &self.fix) {
-                        ui.data_mut(|d| d.insert_temp(*key, value));
+                    if self.busy {
+                        let at = if marked {
+                            spot.translate(egui::vec2(-side, 0.0))
+                        } else {
+                            spot
+                        };
+                        super::spinner(ui, ui.painter(), at.center(), 5.25, t.color("muted-foreground"));
                     }
-                    let now = if out.toggled { !open } else { open && !out.closed };
-                    if now != open {
-                        ui.data_mut(|d| d.insert_temp(id, now));
+                    if marked {
+                        use super::schema_form::mark::{MarkWords, Shown, issue_mark};
+                        let shown: Vec<Shown> = issues
+                            .iter()
+                            .enumerate()
+                            .map(|(at, issue)| Shown {
+                                tone: issue.tone,
+                                text: issue.text.clone(),
+                                detail: issue.detail.clone(),
+                                // the error, listed first, carries the action
+                                fix: (at == 0 && fixing)
+                                    .then(|| self.fix.as_ref().map(|(_, value, _)| value.clone()))
+                                    .flatten(),
+                                actions: issue.actions.clone(),
+                            })
+                            .collect();
+                        let id = ui.scope_id().with(("issues", &self.label));
+                        let open = self
+                            .issue_open
+                            .unwrap_or_else(|| ui.data(|d| d.get_temp(id)).unwrap_or(false));
+                        let fix_words = self.fix.as_ref().map(|(label, _, _)| label.clone()).unwrap_or_default();
+                        let use_fix = move |_: &serde_json::Value| fix_words.clone();
+                        let mark_words = MarkWords {
+                            critical: &words.critical,
+                            warning: &words.warning,
+                            use_fix: &use_fix,
+                        };
+                        let out = issue_mark(ui, id, spot, &shown, open, &mark_words);
+                        if let (Some(value), Some((_, _, key))) = (out.fix, &self.fix) {
+                            ui.data_mut(|d| d.insert_temp(*key, value));
+                        }
+                        action = out.action;
+                        let now = if out.toggled { !open } else { open && !out.closed };
+                        if now != open {
+                            ui.data_mut(|d| d.insert_temp(id, now));
+                        }
+                        issue_open = now;
                     }
-                } else if let Some(error) = &self.error {
-                    let rect = inner.response.rect;
-                    let control_rect = egui::Rect::from_min_max(
-                        egui::pos2(rect.left(), rect.top()),
-                        egui::pos2(
-                            rect.right(),
-                            rect.top() + rect.height().min(t.density("control").max(32.0)),
-                        ),
-                    );
-                    ui.painter().rect_stroke(
-                        control_rect,
-                        t.radius("control"),
-                        egui::Stroke::new(1.0, t.color("critical")),
-                        egui::StrokeKind::Inside,
-                    );
-                    let mark = egui::Rect::from_center_size(
-                        egui::pos2(control_rect.right() - 18.0, control_rect.center().y),
-                        egui::vec2(20.0, 20.0),
-                    );
-                    let hit = ui.interact(mark, ui.scope_id().with(("issue", &self.label)), egui::Sense::hover());
-                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Issue: {error}")));
-                    crate::icons::paint(
-                        ui.painter(),
-                        mark.center(),
-                        crate::Icon::CircleAlert,
-                        16.0,
-                        t.color("critical-ink"),
-                    );
-                    hit.on_hover_text(error.clone());
+                    inner
+                });
+                match before {
+                    Some(before) => {
+                        ui.data_mut(|d| d.insert_temp(field_control_id(), before));
+                    }
+                    None => {
+                        ui.data_mut(|d| d.remove_temp::<FieldControl>(field_control_id()));
+                    }
+                }
+                if let Some(reason) = &self.reason {
+                    shut_pressed = shut_stop(ui, &t, inner.response.rect, &self.label, reason);
                 }
                 had[2] = ui.cursor().top() - top;
                 if lined && wanted.parts[2] > had[2] {
                     ui.add_space(wanted.parts[2] - had[2]);
                 }
                 let top = ui.cursor().top();
-                if !below.is_empty() {
+                if below || self.help.is_some() || self.fallback.is_some() {
                     if lined {
                         ui.add_space(6.0);
                     }
-                    issue_lines(ui, &t, &below, &self.words);
-                    if self.help.is_some() {
-                        // the help 2 under the lines, as the web's `gap-0.5`
-                        ui.add_space(2.0 - ui.spacing().item_spacing.y);
-                    }
-                }
-                if let Some(help) = &self.help {
-                    if lined && below.is_empty() {
-                        ui.add_space(6.0);
-                    }
-                    ui.add(
-                        egui::Label::new(crate::TextRole::Help.rich(&t, help).color(t.color("muted-foreground")))
-                            .wrap(),
-                    );
+                    ui.vertical(|ui| {
+                        // the help, the fallback and the lines 2 apart, as the web's `gap-0.5`
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        if below {
+                            action = issue_lines(ui, &t, &issues, &words);
+                        }
+                        for text in [&self.help, &self.fallback].into_iter().flatten() {
+                            ui.add(
+                                egui::Label::new(
+                                    crate::TextRole::Help.rich(&t, text).color(t.color("muted-foreground")),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    });
                 }
                 if let Some(help) = self.help_ui.take() {
                     if lined {
@@ -1140,34 +1408,94 @@ impl Field {
                 d.insert_temp(key, seen);
             });
         }
-        out
+        FieldOutput {
+            inner: out,
+            issue_open,
+            action,
+            shut_pressed,
+        }
     }
 }
 
+/// A shut field's stop over its control, as the web's `field-shut`: one stop named by the label,
+/// the pointer not allowed over it, the reason in a tooltip on hover, on focus and on a tap, and
+/// as its description; the focus ring round the control while it has the keyboard. True when it
+/// was pressed.
+pub(crate) fn shut_stop(ui: &mut Ui, t: &crate::Tokens, rect: Rect, label: &str, reason: &str) -> bool {
+    let id = ui.scope_id().with(("field-shut", label));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, false, label));
+    let reason_said = reason.to_owned();
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_description(reason_said));
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+    }
+    if response.clicked() {
+        response.request_focus();
+    }
+    super::focus_ring(ui.painter(), t, rect, t.radius("control"), &response);
+    let pressed = response.clicked();
+    super::tooltip(response, reason.to_owned());
+    pressed
+}
+
 /// A field's issues said under its control, as the web's `IssueLines`: each a line in its tone's
-/// ink after its 14 mark (2 down, 6 before the words) in the help's text, 4 apart, said after the
-/// tone's word to a screen reader.
-fn issue_lines(ui: &mut Ui, t: &crate::Tokens, issues: &[(super::IssueTone, String)], words: &FieldWords) {
+/// ink after its 14 mark (2 down, 6 before the words) in the help's text, its detail quiet after
+/// it and its actions as underlined links, 4 apart, said after the tone's word to a screen reader.
+/// The action pressed, by the issue's place and its own.
+fn issue_lines(ui: &mut Ui, t: &crate::Tokens, issues: &[FieldIssue], words: &FieldWords) -> Option<(usize, usize)> {
+    let mut pressed = None;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        for (tone, text) in issues {
-            let (ink, icon, word) = match tone {
+        for (place, issue) in issues.iter().enumerate() {
+            let (ink, icon, word) = match issue.tone {
                 super::IssueTone::Critical => (t.color("critical-ink"), crate::Icon::CircleAlert, &words.critical),
                 super::IssueTone::Warning => (t.color("warning-ink"), crate::Icon::TriangleAlert, &words.warning),
             };
             let room = ui.available_width() - 14.0 - 6.0;
             let start = ui.cursor().min;
-            let line = ui
-                .scope_builder(
-                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-                        egui::pos2(start.x + 20.0, start.y),
-                        egui::vec2(room.max(1.0), f32::INFINITY),
-                    )),
-                    |ui| ui.add(egui::Label::new(crate::TextRole::Help.rich(t, text).color(ink)).wrap()),
-                )
-                .inner;
-            let said = format!("{word}{text}");
-            line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+            let line = ui.scope_builder(
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                    egui::pos2(start.x + 20.0, start.y),
+                    egui::vec2(room.max(1.0), f32::INFINITY),
+                )),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let mut job = egui::text::LayoutJob::default();
+                    let style = ui.style().clone();
+                    crate::TextRole::Help.rich(t, &issue.text).color(ink).append_to(
+                        &mut job,
+                        &style,
+                        egui::FontSelection::Default,
+                        egui::Align::TOP,
+                    );
+                    if let Some(detail) = &issue.detail {
+                        crate::TextRole::Help
+                            .rich(t, format!(" {detail}"))
+                            .color(t.color("muted-foreground"))
+                            .append_to(&mut job, &style, egui::FontSelection::Default, egui::Align::TOP);
+                    }
+                    let line = ui.add(egui::Label::new(job).wrap());
+                    if !issue.actions.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            for (at, label) in issue.actions.iter().enumerate() {
+                                if super::schema_form::mark::fix_link(ui, t, label).clicked() {
+                                    pressed = Some((place, at));
+                                }
+                            }
+                        });
+                    }
+                    line
+                },
+            );
+            let said = match &issue.detail {
+                Some(detail) => format!("{word}{}. {detail}", issue.text),
+                None => format!("{word}{}", issue.text),
+            };
+            line.inner
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
             crate::icons::paint(
                 ui.painter(),
                 egui::pos2(start.x + 7.0, start.y + 2.0 + 7.0),
@@ -1176,11 +1504,15 @@ fn issue_lines(ui: &mut Ui, t: &crate::Tokens, issues: &[(super::IssueTone, Stri
                 ink,
             );
             ui.allocate_rect(
-                egui::Rect::from_min_max(start, egui::pos2(start.x + 20.0 + room.max(1.0), line.rect.bottom())),
+                egui::Rect::from_min_max(
+                    start,
+                    egui::pos2(start.x + 20.0 + room.max(1.0), line.response.rect.bottom()),
+                ),
                 egui::Sense::hover(),
             );
         }
     });
+    pressed
 }
 
 /// A [`toolbar`] as a strip across the top of a pane, as the web's `Toolbar` with

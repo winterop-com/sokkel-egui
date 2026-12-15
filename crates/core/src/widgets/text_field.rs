@@ -1,21 +1,48 @@
 use egui::{CornerRadius, Frame, Margin, Response, Stroke, TextEdit, Ui, Widget};
 
-use crate::{TextRole, tokens};
+use super::{FieldIssue, FieldOutput, FieldWords, RequiredMark};
+use crate::tokens;
 
-/// A labeled one-line text field: the label, the input (32 tall, `field` ground, `input` edge,
-/// `ring` while focused), and help or an error under it.
-#[must_use = "add it with `ui.add(...)`"]
+/// A labeled text field, after sokkel-ui's `TextField`: [`Field`](super::Field)'s label, hint,
+/// description, help, fallback, required mark and issues round an [`Input`] (a control tall, the
+/// `field` ground and `input` edge, the `ring` edge and a 1px ring while focused). An error or
+/// issues edge the input in the worst tone with the issue mark at its end, the help kept; `busy`
+/// holds the text with a spinner at the end; `reason` shuts it and says why.
+#[must_use = "add it with `ui.add(...)`, or `show` it"]
 pub struct TextField<'a> {
     label: String,
     value: &'a mut String,
     placeholder: Option<String>,
     help: Option<String>,
+    fallback: Option<String>,
+    description: Option<String>,
+    hint: Option<String>,
+    key_hint: bool,
+    required: bool,
+    required_mark: RequiredMark,
     error: Option<String>,
-    /// Its width; when `None` the room it is given down a column, as the web's `w-full`, and 280 in a row.
+    issues: Vec<FieldIssue>,
+    issue_open: Option<bool>,
+    below: bool,
+    /// Its width; when `None` the room it is given, as the web's `w-full`.
     width: Option<f32>,
     /// A text area that grows with its text, at least 112 tall, rather than one line.
     multiline: bool,
+    rows: Option<usize>,
+    max_rows: Option<usize>,
+    mono: bool,
+    mono_label: bool,
+    numeric: bool,
+    read_only: bool,
+    busy: bool,
+    enabled: bool,
+    reason: Option<String>,
+    words: Option<FieldWords>,
 }
+
+/// What a text field answers: the input's response, the issue mark's state and the issue action
+/// pressed.
+pub type TextFieldResponse = FieldOutput<Response>;
 
 impl<'a> TextField<'a> {
     pub fn new(label: impl Into<String>, value: &'a mut String) -> Self {
@@ -24,25 +51,101 @@ impl<'a> TextField<'a> {
             value,
             placeholder: None,
             help: None,
+            fallback: None,
+            description: None,
+            hint: None,
+            key_hint: false,
+            required: false,
+            required_mark: RequiredMark::Star,
             error: None,
+            issues: Vec::new(),
+            issue_open: None,
+            below: false,
             width: None,
             multiline: false,
+            rows: None,
+            max_rows: None,
+            mono: false,
+            mono_label: false,
+            numeric: false,
+            read_only: false,
+            busy: false,
+            enabled: true,
+            reason: None,
+            words: None,
         }
     }
 
+    /// An example in the empty control; never instead of a label.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
     }
 
+    /// A sentence under the control: what a right answer looks like.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
         self
     }
 
-    /// An error: the input's edge turns critical and the error stands in for the help.
+    /// What applies when the field is left empty: a line under the help.
+    pub fn fallback(mut self, fallback: impl Into<String>) -> Self {
+        self.fallback = Some(fallback.into());
+        self
+    }
+
+    /// A sentence between the label and the control: what the question asks.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// A short note beside the label: a unit, a format, a default.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// The hint is a setting's key: drawn in the code face, never translated.
+    pub fn key_hint(mut self, key: bool) -> Self {
+        self.key_hint = key;
+        self
+    }
+
+    /// Marks the field required, with a star after the label or the word (`required_mark`).
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    pub fn required_mark(mut self, mark: RequiredMark) -> Self {
+        self.required_mark = mark;
+        self
+    }
+
+    /// One critical issue: the value is refused. The input wears the critical edge and the issue
+    /// mark stands at its end; the help stays.
     pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
         self.error = error.map(Into::into);
+        self
+    }
+
+    /// Several issues, each a [`FieldIssue`] or a tone and its message: a warning is allowed, a
+    /// critical one refuses the value.
+    pub fn issues<I: Into<FieldIssue>>(mut self, issues: impl IntoIterator<Item = I>) -> Self {
+        self.issues = issues.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Whether the issue mark's popover is open, held from outside; `None` leaves it to the field.
+    pub fn issue_open(mut self, open: Option<bool>) -> Self {
+        self.issue_open = open;
+        self
+    }
+
+    /// The issues said as lines under the input rather than behind its mark.
+    pub fn issues_below(mut self, below: bool) -> Self {
+        self.below = below;
         self
     }
 
@@ -58,41 +161,124 @@ impl<'a> TextField<'a> {
         self.multiline = multiline;
         self
     }
+
+    /// A text area's least height in lines with `max_rows` (4 when not given).
+    pub fn rows(mut self, rows: usize) -> Self {
+        self.rows = Some(rows);
+        self
+    }
+
+    /// The most lines a text area grows to with its text; past them it scrolls.
+    pub fn max_rows(mut self, rows: usize) -> Self {
+        self.max_rows = Some(rows);
+        self
+    }
+
+    /// The value in the code face, for keys and addresses.
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
+    }
+
+    /// The label in the code face too.
+    pub fn mono_label(mut self, mono: bool) -> Self {
+        self.mono_label = mono;
+        self
+    }
+
+    /// Figures that line up (tabular).
+    pub fn numeric(mut self, numeric: bool) -> Self {
+        self.numeric = numeric;
+        self
+    }
+
+    /// Shows the value, focusable and selectable, but it cannot be changed.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// The app is working on the value: the text held read only with a spinner at the input's end,
+    /// the focus kept.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    /// Cannot be used now: faded and out of the tab order.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Why it cannot be used now: shut as disabled, yet one stop named by its label that says the
+    /// reason on hover, focus and a tap.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
+        self
+    }
+
+    /// The words it says; from the installed catalog when not given.
+    pub fn words(mut self, words: FieldWords) -> Self {
+        self.words = Some(words);
+        self
+    }
+
+    /// Draws the field, and answers the input's response with the issue mark's state and the issue
+    /// action pressed.
+    pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
+        let width = self.width;
+        let mut field = super::Field::new(&self.label)
+            .description_if(self.description.clone())
+            .help_if(self.help.clone())
+            .fallback(self.fallback.clone())
+            .hint(self.hint.clone())
+            .key_hint(self.key_hint)
+            .required(self.required)
+            .required_mark(self.required_mark)
+            .error(self.error.clone())
+            .issues(self.issues.clone())
+            .issue_open(self.issue_open)
+            .issues_below(self.below)
+            .busy(self.busy)
+            .reason(self.reason.clone())
+            .mono(self.mono_label);
+        if let Some(words) = self.words.clone() {
+            field = field.words(words);
+        }
+        let label = self.label.clone();
+        let placeholder = self.placeholder;
+        let (multiline, rows, max_rows) = (self.multiline, self.rows, self.max_rows);
+        let (mono, numeric, held, enabled) = (
+            self.mono,
+            self.numeric,
+            self.read_only || self.busy,
+            self.enabled && self.reason.is_none(),
+        );
+        let value = self.value;
+        field.show_full(ui, move |ui| {
+            let width = width.unwrap_or_else(|| ui.available_width());
+            let mut input = Input::new(value)
+                .width(width)
+                .multiline(multiline)
+                .rows(rows)
+                .max_rows(max_rows)
+                .mono(mono)
+                .tabular(numeric)
+                .held(held)
+                .enabled(enabled)
+                .name(label);
+            if let Some(placeholder) = placeholder {
+                input = input.placeholder(placeholder);
+            }
+            ui.add(input)
+        })
+    }
 }
 
 impl Widget for TextField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let t = tokens(ui.ctx());
-        // the room it is given down a column; in a row, 280 unless given a width
-        let width = self.width.unwrap_or_else(|| {
-            if ui.layout().is_horizontal() {
-                280.0
-            } else {
-                ui.available_width()
-            }
-        });
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let label = ui.label(TextRole::Label.rich(&t, &self.label).color(t.color("foreground")));
-            let mut input = Input::new(self.value).invalid(self.error.is_some());
-            input.width = Some(width);
-            input.multiline = self.multiline;
-            if let Some(placeholder) = &self.placeholder {
-                input = input.placeholder(placeholder.clone());
-            }
-            let response = ui.add(input).labelled_by(label.id);
-            match (&self.error, &self.help) {
-                (Some(error), _) => {
-                    ui.label(TextRole::Help.rich(&t, error).color(t.color("critical-ink")));
-                }
-                (None, Some(help)) => {
-                    ui.label(TextRole::Help.rich(&t, help).color(t.color("muted-foreground")));
-                }
-                (None, None) => {}
-            }
-            response
-        })
-        .inner
+        self.show(ui).inner
     }
 }
 
@@ -130,6 +316,13 @@ pub struct Input<'a> {
     own_width: bool,
     /// The text's own id, as the web's `id`, which a label names to focus it.
     id: Option<egui::Id>,
+    /// Shown, focusable and selectable, never changed, on its own ground: the web's `readOnly`.
+    held: bool,
+    /// A text area's height in lines, and the most lines it grows to before it scrolls.
+    rows: Option<usize>,
+    max_rows: Option<usize>,
+    /// The edge in the warning's tone, as a field with a warning draws it.
+    warning: bool,
 }
 
 /// How big a field's frame is, as sokkel-ui's `FieldSize`: `Md` in a form, a control tall with
@@ -191,7 +384,37 @@ impl<'a> Input<'a> {
             square_start: false,
             own_width: false,
             id: None,
+            held: false,
+            rows: None,
+            max_rows: None,
+            warning: false,
         }
+    }
+
+    /// Shown, focusable and selectable, but never changed, on the field's own ground, as the web's
+    /// `readOnly` input: the value can be read and copied. A busy field holds its text so.
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// A text area's height in lines, as the web's `rows`: its lines and 18 (padding and edge).
+    pub fn rows(mut self, rows: Option<usize>) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    /// The most lines a text area grows to before it scrolls, as the web's `maxRows`.
+    pub fn max_rows(mut self, rows: Option<usize>) -> Self {
+        self.max_rows = rows;
+        self
+    }
+
+    /// The edge in the warning's tone, at 80 percent, and the warning's edge with a 1px `warning/25`
+    /// ring while focused, as a field with a warning edges its control.
+    pub fn warning(mut self, warning: bool) -> Self {
+        self.warning = warning;
+        self
     }
 
     /// The id the text takes the focus by, as the web's `id`: a label given it, such as a
@@ -306,7 +529,7 @@ fn own_text_room(size: f32) -> f32 {
 }
 
 impl Widget for Input<'_> {
-    fn ui(self, ui: &mut Ui) -> Response {
+    fn ui(mut self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
         let body = self.size.text(&t);
         let pad = self.size.pad_x();
@@ -356,10 +579,25 @@ impl Widget for Input<'_> {
                 )
                 .inner;
         }
+        // what the field round it says: its worst issue's tone, and the room its end keeps for the
+        // issue mark and the spinner (a control with buttons of its own keeps its own room)
+        if let Some(told) = super::fields::take_field_control(ui.ctx()) {
+            match told.tone {
+                Some(super::IssueTone::Critical) => self.invalid = true,
+                Some(super::IssueTone::Warning) => self.warning = !self.invalid,
+                None => {}
+            }
+            if self.end_room == 0.0 && told.room > 0.0 {
+                self.end_room = told.room;
+            }
+        }
+        let held_copy = self.held.then(|| self.value.clone());
+        let mut held_text: &str = held_copy.as_deref().unwrap_or("");
+        let buffer: &mut dyn egui::TextBuffer = if self.held { &mut held_text } else { self.value };
         let edit = if self.multiline {
-            TextEdit::multiline(self.value).desired_rows(1)
+            TextEdit::multiline(buffer).desired_rows(self.rows.unwrap_or(1).max(1))
         } else {
-            TextEdit::singleline(self.value)
+            TextEdit::singleline(buffer)
         };
         let edit = match self.id {
             Some(id) => edit.id(id),
@@ -456,9 +694,18 @@ impl Widget for Input<'_> {
                 }
             });
         let mut prepared = frame.begin(ui);
+        // the lines a text area is held between with `max_rows`, as the web's `linesTall`
+        let line = ui.fonts_mut(|f| f.row_height(&body.font()));
+        let lines = self.max_rows.map(|most| {
+            let most = most.max(1);
+            let least = self.rows.unwrap_or(4).clamp(1, most);
+            (least as f32 * line, most as f32 * line)
+        });
         if self.multiline {
-            // at least 112 tall with its edge, as the web's `min-h-28`, growing with its text
-            prepared.content_ui.set_min_height(112.0 - 16.0 - 2.0);
+            // at least 112 tall with its edge, as the web's `min-h-28`, growing with its text; with
+            // `max_rows`, between its rows and its most lines and 18 (padding and edge)
+            let least = lines.map_or(112.0 - 16.0 - 2.0, |(least, _)| least);
+            prepared.content_ui.set_min_height(least);
         }
         // egui inks a text edit's hint in the weak text color, whatever color the hint is given:
         // the web's input writes its placeholder in `muted-foreground`
@@ -481,26 +728,41 @@ impl Widget for Input<'_> {
             // would be counted from past the text, and the frame would grow by the text's width
             prepared.content_ui.set_min_width(width - 2.0 * pad - lead - 2.0);
         }
-        let mut response = prepared.content_ui.add_enabled(self.enabled, edit);
+        let mut response = match lines {
+            Some((least, most)) if self.multiline => {
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(least)
+                    .max_height(most)
+                    .auto_shrink([false, true])
+                    .show(&mut prepared.content_ui, |ui| ui.add_enabled(self.enabled, edit))
+                    .inner
+            }
+            _ => prepared.content_ui.add_enabled(self.enabled, edit),
+        };
         if let Some(name) = self.name.as_ref().or(self.placeholder.as_ref()) {
             response = response.accessible_name(name);
         }
         let focused = response.has_focus();
         // the control's edge in its state, as sokkel-design paints it
-        let state = match (self.invalid, focused) {
-            (true, true) => "invalid+focus",
-            (true, false) => "invalid",
-            (false, true) => "focus",
-            (false, false) => "rest",
+        let warning = self.warning && !self.invalid;
+        let state = match (self.invalid, warning, focused) {
+            (true, _, true) => "invalid+focus",
+            (true, _, false) => "invalid",
+            (false, true, true) => "warning+focus",
+            (false, true, false) => "warning",
+            (false, false, true) => "focus",
+            (false, false, false) => "rest",
         };
         let edge = t
             .paint(&format!("text-field.base.{state}.control"))
             .and_then(|p| p.edge)
-            .unwrap_or_else(|| match (self.invalid, focused) {
-                (true, true) => t.color("critical"),
-                (true, false) => t.color_at("critical", 0.8),
-                (false, true) => t.color("ring"),
-                (false, false) => t.color("input"),
+            .unwrap_or_else(|| match (self.invalid, warning, focused) {
+                (true, _, true) => t.color("critical"),
+                (true, _, false) => t.color_at("critical", 0.8),
+                (false, true, true) => t.color("warning"),
+                (false, true, false) => t.color_at("warning", 0.8),
+                (false, false, true) => t.color("ring"),
+                (false, false, false) => t.color("input"),
             });
         prepared.frame.stroke = Stroke::new(1.0, edge);
         let outer = prepared.end(ui);
@@ -519,6 +781,8 @@ impl Widget for Input<'_> {
             // the 1px ring outside the edge, or the 3px critical one an invalid input wears
             let ring = if self.invalid {
                 Stroke::new(3.0, t.color_at("critical", if t.dark { 0.4 } else { 0.2 }))
+            } else if warning {
+                Stroke::new(1.0, t.color_at("warning", 0.25))
             } else {
                 Stroke::new(1.0, t.color("ring"))
             };

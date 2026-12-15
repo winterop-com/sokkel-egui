@@ -3,7 +3,7 @@
 use egui::{CornerRadius, Event, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::{FieldWords, IssueTone};
-use crate::{Catalog, Icon, icons, tokens};
+use crate::{Icon, icons, tokens};
 
 /// What a place of a one-time code takes, as the web's `characters`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -191,14 +191,7 @@ impl<'a> OneTimeCodeField<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> OneTimeCodeFieldResponse {
-        let catalog = Catalog::of(ui.ctx());
-        let words = self.words.clone().unwrap_or_else(|| {
-            let english = FieldWords::default();
-            FieldWords {
-                critical: catalog.word("issue.issueCritical", &english.critical),
-                warning: catalog.word("issue.issueWarning", &english.warning),
-            }
-        });
+        let words = self.words.clone().unwrap_or_else(|| FieldWords::from_catalog(ui.ctx()));
         let mut field = super::Field::new(&self.label)
             .required(self.required)
             .hint(self.hint.clone())

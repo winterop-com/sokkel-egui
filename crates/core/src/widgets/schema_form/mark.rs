@@ -15,6 +15,9 @@ pub(crate) struct Shown {
     pub text: String,
     pub detail: Option<String>,
     pub fix: Option<Value>,
+    /// The actions that put it right, each its words: a press is answered as the issue's place and
+    /// the action's.
+    pub actions: Vec<String>,
 }
 
 /// The worst tone among the issues, or `None` without any.
@@ -50,6 +53,8 @@ pub(crate) struct MarkOutcome {
     pub closed: bool,
     /// The fix chosen from the popover.
     pub fix: Option<Value>,
+    /// The action pressed in the popover: the issue's place and the action's.
+    pub action: Option<(usize, usize)>,
 }
 
 /// The words the mark speaks with.
@@ -118,21 +123,31 @@ pub(crate) fn issue_mark(
     super::super::focus_ring(ui.painter(), &t, spot, t.radius("md"), &hit);
     out.toggled = hit.clicked();
     if open && !out.toggled {
-        let (area, fix) = popover(ui, &t, id, spot, issues, words);
+        let (area, fix, action) = popover(ui, &t, id, spot, issues, words);
         out.fix = fix;
+        out.action = action;
         let outside = ui.input(|i| i.pointer.any_pressed())
             && ui
                 .input(|i| i.pointer.interact_pos())
                 .is_some_and(|p| !area.contains(p) && !spot.contains(p));
-        out.closed = outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) || out.fix.is_some();
+        out.closed =
+            outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) || out.fix.is_some() || out.action.is_some();
     }
     out
 }
 
 /// What is wrong, under the mark and to its end: each issue's icon, message and detail, and its fix.
-fn popover(ui: &Ui, t: &Tokens, id: Id, spot: Rect, issues: &[Shown], words: &MarkWords<'_>) -> (Rect, Option<Value>) {
+fn popover(
+    ui: &Ui,
+    t: &Tokens,
+    id: Id,
+    spot: Rect,
+    issues: &[Shown],
+    words: &MarkWords<'_>,
+) -> (Rect, Option<Value>, Option<(usize, usize)>) {
     let width = 320.0_f32.min(ui.ctx().content_rect().width() - 32.0);
     let mut fix = None;
+    let mut action = None;
     let response = Area::new(id.with("popover"))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
@@ -141,7 +156,7 @@ fn popover(ui: &Ui, t: &Tokens, id: Id, spot: Rect, issues: &[Shown], words: &Ma
             super::super::popup_frame(t).inner_margin(12.0).show(ui, |ui| {
                 ui.set_width(width - 24.0);
                 ui.spacing_mut().item_spacing.y = 12.0;
-                for issue in issues {
+                for (place, issue) in issues.iter().enumerate() {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.horizontal_top(|ui| {
@@ -183,16 +198,27 @@ fn popover(ui: &Ui, t: &Tokens, id: Id, spot: Rect, issues: &[Shown], words: &Ma
                                 }
                             });
                         }
+                        if !issue.actions.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add_space(24.0);
+                                ui.spacing_mut().item_spacing.x = 12.0;
+                                for (at, label) in issue.actions.iter().enumerate() {
+                                    if fix_link(ui, t, label).clicked() {
+                                        action = Some((place, at));
+                                    }
+                                }
+                            });
+                        }
                     });
                 }
             });
         });
-    (response.response.rect, fix)
+    (response.response.rect, fix, action)
 }
 
 /// A fix's action: its words underlined in the `border-strong` ink, the foreground ink under the
 /// pointer.
-fn fix_link(ui: &mut Ui, t: &Tokens, label: &str) -> egui::Response {
+pub(crate) fn fix_link(ui: &mut Ui, t: &Tokens, label: &str) -> egui::Response {
     let galley = egui::WidgetText::from(TextRole::Help.rich(t, label)).into_galley(
         ui,
         Some(egui::TextWrapMode::Extend),
