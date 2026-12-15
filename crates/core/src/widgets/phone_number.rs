@@ -115,14 +115,25 @@ impl Widget for PhoneNumber {
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let (icon, gap) = (14.0, 6.0);
         let size = vec2(icon + gap + galley.size().x, galley.size().y.max(icon));
-        let sense = if self.plain { Sense::hover() } else { Sense::click() };
+        // a link follows on Enter alone: while Space is pressed on the focused link it senses no
+        // press, so egui's Space-as-a-click neither calls the number nor reports it clicked, as
+        // `Button::href` holds it off
+        let spaced = !self.plain
+            && ui.memory(|m| m.has_focus(ui.next_auto_id()))
+            && ui.input(|i| i.key_pressed(Key::Space) && !i.key_pressed(Key::Enter));
+        let link_sense = if spaced {
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::click()
+        };
+        let sense = if self.plain { Sense::hover() } else { link_sense };
         let (rect, mut response) = ui.allocate_exact_size(size, sense);
         // on a phone the link takes a finger's height, the line keeping its own
         if !self.plain && crate::is_phone(ui.ctx()) {
             let finger = t.length("spacing-finger");
             if rect.height() < finger {
                 let hit = rect.expand2(vec2(0.0, (finger - rect.height()) / 2.0));
-                response = ui.interact(hit, response.id, Sense::click());
+                response = ui.interact(hit, response.id, link_sense);
             }
         }
         let lit = !self.plain && response.hovered();

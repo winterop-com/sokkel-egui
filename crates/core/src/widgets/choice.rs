@@ -746,7 +746,7 @@ impl Widget for Segmented<'_> {
             let (ground, ink) = match (variant, chosen) {
                 (SegmentedVariant::Track, true) => (
                     if t.dark {
-                        t.color_at("input", 0.7)
+                        t.color_at("input", 0.5)
                     } else {
                         t.color("card")
                     },

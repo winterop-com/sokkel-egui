@@ -81,7 +81,7 @@ fn a_sum_finer_than_one_minor_unit_is_refused() {
     harness.run_steps(3);
     type_in(&mut harness, "72.505");
     assert_eq!(*harness.state(), Some(25_000));
-    assert!(harness.query_by_label("Issue: Enter at most 2 decimals").is_some());
+    assert!(harness.query_by_label("Error: Enter at most 2 decimals").is_some());
 }
 
 #[test]

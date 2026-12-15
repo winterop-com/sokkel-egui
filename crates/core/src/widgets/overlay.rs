@@ -2,8 +2,8 @@
 //! tooltip, select and dialog.
 
 use egui::{
-    Align, Context, CornerRadius, Frame, Id, Layout, Margin, Popup, PopupCloseBehavior, PopupKind, Rect, RectAlign,
-    Response, Sense, Stroke, StrokeKind, TextWrapMode, Ui, Widget, WidgetText, pos2, vec2,
+    Align, Context, CornerRadius, Frame, Id, Key, Layout, Margin, Popup, PopupAnchor, PopupCloseBehavior, PopupKind,
+    Rect, RectAlign, Response, Sense, Stroke, StrokeKind, TextWrapMode, Ui, Widget, WidgetText, pos2, vec2,
 };
 
 use super::focus_ring;
@@ -406,14 +406,38 @@ fn tap_held(ctx: &Context, response: &Response, id: Id, now: f64, t: &crate::Tok
     tap.until.is_some()
 }
 
-/// One choice from a list in a popup under a trigger that looks like an input: `field` ground,
-/// `input` edge, the chosen option's label and a chevron.
+/// Where each option's detail goes in a select's list, as the web's `detailPlacement`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DetailPlacement {
+    /// At the row's end, before the check.
+    #[default]
+    End,
+    /// On a second line under the label.
+    Below,
+}
+
+/// What a select keeps between frames while its list is open: the highlighted row, whether a
+/// pointer opened it (the list is then laid over the trigger), and what was typed to find a row.
+#[derive(Clone, Debug, Default)]
+struct SelectHeld {
+    highlight: Option<usize>,
+    by_pointer: bool,
+    typed: String,
+    typed_at: f64,
+}
+
+/// One choice from a list in a popup under a trigger that looks like an input, after sokkel-ui's
+/// `Select`: the `field` ground and `input` edge, the chosen option's lead and label (or the
+/// placeholder) and a chevron; the list on every popup's look, laid over the trigger with the
+/// chosen row level with the value when a pointer opened it and there is room, else under it.
+/// The keys are the web's: Enter, Space and the arrows open it, the arrows, Home, End and typing
+/// move the highlight, Enter and Space choose, Escape closes; typing on the closed trigger chooses.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Select<'a> {
     chosen: &'a mut usize,
     options: Vec<String>,
     label: String,
-    width: f32,
+    width: Option<f32>,
     default_open: bool,
     swatches: Option<Vec<Option<Swatch>>>,
     dots: Option<Vec<egui::Color32>>,
@@ -424,10 +448,21 @@ pub struct Select<'a> {
     codes: Option<Vec<String>>,
     placeholder: Option<String>,
     icon: Option<Icon>,
-    fit: bool,
     end: bool,
     groups: Vec<(usize, String)>,
     listed: Option<Vec<(String, String)>>,
+    widest: Vec<String>,
+    icons: Option<Vec<Option<Icon>>>,
+    details: Option<Vec<Option<String>>>,
+    detail_placement: DetailPlacement,
+    chosen_detail: bool,
+    off: Vec<bool>,
+    mono: bool,
+    over_trigger: bool,
+    read_only: bool,
+    enabled: bool,
+    invalid: bool,
+    reason: Option<String>,
 }
 
 impl<'a> Select<'a> {
@@ -441,7 +476,7 @@ impl<'a> Select<'a> {
             chosen,
             options: options.into_iter().map(Into::into).collect(),
             label: label.into(),
-            width: 220.0,
+            width: None,
             default_open: false,
             swatches: None,
             dots: None,
@@ -452,10 +487,21 @@ impl<'a> Select<'a> {
             codes: None,
             placeholder: None,
             icon: None,
-            fit: false,
             end: false,
             groups: Vec::new(),
             listed: None,
+            widest: Vec::new(),
+            icons: None,
+            details: None,
+            detail_placement: DetailPlacement::End,
+            chosen_detail: false,
+            off: Vec::new(),
+            mono: false,
+            over_trigger: true,
+            read_only: false,
+            enabled: true,
+            invalid: false,
+            reason: None,
         }
     }
 
@@ -466,10 +512,12 @@ impl<'a> Select<'a> {
         self
     }
 
-    /// As wide as the chosen value, as the web's trigger is (`w-fit`), rather than the width given;
-    /// its list then at least 144 wide (`min-w-36`).
+    /// As wide as the chosen value, as the web's trigger is (`w-fit`): what a select is without a
+    /// width given. `false` keeps the width it had before this was the default, 220.
     pub fn fit(mut self, fit: bool) -> Self {
-        self.fit = fit;
+        if !fit && self.width.is_none() {
+            self.width = Some(220.0);
+        }
         self
     }
 
@@ -481,8 +529,8 @@ impl<'a> Select<'a> {
 
     /// The options in groups, each named over its first option, as the web's `SelectGroup` with its
     /// `SelectLabel`: `(first, name)` pairs, `first` the index of the group's first option. A name
-    /// stands in a 24 row (4 over and under) in the help's role and the muted ink, in line with the
-    /// options' words.
+    /// stands 6 in, 4 over and under, in the help's role and the muted ink (an empty one is not
+    /// drawn); a rule runs across the list between groups, 4 from each.
     pub fn groups(mut self, groups: impl IntoIterator<Item = (usize, impl Into<String>)>) -> Self {
         self.groups = groups.into_iter().map(|(first, name)| (first, name.into())).collect();
         self
@@ -537,8 +585,90 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// A width of its own, rather than as wide as what it shows.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
+        self.width = Some(width);
+        self
+    }
+
+    /// Labels the trigger keeps room for, as the web's `widest`: it is as wide as the widest of
+    /// them (and of the options' labels shown) whichever is chosen, so it holds one width as the
+    /// choice changes.
+    pub fn widest(mut self, labels: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.widest = labels.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// An icon of 16 before each option's label, 8 before it, in the muted ink (the accent's ink on
+    /// a highlighted row), in the list and in the trigger.
+    pub fn icons(mut self, icons: impl IntoIterator<Item = Option<Icon>>) -> Self {
+        self.icons = Some(icons.into_iter().collect());
+        self
+    }
+
+    /// A quiet fact about each option in the help's role, such as the value it would inherit: at
+    /// the row's end before the check, or under the label with [`DetailPlacement::Below`].
+    pub fn details(mut self, details: impl IntoIterator<Item = Option<impl Into<String>>>) -> Self {
+        self.details = Some(details.into_iter().map(|d| d.map(Into::into)).collect());
+        self
+    }
+
+    pub fn detail_placement(mut self, placement: DetailPlacement) -> Self {
+        self.detail_placement = placement;
+        self
+    }
+
+    /// The trigger shows the chosen option's detail after its label, quiet, on its one line.
+    pub fn chosen_detail(mut self, shown: bool) -> Self {
+        self.chosen_detail = shown;
+        self
+    }
+
+    /// Options shown that cannot be chosen, as each option's `disabled`: faded, passed over by
+    /// the keys, taking no press.
+    pub fn disabled_options(mut self, off: impl IntoIterator<Item = bool>) -> Self {
+        self.off = off.into_iter().collect();
+        self
+    }
+
+    /// The labels in the code face, in the list and in the trigger, for keys and names.
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
+    }
+
+    /// The list laid over the trigger with the chosen row level with the value when a pointer
+    /// opens it and there is room, as the web's `alignItemWithTrigger` (the default); `false`
+    /// always opens it under the trigger.
+    pub fn align_item_with_trigger(mut self, over: bool) -> Self {
+        self.over_trigger = over;
+        self
+    }
+
+    /// Shows the value that cannot be changed here: the list opens to look through, but nothing
+    /// can be chosen, and typing on the closed trigger changes nothing.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Can be used now; while off it fades, leaves the tab order and takes no press.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// The value is refused: the critical edge at rest, and the 3 ring with keyboard focus. A
+    /// field round it with an error says so itself.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Why it cannot be used now: shut as disabled, yet one stop named by its label that says the
+    /// reason in a tooltip on hover, focus and a tap.
+    pub fn reason(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.reason = reason.map(Into::into);
         self
     }
 
@@ -556,7 +686,6 @@ impl<'a> Select<'a> {
 }
 
 impl Select<'_> {
-    /// How far the label moves for the swatch before it: 28 and a gap of 8.
     /// A dot of 10 before each option's label in its color, as sokkel-ui's `Dot` in a select's items.
     pub fn dots(mut self, dots: impl IntoIterator<Item = egui::Color32>) -> Self {
         self.dots = Some(dots.into_iter().collect());
@@ -577,6 +706,8 @@ impl Select<'_> {
         }
     }
 
+    /// How far the label moves for the lead before it: the dots, a swatch (28 and 8), an icon (16
+    /// and 8).
     fn lead(&self) -> f32 {
         if let Some(rows) = &self.dot_rows {
             let most = rows.iter().map(Vec::len).max().unwrap_or(0) as f32;
@@ -585,14 +716,105 @@ impl Select<'_> {
             36.0
         } else if self.dots.is_some() {
             18.0
+        } else if self
+            .icons
+            .as_ref()
+            .is_some_and(|icons| icons.iter().any(Option::is_some))
+        {
+            24.0
         } else {
             0.0
         }
     }
+
+    fn is_off(&self, index: usize) -> bool {
+        self.off.get(index).copied().unwrap_or(false)
+    }
+
+    fn detail(&self, index: usize) -> Option<&String> {
+        self.details
+            .as_ref()
+            .and_then(|d| d.get(index))
+            .and_then(Option::as_ref)
+    }
+
+    /// The face a label is set in: the role's, or the code face at its size with `mono`.
+    fn face(&self, ctx: &Context, t: &crate::Tokens, role: TextRole) -> egui::FontId {
+        let font = role.font(t);
+        if self.mono {
+            crate::mono_font(ctx, crate::mono_size(t, font.size), 400.0)
+        } else {
+            font
+        }
+    }
+
+    /// Paints an option's lead (its dot, dots, swatch or icon) from `left` on the line through `y`.
+    fn paint_lead(
+        &self,
+        painter: &egui::Painter,
+        t: &crate::Tokens,
+        index: usize,
+        left: f32,
+        y: f32,
+        ink: egui::Color32,
+    ) {
+        if let Some(dot) = self.dots.as_ref().and_then(|d| d.get(index)) {
+            painter.circle_filled(pos2(left + 5.0, y), 5.0, *dot);
+        }
+        if let Some(row) = self.dot_rows.as_ref().and_then(|d| d.get(index)) {
+            Self::paint_dot_row(painter, left, y, row);
+        }
+        if let Some(swatches) = &self.swatches {
+            paint_swatch(painter, t, pos2(left, y), swatches.get(index).copied().flatten());
+        }
+        if let Some(Some(icon)) = self.icons.as_ref().and_then(|i| i.get(index)) {
+            icons::paint(painter, pos2(left + 8.0, y), *icon, 16.0, ink);
+        }
+    }
+
+    /// The next option after `from` (or the first) whose label starts with `typed`, past the off
+    /// ones, as the web's typeahead.
+    fn typed_match(&self, typed: &str, from: Option<usize>) -> Option<usize> {
+        let typed = typed.to_lowercase();
+        let count = self.options.len();
+        // a repeated character steps through the options it starts; more characters stay on a match
+        let single = typed.chars().count() == 1;
+        let start = match from {
+            Some(at) if single => at + 1,
+            Some(at) => at,
+            None => 0,
+        };
+        (0..count)
+            .map(|step| (start + step) % count.max(1))
+            .find(|&at| !self.is_off(at) && self.options[at].to_lowercase().starts_with(&typed))
+    }
+
+    /// The next option from `at` by `step` that can be chosen, stopping at the ends.
+    fn step_from(&self, at: Option<usize>, step: isize) -> Option<usize> {
+        let count = self.options.len() as isize;
+        let mut next = match at {
+            Some(at) => at as isize + step,
+            None if step > 0 => 0,
+            None => count - 1,
+        };
+        while (0..count).contains(&next) {
+            if !self.is_off(next as usize) {
+                return Some(next as usize);
+            }
+            next += step;
+        }
+        at
+    }
+
+    /// The first or the last option that can be chosen.
+    fn end_row(&self, last: bool) -> Option<usize> {
+        let mut all: Vec<usize> = (0..self.options.len()).filter(|&at| !self.is_off(at)).collect();
+        if last { all.pop() } else { all.first().copied() }
+    }
 }
 
 /// A theme's sample, 28 by 16 from `left_center`: its background with its text, accent and third
-/// chart color as dots, or a dashed empty box for no theme.
+/// chart color as dots, or a dashed empty box for no theme; its corners half of `--radius`.
 pub(crate) fn paint_swatch(
     painter: &egui::Painter,
     t: &crate::Tokens,
@@ -600,8 +822,7 @@ pub(crate) fn paint_swatch(
     swatch: Option<Swatch>,
 ) {
     let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(28.0, 16.0));
-    let control = t.radius("control");
-    let radius = CornerRadius::same(control.nw / 2);
+    let radius = CornerRadius::same((t.length("radius") / 2.0).floor() as u8);
     match swatch {
         Some(swatch) => {
             painter.rect(
@@ -637,9 +858,26 @@ pub(crate) fn paint_swatch(
     }
 }
 
+/// One row of a select's list as it is laid: its group's name over it, a rule before that, and
+/// its own height.
+struct RowPlan {
+    rule: bool,
+    head: Option<String>,
+    height: f32,
+}
+
 impl Widget for Select<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
+        // what the field round it says: its worst issue's tone and the room for its mark
+        let told = super::fields::take_field_control(ui.ctx());
+        let tone = if self.invalid {
+            Some(super::IssueTone::Critical)
+        } else {
+            told.and_then(|told| told.tone)
+        };
+        let mark_room = told.map_or(0.0, |told| told.room);
+        let enabled = self.enabled && self.reason.is_none() && ui.is_enabled();
         let height = super::finger_tall(
             ui.ctx(),
             &t,
@@ -659,104 +897,210 @@ impl Widget for Select<'_> {
         } else {
             (10.0, 8.0, 16.0)
         };
+        let end = end + mark_room;
+        let face = self.face(ui.ctx(), &t, role);
         // the icon before the value and its gap (`gap-1.5`)
         let icon_room = if self.icon.is_some() { 16.0 + 6.0 } else { 0.0 };
         let lead = self.lead() + icon_room;
-        // across the row it is given where that row asks it to fill (a setting's control under its words)
+        let measure = |ui: &Ui, words: &str, font: egui::FontId| {
+            WidgetText::from(egui::RichText::new(words).font(font))
+                .into_galley(
+                    ui,
+                    Some(TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::FontSelection::Default,
+                )
+                .size()
+                .x
+        };
+        let chosen_detail = if self.chosen_detail {
+            self.detail(*self.chosen).cloned()
+        } else {
+            None
+        };
+        // across the row it is given where that row asks it to fill (a setting's control under its
+        // words), the width given, or as wide as what it shows (with `widest`, the widest of them)
         let width = if ui.layout().main_justify {
             ui.available_width()
-        } else if self.fit {
+        } else if let Some(width) = self.width {
+            width
+        } else {
             let shown = self
                 .options
                 .get(*self.chosen)
                 .cloned()
                 .or_else(|| self.placeholder.clone())
                 .unwrap_or_default();
-            let words = WidgetText::from(role.rich(&t, shown))
-                .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, role.font(&t))
-                .size()
-                .x;
-            pad + lead + words + 6.0 + chevron + end
-        } else {
-            self.width
+            let mut words = measure(ui, &shown, face.clone());
+            for label in &self.widest {
+                words = words.max(measure(ui, label, face.clone()));
+            }
+            if let Some(detail) = &chosen_detail {
+                words += 8.0 + measure(ui, detail, TextRole::Help.font(&t));
+            }
+            let code = self
+                .codes
+                .as_ref()
+                .and_then(|c| c.get(*self.chosen))
+                .map_or(0.0, |code| 8.0 + measure(ui, code, TextRole::Help.font(&t)));
+            (pad + lead + words + code + 6.0 + chevron + end).ceil()
         };
-        let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &self.label));
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
+        let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), sense);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, &self.label));
         response = response.accessible_name(&self.label);
         let popup_id = response.id.with("list");
+        let held_id = response.id.with("held");
+        let mut held: SelectHeld = ui.data(|d| d.get_temp(held_id)).unwrap_or_default();
         let opened_once = response.id.with("opened-once");
-        if self.default_open && !ui.ctx().data(|d| d.get_temp::<bool>(opened_once).unwrap_or(false)) {
+        if self.default_open && enabled && !ui.ctx().data(|d| d.get_temp::<bool>(opened_once).unwrap_or(false)) {
             ui.ctx().data_mut(|d| d.insert_temp(opened_once, true));
             Popup::open_id(ui.ctx(), popup_id);
+            // opened by no pointer, the list stands under the trigger, as the web's `defaultOpen`
+            held = SelectHeld {
+                highlight: Some(*self.chosen).filter(|&at| at < self.options.len()),
+                by_pointer: false,
+                ..SelectHeld::default()
+            };
         }
-        let open = Popup::is_id_open(ui.ctx(), popup_id);
+        let was_open = Popup::is_id_open(ui.ctx(), popup_id);
+        let now = ui.input(|i| i.time);
+        // the keys on the closed trigger: Enter, Space and the arrows open it with the chosen row
+        // highlighted; a character chooses the next option it starts
+        // the arrows are the select's own while it has the focus, not egui's move to a neighbor
+        if enabled && response.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        escape: true,
+                        ..Default::default()
+                    },
+                )
+            });
+        }
+        // Enter and Space press the trigger, which opens the list as a press does
+        let keyed_open = response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+        if enabled && response.has_focus() && !was_open {
+            let (open_key, typed) = ui.input(|i| {
+                let open = [Key::ArrowDown, Key::ArrowUp].iter().any(|key| i.key_pressed(*key));
+                let typed: String = i
+                    .events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Text(text) if text != " " => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                (open, typed)
+            });
+            if open_key {
+                Popup::open_id(ui.ctx(), popup_id);
+                held.highlight = Some(*self.chosen)
+                    .filter(|&at| at < self.options.len())
+                    .or_else(|| self.end_row(false));
+                held.by_pointer = false;
+            } else if !typed.is_empty() && !self.read_only {
+                held.typed = if now - held.typed_at < 0.5 {
+                    held.typed.clone() + &typed
+                } else {
+                    typed
+                };
+                held.typed_at = now;
+                if let Some(at) = self.typed_match(&held.typed, Some(*self.chosen))
+                    && at != *self.chosen
+                {
+                    *self.chosen = at;
+                    response.mark_changed();
+                }
+            }
+        }
+        if response.clicked() && !was_open {
+            held.highlight = Some(*self.chosen)
+                .filter(|&at| at < self.options.len())
+                .or_else(|| self.end_row(false).filter(|_| keyed_open));
+            held.by_pointer = !keyed_open;
+        }
+        let open = Popup::is_id_open(ui.ctx(), popup_id) || (response.clicked() && !was_open);
         let radius = if self.small {
             CornerRadius::from(t.radius("control").nw.min(10))
         } else {
             t.radius("control")
         };
-        let painter = ui.painter();
-        let edge = if open || response.has_focus() {
-            t.color("ring")
+        let painter = if enabled {
+            ui.painter().clone()
         } else {
-            t.color("input")
+            let mut faded = ui.painter().clone();
+            faded.multiply_opacity(t.number("disabled-opacity").unwrap_or(super::DISABLED));
+            faded
         };
-        let ground = if response.hovered() && !open {
-            t.color("hover")
-        } else {
-            t.color("field")
+        // keyboard focus on the closed trigger: the ring edge and a 1px ring; nothing while open
+        let focused = response.has_focus() && !open;
+        let edge = match (tone, focused) {
+            (Some(tone), false) => t.color_at(super::schema_form::mark::tone_key(tone), 0.8),
+            (Some(tone), true) => t.color(super::schema_form::mark::tone_key(tone)),
+            (None, true) => t.color("ring"),
+            (None, false) => t.color("input"),
         };
         if self.quiet {
-            if response.hovered() || open {
+            if (response.hovered() && enabled) || open {
                 painter.rect_filled(rect, radius, t.color("hover"));
             }
         } else if self.bare {
-            if ground != t.color("field") {
-                painter.rect_filled(rect, CornerRadius::ZERO, ground);
+            if response.hovered() && enabled && !open {
+                painter.rect_filled(rect, CornerRadius::ZERO, t.color("hover"));
             }
         } else {
-            painter.rect(
-                rect,
-                radius,
-                t.color("field"),
-                Stroke::new(1.0, edge),
-                StrokeKind::Inside,
-            );
-            if ground != t.color("field") {
-                painter.rect_filled(rect.shrink(1.0), radius, ground);
+            // no look under the pointer in light; `input/50` in dark, as the web's trigger
+            let ground = if response.hovered() && enabled && t.dark {
+                t.color_at("input", 0.5)
+            } else {
+                t.color("field")
+            };
+            painter.rect(rect, radius, ground, Stroke::new(1.0, edge), StrokeKind::Inside);
+            if focused {
+                let ring = match tone {
+                    Some(super::IssueTone::Critical) => {
+                        Stroke::new(3.0, t.color_at("critical", if t.dark { 0.4 } else { 0.2 }))
+                    }
+                    Some(super::IssueTone::Warning) => Stroke::new(1.0, t.color_at("warning", 0.25)),
+                    None => Stroke::new(1.0, t.color("ring")),
+                };
+                painter.rect_stroke(rect, radius, ring, StrokeKind::Outside);
             }
+        }
+        if !enabled && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
         }
         let current = self.options.get(*self.chosen).cloned();
         let unset = current.is_none();
         let current = current.unwrap_or_else(|| self.placeholder.clone().unwrap_or_default());
         if let Some(icon) = self.icon {
             icons::paint(
-                painter,
+                &painter,
                 pos2(rect.left() + pad + 8.0, rect.center().y),
                 icon,
                 16.0,
                 t.color("foreground"),
             );
         }
-        if let Some(dot) = self.dots.as_ref().and_then(|d| d.get(*self.chosen)) {
-            painter.circle_filled(pos2(rect.left() + 10.0 + 5.0, rect.center().y), 5.0, *dot);
-        }
-        if let Some(row) = self.dot_rows.as_ref().and_then(|d| d.get(*self.chosen)) {
-            Self::paint_dot_row(painter, rect.left() + 10.0, rect.center().y, row);
-        }
-        if let Some(swatches) = &self.swatches {
-            paint_swatch(
-                painter,
+        if !unset {
+            self.paint_lead(
+                &painter,
                 &t,
-                pos2(rect.left() + 10.0, rect.center().y),
-                swatches.get(*self.chosen).copied().flatten(),
+                *self.chosen,
+                rect.left() + pad + icon_room,
+                rect.center().y,
+                t.color("muted-foreground"),
             );
         }
-        let galley = WidgetText::from(role.rich(&t, current)).into_galley(
+        let room = rect.width() - pad - lead - 6.0 - chevron - end;
+        let galley = WidgetText::from(egui::RichText::new(current).font(face.clone())).into_galley(
             ui,
             Some(TextWrapMode::Truncate),
-            rect.width() - pad - lead - 6.0 - chevron - end,
-            role.font(&t),
+            room.max(1.0),
+            egui::FontSelection::Default,
         );
         let label_width = galley.size().x;
         painter.galley(
@@ -768,6 +1112,21 @@ impl Widget for Select<'_> {
                 t.color("foreground")
             },
         );
+        let mut after = rect.left() + pad + lead + label_width;
+        if let Some(detail) = chosen_detail.filter(|_| !unset) {
+            let galley = WidgetText::from(TextRole::Help.rich(&t, detail)).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                (room - label_width - 8.0).max(1.0),
+                TextRole::Help.font(&t),
+            );
+            painter.galley(
+                pos2(after + 8.0, rect.center().y - galley.size().y / 2.0),
+                galley.clone(),
+                t.color("muted-foreground"),
+            );
+            after += 8.0 + galley.size().x;
+        }
         let code_of = |index: usize| self.codes.as_ref().and_then(|c| c.get(index)).cloned();
         let mono = crate::mono_font(
             ui.ctx(),
@@ -776,7 +1135,7 @@ impl Widget for Select<'_> {
         );
         if let Some(code) = code_of(*self.chosen) {
             painter.text(
-                pos2(rect.left() + pad + lead + label_width + 8.0, rect.center().y),
+                pos2(after + 8.0, rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 code,
                 mono.clone(),
@@ -784,89 +1143,265 @@ impl Widget for Select<'_> {
             );
         }
         icons::paint(
-            painter,
+            &painter,
             pos2(rect.right() - end - chevron / 2.0, rect.center().y),
             Icon::ChevronDown,
             chevron,
             t.color("muted-foreground"),
         );
-        if !self.bare && !self.quiet {
-            focus_ring(painter, &t, rect, radius, &response);
+        if (self.bare || self.quiet) && enabled {
+            focus_ring(&painter, &t, rect, radius, &response);
+        }
+        if let Some(reason) = &self.reason {
+            super::fields::shut_stop(ui, &t, rect, &self.label, reason);
+        }
+        if !enabled {
+            if was_open {
+                Popup::close_id(ui.ctx(), popup_id);
+            }
+            ui.data_mut(|d| d.insert_temp(held_id, held));
+            return response;
         }
 
-        // the rows hold no icon: only the dots or swatches lead them
-        let lead = self.lead();
+        // the list's rows as they are laid: a rule and a group's name before a group, and each row
+        // a control tall, taller with a detail under its label
+        let row_height = super::choice_row_height(ui.ctx(), &t);
+        let help_line = ui.fonts_mut(|f| f.row_height(&TextRole::Help.font(&t)));
+        let below = self.detail_placement == DetailPlacement::Below;
+        let plan: Vec<RowPlan> = (0..self.options.len())
+            .map(|index| {
+                let group = self.groups.iter().find(|(first, _)| *first == index);
+                RowPlan {
+                    rule: group.is_some() && index > 0,
+                    // a group with no name has the rule before it alone
+                    head: group.map(|(_, name)| name.clone()).filter(|name| !name.is_empty()),
+                    height: if below && self.detail(index).is_some() {
+                        row_height.max(2.0 + 22.0 + help_line + 2.0)
+                    } else {
+                        row_height
+                    },
+                }
+            })
+            .collect();
+        let head_height = 4.0 + help_line + 4.0;
+        let top_of = |index: usize| -> f32 {
+            plan.iter()
+                .take(index)
+                .map(|p| p.height + if p.rule { 9.0 } else { 0.0 } + if p.head.is_some() { head_height } else { 0.0 })
+                .sum::<f32>()
+                + if plan.get(index).is_some_and(|p| p.rule) {
+                    9.0
+                } else {
+                    0.0
+                }
+                + if plan.get(index).is_some_and(|p| p.head.is_some()) {
+                    head_height
+                } else {
+                    0.0
+                }
+        };
+        let content_height = top_of(plan.len());
+        let list_width = rect.width().max(144.0);
+        let screen = ui.ctx().content_rect().shrink(8.0);
+        // laid over the trigger with the chosen row level with the value, when a pointer opened it
+        // and the whole list has room there
+        let chosen_row = Some(*self.chosen).filter(|&at| at < self.options.len());
+        let over = self.over_trigger.then_some(()).and(chosen_row).and_then(|at| {
+            // past the list's 1 edge and 4 pad, so the row's label stands where the value does
+            let top = rect.center().y - 1.0 - 4.0 - top_of(at) - plan[at].height / 2.0;
+            let list = Rect::from_min_size(
+                pos2(rect.left() - 1.0, top),
+                vec2(list_width, content_height + 8.0 + 2.0),
+            );
+            (held.by_pointer && list.top() >= screen.top() && list.bottom() <= screen.bottom()).then_some(list.min)
+        });
+        let room_below = (screen.bottom() - rect.bottom() - 4.0).max(screen.height() / 3.0);
+        let most = if over.is_some() {
+            content_height
+        } else {
+            (room_below - 8.0 - 2.0).min(content_height)
+        };
         let frame = super::popup_frame(&t).inner_margin(Margin::same(4));
         let mut picked = None;
-        Popup::menu(&response)
+        let mut close = false;
+        // the keys while the list is open
+        if was_open {
+            let (down, up, home, last, choose, escape, typed) = ui.input(|i| {
+                let typed: String = i
+                    .events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::Text(text) if text != " " => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                (
+                    i.key_pressed(Key::ArrowDown),
+                    i.key_pressed(Key::ArrowUp),
+                    i.key_pressed(Key::Home),
+                    i.key_pressed(Key::End),
+                    i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
+                    i.key_pressed(Key::Escape),
+                    typed,
+                )
+            });
+            if down {
+                held.highlight = self.step_from(held.highlight, 1);
+            }
+            if up {
+                held.highlight = self.step_from(held.highlight, -1);
+            }
+            if home {
+                held.highlight = self.end_row(false);
+            }
+            if last {
+                held.highlight = self.end_row(true);
+            }
+            if !typed.is_empty() {
+                held.typed = if now - held.typed_at < 0.5 {
+                    held.typed.clone() + &typed
+                } else {
+                    typed
+                };
+                held.typed_at = now;
+                if let Some(at) = self.typed_match(&held.typed, held.highlight) {
+                    held.highlight = Some(at);
+                }
+            }
+            if choose && let Some(at) = held.highlight {
+                if !self.read_only && !self.is_off(at) {
+                    picked = Some(at);
+                }
+                close = true;
+                response.request_focus();
+            }
+            if escape {
+                close = true;
+                response.request_focus();
+            }
+            if down || up || home || last {
+                ui.input_mut(|i| {
+                    for key in [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End] {
+                        i.consume_key(egui::Modifiers::NONE, key);
+                    }
+                });
+            }
+        }
+        let keyed = held.highlight;
+        let mut popup = Popup::menu(&response)
             .id(popup_id)
             .frame(frame)
-            .gap(4.0)
-            .width(if self.fit {
-                rect.width().max(144.0)
+            .width(list_width)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        popup = match over {
+            Some(at) => popup.anchor(PopupAnchor::Position(at)).gap(0.0).align(RectAlign {
+                parent: egui::Align2::LEFT_TOP,
+                child: egui::Align2::LEFT_TOP,
+            }),
+            None => popup.gap(4.0).align(if self.end {
+                RectAlign::BOTTOM_END
             } else {
-                rect.width()
-            })
-            .align(if self.end {
-                egui::RectAlign::BOTTOM_END
-            } else {
-                egui::RectAlign::BOTTOM_START
-            })
-            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
+                RectAlign::BOTTOM_START
+            }),
+        };
+        let mut hovered_row = None;
+        popup.show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let full = ui.max_rect().x_range();
+            let scroll_id = popup_id.with("scroll");
+            let mut area = egui::ScrollArea::vertical()
+                .id_salt(scroll_id)
+                .max_height(most)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            // the highlighted row kept in sight as the keys move it
+            let offset_id = popup_id.with("offset");
+            let (offset, aim): (f32, Option<f32>) =
+                ui.data(|d| (d.get_temp(offset_id).unwrap_or(0.0), d.get_temp(popup_id.with("aim"))));
+            if let Some(aim) = aim {
+                area = area.vertical_scroll_offset(aim);
+                ui.data_mut(|d| d.remove_temp::<f32>(popup_id.with("aim")));
+            } else if let Some(at) = keyed.filter(|_| was_open) {
+                let (top, bottom) = (top_of(at), top_of(at) + plan[at].height);
+                if top < offset {
+                    area = area.vertical_scroll_offset(top);
+                } else if bottom > offset + most {
+                    area = area.vertical_scroll_offset(bottom - most);
+                }
+            }
+            let shown = area.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let row_height = super::choice_row_height(ui.ctx(), &t);
                 for (index, option) in self.options.iter().enumerate() {
-                    if let Some((_, name)) = self.groups.iter().find(|(first, _)| *first == index) {
-                        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                    let laid = &plan[index];
+                    if laid.rule {
+                        let (gap, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                        // across the list's pad to its edges
+                        ui.painter().hline(
+                            (full.min - 4.0)..=(full.max + 4.0),
+                            gap.center().y,
+                            Stroke::new(1.0, t.color("border")),
+                        );
+                    }
+                    if let Some(name) = &laid.head {
+                        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), head_height), Sense::hover());
                         let galley = WidgetText::from(TextRole::Help.rich(&t, name)).into_galley(
                             ui,
                             Some(TextWrapMode::Truncate),
-                            head.width() - 16.0,
+                            head.width() - 12.0,
                             TextRole::Help.font(&t),
                         );
                         ui.painter().galley(
-                            pos2(head.left() + 8.0 + lead, head.center().y - galley.size().y / 2.0),
+                            pos2(head.left() + 6.0, head.center().y - galley.size().y / 2.0),
                             galley,
                             t.color("muted-foreground"),
                         );
                     }
-                    let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
+                    let off = self.is_off(index);
+                    let (row, hit) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), laid.height),
+                        if off { Sense::hover() } else { Sense::CLICK },
+                    );
                     let chosen = index == *self.chosen;
-                    hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, option));
+                    hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, !off, chosen, option));
+                    if hit.hovered() && !off && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        hovered_row = Some(index);
+                    }
+                    let painter = if off {
+                        let mut faded = ui.painter().clone();
+                        faded.multiply_opacity(t.number("disabled-opacity").unwrap_or(super::DISABLED));
+                        faded
+                    } else {
+                        ui.painter().clone()
+                    };
                     // lit in the accent, as every list of choices is
-                    let lit = hit.hovered() || hit.has_focus();
+                    let lit = keyed == Some(index) && !off;
                     let ink = if lit {
                         super::ink(&t, "select.base.highlighted.row", "accent-foreground")
                     } else {
                         t.color("popover-foreground")
                     };
+                    let quiet = if lit { ink } else { t.color("muted-foreground") };
                     if lit {
-                        ui.painter().rect_filled(
+                        painter.rect_filled(
                             row,
                             t.radius("md"),
                             super::ground(&t, "select.base.highlighted.row", "accent"),
                         );
                     }
-                    if let Some(dot) = self.dots.as_ref().and_then(|d| d.get(index)) {
-                        ui.painter()
-                            .circle_filled(pos2(row.left() + 8.0 + 5.0, row.center().y), 5.0, *dot);
-                    }
-                    if let Some(dots) = self.dot_rows.as_ref().and_then(|d| d.get(index)) {
-                        Self::paint_dot_row(ui.painter(), row.left() + 8.0, row.center().y, dots);
-                    }
-                    if let Some(swatches) = &self.swatches {
-                        paint_swatch(
-                            ui.painter(),
-                            &t,
-                            pos2(row.left() + 8.0, row.center().y),
-                            swatches.get(index).copied().flatten(),
-                        );
-                    }
+                    // the label's line: the middle of a one-line row, the top line of a row with
+                    // its detail under it
+                    let detail = self.detail(index);
+                    let line_y = if below && detail.is_some() {
+                        row.top() + 2.0 + 11.0
+                    } else {
+                        row.center().y
+                    };
+                    self.paint_lead(&painter, &t, index, row.left() + 6.0, line_y, quiet);
+                    let room = row.width() - 6.0 - 32.0 - lead;
                     let listed = self.listed.as_ref().and_then(|l| l.get(index));
                     let galley = match listed {
                         // the name in the code face, then the detail muted, 8 after it
-                        Some((name, detail)) => {
+                        Some((name, listed_detail)) => {
                             let font = role.font(&t);
                             let code = crate::mono_font(ui.ctx(), crate::mono_size(&t, font.size), 400.0);
                             let mut job = egui::text::LayoutJob::default();
@@ -876,51 +1411,108 @@ impl Widget for Select<'_> {
                                 ..egui::TextFormat::simple(font, color)
                             };
                             job.append(name, 0.0, center(code, ink));
-                            if !detail.is_empty() {
-                                // a lit row's words all take its ink, as the web's `focus:**:text-accent-foreground`
-                                let quiet = if lit { ink } else { t.color("muted-foreground") };
-                                job.append(detail, 8.0, center(font, quiet));
+                            if !listed_detail.is_empty() {
+                                job.append(listed_detail, 8.0, center(font, quiet));
                             }
-                            job.wrap = egui::text::TextWrapping::truncate_at_width(row.width() - 40.0 - lead);
+                            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
                             ui.fonts_mut(|f| f.layout_job(job))
                         }
-                        None => WidgetText::from(role.rich(&t, option)).into_galley(
-                            ui,
-                            Some(TextWrapMode::Truncate),
-                            row.width() - 40.0 - lead,
-                            role.font(&t),
-                        ),
+                        None => WidgetText::from(egui::RichText::new(option).font(self.face(ui.ctx(), &t, role)))
+                            .into_galley(
+                                ui,
+                                Some(TextWrapMode::Truncate),
+                                room.max(1.0),
+                                egui::FontSelection::Default,
+                            ),
                     };
                     let option_width = galley.size().x;
-                    ui.painter().galley(
-                        pos2(row.left() + 8.0 + lead, row.center().y - galley.size().y / 2.0),
+                    painter.galley(
+                        pos2(row.left() + 6.0 + lead, line_y - galley.size().y / 2.0),
                         galley,
                         ink,
                     );
                     if let Some(code) = code_of(index) {
-                        ui.painter().text(
-                            pos2(row.left() + 8.0 + lead + option_width + 8.0, row.center().y),
+                        painter.text(
+                            pos2(row.left() + 6.0 + lead + option_width + 8.0, line_y),
                             egui::Align2::LEFT_CENTER,
                             code,
                             mono.clone(),
-                            t.color("muted-foreground"),
+                            quiet,
                         );
+                    }
+                    if let Some(detail) = detail {
+                        if below {
+                            let galley = WidgetText::from(TextRole::Help.rich(&t, detail)).into_galley(
+                                ui,
+                                Some(TextWrapMode::Truncate),
+                                room.max(1.0),
+                                TextRole::Help.font(&t),
+                            );
+                            painter.galley(pos2(row.left() + 6.0 + lead, row.top() + 2.0 + 22.0), galley, quiet);
+                        } else {
+                            // at the row's end, before the check's room, 8 after the label
+                            painter.text(
+                                pos2(row.right() - 32.0, line_y),
+                                egui::Align2::RIGHT_CENTER,
+                                detail,
+                                TextRole::Help.font(&t),
+                                quiet,
+                            );
+                        }
                     }
                     if chosen {
-                        icons::paint(
-                            ui.painter(),
-                            pos2(row.right() - 14.0, row.center().y),
-                            Icon::Check,
-                            16.0,
-                            ink,
-                        );
+                        icons::paint(&painter, pos2(row.right() - 8.0 - 8.0, line_y), Icon::Check, 16.0, ink);
                     }
-                    if hit.clicked() {
-                        picked = Some(index);
-                        ui.close();
+                    if hit.clicked() && !off {
+                        if !self.read_only {
+                            picked = Some(index);
+                        }
+                        close = true;
                     }
                 }
             });
+            // the arrows at the list's top and foot while it can scroll that way; resting the
+            // pointer on one scrolls
+            let view = shown.inner_rect;
+            let offset = shown.state.clamped_offset().y;
+            ui.data_mut(|d| d.insert_temp(offset_id, offset));
+            let room = (shown.content_size.y - view.height()).max(0.0);
+            let arrow = 4.0 + 16.0 + 4.0;
+            for (top, can) in [(true, offset > 0.5), (false, offset < room - 0.5)] {
+                if !can {
+                    continue;
+                }
+                let place = if top {
+                    Rect::from_min_size(view.min, vec2(view.width(), arrow))
+                } else {
+                    Rect::from_min_size(pos2(view.left(), view.bottom() - arrow), vec2(view.width(), arrow))
+                };
+                ui.painter().rect_filled(place, 0.0, t.color("popover"));
+                icons::paint(
+                    ui.painter(),
+                    place.center(),
+                    if top { Icon::ChevronUp } else { Icon::ChevronDown },
+                    16.0,
+                    t.color("popover-foreground"),
+                );
+                if ui.rect_contains_pointer(place) {
+                    let step = if top { -4.0 } else { 4.0 };
+                    let aim = (offset + step).clamp(0.0, room);
+                    ui.data_mut(|d| d.insert_temp(popup_id.with("aim"), aim));
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+        if let Some(at) = hovered_row {
+            held.highlight = Some(at);
+        }
+        if close {
+            Popup::close_id(ui.ctx(), popup_id);
+        }
+        if !Popup::is_id_open(ui.ctx(), popup_id) && !open {
+            held.highlight = None;
+        }
+        ui.data_mut(|d| d.insert_temp(held_id, held));
         if let Some(index) = picked
             && index != *self.chosen
         {

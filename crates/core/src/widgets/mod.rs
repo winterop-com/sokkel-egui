@@ -255,8 +255,9 @@ pub use emoji_picker::{
 };
 pub use empty::Empty;
 pub use fields::{
-    DueState, DueText, Field, FieldWords, FormBar, QuickAdd, SaveBar, SaveBarResponse, SaveBarWords, SearchField,
-    SwitchField, due_state, field, form_bar, pane_toolbar, toolbar, toolbar_search,
+    DueState, DueText, Field, FieldIssue, FieldOutput, FieldWords, FormBar, QuickAdd, RequiredMark, SaveBar,
+    SaveBarResponse, SaveBarWords, SearchField, SwitchField, due_state, field, form_bar, pane_toolbar, toolbar,
+    toolbar_search,
 };
 pub use file_field::{
     AttachmentFile, AttachmentList, FileField, FileFieldResponse, FileFieldState, FileFieldWords, FileLimits,
@@ -333,8 +334,9 @@ pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbo
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
 pub use one_time_code_field::{CodeCharacters, OneTimeCodeField, OneTimeCodeFieldResponse, code_groups};
 pub use overlay::{
-    ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign, TooltipSide,
-    UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown, unsaved_changes,
+    ConfirmAnswer, ConfirmDialog, DetailPlacement, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign,
+    TooltipSide, UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown,
+    unsaved_changes,
 };
 pub use page::{
     Page, PageHeader, PageHeaderResponse, PageHeaderWords, PageState, PageStateHeading, PageStateTone, PageStateWords,
@@ -423,7 +425,7 @@ pub use tags_field::{TagsField, TagsFieldWords};
 pub use task_card::{
     TaskAction, TaskActionConfirm, TaskCard, TaskCardResponse, TaskCardWords, TaskEnd, TaskState, format_elapsed,
 };
-pub use text_field::{FieldSize, Input, TextField};
+pub use text_field::{FieldSize, Input, TextField, TextFieldResponse};
 pub use time::{relative_time, relative_time_short};
 pub use time_axis::timeline_ticks;
 pub use toast::{Toast, ToastKind, ToastPriority, Toaster, ToasterWords, close_toast, toast_acted, toasts};
