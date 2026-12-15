@@ -45,6 +45,7 @@ mod download_button;
 mod edit_preview;
 mod emoji_picker;
 mod empty;
+mod entry;
 mod fields;
 mod file_field;
 mod file_preview;
@@ -86,6 +87,7 @@ mod pane_tabs;
 mod panel_menu;
 mod panel_state;
 mod panes;
+mod period_picker;
 mod person;
 mod phone_number;
 mod picture_zones;
@@ -133,6 +135,7 @@ mod task_card;
 mod text_field;
 mod time;
 mod time_axis;
+mod time_field;
 mod time_range;
 mod toast;
 mod tour;
@@ -229,7 +232,9 @@ pub use dashboard::{
     DashboardGrid, DashboardPanel, GridCells, PanelFigure, PanelSpan, body_room, cell_height, report_natural_height,
     took_room,
 };
-pub use datetime::{DateField, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment};
+pub use datetime::{
+    DateField, DateFieldResponse, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment,
+};
 pub use departure_board::{
     DEPARTURE_BOARD_WIDE, Departure, DepartureBoard, DepartureBoardSize, DepartureBoardWords, DepartureStatus,
     DepartureTone, rows_that_fit,
@@ -271,9 +276,8 @@ pub use filters::{
     operator_word, said_filter, same_filters,
 };
 pub use form_fields::{
-    ComputedField, ComputedFieldWords, IssueCount, IssueCountWords, IssueEntry, PeriodPicker, PeriodPickerWords,
-    RepeatedGroup, RepeatedGroupWords, RepeatedOutcome, TimeField, TimeFieldWords, YesNoField, YesNoFieldWords,
-    read_time,
+    ComputedField, ComputedFieldWords, IssueCount, IssueCountWords, IssueEntry, RepeatedGroup, RepeatedGroupWords,
+    RepeatedOutcome, YesNoField, YesNoFieldWords,
 };
 pub use frame::{
     AppBar, Crumb, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords,
@@ -350,6 +354,7 @@ pub use panes::{
     Inspector, InspectorWords, SidePanel, SidePanelResponse, SoleTab, SubNav, group_label, group_label_galley,
     group_label_text, inspector_section, panel_section, panel_section_actions, panel_section_last,
 };
+pub use period_picker::{PeriodPicker, PeriodPickerResponse, PeriodPickerWords};
 pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAvatar, initials, kind_of};
 pub use phone_number::{PhoneNumber, PhoneNumberWords, tel_href};
 pub use picture_zones::{
@@ -428,6 +433,7 @@ pub use task_card::{
 pub use text_field::{FieldSize, Input, TextField, TextFieldResponse};
 pub use time::{relative_time, relative_time_short};
 pub use time_axis::timeline_ticks;
+pub use time_field::{TimeField, TimeFieldResponse, TimeFieldWords, read_time};
 pub use toast::{Toast, ToastKind, ToastPriority, Toaster, ToasterWords, close_toast, toast_acted, toasts};
 pub use tour::{Tour, TourSide, TourStep, TourWords, tour_target};
 pub use track_card::{TrackCard, TrackCardResponse, TrackCardWords, TrackState};

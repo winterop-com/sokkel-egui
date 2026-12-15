@@ -296,6 +296,169 @@ pub fn period_issue(id: &str, kind: PeriodType) -> Option<String> {
     })
 }
 
+/// The words periods are said in, by their message ids: the months' names (`periodLabel.monthNames.*`,
+/// `periodLabel.shortMonthNames.*`), the types' (`periodLabel.types.*`), each label's phrase
+/// (`periodLabel.day`, `.week`, `.month`, `.months`, `.year`) and the typed id's issues
+/// (`periodIssue.empty`, `.otherType`, `.notPeriod`), each phrase naming its arguments in braces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeriodWords {
+    pub months: [String; 12],
+    pub short_months: [String; 12],
+    /// Daily to yearly, in the order of [`PERIOD_TYPES`].
+    pub types: [String; 7],
+    pub day: String,
+    pub week: String,
+    pub month: String,
+    pub span: String,
+    pub year: String,
+    pub empty: String,
+    pub other_type: String,
+    pub not_period: String,
+}
+
+impl Default for PeriodWords {
+    fn default() -> Self {
+        Self {
+            months: MONTHS.map(String::from),
+            short_months: MONTHS.map(|m| m[..3].to_owned()),
+            types: PERIOD_TYPES.map(|kind| kind.label().to_owned()),
+            day: "{month} {date}, {year}".into(),
+            week: "Week {week}, {year} (from Mon, {startMonth} {startDate})".into(),
+            month: "{month} {year}".into(),
+            span: "{first} to {last} {year}".into(),
+            year: "{year}".into(),
+            empty: "Type a period id.".into(),
+            other_type: "{id} is a {its} period; this one is {wanted}, such as {example}.".into(),
+            not_period: "{text} is not a period id. A {wanted} period is written like {example}.".into(),
+        }
+    }
+}
+
+/// A phrase from a catalog with its numbers' skeletons left out (`{year, number, ::group-off}` as
+/// `{year}`): the years are written without grouping either way.
+fn plain_phrase(message: String) -> String {
+    message.replace(", number, ::group-off}", "}").replace(", number}", "}")
+}
+
+impl PeriodWords {
+    /// The words from the catalog installed on `ctx`, English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        let word = |id: &str, english: &str| plain_phrase(catalog.word(id, english));
+        Self {
+            months: std::array::from_fn(|i| word(&format!("periodLabel.monthNames.{i}"), &english.months[i])),
+            short_months: std::array::from_fn(|i| {
+                word(&format!("periodLabel.shortMonthNames.{i}"), &english.short_months[i])
+            }),
+            types: std::array::from_fn(|i| {
+                word(
+                    &format!("periodLabel.types.{}", PERIOD_TYPES[i].key()),
+                    &english.types[i],
+                )
+            }),
+            day: word("periodLabel.day", &english.day),
+            week: word("periodLabel.week", &english.week),
+            month: word("periodLabel.month", &english.month),
+            span: word("periodLabel.months", &english.span),
+            year: word("periodLabel.year", &english.year),
+            empty: word("periodIssue.empty", &english.empty),
+            other_type: word("periodIssue.otherType", &english.other_type),
+            not_period: word("periodIssue.notPeriod", &english.not_period),
+        }
+    }
+
+    /// What a type is called in these words.
+    pub fn type_label(&self, kind: PeriodType) -> &str {
+        &self.types[PERIOD_TYPES.iter().position(|k| *k == kind).unwrap_or(0)]
+    }
+
+    /// What a period is called in these words: "November 2026", "Week 47, 2026 (from Mon, Nov 16)".
+    pub fn label(&self, period: &Period) -> String {
+        use crate::words::say;
+        let (year, month, date) = period.start.ymd();
+        let (_, last, _) = period.end.ymd();
+        let month_name = |m: u32| self.months[(m - 1) as usize].as_str();
+        let year_text = year.to_string();
+        match period.kind {
+            PeriodType::Daily => say(
+                &self.day,
+                &[
+                    ("month", month_name(month)),
+                    ("date", &date.to_string()),
+                    ("year", &year_text),
+                ],
+            ),
+            PeriodType::Weekly => {
+                let (week_year, week) = week_of(period.start);
+                say(
+                    &self.week,
+                    &[
+                        ("week", &week.to_string()),
+                        ("year", &week_year.to_string()),
+                        ("startMonth", &self.short_months[(month - 1) as usize]),
+                        ("startDate", &date.to_string()),
+                    ],
+                )
+            }
+            PeriodType::Monthly => say(&self.month, &[("month", month_name(month)), ("year", &year_text)]),
+            PeriodType::Yearly => say(&self.year, &[("year", &year_text)]),
+            _ => say(
+                &self.span,
+                &[
+                    ("first", month_name(month)),
+                    ("last", month_name(last)),
+                    ("year", &year_text),
+                ],
+            ),
+        }
+    }
+
+    /// What is wrong with a typed id for a type, in these words, or `None` when it names a period
+    /// of that type.
+    pub fn issue(&self, id: &str, kind: PeriodType) -> Option<String> {
+        use crate::words::say;
+        let text = id.trim();
+        if text.is_empty() {
+            return Some(self.empty.clone());
+        }
+        if parse_period(text, Some(kind)).is_some() {
+            return None;
+        }
+        let wanted = self.type_label(kind).to_lowercase();
+        Some(match parse_period(text, None) {
+            Some(other) => say(
+                &self.other_type,
+                &[
+                    ("id", text),
+                    ("its", &self.type_label(other.kind).to_lowercase()),
+                    ("wanted", &wanted),
+                    ("example", kind.example()),
+                ],
+            ),
+            None => say(
+                &self.not_period,
+                &[("text", text), ("wanted", &wanted), ("example", kind.example())],
+            ),
+        })
+    }
+}
+
+impl PeriodType {
+    /// The type's key, as the catalog names it (`daily`, `sixmonthly`).
+    pub fn key(self) -> &'static str {
+        match self {
+            PeriodType::Daily => "daily",
+            PeriodType::Weekly => "weekly",
+            PeriodType::Monthly => "monthly",
+            PeriodType::Bimonthly => "bimonthly",
+            PeriodType::Quarterly => "quarterly",
+            PeriodType::Sixmonthly => "sixmonthly",
+            PeriodType::Yearly => "yearly",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,6 +485,29 @@ mod tests {
         assert_eq!(
             period_issue("2026Q4", PeriodType::Monthly).unwrap(),
             "2026Q4 is a quarterly period; this one is monthly, such as 202611."
+        );
+    }
+
+    #[test]
+    fn the_words_say_what_the_english_says() {
+        let words = PeriodWords::default();
+        let today = Day::from_ymd(2026, 11, 18);
+        for kind in PERIOD_TYPES {
+            for period in recent_periods(kind, today, 3) {
+                assert_eq!(words.label(&period), period.label);
+            }
+        }
+        assert_eq!(
+            words.issue("2026Q4", PeriodType::Monthly),
+            period_issue("2026Q4", PeriodType::Monthly)
+        );
+        assert_eq!(
+            words.issue("nope", PeriodType::Weekly),
+            period_issue("nope", PeriodType::Weekly)
+        );
+        assert_eq!(
+            plain_phrase("{month} {year, number, ::group-off}".into()),
+            "{month} {year}"
         );
     }
 }
