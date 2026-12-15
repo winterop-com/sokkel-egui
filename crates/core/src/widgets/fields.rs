@@ -814,6 +814,8 @@ pub struct Field {
     handle: Option<egui::Id>,
     /// The error's action, its words and the value it puts in, and where a press on it is left.
     fix: Option<(String, serde_json::Value, egui::Id)>,
+    /// The issues said as lines under the control rather than behind its mark.
+    below: bool,
 }
 
 /// The words a field's issue mark says before each issue, for a screen reader.
@@ -846,7 +848,17 @@ impl Field {
             help_ui: None,
             handle: None,
             fix: None,
+            below: false,
         }
+    }
+
+    /// The issues said as lines under the control, as the web's `issuePlacement="below"`: each a
+    /// line in its tone's ink after its 14 mark, 4 apart, before the help, said after "Error: " or
+    /// "Warning: " to a screen reader. The control wears the issue's edge itself, and no mark
+    /// stands at its end.
+    pub fn issues_below(mut self, below: bool) -> Self {
+        self.below = below;
+        self
     }
 
     /// The label as a scrub handle, as the web's `scrub`: it senses presses and drags, and leaves
@@ -990,7 +1002,18 @@ impl Field {
                 }
                 let inner = ui.scope(|ui| control(ui));
                 let fixing = self.error.is_some() && self.fix.is_some();
-                if !self.issues.is_empty() || fixing {
+                let below: Vec<(super::IssueTone, String)> = if self.below {
+                    self.error
+                        .iter()
+                        .map(|text| (super::IssueTone::Critical, text.clone()))
+                        .chain(self.issues.iter().cloned())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if self.below {
+                    // said under the control, with the help
+                } else if !self.issues.is_empty() || fixing {
                     use super::schema_form::mark::{MarkWords, Shown, issue_mark, paint_edge, worst};
                     let shown: Vec<Shown> = self
                         .error
@@ -1074,8 +1097,18 @@ impl Field {
                     ui.add_space(wanted.parts[2] - had[2]);
                 }
                 let top = ui.cursor().top();
-                if let Some(help) = &self.help {
+                if !below.is_empty() {
                     if lined {
+                        ui.add_space(6.0);
+                    }
+                    issue_lines(ui, &t, &below, &self.words);
+                    if self.help.is_some() {
+                        // the help 2 under the lines, as the web's `gap-0.5`
+                        ui.add_space(2.0 - ui.spacing().item_spacing.y);
+                    }
+                }
+                if let Some(help) = &self.help {
+                    if lined && below.is_empty() {
                         ui.add_space(6.0);
                     }
                     ui.add(
@@ -1109,6 +1142,45 @@ impl Field {
         }
         out
     }
+}
+
+/// A field's issues said under its control, as the web's `IssueLines`: each a line in its tone's
+/// ink after its 14 mark (2 down, 6 before the words) in the help's text, 4 apart, said after the
+/// tone's word to a screen reader.
+fn issue_lines(ui: &mut Ui, t: &crate::Tokens, issues: &[(super::IssueTone, String)], words: &FieldWords) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (tone, text) in issues {
+            let (ink, icon, word) = match tone {
+                super::IssueTone::Critical => (t.color("critical-ink"), crate::Icon::CircleAlert, &words.critical),
+                super::IssueTone::Warning => (t.color("warning-ink"), crate::Icon::TriangleAlert, &words.warning),
+            };
+            let room = ui.available_width() - 14.0 - 6.0;
+            let start = ui.cursor().min;
+            let line = ui
+                .scope_builder(
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::pos2(start.x + 20.0, start.y),
+                        egui::vec2(room.max(1.0), f32::INFINITY),
+                    )),
+                    |ui| ui.add(egui::Label::new(crate::TextRole::Help.rich(t, text).color(ink)).wrap()),
+                )
+                .inner;
+            let said = format!("{word}{text}");
+            line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+            crate::icons::paint(
+                ui.painter(),
+                egui::pos2(start.x + 7.0, start.y + 2.0 + 7.0),
+                icon,
+                14.0,
+                ink,
+            );
+            ui.allocate_rect(
+                egui::Rect::from_min_max(start, egui::pos2(start.x + 20.0 + room.max(1.0), line.rect.bottom())),
+                egui::Sense::hover(),
+            );
+        }
+    });
 }
 
 /// A [`toolbar`] as a strip across the top of a pane, as the web's `Toolbar` with

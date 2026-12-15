@@ -219,3 +219,43 @@ or `fail(reason)`; an answer for a query no longer typed is kept but drawn stale
 one is dropped on the web. The list over the map is a foreground area kept within the map's
 rectangle rather than a portal into the map's container. The contract could describe the search as
 query out, places in, leaving how a renderer waits to the renderer.
+
+## (f, continued) Codes, time, a phone number and a screen's panel
+
+From building the one-time code field, the phone number, the code readout, the countdown and the
+shell panel (against sokkel-design 5cddba1).
+
+### (f13) A one-time code field without the platform's code hints
+
+`one-time-code-field.json` reads the code from one input with `autocomplete="one-time-code"` and
+`inputmode="numeric"`, so a phone offers the code from a message and brings up its number pad.
+egui's input has neither: it asks the platform only for a text or a password keyboard
+(`IMEPurpose`), and AccessKit has no autocomplete hint. egui reads the typing, an IME's commit and a
+paste itself into the places; its caret stays at the code's end (a character typed goes into the
+next place, Backspace takes the last one away), and a paste is taken whole when each of its
+characters is (spaces left out) and refused otherwise, as sokkel-tui reads it. The contract could
+move `autocomplete` and `inputmode` to `rendererSpecific.sokkel-ui`, and say how a paste with a
+character the places do not take is met, which input-otp's pattern decides on the web.
+
+### (f14) A screen's panel reaches the shell a pass late
+
+`shell-panel.md` portals a screen's panel into the shell's panel box while the screen is mounted.
+In egui the shell lays its frame out (the column, or the sheet below 1024) before the page part
+draws the screen, so `ShellPanel` claims the panel in the frame's memory and draws into the room
+the shell left for the claim it found on the last pass; a claim that is new or changed (a panel
+handed over, opened, closed or renamed) discards the pass and has it drawn again, as the trail of
+(f4) does, so no frame shows the app's panel where the screen's belongs. The open column's edge and
+toggle are drawn after the page, over the screen's panel, and the sheet's scrim and ground before
+it. The toggle's answer (`onOpenChange`) is heard by the screen on the pass after the press, which
+is also drawn again. egui's shell has no `panelStrip` yet, so the panel's tabs in the strip are not
+drawn. Nothing for the contract to change, unless it wants to say a renderer may take a screen's
+panel as stated data beside the route, which would let it lay the frame out once.
+
+### (f15) A countdown's moments and its end, as egui hears them
+
+`countdown.json` takes `start`, `end` and `now` as moments (a date, milliseconds or an ISO 8601
+instant) and calls `onExpire`. egui takes milliseconds since the epoch (the app parses an instant
+it holds as text), and answers `expired` on the frame the time runs out, or on the first frame when
+it has run out already, once for each end, in place of a callback. Without `now` it reads the
+clock and asks to be drawn again every 250 ms until the end. The contract could type the moments as
+an instant rather than text, so each renderer reads them as its platform holds time.

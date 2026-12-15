@@ -22,12 +22,14 @@ mod chip_bar;
 mod choice;
 mod clip_timeline;
 mod code_editor;
+mod code_readout;
 mod color_field;
 mod commands;
 mod comment_thread;
 mod component_section;
 mod consequences;
 mod contents;
+mod countdown;
 mod dashboard;
 mod datetime;
 mod departure_board;
@@ -76,6 +78,7 @@ mod money;
 mod not_found;
 mod notification_inbox;
 mod number_field;
+mod one_time_code_field;
 mod overlay;
 mod page;
 mod pane_header;
@@ -84,6 +87,7 @@ mod panel_menu;
 mod panel_state;
 mod panes;
 mod person;
+mod phone_number;
 mod picture_zones;
 mod playback_timeline;
 mod problem;
@@ -204,6 +208,7 @@ pub use code_editor::{
     ActiveLine, CodeCompletion, CodeEditor, CodeEditorResponse, CodeEditorWords, CodeLanguage, CodeMark, CodeProblem,
     CodeSize, CodeTag, CodeToken, CodeVariant, LARGE_DOCUMENT, MarkTone, SchemaLookup, YamlVersion,
 };
+pub use code_readout::{CodeReadout, CodeReadoutSize, CodeReadoutVariant, CodeReadoutWords, code_chunks, spoken_code};
 pub use color_field::{
     ColorField, ColorFieldWords, ColorSwatch, Hsv, alpha_of, from_hsv, read_color, read_color_alpha, to_hsv, with_alpha,
 };
@@ -217,6 +222,9 @@ pub use comment_thread::{
 pub use component_section::{ComponentSection, ComponentSectionResponse, ComponentSectionWords};
 pub use consequences::{Consequence, ConsequenceList, ConsequenceListWords};
 pub use contents::{ContentsEntry, TableOfContents, TableOfContentsWords};
+pub use countdown::{
+    Countdown, CountdownResponse, CountdownShape, CountdownWords, countdown_at, countdown_text, now_ms,
+};
 pub use dashboard::{
     DashboardGrid, DashboardPanel, GridCells, PanelFigure, PanelSpan, body_room, cell_height, report_natural_height,
     took_room,
@@ -268,7 +276,8 @@ pub use form_fields::{
 };
 pub use frame::{
     AppBar, Crumb, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords,
-    Shell, ShellPart, ShellWords, StatusLine, StatusTone, TopBar, desktop_viewport, is_phone, state_shell_trail,
+    Shell, ShellPanel, ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusTone, TopBar,
+    desktop_viewport, is_phone, state_shell_trail,
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
@@ -322,6 +331,7 @@ pub use money::{
 pub use not_found::{NotFound, NotFoundWords};
 pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
+pub use one_time_code_field::{CodeCharacters, OneTimeCodeField, OneTimeCodeFieldResponse, code_groups};
 pub use overlay::{
     ConfirmAnswer, ConfirmDialog, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign, TooltipSide,
     UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown, unsaved_changes,
@@ -339,6 +349,7 @@ pub use panes::{
     group_label_text, inspector_section, panel_section, panel_section_actions, panel_section_last,
 };
 pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAvatar, initials, kind_of};
+pub use phone_number::{PhoneNumber, PhoneNumberWords, tel_href};
 pub use picture_zones::{
     PicturePoint, PictureZone, PictureZones, PictureZonesResponse, PictureZonesWords, ZoneKind, ZoneTone,
 };

@@ -2477,6 +2477,283 @@ impl Default for ShellWords {
     }
 }
 
+/// Whether the shell's panel is open: the app's own flag, or a screen's panel's, which the shell
+/// answers through the context's data.
+enum PanelOpen<'a> {
+    App(&'a mut bool),
+    /// A screen's panel by its claim's id, as open as it was laid out; `held` when the screen holds
+    /// it, else the shell holds it for the screen.
+    Screen {
+        id: egui::Id,
+        open: bool,
+        held: bool,
+    },
+}
+
+impl PanelOpen<'_> {
+    fn get(&self) -> bool {
+        match self {
+            PanelOpen::App(open) => **open,
+            PanelOpen::Screen { open, .. } => *open,
+        }
+    }
+
+    /// Opens or closes it: the app's flag, or the screen's panel told (and the shell's own hold of
+    /// it set), the frame laid out again with it.
+    fn set(&mut self, ctx: &egui::Context, next: bool) {
+        match self {
+            PanelOpen::App(open) => **open = next,
+            PanelOpen::Screen { id, open, held } => {
+                *open = next;
+                if !*held {
+                    ctx.data_mut(|d| d.insert_temp(own_open_id(*id), next));
+                }
+                ctx.data_mut(|d| d.insert_temp(panel_answer_id(), (*id, next)));
+                ctx.request_discard("a screen's panel was opened or closed");
+            }
+        }
+    }
+
+    /// Leaves the room a screen's panel is drawn into for the screen, on this pass.
+    fn publish(&self, ctx: &egui::Context, area: Rect, layer: egui::LayerId, sheet: bool) {
+        if let PanelOpen::Screen { id, .. } = self {
+            let slot = PanelSlot {
+                id: *id,
+                area,
+                layer,
+                sheet,
+                pass: ctx.cumulative_pass_nr(),
+            };
+            ctx.data_mut(|d| d.insert_temp(panel_slot_id(), slot));
+        }
+    }
+}
+
+/// A screen's hold on the shell's panel, made on each pass it is drawn.
+#[derive(Clone, Debug, PartialEq)]
+struct PanelClaim {
+    id: egui::Id,
+    /// Whether it is open, when the screen holds it; `None` when the shell does.
+    open: Option<bool>,
+    words: ShellPanelWords,
+    pass: u64,
+}
+
+/// Where the shell left room for a screen's panel on this pass.
+#[derive(Clone, Copy, Debug)]
+struct PanelSlot {
+    id: egui::Id,
+    area: Rect,
+    layer: egui::LayerId,
+    sheet: bool,
+    pass: u64,
+}
+
+fn panel_claim_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-panel-claim")
+}
+
+fn panel_slot_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-panel-slot")
+}
+
+fn panel_answer_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-panel-answer")
+}
+
+/// The shell's own hold on a screen's panel that neither holds it nor starts it open.
+fn own_open_id(claim: egui::Id) -> egui::Id {
+    egui::Id::unique("sokkel-shell-panel-own").with(claim)
+}
+
+/// The pass a shell is being drawn on, so a screen's panel knows it stands in one.
+fn shell_pass_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-pass")
+}
+
+/// The claim a screen made on this pass or the one before, if it still stands.
+fn current_claim(ctx: &egui::Context) -> Option<PanelClaim> {
+    let claim: PanelClaim = ctx.data(|d| d.get_temp(panel_claim_id()))?;
+    (ctx.cumulative_pass_nr().saturating_sub(claim.pass) <= 1).then_some(claim)
+}
+
+/// The words a screen's panel names the shell's panel toggle with, in place of the shell's, as
+/// sokkel-ui's `ShellPanelWords`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellPanelWords {
+    /// The toggle's name while the panel is closed (`shellPanel.show`).
+    pub show: String,
+    /// The toggle's name while it is open, and the press beside its sheet's (`shellPanel.hide`).
+    pub hide: String,
+}
+
+impl Default for ShellPanelWords {
+    fn default() -> Self {
+        Self {
+            show: "Show the details".into(),
+            hide: "Hide the details".into(),
+        }
+    }
+}
+
+impl ShellPanelWords {
+    /// The words under their message ids in `catalog`, English where it lacks them.
+    pub fn from_catalog(catalog: &crate::Catalog) -> Self {
+        let english = Self::default();
+        Self {
+            show: catalog.word("shellPanel.show", &english.show),
+            hide: catalog.word("shellPanel.hide", &english.hide),
+        }
+    }
+}
+
+/// What a screen's panel answers with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShellPanelResponse {
+    /// Whether the panel is open.
+    pub open: bool,
+    /// The shell's toggle, a press beside its sheet or Escape opened or closed it on this frame,
+    /// as the web's `onOpenChange` hears.
+    pub changed: bool,
+    /// Whether the panel was drawn: false outside a shell, while it is closed, and on the first
+    /// pass a screen hands it over.
+    pub shown: bool,
+}
+
+/// A screen's side panel handed to the shell while the screen is drawn, in place of the app's own
+/// [`Shell::panel`], after sokkel-ui's `ShellPanel`: shown from the page part (a screen's code),
+/// it draws its panel (a [`SidePanel`](super::SidePanel) with its detail) where the shell stands
+/// its panel, the right column from 1024 and a sheet below it, with the shell's toggle in the
+/// window's corner named by `words` (`shellPanel.show` and `shellPanel.hide`). The latest screen to
+/// hand one is drawn; the app's own panel is back once none is shown. Outside a shell it draws
+/// nothing.
+///
+/// `open` holds whether it is open from the screen, so a list opens it on the row chosen; given
+/// `default_open` alone it holds that itself from there; given neither the shell holds it, open
+/// from 1024 and closed below it. The shell lays out its frame before the page is drawn, so a
+/// panel first handed over (or opened or closed) has the frame laid out again before it is shown.
+#[must_use = "show it with `.show(ui, ...)`"]
+pub struct ShellPanel<'a> {
+    id: egui::Id,
+    open: Option<&'a mut bool>,
+    default_open: Option<bool>,
+    words: Option<ShellPanelWords>,
+}
+
+impl<'a> ShellPanel<'a> {
+    pub fn new(id: impl egui::AsIdSalt) -> Self {
+        Self {
+            id: egui::Id::unique(id),
+            open: None,
+            default_open: None,
+            words: None,
+        }
+    }
+
+    /// Whether the panel is open, held by the screen: the shell's toggle, a press beside its sheet
+    /// and Escape set it.
+    pub fn open(mut self, open: &'a mut bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    /// Whether the panel starts open when `open` is not given; the panel holds it from there.
+    pub fn default_open(mut self, open: bool) -> Self {
+        self.default_open = Some(open);
+        self
+    }
+
+    pub fn words(mut self, words: ShellPanelWords) -> Self {
+        self.words = Some(words);
+        self
+    }
+
+    /// Hands the panel to the shell and, where the shell has room for it on this pass, draws it
+    /// with `panel`.
+    pub fn show(mut self, ui: &mut Ui, panel: impl FnOnce(&mut Ui)) -> ShellPanelResponse {
+        let ctx = ui.ctx().clone();
+        let pass = ctx.cumulative_pass_nr();
+        let mut response = ShellPanelResponse {
+            open: false,
+            changed: false,
+            shown: false,
+        };
+        if ctx.data(|d| d.get_temp::<u64>(shell_pass_id())) != Some(pass) {
+            return response;
+        }
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| ShellPanelWords::from_catalog(&crate::Catalog::of(&ctx)));
+        let own_id = self.id.with("open");
+        let mut own: Option<bool> = ctx.data(|d| d.get_temp::<bool>(own_id)).or(self.default_open);
+        // what the shell's toggle, the scrim or Escape said of this panel
+        let answer: Option<(egui::Id, bool)> = ctx.data_mut(|d| d.get_temp(panel_answer_id()));
+        if let Some((who, next)) = answer
+            && who == self.id
+        {
+            ctx.data_mut(|d| d.remove::<(egui::Id, bool)>(panel_answer_id()));
+            response.changed = true;
+            if let Some(open) = &mut self.open {
+                **open = next;
+                own = Some(next);
+            } else if own.is_some() {
+                own = Some(next);
+            }
+        }
+        let held = match &self.open {
+            Some(open) => Some(**open),
+            None => own,
+        };
+        if let Some(own) = own
+            && self.open.is_none()
+        {
+            ctx.data_mut(|d| d.insert_temp(own_id, own));
+        }
+        let claim = PanelClaim {
+            id: self.id,
+            open: held,
+            words,
+            pass,
+        };
+        // the shell laid out its frame with the claim it found: another one, or none, is laid out
+        // again
+        let found = ctx.data(|d| d.get_temp::<PanelClaim>(panel_claim_id()));
+        let stands = found.as_ref().is_some_and(|found| {
+            pass.saturating_sub(found.pass) <= 1
+                && found.id == claim.id
+                && found.open == claim.open
+                && found.words == claim.words
+        });
+        ctx.data_mut(|d| d.insert_temp(panel_claim_id(), claim));
+        if !stands {
+            ctx.request_discard("a screen handed the shell its panel");
+        }
+        let slot = ctx
+            .data(|d| d.get_temp::<PanelSlot>(panel_slot_id()))
+            .filter(|slot| slot.id == self.id && slot.pass == pass);
+        response.open = held.unwrap_or_else(|| {
+            ctx.data(|d| d.get_temp(own_open_id(self.id)))
+                .unwrap_or(ctx.content_rect().width() >= PANEL_COLUMN_FROM)
+        });
+        let Some(slot) = slot.filter(|_| stands) else {
+            return response;
+        };
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .layer_id(slot.layer)
+                .max_rect(slot.area)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        child.set_clip_rect(slot.area);
+        super::panes::set_panel_sheet(&ctx, slot.sheet);
+        panel(&mut child);
+        super::panes::set_panel_sheet(&ctx, false);
+        response.shown = true;
+        response
+    }
+}
+
 /// Which part of the frame [`Shell::show`] is asking for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellPart {
@@ -2536,9 +2813,13 @@ pub struct Shell<'a> {
     desktop: Option<DesktopWindow>,
     words: ShellWords,
     banner: Option<ShellBanner<'a>>,
-    panel: Option<(&'a mut bool, ShellBanner<'a>)>,
+    panel: Option<(PanelOpen<'a>, Option<ShellBanner<'a>>)>,
     /// The open panel kept to be drawn as a sheet over the frame once its parts are drawn.
-    sheet: Option<(&'a mut bool, ShellBanner<'a>)>,
+    sheet: Option<(PanelOpen<'a>, Option<ShellBanner<'a>>)>,
+    /// A screen's panel's toggle words, while a screen hands the shell its panel ([`ShellPanel`]).
+    screen_words: Option<ShellPanelWords>,
+    /// A screen's open column's edge and toggle, drawn over its panel once the page has drawn it.
+    chrome: Option<(Rect, f32, PanelOpen<'a>)>,
     panel_width: f32,
     /// What the top bar leaves at its end for the shut panel's toggle.
     top_inset: f32,
@@ -2565,6 +2846,8 @@ impl<'a> Shell<'a> {
             banner: None,
             panel: None,
             sheet: None,
+            screen_words: None,
+            chrome: None,
             panel_width: 352.0,
             top_inset: 0.0,
             bottom: None,
@@ -2615,7 +2898,7 @@ impl<'a> Shell<'a> {
     /// fills it), `panel_width` wide at first (352) and dragged wider or narrower by its start edge, with the
     /// toggle that hides it in its head's corner, which sets `open` false.
     pub fn panel(mut self, open: &'a mut bool, panel: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.panel = Some((open, Box::new(panel)));
+        self.panel = Some((PanelOpen::App(open), Some(Box::new(panel))));
         self
     }
 
@@ -2630,17 +2913,17 @@ impl<'a> Shell<'a> {
     /// 1024 the open panel is kept for [`Shell::place_sheet`], and the column keeps the shut
     /// panel's toggle.
     fn place_panel(&mut self, ui: &mut Ui, column: Rect) -> Rect {
-        let Some((open, panel)) = self.panel.take() else {
+        let Some((mut open, panel)) = self.panel.take() else {
             return column;
         };
         let sheet = ui.ctx().content_rect().width() < PANEL_COLUMN_FROM;
-        if *open && sheet {
+        if open.get() && sheet {
             self.panel_toggle(ui, column, None);
             self.sheet = Some((open, panel));
             return column;
         }
-        if !*open {
-            self.panel_toggle(ui, column, Some(open));
+        if !open.get() {
+            self.panel_toggle(ui, column, Some(&mut open));
             return column;
         }
         self.place_column(ui, column, open, panel)
@@ -2648,7 +2931,7 @@ impl<'a> Shell<'a> {
 
     /// The shut panel's toggle at the top bar's end, a control square 8 from the edge, the bar
     /// keeping clear of it; a press opens the panel.
-    fn panel_toggle(&mut self, ui: &mut Ui, column: Rect, open: Option<&mut bool>) {
+    fn panel_toggle(&mut self, ui: &mut Ui, column: Rect, open: Option<&mut PanelOpen<'a>>) {
         {
             // shut, its toggle stands at the top bar's end, a control square 8 from the edge, and
             // the bar keeps clear of it
@@ -2671,7 +2954,8 @@ impl<'a> Shell<'a> {
                 Stroke::new(1.0, t.color("border-strong")),
             );
             let hit = ui.interact(toggle, egui::Id::unique("sokkel-shell-panel-show"), Sense::click());
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.show_panel));
+            let word = self.show_word();
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
             let ink = if hit.hovered() {
                 ui.painter().rect_filled(toggle, t.radius("md"), t.color("hover"));
                 t.color("foreground")
@@ -2682,14 +2966,21 @@ impl<'a> Shell<'a> {
             if hit.clicked()
                 && let Some(open) = open
             {
-                *open = true;
+                open.set(ui.ctx(), true);
             }
             self.top_inset = control + 8.0;
         }
     }
 
-    /// The open panel as the column's end, its start edge resizing it.
-    fn place_column(&mut self, ui: &mut Ui, column: Rect, open: &mut bool, panel: ShellBanner<'_>) -> Rect {
+    /// The open panel as the column's end, its start edge resizing it. A screen's panel is drawn
+    /// by the screen into the room left for it, its edge and toggle over it once the page is drawn.
+    fn place_column(
+        &mut self,
+        ui: &mut Ui,
+        column: Rect,
+        mut open: PanelOpen<'a>,
+        panel: Option<ShellBanner<'_>>,
+    ) -> Rect {
         let t = tokens(ui.ctx());
         let size_id = panel_size_id();
         let width: f32 = ui
@@ -2699,13 +2990,29 @@ impl<'a> Shell<'a> {
             .clamp(PANEL_MIN, (column.width() - 320.0).clamp(PANEL_MIN, PANEL_MAX));
         let area = Rect::from_min_max(pos2(column.right() - width, column.top()), column.max);
         ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
-        ui.scope_builder(
-            UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
-            |ui| {
-                ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                panel(ui);
-            },
-        );
+        match panel {
+            Some(panel) => {
+                ui.scope_builder(
+                    UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
+                    |ui| {
+                        ui.set_clip_rect(area.intersect(ui.clip_rect()));
+                        panel(ui);
+                    },
+                );
+                self.column_chrome(ui, area, width, &mut open);
+            }
+            None => {
+                open.publish(ui.ctx(), area, ui.layer_id(), false);
+                self.chrome = Some((area, width, open));
+            }
+        }
+        Rect::from_min_max(column.min, pos2(area.left(), column.bottom()))
+    }
+
+    /// The open column's start edge and the toggle that hides it, over the panel.
+    fn column_chrome(&self, ui: &mut Ui, area: Rect, width: f32, open: &mut PanelOpen<'_>) {
+        let t = tokens(ui.ctx());
+        let size_id = panel_size_id();
         ui.painter().vline(
             area.left() + 0.5,
             area.y_range(),
@@ -2715,7 +3022,8 @@ impl<'a> Shell<'a> {
         let top = t.length("spacing-shell-top");
         let toggle = Rect::from_center_size(pos2(area.right() - 24.0, area.top() + top / 2.0), vec2(28.0, 28.0));
         let hit = ui.interact(toggle, size_id.with("toggle"), Sense::click());
-        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.hide_panel));
+        let word = self.hide_word();
+        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
         if hit.hovered() {
             ui.painter().rect_filled(toggle, t.radius("md"), t.color("hover"));
         }
@@ -2727,7 +3035,7 @@ impl<'a> Shell<'a> {
             t.color("muted-foreground"),
         );
         if hit.clicked() {
-            *open = false;
+            open.set(ui.ctx(), false);
         }
         // its start edge drags it wider or narrower, the arrows move it 16 a press (ArrowLeft wider),
         // Home and End go to the ends, and Enter or a double press puts back its width; a 2 wide
@@ -2783,7 +3091,6 @@ impl<'a> Shell<'a> {
                 t.color("primary"),
             );
         }
-        Rect::from_min_max(column.min, pos2(area.left(), column.bottom()))
     }
 
     /// Below 1024 the open panel as a sheet over the frame, from the window's end, after the web's
@@ -2791,28 +3098,49 @@ impl<'a> Shell<'a> {
     /// short of the window's far edge, on the sidebar's ground with the popups' elevation, and no
     /// start edge or resize edge; the panel's head names the shown tab.
     fn place_sheet(&mut self, ctx: &egui::Context, rect: Rect) {
-        let Some((open, panel)) = self.sheet.take() else {
+        let Some((mut open, panel)) = self.sheet.take() else {
             return;
         };
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            *open = false;
+            open.set(ctx, false);
             return;
         }
+        // a screen's sheet was laid before the page, which drew the panel into it
+        if panel.is_some() {
+            self.draw_sheet(ctx, rect, &mut open, panel);
+        }
+    }
+
+    /// A screen's open sheet laid before the page, so the screen draws its panel over the sheet's
+    /// ground.
+    fn lay_screen_sheet(&mut self, ctx: &egui::Context, rect: Rect) {
+        if let Some((mut open, panel)) = self.sheet.take() {
+            if panel.is_none() {
+                self.draw_sheet(ctx, rect, &mut open, None);
+            }
+            self.sheet = Some((open, panel));
+        }
+    }
+
+    /// The sheet: the scrim, the sheet's ground, and the panel in it (or the room a screen's panel
+    /// is drawn into).
+    fn draw_sheet(&self, ctx: &egui::Context, rect: Rect, open: &mut PanelOpen<'_>, panel: Option<ShellBanner<'_>>) {
         let t = tokens(ctx);
         let width: f32 = ctx
             .data(|d| d.get_temp(panel_size_id()))
             .unwrap_or(self.panel_width)
             .clamp(PANEL_MIN, PANEL_MAX)
             .min(rect.width() - 48.0);
+        let hide = self.hide_word();
         egui::Area::new(egui::Id::unique("sokkel-shell-sheet"))
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
             .show(ctx, |ui| {
                 let scrim = ui.interact(rect, egui::Id::unique("sokkel-shell-sheet-scrim"), Sense::click());
-                scrim.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.hide_panel));
+                scrim.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hide));
                 ui.painter().rect_filled(rect, CornerRadius::ZERO, t.color("scrim"));
                 if scrim.clicked() {
-                    *open = false;
+                    open.set(ctx, false);
                 }
                 let area = Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max);
                 let shadow = t.shadow("elevation-pop");
@@ -2820,16 +3148,75 @@ impl<'a> Shell<'a> {
                 ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
                 // the panel's own presses stay with it, not the scrim under it
                 let _ = ui.interact(area, egui::Id::unique("sokkel-shell-sheet-ground"), Sense::click());
-                ui.scope_builder(
-                    UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
-                    |ui| {
-                        ui.set_clip_rect(area);
-                        super::panes::set_panel_sheet(ui.ctx(), true);
-                        panel(ui);
-                        super::panes::set_panel_sheet(ui.ctx(), false);
-                    },
-                );
+                match panel {
+                    Some(panel) => {
+                        ui.scope_builder(
+                            UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
+                            |ui| {
+                                ui.set_clip_rect(area);
+                                super::panes::set_panel_sheet(ui.ctx(), true);
+                                panel(ui);
+                                super::panes::set_panel_sheet(ui.ctx(), false);
+                            },
+                        );
+                    }
+                    None => open.publish(ctx, area, ui.layer_id(), true),
+                }
             });
+    }
+
+    /// The panel's toggle's name while it is shut: a screen's panel's words, or the shell's.
+    fn show_word(&self) -> String {
+        self.screen_words
+            .as_ref()
+            .map_or_else(|| self.words.show_panel.clone(), |w| w.show.clone())
+    }
+
+    /// The panel's toggle's name while it is open, and the scrim's beside its sheet.
+    fn hide_word(&self) -> String {
+        self.screen_words
+            .as_ref()
+            .map_or_else(|| self.words.hide_panel.clone(), |w| w.hide.clone())
+    }
+
+    /// A screen's panel stands in place of the app's while one is handed over ([`ShellPanel`]):
+    /// the shell takes the claim the page made on the last pass.
+    fn take_screen_panel(&mut self, ctx: &egui::Context) {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(shell_pass_id(), pass));
+        ctx.data_mut(|d| d.remove::<PanelSlot>(panel_slot_id()));
+        let Some(claim) = current_claim(ctx) else {
+            return;
+        };
+        let open = claim.open.unwrap_or_else(|| {
+            ctx.data(|d| d.get_temp(own_open_id(claim.id)))
+                .unwrap_or(ctx.content_rect().width() >= PANEL_COLUMN_FROM)
+        });
+        self.screen_words = Some(claim.words.clone());
+        self.panel = Some((
+            PanelOpen::Screen {
+                id: claim.id,
+                open,
+                held: claim.open.is_some(),
+            },
+            None,
+        ));
+    }
+
+    /// After the page: a screen's column's edge and toggle over its panel, and a screen gone since
+    /// the last pass lays the frame out again without its panel.
+    fn finish_screen_panel(&mut self, ui: &mut Ui) {
+        if let Some((area, width, mut open)) = self.chrome.take() {
+            self.column_chrome(ui, area, width, &mut open);
+        }
+        let ctx = ui.ctx();
+        if self.screen_words.is_some()
+            && ctx
+                .data(|d| d.get_temp::<PanelClaim>(panel_claim_id()))
+                .is_none_or(|claim| claim.pass != ctx.cumulative_pass_nr())
+        {
+            ctx.request_discard("a screen's panel went away");
+        }
     }
 
     /// A line across the page's column between the top bar and the page, such as a `Banner` saying
@@ -2904,6 +3291,7 @@ impl<'a> Shell<'a> {
 
     /// Fill `rect` with the frame, asking `part` to draw each piece in its place.
     pub fn show(mut self, ui: &mut Ui, rect: Rect, mut part: impl FnMut(ShellPart, &mut Ui)) {
+        self.take_screen_panel(ui.ctx());
         {
             let t = tokens(ui.ctx());
             let top = t.length("spacing-shell-top");
@@ -2973,6 +3361,7 @@ impl<'a> Shell<'a> {
             (ShellPart::Foot, foot_strip),
         ];
         let drawn = if self.rail { &rail_parts[..] } else { &[] };
+        self.lay_screen_sheet(ui.ctx(), rect);
         for &(which, area) in drawn.iter().chain(parts.iter()) {
             ui.scope_builder(
                 UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
@@ -2990,6 +3379,7 @@ impl<'a> Shell<'a> {
                 egui::StrokeKind::Inside,
             );
         }
+        self.finish_screen_panel(ui);
         ui.allocate_rect(rect, Sense::hover());
         self.place_sheet(ui.ctx(), rect);
     }
@@ -3018,14 +3408,15 @@ impl<'a> Shell<'a> {
         ui.painter()
             .rect_filled(top_bar, CornerRadius::ZERO, t.color("sidebar"));
         // the panel's toggle at the bar's end; open, the panel is a sheet over the frame
-        if let Some((open, panel)) = self.panel.take() {
-            if *open {
+        if let Some((mut open, panel)) = self.panel.take() {
+            if open.get() {
                 self.panel_toggle(ui, rect, None);
                 self.sheet = Some((open, panel));
             } else {
-                self.panel_toggle(ui, rect, Some(open));
+                self.panel_toggle(ui, rect, Some(&mut open));
             }
         }
+        self.lay_screen_sheet(&ctx, rect);
         let top_bar = Rect::from_min_max(top_bar.min, pos2(top_bar.right() - self.top_inset, top_bar.bottom()));
         // after the window's buttons, where they stand over the bar
         let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
@@ -3064,6 +3455,7 @@ impl<'a> Shell<'a> {
             top_bar.bottom() - 0.5,
             Stroke::new(1.0, t.color("border-strong")),
         );
+        self.finish_screen_panel(ui);
         ui.allocate_rect(rect, Sense::hover());
         self.place_sheet(&ctx, rect);
 

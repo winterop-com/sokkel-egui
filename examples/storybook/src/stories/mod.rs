@@ -12,6 +12,7 @@ mod call;
 mod chart_kinds;
 mod charts;
 mod chat;
+mod codes;
 mod dhis2;
 mod display;
 mod fhir;
@@ -70,6 +71,10 @@ pub struct State {
     pub period: usize,
     /// The segmented options story's choices: sizes, icons, icon-only, hints, off and disabled.
     pub segments: [usize; 6],
+    /// The one-time code field story's codes, as typed.
+    pub one_time_codes: [String; 6],
+    /// The screen panel story's chosen run and whether its panel is open.
+    pub screen_panel: (usize, bool),
     /// Which of the checked lines the markdown at a line is opened at.
     pub opened_line: usize,
     /// The thread story's letters that are open, by id.
@@ -178,6 +183,8 @@ impl Default for State {
             tab: 0,
             period: 1,
             segments: [1, 0, 2, 0, 0, 1],
+            one_time_codes: codes::one_time_codes(),
+            screen_panel: (1, true),
             opened_line: 1,
             letters_open: vec!["second"],
             checklist: frame::checklist_steps(),
@@ -808,6 +815,21 @@ pub const STORIES: &[Story] = &[
         show: parts::description_list,
     },
     Story {
+        path: "Patterns/Phone number",
+        doc: "A phone number as a value: written as given in tabular figures after a phone glyph, and a link that calls it (its tel: address, separators taken out), named Call and the number; one drawn plain, and numbers as a description list's facts.",
+        show: codes::phone_number,
+    },
+    Story {
+        path: "Patterns/Code readout",
+        doc: "A short code to read out or type by hand: large in the code face, spaced and in groups, its label over it with a button that copies it, a note under it; at the hero size on a tile, expired beside a fresh one, and long codes wrapping by group.",
+        show: codes::code_readout,
+    },
+    Story {
+        path: "Patterns/Countdown",
+        doc: "The time left before a deadline: a bar that empties from start to end and the time as a clock writes it, critical in its last ten seconds and quiet once the time is up; and a small ring before the time. Each held still at a moment.",
+        show: codes::countdown,
+    },
+    Story {
         path: "Patterns/Alert ticker",
         doc: "The latest alerts in one strip, one at a time: a dot in the alert's tone (breathing for a critical one, hollow for a quiet one), its words cut with an ellipsis, when it happened and its place at the end. Running, it moves on every five seconds, the next sliding in, and holds under the pointer; as buttons, the one shown is pressed; with no alerts it says so.",
         show: wall::alert_ticker,
@@ -1076,6 +1098,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Shell/Stated trail",
         doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
         show: frame::shell_stated_trail,
+    },
+    Story {
+        path: "Patterns/Shell/Screen panel",
+        doc: "A screen hands the shell its side panel: the chosen run's details as the right column (a sheet below 1024), the screen holding whether it is open, so choosing a row opens it on that run; the toggle in the window's corner is named for the run.",
+        show: frame::shell_screen_panel,
     },
     Story {
         path: "Patterns/Rail drops",
@@ -1756,6 +1783,11 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Inputs/Number field own issue",
         doc: "A bare number field in a property row, after sokkel-ui's NumberField onIssueChange: a throw past its bound, or text that is not a number, is told to the app at once, and the app says it in its own words under the row and gives them back to edge the input.",
         show: inspector::number_field_own_issue,
+    },
+    Story {
+        path: "Primitives/Inputs/One-time code field",
+        doc: "A short code typed into its places, one character each from one input: digits only by default, a paste taken whole; in groups with a dash between, refused with the error under the places or behind the issue mark, letters and digits, and shut with a reason.",
+        show: codes::one_time_code_field,
     },
     Story {
         path: "Primitives/Inputs/Swatch picker",
