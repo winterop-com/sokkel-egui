@@ -13,6 +13,11 @@ pub struct NumberFieldWords {
     pub unreadable: String,
     /// Said when a whole number is wanted and what is typed has a fraction.
     pub whole: String,
+    /// Said when what is typed has more decimals than the field's `places`, of one place;
+    /// `{count}` the places (`numberField.places`, one).
+    pub places_one: String,
+    /// The same, of any other number of places (`numberField.places`, other).
+    pub places_other: String,
     /// Said of a number under `min`; `{}` the least, as the field writes it.
     pub under: String,
     /// Said of a number over `max`; `{}` the most, as the field writes it.
@@ -31,12 +36,53 @@ impl Default for NumberFieldWords {
         Self {
             unreadable: "Enter a number".into(),
             whole: "Enter a whole number".into(),
+            places_one: "Enter at most {count} decimal".into(),
+            places_other: "Enter at most {count} decimals".into(),
             under: "Enter {} or more".into(),
             over: "Enter {} or less".into(),
             use_bound: "Use {}".into(),
             increase: "Increase".into(),
             decrease: "Decrease".into(),
         }
+    }
+}
+
+impl NumberFieldWords {
+    /// The words from `catalog`, under the web's `numberField.*` ids, English where it lacks one.
+    pub fn from_catalog(catalog: &crate::Catalog) -> Self {
+        let english = Self::default();
+        let word = |key: &str, english: &str| catalog.word(&format!("numberField.{key}"), english);
+        // the catalog names each argument (`{min}`); the field fills `{}`
+        let bound = |key: &str, name: &str, english: &str| {
+            catalog
+                .get(&format!("numberField.{key}"))
+                .map_or_else(|| english.to_owned(), |said| said.replace(&format!("{{{name}}}"), "{}"))
+        };
+        let (places_one, places_other) = catalog.get("numberField.places").map_or(
+            (english.places_one.clone(), english.places_other.clone()),
+            crate::words::plural_forms,
+        );
+        Self {
+            unreadable: word("unreadable", &english.unreadable),
+            whole: word("whole", &english.whole),
+            places_one,
+            places_other,
+            under: bound("under", "min", &english.under),
+            over: bound("over", "max", &english.over),
+            use_bound: bound("use", "bound", &english.use_bound),
+            increase: word("increase", &english.increase),
+            decrease: word("decrease", &english.decrease),
+        }
+    }
+
+    /// What is said of more decimals than `places`, the count as en-US writes it.
+    pub fn places(&self, places: u32) -> String {
+        let phrase = if places == 1 {
+            &self.places_one
+        } else {
+            &self.places_other
+        };
+        crate::words::say(phrase, &[("count", &crate::numbers::locale_number(f64::from(places)))])
     }
 }
 
@@ -93,6 +139,11 @@ pub struct NumberField<'a> {
     error: Option<String>,
     issues: Vec<(super::IssueTone, String)>,
     words: NumberFieldWords,
+    places: Option<u32>,
+    placeholder: Option<String>,
+    tabular: bool,
+    focus: bool,
+    bound_format: Option<Write<'a>>,
     format: Option<Write<'a>>,
     parse: Option<Read<'a>>,
     mono: bool,
@@ -169,6 +220,11 @@ impl<'a> NumberField<'a> {
             error: None,
             issues: Vec::new(),
             words: NumberFieldWords::default(),
+            places: None,
+            placeholder: None,
+            tabular: false,
+            focus: false,
+            bound_format: None,
             format: None,
             parse: None,
             mono: false,
@@ -281,6 +337,38 @@ impl<'a> NumberField<'a> {
         self
     }
 
+    /// At most this many digits after the point, as the web's `places`: a number typed with more
+    /// is said (`words.places`) and not taken; `0` takes whole numbers alone, as `integer`.
+    pub fn places(mut self, places: u32) -> Self {
+        self.places = Some(places);
+        self
+    }
+
+    /// Shown in the empty input.
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Its figures all one width, as a sum's are typed.
+    pub(crate) fn tabular(mut self, tabular: bool) -> Self {
+        self.tabular = tabular;
+        self
+    }
+
+    /// Takes the focus on this frame, as the web's `autoFocus` on the frame it mounts.
+    pub fn focus(mut self, focus: bool) -> Self {
+        self.focus = focus;
+        self
+    }
+
+    /// How a bound is written where the field says it (`Enter $500.00 or less`) and in its issue's
+    /// action, as a money field writes it with its currency; as the field writes it otherwise.
+    pub(crate) fn bound_format(mut self, format: impl Fn(f64) -> String + 'a) -> Self {
+        self.bound_format = Some(Box::new(format));
+        self
+    }
+
     /// Whole numbers only: a fraction typed is said to be one.
     pub fn integer(mut self, integer: bool) -> Self {
         self.integer = integer;
@@ -380,6 +468,7 @@ impl Widget for NumberField<'_> {
         let shown = self.value.get();
         let format = self.format.take();
         let parse = self.parse.take();
+        let bound_format = self.bound_format.take();
         let write = |value: f64| format.as_ref().map_or_else(|| write_number(value), |f| f(value));
         let read = |text: &str| parse.as_ref().map_or_else(|| read_number(text), |p| p(text));
         let mut typing = ui.data(|d| d.get_temp::<Typing>(key)).unwrap_or_else(|| Typing {
@@ -393,7 +482,17 @@ impl Widget for NumberField<'_> {
             (None, false) => Some(ui.available_width()),
         };
         let mut changed = false;
-        let whole = |v: f64| !self.integer || v.fract() == 0.0;
+        // a number the field takes: whole where whole numbers are wanted, within its places
+        let integer = self.integer || self.places == Some(0);
+        let places = self.places;
+        let whole = |v: f64| {
+            if integer {
+                v.fract() == 0.0
+            } else {
+                places.is_none_or(|p| crate::money::within_places(v, p))
+            }
+        };
+        let said_bound = |v: f64| bound_format.as_ref().map_or_else(|| write(v), |f| f(v));
         let (min, max, step) = (self.min, self.max, self.step);
         let within = |v: f64| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m);
         // a step from `from` on the grid from `min` (or 0), kept within the bounds
@@ -424,12 +523,16 @@ impl Widget for NumberField<'_> {
             let (text, bound) = if unreadable {
                 (self.words.unreadable.clone(), None)
             } else if typed.is_some_and(|v| !whole(v)) {
-                (self.words.whole.clone(), None)
+                if integer {
+                    (self.words.whole.clone(), None)
+                } else {
+                    (self.words.places(places.unwrap_or(0)), None)
+                }
             } else if let Some(m) = min.filter(|m| typed.is_some_and(|v| v < *m)) {
-                (self.words.under.replace("{}", &write(m)), Some(m))
+                (self.words.under.replace("{}", &said_bound(m)), Some(m))
             } else {
                 let m = max.filter(|m| typed.is_some_and(|v| v > *m))?;
-                (self.words.over.replace("{}", &write(m)), Some(m))
+                (self.words.over.replace("{}", &said_bound(m)), Some(m))
             };
             Some(NumberFieldIssue {
                 tone: super::IssueTone::Critical,
@@ -442,7 +545,7 @@ impl Widget for NumberField<'_> {
         let issue = said.map(|i| i.text).or_else(|| self.error.clone());
         let fix = bound.filter(|_| self.enabled && !self.read_only).map(|m| {
             (
-                self.words.use_bound.replace("{}", &write(m)),
+                self.words.use_bound.replace("{}", &said_bound(m)),
                 serde_json::Value::from(m),
             )
         });
@@ -488,7 +591,11 @@ impl Widget for NumberField<'_> {
                 tokens(ui.ctx()).density("control-xs")
             };
             let scoped = ui.push_id(self.id, |ui| {
-                let field = Input::new(&mut text).own_width(width.is_none());
+                let field = Input::new(&mut text).own_width(width.is_none()).tabular(self.tabular);
+                let field = match &self.placeholder {
+                    Some(placeholder) => field.placeholder(placeholder),
+                    None => field,
+                };
                 let field = match width {
                     Some(width) => field.width(width),
                     None => field,
@@ -513,7 +620,7 @@ impl Widget for NumberField<'_> {
             });
             let frame = scoped.response.rect;
             let mut response = scoped.inner;
-            if focus && self.enabled {
+            if (focus || self.focus) && self.enabled {
                 response.request_focus();
             }
             typing.text = text;
@@ -592,8 +699,9 @@ impl Widget for NumberField<'_> {
             if response.lost_focus() || response.changed() {
                 let empty = typing.text.trim().is_empty();
                 match read(&typing.text) {
-                    // a number past a bound is kept in the field and said, the value as it was
-                    Some(next) if !within(next) => typing.unreadable = false,
+                    // a number past a bound, or with more places than the field takes, is kept in
+                    // the field and said, the value as it was
+                    Some(next) if !within(next) || (self.places.is_some() && !whole(next)) => typing.unreadable = false,
                     Some(next) => {
                         if Some(next) != value.get() {
                             value.set(Some(next));
@@ -657,7 +765,7 @@ impl Widget for NumberField<'_> {
             *slot = own(&typing, true);
         }
         // away from the field it shows the value as given, so a value set elsewhere shows
-        let past = read(&typing.text).is_some_and(|v| !within(v));
+        let past = read(&typing.text).is_some_and(|v| !within(v) || (places.is_some() && !whole(v)));
         if response.has_focus() || typing.unreadable || past {
             ui.data_mut(|d| d.insert_temp(key, typing));
         } else {

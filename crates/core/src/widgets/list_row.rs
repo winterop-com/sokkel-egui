@@ -24,6 +24,9 @@ pub enum RowAside {
     Text(String),
     /// A chip, such as a state.
     Chip(String, ChipTone),
+    /// A sum of money, such as a price, in the aside's text and ink (a sum with the one it
+    /// replaces draws itself in the foreground).
+    Money(Box<super::Money>),
 }
 
 /// One row of a list that is not a table, as sokkel-ui's `ListRow`: a title over a muted second
@@ -124,6 +127,7 @@ impl ListRow {
                 );
                 (galley.size().x + 12.0, None)
             }
+            RowAside::Money(money) => (aside_money(&t, money).size_in(ui).x, None),
         });
         let gap = 12.0;
         let room = (width
@@ -228,6 +232,12 @@ impl ListRow {
                     ui.new_child(egui::UiBuilder::new().max_rect(spot))
                         .add(Chip::new(label.clone()).tone(*tone));
                 }
+                (RowAside::Money(money), _) => {
+                    let money = aside_money(&t, money);
+                    let size = money.size_in(ui);
+                    let spot = Rect::from_min_size(pos2(left, middle - size.y / 2.0), size);
+                    ui.new_child(egui::UiBuilder::new().max_rect(spot)).add(money);
+                }
                 _ => {}
             }
         }
@@ -279,4 +289,9 @@ impl ListRows {
         ui.spacing_mut().item_spacing.y = spacing;
         pressed
     }
+}
+
+/// A sum in a row's aside, in its text and ink.
+fn aside_money(t: &crate::Tokens, money: &super::Money) -> super::Money {
+    money.clone().role(TextRole::Help).ink(t.color("muted-foreground"))
 }
