@@ -21,9 +21,21 @@ impl Default for ComputedFieldWords {
     }
 }
 
+impl ComputedFieldWords {
+    /// The words from the catalog installed on `ctx` (`computedField.*`), English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            pending: catalog.word("computedField.pending", &english.pending),
+            computed: catalog.word("computedField.computed", &english.computed),
+        }
+    }
+}
+
 /// A value worked out from the others: "worked out" after its label, the value with its unit in a
 /// read-only input on the muted ground, and under it why, with a calculator before it and the
-/// formula in the code face.
+/// formula in the code face. `numeric` sets the value in figures that line up.
 pub struct ComputedField {
     label: String,
     value: Option<String>,
@@ -31,7 +43,8 @@ pub struct ComputedField {
     why: String,
     formula: Option<String>,
     description: Option<String>,
-    words: ComputedFieldWords,
+    numeric: bool,
+    words: Option<ComputedFieldWords>,
 }
 
 impl ComputedField {
@@ -43,8 +56,15 @@ impl ComputedField {
             why: why.into(),
             formula: None,
             description: None,
-            words: ComputedFieldWords::default(),
+            numeric: false,
+            words: None,
         }
+    }
+
+    /// The value in figures that line up (tabular), as a number is.
+    pub fn numeric(mut self, numeric: bool) -> Self {
+        self.numeric = numeric;
+        self
     }
 
     pub fn unit(mut self, unit: Option<impl Into<String>>) -> Self {
@@ -62,50 +82,51 @@ impl ComputedField {
         self
     }
 
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: ComputedFieldWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
     pub fn show(self, ui: &mut Ui) {
         let t = tokens(ui.ctx());
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| ComputedFieldWords::from_catalog(ui.ctx()));
         let why = self.why;
         let formula = self.formula;
         let help_t = t.clone();
-        let mut field = Field::new(&self.label)
-            .hint(Some(&self.words.computed))
-            .help_ui(move |ui| {
-                let t = help_t;
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
-                    let (slot, _) = ui.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::hover());
-                    icons::paint(
-                        ui.painter(),
-                        slot.center(),
-                        Icon::Calculator,
-                        14.0,
-                        t.color("muted-foreground"),
-                    );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.add(
-                            egui::Label::new(TextRole::Help.rich(&t, &why).color(t.color("muted-foreground"))).wrap(),
+        let mut field = Field::new(&self.label).hint(Some(&words.computed)).help_ui(move |ui| {
+            let t = help_t;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
+                let (slot, _) = ui.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::hover());
+                icons::paint(
+                    ui.painter(),
+                    slot.center(),
+                    Icon::Calculator,
+                    14.0,
+                    t.color("muted-foreground"),
+                );
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(egui::Label::new(TextRole::Help.rich(&t, &why).color(t.color("muted-foreground"))).wrap());
+                    if let Some(formula) = &formula {
+                        let mono = crate::mono_font(
+                            ui.ctx(),
+                            crate::mono_small_size(&t, TextRole::Help.font(&t).size),
+                            400.0,
                         );
-                        if let Some(formula) = &formula {
-                            let mono = crate::mono_font(
-                                ui.ctx(),
-                                crate::mono_small_size(&t, TextRole::Help.font(&t).size),
-                                400.0,
-                            );
-                            ui.label(
-                                egui::RichText::new(formula)
-                                    .font(mono)
-                                    .color(t.color("muted-foreground")),
-                            );
-                        }
-                    });
+                        ui.label(
+                            egui::RichText::new(formula)
+                                .font(mono)
+                                .color(t.color("muted-foreground")),
+                        );
+                    }
                 });
             });
+        });
         if let Some(description) = &self.description {
             field = field.description(description);
         }
@@ -118,7 +139,8 @@ impl ComputedField {
             ui.add(
                 Input::new(&mut shown)
                     .name(&self.label)
-                    .placeholder(&self.words.pending)
+                    .placeholder(&words.pending)
+                    .tabular(self.numeric)
                     .read_only(true),
             );
         });
@@ -692,13 +714,26 @@ impl<'a> IssueCount<'a> {
     }
 }
 
-/// The words a repeated group says.
+/// The words a repeated group says (`repeatedGroup.*`, and the issue mark's `issue.*`).
 #[derive(Clone, Debug)]
 pub struct RepeatedGroupWords {
     pub add: String,
     pub remove: String,
-    /// What each row is called: `Item 1`, given the row's index.
-    pub item: fn(usize) -> String,
+    pub move_up: String,
+    pub move_down: String,
+    /// What each row is called, `{place}` its place counted from 1: `Item 2`.
+    pub item: String,
+    /// A row's control named with its action and the row's name, `{action}` and `{item}`:
+    /// `Move up: Item 2`.
+    pub item_action: String,
+    /// Why the first row's Move up is shut.
+    pub first: String,
+    /// Why the last row's Move down is shut.
+    pub last: String,
+    /// Said after a required group's title: by the star to a screen reader, or drawn as the word.
+    pub required: String,
+    pub critical: String,
+    pub warning: String,
 }
 
 impl Default for RepeatedGroupWords {
@@ -706,28 +741,97 @@ impl Default for RepeatedGroupWords {
         Self {
             add: "Add".into(),
             remove: "Remove".into(),
-            item: |index| format!("Item {}", index + 1),
+            move_up: "Move up".into(),
+            move_down: "Move down".into(),
+            item: "Item {place}".into(),
+            item_action: "{action}: {item}".into(),
+            first: "Already first".into(),
+            last: "Already last".into(),
+            required: "required".into(),
+            critical: "Error: ".into(),
+            warning: "Warning: ".into(),
         }
+    }
+}
+
+impl RepeatedGroupWords {
+    /// The words from the catalog installed on `ctx`, English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        let word = |id: &str, english: &str| catalog.word(&format!("repeatedGroup.{id}"), english);
+        Self {
+            add: word("add", &english.add),
+            remove: word("remove", &english.remove),
+            move_up: word("moveUp", &english.move_up),
+            move_down: word("moveDown", &english.move_down),
+            // the catalog writes the place as ICU's `{place, number}`
+            item: word("item", &english.item).replace("{place, number}", "{place}"),
+            item_action: word("itemAction", &english.item_action),
+            first: word("first", &english.first),
+            last: word("last", &english.last),
+            required: word("required", &english.required),
+            critical: catalog.word("issue.issueCritical", &english.critical),
+            warning: catalog.word("issue.issueWarning", &english.warning),
+        }
+    }
+
+    /// The name of the row at `index`.
+    pub fn item_name(&self, index: usize) -> String {
+        crate::words::say(
+            &self.item,
+            &[("place", &crate::numbers::locale_number((index + 1) as f64))],
+        )
+    }
+
+    fn action(&self, action: &str, item: &str) -> String {
+        crate::words::say(&self.item_action, &[("action", action), ("item", item)])
     }
 }
 
 /// What a repeated group was asked this frame.
 #[derive(Default)]
 pub struct RepeatedOutcome {
+    /// Add was pressed.
     pub added: bool,
+    /// The row at this place is to be taken out.
     pub removed: Option<usize>,
+    /// The row at the first place is to move to the second: by Move up or Move down, or by its
+    /// grip (a drag let go, or the arrows).
+    pub moved: Option<(usize, usize)>,
+    /// Whether the issue mark's message is open after this frame.
+    pub issue_open: bool,
+    /// An issue action pressed: the issue's place among those given (the error first) and the
+    /// action's.
+    pub action: Option<(usize, usize)>,
 }
 
-/// A question answered more than once, after sokkel-ui's `RepeatedGroup`: its label with Add at
-/// the end, a description under it, and a box per answer with the answer's name and Remove over
-/// the row's own controls. Remove goes once `min` rows are left.
+/// A group of fields asked again for each of several things, after sokkel-ui's `RepeatedGroup`:
+/// the group's title in `text.action` with Add at the end, a description under it, and each row in
+/// a box with its name, Move up, Move down and Remove over the row's own fields. Like a field, a
+/// `required` group is marked after its title, and what is wrong with the group as a whole
+/// (`error`, `issues`) is the issue mark beside the title. Add goes once there are `max` rows,
+/// Remove once there are `min`; `read_only` leaves out Add, Move and Remove. With `grip`, as the
+/// web's group inside a `RepeatedDrag`, each row has a grip before its box that drags it, and moves
+/// it with the arrows.
 pub struct RepeatedGroup {
     label: String,
     description: Option<String>,
+    title_id: Option<egui::Id>,
     required: bool,
+    required_mark: crate::RequiredMark,
+    error: Option<String>,
+    issues: Vec<crate::FieldIssue>,
+    issue_open: Option<bool>,
     rows: usize,
     min: usize,
-    words: RepeatedGroupWords,
+    max: Option<usize>,
+    adds: bool,
+    removes: bool,
+    moves: bool,
+    grip: bool,
+    read_only: bool,
+    words: Option<RepeatedGroupWords>,
 }
 
 impl RepeatedGroup {
@@ -735,10 +839,21 @@ impl RepeatedGroup {
         Self {
             label: label.into(),
             description: None,
+            title_id: None,
             required: false,
+            required_mark: crate::RequiredMark::Star,
+            error: None,
+            issues: Vec::new(),
+            issue_open: None,
             rows,
             min: 0,
-            words: RepeatedGroupWords::default(),
+            max: None,
+            adds: true,
+            removes: true,
+            moves: false,
+            grip: false,
+            read_only: false,
+            words: None,
         }
     }
 
@@ -747,40 +862,193 @@ impl RepeatedGroup {
         self
     }
 
+    /// The title's id: it takes the focus when asked (`ctx.memory_mut(|m| m.request_focus(id))`),
+    /// for a form's issue count to go to it, though Tab passes it by.
+    pub fn title_id(mut self, id: egui::Id) -> Self {
+        self.title_id = Some(id);
+        self
+    }
+
+    /// Marked after its title, as a required field's label is.
     pub fn required(mut self, required: bool) -> Self {
         self.required = required;
         self
     }
 
+    /// How `required` is marked: the star, or the word after the title.
+    pub fn required_mark(mut self, mark: crate::RequiredMark) -> Self {
+        self.required_mark = mark;
+        self
+    }
+
+    /// Why the group as a whole is refused (too few rows, one twice), as one critical issue.
+    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    /// The app's issues with the group as a whole, after the error.
+    pub fn issues<I: Into<crate::FieldIssue>>(mut self, issues: impl IntoIterator<Item = I>) -> Self {
+        self.issues = issues.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Whether the issue mark's message is open, held by the app; `None` leaves it to the group.
+    pub fn issue_open(mut self, open: Option<bool>) -> Self {
+        self.issue_open = open;
+        self
+    }
+
+    /// The fewest rows the group keeps: Remove goes once it has this many.
     pub fn min(mut self, min: usize) -> Self {
         self.min = min;
         self
     }
 
+    /// The most rows it takes: Add goes once it has this many.
+    pub fn max(mut self, max: Option<usize>) -> Self {
+        self.max = max;
+        self
+    }
+
+    /// Whether rows can be added, as the web's `onAdd` given: no Add without it.
+    pub fn adds(mut self, adds: bool) -> Self {
+        self.adds = adds;
+        self
+    }
+
+    /// Whether rows can be taken out, as the web's `onRemove` given: no Remove without it.
+    pub fn removes(mut self, removes: bool) -> Self {
+        self.removes = removes;
+        self
+    }
+
+    /// Whether rows can be moved, as the web's `onMove` given: Move up and Move down on each row,
+    /// answered as [`RepeatedOutcome::moved`].
+    pub fn moves(mut self, moves: bool) -> Self {
+        self.moves = moves;
+        self
+    }
+
+    /// A grip before each row's box that drags the row, the others moving aside, and moves it a
+    /// place with the arrows, as the web's group inside a `RepeatedDrag`; with `moves` alone.
+    pub fn grip(mut self, grip: bool) -> Self {
+        self.grip = grip;
+        self
+    }
+
+    /// Nothing can be added, removed or moved: no Add, Move or Remove.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// The words it says; from the installed catalog when not given.
     pub fn words(mut self, words: RepeatedGroupWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
     pub fn show(self, ui: &mut Ui, mut row: impl FnMut(&mut Ui, usize)) -> RepeatedOutcome {
         let t = tokens(ui.ctx());
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| RepeatedGroupWords::from_catalog(ui.ctx()));
         let mut out = RepeatedOutcome::default();
+        let adding = !self.read_only && self.adds && self.max.is_none_or(|max| self.rows < max);
+        let removing = !self.read_only && self.removes && self.rows > self.min;
+        let moving = !self.read_only && self.moves && self.rows > 1;
+        let issues: Vec<crate::FieldIssue> = self
+            .error
+            .iter()
+            .map(|text| crate::FieldIssue::critical(text.clone()))
+            .chain(self.issues.iter().cloned())
+            .collect();
+        let id = ui.make_persistent_id(("repeated-group", &self.label));
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
+            // the head, at least control-sm tall: the title and its mark, the issue mark, then Add
             ui.horizontal(|ui| {
                 ui.set_min_height(t.density("control-sm"));
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(TextRole::Label.rich(&t, &self.label).color(t.color("foreground")));
-                if self.required {
-                    ui.label(TextRole::Label.rich(&t, "*").color(t.color("critical-ink")));
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let mut line = egui::text::LayoutJob::default();
+                let style = ui.style().clone();
+                TextRole::Action
+                    .rich(&t, &self.label)
+                    .color(t.color("foreground"))
+                    .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
+                let star = self.required && self.required_mark == crate::RequiredMark::Star;
+                if star {
+                    // 4 after the title, on its baseline
+                    TextRole::Action
+                        .rich(&t, "\u{2005}*")
+                        .color(t.color("critical-ink"))
+                        .append_to(&mut line, &style, egui::FontSelection::Default, egui::Align::BOTTOM);
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let add = Button::new(&self.words.add)
-                        .icon(Icon::Plus)
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm);
-                    out.added = ui.add(add).clicked();
-                });
+                let title = ui.add(egui::Label::new(line).truncate());
+                let said = if star {
+                    format!("{} {}", self.label, words.required)
+                } else {
+                    self.label.clone()
+                };
+                title.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+                if let Some(title_id) = self.title_id {
+                    // focused only when asked, as the web's `tabIndex={-1}`: kept while it has it
+                    let hit = ui.interact(title.rect, title_id, egui::Sense::hover());
+                    if ui.memory(|m| m.has_focus(title_id)) {
+                        ui.memory_mut(|m| m.interested_in_focus(title_id, ui.layer_id()));
+                    }
+                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, &said));
+                }
+                if self.required && self.required_mark == crate::RequiredMark::Word {
+                    ui.label(
+                        TextRole::Help
+                            .rich(&t, &words.required)
+                            .color(t.color("muted-foreground")),
+                    );
+                }
+                if !issues.is_empty() {
+                    use super::schema_form::mark::{MarkWords, Shown, issue_mark};
+                    let side = t.density("control-sm");
+                    let (spot, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+                    let shown: Vec<Shown> = issues
+                        .iter()
+                        .map(|issue| Shown {
+                            tone: issue.tone,
+                            text: issue.text.clone(),
+                            detail: issue.detail.clone(),
+                            fix: None,
+                            actions: issue.actions.clone(),
+                        })
+                        .collect();
+                    let mark_id = id.with("issues");
+                    let open = self
+                        .issue_open
+                        .unwrap_or_else(|| ui.data(|d| d.get_temp(mark_id)).unwrap_or(false));
+                    let no_fix = |_: &serde_json::Value| String::new();
+                    let mark_words = MarkWords {
+                        critical: &words.critical,
+                        warning: &words.warning,
+                        use_fix: &no_fix,
+                    };
+                    let said = issue_mark(ui, mark_id, spot, &shown, open, &mark_words);
+                    out.action = said.action;
+                    let now = if said.toggled { !open } else { open && !said.closed };
+                    if now != open {
+                        ui.data_mut(|d| d.insert_temp(mark_id, now));
+                    }
+                    out.issue_open = now;
+                }
+                if adding {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let add = Button::new(&words.add)
+                            .icon(Icon::Plus)
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm);
+                        out.added = ui.add(add).clicked();
+                    });
+                }
             });
             if let Some(description) = &self.description {
                 ui.add_space(-4.0);
@@ -788,48 +1056,97 @@ impl RepeatedGroup {
                     egui::Label::new(TextRole::Help.rich(&t, description).color(t.color("muted-foreground"))).wrap(),
                 );
             }
-            for index in 0..self.rows {
+            let rows = self.rows;
+            let mut one = |ui: &mut Ui, index: usize, out: &mut RepeatedOutcome| {
+                let name = words.item_name(index);
                 egui::Frame::new()
                     .stroke(egui::Stroke::new(1.0, t.color("border")))
                     .corner_radius(t.radius("surface"))
-                    .inner_margin(12.0)
+                    // the row head is drawn 4 into the padding over and under it, as the web's
+                    // `-my-1`: 8 over it, and 8 to the fields under it
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 12,
+                        top: 8,
+                        bottom: 12,
+                    })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 12.0;
-                        let name = (self.words.item)(index);
-                        // the name's line, as tall as its words or the remove button beside them,
-                        // drawn 4 into the padding over and under it, as the web's `-my-1`
-                        let removable = self.rows > self.min;
-                        let line = if removable {
-                            t.density("control-sm")
+                        // the row head, as tall as its words or the buttons beside them
+                        let line = if moving {
+                            super::finger_tall(ui.ctx(), &t, t.density("control"))
+                        } else if removing {
+                            super::finger_tall(ui.ctx(), &t, t.density("control-sm"))
                         } else {
-                            TextRole::Help.line_height(&t)
+                            TextRole::Badge.line_height(&t)
                         };
-                        ui.add_space(-4.0);
                         ui.horizontal(|ui| {
                             ui.set_height(line);
-                            ui.label(
-                                TextRole::Help
-                                    .rich(&t, &name)
-                                    .variation("wght", t.weight(crate::Weight::Medium))
-                                    .color(t.color("muted-foreground")),
-                            );
-                            if removable {
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let remove = Button::new(&self.words.remove)
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.label(TextRole::Badge.rich(&t, &name).color(t.color("muted-foreground")));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                if removing {
+                                    let remove = Button::new(&words.remove)
                                         .icon(Icon::X)
                                         .variant(ButtonVariant::Ghost)
                                         .size(ButtonSize::Sm)
                                         .muted(true);
-                                    if ui.add(remove).clicked() {
+                                    let hit = ui.add(remove);
+                                    let said = words.action(&words.remove, &name);
+                                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
+                                    if hit.clicked() {
                                         out.removed = Some(index);
                                     }
-                                });
-                            }
+                                }
+                                if moving {
+                                    // laid from the end: Move down, then Move up before it
+                                    let down =
+                                        super::IconButton::new(Icon::ArrowDown, words.action(&words.move_down, &name))
+                                            .md()
+                                            .reason((index + 1 == rows).then(|| words.last.clone()));
+                                    if ui.add(down).clicked() && index + 1 < rows {
+                                        out.moved = Some((index, index + 1));
+                                    }
+                                    let up = super::IconButton::new(Icon::ArrowUp, words.action(&words.move_up, &name))
+                                        .md()
+                                        .reason((index == 0).then(|| words.first.clone()));
+                                    if ui.add(up).clicked() && index > 0 {
+                                        out.moved = Some((index, index - 1));
+                                    }
+                                }
+                            });
                         });
                         ui.add_space(-4.0);
                         row(ui, index);
                     });
+            };
+            if moving && self.grip {
+                let label = self.label.clone();
+                let grip_words = crate::Catalog::of(ui.ctx()).word("sortable.move", "Move {item}");
+                let sorted = super::SortableRow::new(id.with("rows"), rows, label)
+                    .item_label(|index| words.item_name(index))
+                    .show(ui, |ui, index| {
+                        // the grip 4 before the row's box, 12 down from its top, level with its head
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.vertical(|ui| {
+                                ui.add_space(12.0);
+                                let name = words.item_name(index);
+                                let said = crate::words::say(&grip_words, &[("item", &name)]);
+                                super::SortableRow::grip(ui, id.with("rows"), index, &said);
+                            });
+                            ui.vertical(|ui| one(ui, index, &mut out));
+                        });
+                    });
+                if out.moved.is_none() {
+                    out.moved = sorted.moved;
+                }
+            } else {
+                for index in 0..rows {
+                    one(ui, index, &mut out);
+                }
             }
         });
         out

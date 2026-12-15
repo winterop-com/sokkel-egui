@@ -340,3 +340,48 @@ pub fn scoped(state: &mut State, ui: &mut Ui) {
             });
         });
 }
+
+/// The places with every level given, for the tree select stories.
+fn places_all() -> Vec<TreeNode> {
+    let mut nodes = places_top();
+    for top in &mut nodes {
+        let mut sites = places_under(&top.id);
+        for site in &mut sites {
+            site.children = places_under(&site.id);
+            site.has_children = !site.children.is_empty();
+        }
+        top.children = sites;
+    }
+    nodes
+}
+
+/// One place chosen, the popover open: its search, the Clear row and the tree at the choice.
+pub fn tree_select_open(state: &mut State, ui: &mut Ui) {
+    let nodes = places_all();
+    let assigned = |node: &TreeNode| {
+        node.id
+            .starts_with("harbor/south")
+            .then(|| "Not in this form's assignment".to_owned())
+    };
+    ui.allocate_ui(eframe::egui::vec2(420.0, 0.0), |ui| {
+        sokkel_egui::Field::new("Where the count was made").show(ui, |ui| {
+            sokkel_egui::TreeSelect::new("story-tree-select-one", &nodes, &mut state.tree_place)
+                .optional(true)
+                .unavailable(&assigned)
+                .default_open(true)
+                .show(ui);
+        });
+    });
+}
+
+/// Several places chosen, the popover open with checkboxes and the branches holding choices dashed.
+pub fn tree_select_several(state: &mut State, ui: &mut Ui) {
+    let nodes = places_all();
+    ui.allocate_ui(eframe::egui::vec2(420.0, 0.0), |ui| {
+        sokkel_egui::Field::new("Docks to count").show(ui, |ui| {
+            sokkel_egui::TreeSelect::multiple("story-tree-select-many", &nodes, &mut state.tree_places)
+                .default_open(true)
+                .show(ui);
+        });
+    });
+}
