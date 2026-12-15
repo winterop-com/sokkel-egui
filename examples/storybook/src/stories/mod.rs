@@ -7,6 +7,7 @@ use eframe::egui::{Stroke, Ui};
 pub(crate) const TIDEVANN_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><path d="M12 4c-1 1.8-3 3.5-3 5a3 3 0 0 0 6 0c0-1.5-2-3.2-3-5Z"/><path d="M5 13c2-2 4 2 7 0s5-2 7 0v1a7 7 0 0 1-14 0Z"/></svg>"#;
 use sokkel_egui::{TextRole, tokens};
 
+mod answers;
 mod assets;
 mod call;
 mod chart_kinds;
@@ -74,6 +75,11 @@ pub struct State {
     pub segments: [usize; 6],
     /// The one-time code field story's codes, as typed.
     pub one_time_codes: [String; 6],
+    /// The repeated group story's steps, as typed.
+    pub steps: Vec<String>,
+    /// The tree select stories' choices: one place, and several.
+    pub tree_place: Option<String>,
+    pub tree_places: Vec<String>,
     /// The screen panel story's chosen run and whether its panel is open.
     pub screen_panel: (usize, bool),
     /// Which of the checked lines the markdown at a line is opened at.
@@ -185,6 +191,13 @@ impl Default for State {
             period: 1,
             segments: [1, 0, 2, 0, 0, 1],
             one_time_codes: codes::one_time_codes(),
+            steps: answers::steps(),
+            tree_place: Some("harbor/north/dock-2".into()),
+            tree_places: vec![
+                "harbor/north/dock-1".into(),
+                "harbor/north/dock-3".into(),
+                "juniper/yard".into(),
+            ],
             screen_panel: (1, true),
             opened_line: 1,
             letters_open: vec!["second"],
@@ -1829,6 +1842,26 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Tour",
         doc: "A guided tour of a page, after sokkel-ui's Tour: one step at a time, each a card beside the part of the page it is about, that part cut out of the dimmed page and outlined; a step with no target stands in the middle, and Skip tour, Escape and Done end it.",
         show: page::tour,
+    },
+    Story {
+        path: "Patterns/Answers/Computed",
+        doc: "A value the form works out from its other answers, after sokkel-ui's ComputedField: worked out beside the label, the value read only on the muted ground (in figures that line up with numeric), and why under it with the formula in the code face; one waiting on the answers it reads.",
+        show: answers::computed,
+    },
+    Story {
+        path: "Patterns/Repeated group/Steps",
+        doc: "A group of fields asked again for each step of a run, after sokkel-ui's RepeatedGroup: the title with the required word and the issue mark, Add (gone at five), each row with Move up, Move down (shut at the ends, saying why) and Remove, and a grip before each box that drags the row; and a read-only group with its error.",
+        show: answers::repeated_steps,
+    },
+    Story {
+        path: "Patterns/Tree/Tree select, open",
+        doc: "One place chosen from a tree, after sokkel-ui's TreeSelect: the trigger names the dock with its path, and the popover opens with the search, the Clear row of an optional question and the tree unfolded at the chosen one; the sites outside the form's assignment shut with the reason.",
+        show: trees::tree_select_open,
+    },
+    Story {
+        path: "Patterns/Tree/Tree select, several",
+        doc: "Several places chosen from a tree, after sokkel-ui's TreeSelect with multiple: the trigger lists them with their count at its end, and the popover stays open with checkboxes, a dash on each branch holding choices, and the search bar's Clear.",
+        show: trees::tree_select_several,
     },
     Story {
         path: "Patterns/Emoji picker",

@@ -304,3 +304,47 @@ frame, so a `FieldIssue` carries its actions' words and a field answers the one 
 `FieldOutput::action`, as the issue's place (the error first) and the action's; the app does what
 it means. Icons on actions are not drawn. The contract could type an action by its words and an id
 the renderer reports back, leaving the call to the app.
+
+## (f, continued) Answers asked again, chosen from a tree, and emoji kept
+
+From closing the computed field, the repeated group, the tree select and the emoji picker (against
+sokkel-design b5eead5).
+
+### (f25) A tree select's levels and search come back as state
+
+`tree-select.json` takes `loadChildren` and `search` as callbacks the select awaits, and keeps the
+levels it loaded for the next time the popover opens. egui's parts own no tasks, so `TreeSelect`
+answers what it asks: `TreeSelectResponse::load` names the nodes whose children are wanted and
+`TreeSelectResponse::search` the query to answer, each once, and the app puts what came back in the
+`TreeLoads` and the `TreeSearch` it hands the select (`lazy`, `search`), as the tree takes them
+(f12 did the same for a place search). Because the app holds the loads, they are there when the
+popover opens again without the select keeping a copy. The contract could describe the two as asks
+out and answers in, leaving how a renderer waits to the renderer.
+
+### (f26) A repeated group's grip drags with the sortable row's engine
+
+`repeated-group.json`'s grip (inside a `RepeatedDrag`) lifts the row and moves the others aside,
+and a finger holds the row a moment before it lifts. `RepeatedGroup::grip` puts the rows in
+egui's `SortableRow`: a dragged row stands at 40 percent where it will land, the others moving
+aside, and a copy does not follow the pointer; the arrows move a focused grip's row a place, the
+focus following it. egui hears a touch as a pointer, so a finger drags at once rather than after a
+hold. The grip is named by `sortable.move`. The contract could say that a renderer may show where
+the row lands instead of lifting it.
+
+### (f27) A repeated group's title takes the focus only when asked
+
+The web's title is `tabIndex={-1}`: a form's issue count focuses it, and Tab passes it by. egui has
+no focus that only a script reaches, so the title given `title_id` senses nothing, and while the
+app's request has put the focus on it, it keeps it as a stop for that frame only; Tab from it goes
+on to Add. Nothing for the contract to change.
+
+### (f28) The emoji picker keeps its recent emoji for the app's run
+
+`emoji-picker.json` keeps a person's recent emoji under `storeKey` (`<storeKey>.recent`) when the
+app does not hold them, in the browser's storage. sokkel-egui's core keeps no storage of its own,
+so a picker without `recent` keeps them in egui's memory under the key for as long as the app runs
+(saved across runs only where the app saves egui's memory), and answers every pick with the new list
+(`EmojiPickerResponse::recent`, the web's `onRecentChange`) for an app that keeps them itself.
+Skin tones and the flags made of two letters still wait on egui shaping emoji sequences, as the
+spec's note records. The contract could say where a native renderer keeps what the web keeps in
+storage.

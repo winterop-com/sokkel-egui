@@ -204,6 +204,7 @@ fn try_indicator(
                             if TreeSelect::new("indicator-unit", &tree, &mut value)
                                 .expanded([root()])
                                 .show(ui)
+                                .changed
                             {
                                 editor.unit = value.unwrap_or_else(|| root().to_owned());
                             }
@@ -458,6 +459,7 @@ fn rule_run(ui: &mut Ui, editor: &mut validation_rule::Editor, violations: &mut 
             if TreeSelect::new("rule-unit", &tree, &mut value)
                 .expanded([root()])
                 .show(ui)
+                .changed
             {
                 editor.unit = value.unwrap_or_else(|| root().to_owned());
             }
