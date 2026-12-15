@@ -391,3 +391,64 @@ so a picker without `recent` keeps them in egui's memory under the key for as lo
 Skin tones and the flags made of two letters still wait on egui shaping emoji sequences, as the
 spec's note records. The contract could say where a native renderer keeps what the web keeps in
 storage.
+
+## (f, continued) The presentation parts
+
+From building sokkel-ui's presentation package (against sokkel-design 0cc1f14): the stage, the slide
+layouts, the kicker, the lower third and the chapter badge, in the add-on `sokkel-egui-presentation`.
+
+### (f30) The stage scales what it draws, not a transform
+
+`deck.json`'s stage lays a slide out on a canvas of 64 by 36 rem and scales the canvas with a CSS
+transform. egui has no transform for part of a `Ui` that keeps text sharp (a layer's transform
+scales the glyphs already drawn), so `Stage` fits the 1024 by 576 canvas to its box and every slide
+layout multiplies its lengths and type sizes by the canvas's scale (`SlideCanvas::px`); the text is
+laid out at the size it is drawn. The lower third's and the chapter badge's container queries read
+the canvas's width, 1024 on a stage, as the web's `@container` on the canvas does. A free slide's
+body is the one place the app draws for itself: `Slide::body` hands it a `Ui` spanning the room left
+on the screen and the view with the scale, so a chart lays itself out at the size it is drawn,
+where the web lays the chart out at the canvas's size and scales it. The stage is a theme scope of
+the page's theme in the dark scheme (`sokkel_egui::scope`). The contract could say that a renderer
+may scale the slide's sizes rather than the drawn slide.
+
+### (f31) A title over a picture takes the picture, the position and the held room from the app
+
+`lower-third.json` and `chapter-badge.json` place themselves in a video player's overlay, read its
+playhead, and keep above `--video-bottom-held`, which the player publishes. egui's `VideoPlayer`
+hands its layer the picture's rect and keeps no playhead of its own, so `LowerThird::show` and
+`ChapterBadge::show` take the picture's rect and the scale (1 over a video), `LowerThird::span` takes
+the position with `from` and `to`, and `LowerThird::held` the room held at the foot (on a stage the
+`SlideView` carries it). `onOpenChange` is `LowerThirdResponse::changed`, told once each time the
+position enters or leaves the span. The card's blur behind it is not drawn: egui has no backdrop
+filter, so the card is `terminal/80` alone, which keeps its contrast on the paints' own reading.
+The contract could name the player's held room and position as what a renderer hands its overlays.
+
+### (f32) The chapter badge finds its chapter itself
+
+`chapter-badge.json` finds the chapter playing with the core's `chapterIndex` over `MediaChapter`s.
+In sokkel-egui the chapters' arithmetic is the media add-on's (`sokkel_egui_media::chapters`), and
+an add-on depends on the core alone, so `ChapterBadge::chapters` takes each chapter as its title and
+start and finds the one playing with its own `chapter_at`, the same rule (the last started, none
+before the first). The contract need not change; sokkel-egui may move the chapters into its core.
+
+### (f33) Where the presentation specs and sokkel-ui's code differ, egui draws the code
+
+sokkel-egui draws the presentation parts as sokkel-ui's package draws them. Where the specs as
+written differ from it, egui follows the code, and the specs could be brought in line:
+1. The lower third's kicker is semibold (600, spec 500) and its headline bold (700, spec 600); the
+   chapter badge's number is bold (700, spec 600) and its title semibold (600, spec 500); the quote's
+   name is bold (700, spec 600).
+2. The steps slide's list stands under the header, 32 below it: the list has no `flex-1`, so its
+   `justify-center` does not center it in the rest of the slide as `steps-slide.json` says.
+3. A step's tile, the comparison's panels and every overlay are rounded by `radius-surface` at the
+   canvas's scale, as the web's rem-sized radius scales with the canvas.
+
+### (f34) A picture slide's picture is a texture or the app's drawing
+
+`picture-slide.json` takes `src`, an address the browser loads. egui loads no pictures by address in
+its core, so `PictureSlide::texture` takes a texture the app loaded and its size, covering the slide
+(cut to its middle) or fitting inside it on the terminal ground (`fit_picture`), and
+`PictureSlide::picture` takes the app's own drawing in its place, as the web's `picture`. `alt` is
+said as an image to a screen reader. The contract could say a renderer may take the picture itself
+rather than its address.
+

@@ -15,6 +15,7 @@ sokkel-egui-media.workspace = true
 sokkel-egui-dhis2.workspace = true
 sokkel-egui-fhir.workspace = true
 sokkel-egui-scene.workspace = true
+sokkel-egui-presentation.workspace = true
 eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
