@@ -10,7 +10,8 @@ use sokkel_egui::{TextRole, Tokens};
 use crate::SERIES_ORDER;
 use crate::axis::{self, Layout, Scale, nice_ceil, nice_step};
 use crate::data::{PivotSpec, as_shares, distinct, extent, format_number, label_of, number_of, pivot};
-use crate::kinds::{ChartSpec, ChartStep, HistogramBins, LegendItem, mark_corner, mix_oklab, token_color, tooltip};
+use crate::kinds::{ChartSpec, HistogramBins, LegendItem, mark_corner, mix_oklab, token_color};
+use crate::look::{self, ChartStep, TipRow};
 use crate::panel::{Spread, spread_of};
 
 /// The most bins a histogram cuts, however narrow a width asks them, as the web's `MOST_BINS`.
@@ -269,7 +270,7 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
         }
     }
     if let Some(i) = hovered {
-        let rows = series
+        let rows: Vec<(Color32, String, String)> = series
             .iter()
             .enumerate()
             .map(|(index, (name, values))| {
@@ -281,7 +282,7 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
                 (spec.color_of(t, name, index), name.clone(), value)
             })
             .collect();
-        tooltip(response.clone(), t, &labels[i], rows);
+        look::tooltip(&response, t, &labels[i], rows.into_iter().map(TipRow::from).collect());
     }
     response
 }
@@ -380,7 +381,12 @@ pub(crate) fn boxplot(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f3
     }
     if let Some((index, value)) = over_point {
         let rows = vec![(Color32::TRANSPARENT, words.outlier.clone(), spec.written(Some(value)))];
-        tooltip(response.clone(), t, &categories[index], rows);
+        look::tooltip(
+            &response,
+            t,
+            &categories[index],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     } else if let Some(index) = over_box
         && let Some(s) = &spreads[index]
     {
@@ -393,7 +399,12 @@ pub(crate) fn boxplot(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f3
             (none, words.low.clone(), spec.written(Some(s.low))),
             (none, words.count.clone(), format_number(s.count as f64)),
         ];
-        tooltip(response.clone(), t, &categories[index], rows);
+        look::tooltip(
+            &response,
+            t,
+            &categories[index],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }
@@ -538,7 +549,7 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
         let color = tone(index, change);
         if index == last {
             let rows = vec![(color, words.total.clone(), spec.written(Some(to)))];
-            tooltip(response.clone(), t, &words.total, rows);
+            look::tooltip(&response, t, &words.total, rows.into_iter().map(TipRow::from).collect());
         } else {
             let sign = if change > 0.0 { "+" } else { "" };
             let rows = vec![
@@ -549,7 +560,12 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
                 ),
                 (Color32::TRANSPARENT, words.total.clone(), spec.written(Some(to))),
             ];
-            tooltip(response.clone(), t, &names[index], rows);
+            look::tooltip(
+                &response,
+                t,
+                &names[index],
+                rows.into_iter().map(TipRow::from).collect(),
+            );
         }
     }
     response
@@ -713,7 +729,7 @@ pub(crate) fn funnel(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             ),
             (Color32::TRANSPARENT, words.of_first.clone(), share_written(*share)),
         ];
-        tooltip(response.clone(), t, name, rows);
+        look::tooltip(&response, t, name, rows.into_iter().map(TipRow::from).collect());
     }
     response
 }
@@ -927,7 +943,12 @@ pub(crate) fn bullet(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
                 spec.written(figures.targets.get(i).copied().flatten()),
             ));
         }
-        tooltip(response.clone(), t, &figures.categories[i], rows);
+        look::tooltip(
+            &response,
+            t,
+            &figures.categories[i],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }

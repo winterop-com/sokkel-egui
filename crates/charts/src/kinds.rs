@@ -17,8 +17,9 @@ use crate::data::{
     Aggregate, Pivot, PivotSpec, Row, as_shares, distinct, extent, format_number, format_tick, label_of, number_of,
     pivot,
 };
+use crate::look::{self, Across, Blur, ChartLegend, ChartMark, ChartStep, ChartTarget, Down, LegendState, TipRow};
 use crate::panel::{Head, PanelWords, chart_frame, drawn_under, fill_height};
-use crate::{BarChart, Fill, Format, LineChart, SERIES_ORDER, Series, legend_of, line_kinds, spread_kinds};
+use crate::{BarChart, Fill, Format, LineChart, SERIES_ORDER, Series, line_kinds, spread_kinds};
 
 /// The kinds a chart of rows is drawn as, as the web's `ChartKind` names the ones the visualizer
 /// and the dashboards draw from rows.
@@ -206,17 +207,6 @@ impl ChartWords {
     }
 }
 
-/// One step of a scale, from its `value` up to the next step's: a bullet's band. The first step's
-/// `value` is ignored, so it starts where the axis starts.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ChartStep {
-    pub value: Option<f64>,
-    /// A color token; a bullet's bands without one are shades of the muted ink, darkest first.
-    pub color: Option<String>,
-    /// What the step means, such as `Poor`, shown in the legend.
-    pub label: Option<String>,
-}
-
 /// How a histogram cuts its numbers into bins, as the web's `bins`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HistogramBins {
@@ -367,8 +357,6 @@ pub struct ChartSpec {
     /// How a histogram cuts its numbers; about one more bin than the base-2 log of how many there
     /// are, from 5 to 30, by default.
     pub bins: Option<HistogramBins>,
-    /// Steps along the value axis: a bullet's bands.
-    pub steps: Vec<ChartStep>,
     /// A step chart's area: none by default, or filled evenly or fading.
     pub fill: Option<Fill>,
     /// A range's, a fan's or a two-axis chart's lines drawn smooth rather than straight between
@@ -383,13 +371,30 @@ pub struct ChartSpec {
     /// Whether a fan's median is drawn from the last `history` figure before the forecast; true
     /// when not given.
     pub bridge: Option<bool>,
-    /// Series drawn as a thin dashed line, as a reference: a two-axis chart's target.
-    pub dashed: Vec<String>,
     /// How a two-axis chart draws each series or `y` field, by its name.
     pub layers: Vec<(String, ChartLayer)>,
     /// A two-axis chart's value axes: each one's name, unit, format and range.
     pub left_axis: Option<ChartAxis>,
     pub right_axis: Option<ChartAxis>,
+    /// Series and categories named for a state drawn in its status color, as the web's
+    /// `statuses`: `Some` knows the run states ([`crate::RUN_STATUSES`]), and the app's own states
+    /// it lists, each with the color it is drawn in (`good`, `critical`, `warning`, `info`,
+    /// `neutral` or a run state's). A name in `colors` keeps its own token.
+    pub statuses: Option<Vec<(String, String)>>,
+    /// A threshold scale: the steps after the first drawn as dashed lines across, each with its
+    /// figure at its end; a bullet's bands.
+    pub steps: Vec<ChartStep>,
+    /// Dashed lines down at categories of `x`, each labeled at its top.
+    pub marks: Vec<ChartMark>,
+    /// Dashed lines across at values, each with its label and figure at its end; the value axis
+    /// reaches each.
+    pub targets: Vec<ChartTarget>,
+    /// Series drawn as a thin dashed line with no area or points: a reference.
+    pub dashed: Vec<String>,
+    /// The series (or a pie's slices, or a scatter's groups) left out, as a legend hides them.
+    pub hidden: Vec<String>,
+    /// The series emphasized, as a legend's hovered entry: the others are blurred.
+    pub hovered: Option<String>,
 }
 
 impl ChartSpec {
@@ -515,12 +520,6 @@ impl ChartSpec {
         self
     }
 
-    /// A scale's steps: a bullet's bands.
-    pub fn steps(mut self, steps: impl IntoIterator<Item = ChartStep>) -> Self {
-        self.steps = steps.into_iter().collect();
-        self
-    }
-
     /// A step chart's area under its line.
     pub fn fill(mut self, fill: Fill) -> Self {
         self.fill = Some(fill);
@@ -553,12 +552,6 @@ impl ChartSpec {
         self
     }
 
-    /// `name` drawn as a thin dashed line, as a reference.
-    pub fn dashed(mut self, name: impl Into<String>) -> Self {
-        self.dashed.push(name.into());
-        self
-    }
-
     /// How a two-axis chart draws `name`.
     pub fn layer(mut self, name: impl Into<String>, layer: ChartLayer) -> Self {
         self.layers.push((name.into(), layer));
@@ -578,6 +571,126 @@ impl ChartSpec {
     /// The words as the chart writes them: the app's own, the rest from the catalog on `ctx`.
     pub(crate) fn words_in(&self, ctx: &egui::Context) -> ChartWords {
         self.words.resolved(&Catalog::of(ctx))
+    }
+
+    /// Every series or category named for a run state in its status color, as the web's
+    /// `statuses: true`.
+    pub fn statuses(mut self, on: bool) -> Self {
+        self.statuses = on.then(|| self.statuses.take().unwrap_or_default());
+        self
+    }
+
+    /// The app's own state `name` drawn in `color` (`good`, `critical`, `warning`, `info`,
+    /// `neutral` or a run state), as an entry of the web's `StatusMap`; turns `statuses` on.
+    pub fn status(mut self, name: impl Into<String>, color: impl Into<String>) -> Self {
+        self.statuses
+            .get_or_insert_with(Vec::new)
+            .push((name.into(), color.into()));
+        self
+    }
+
+    /// A threshold scale, its steps from the axis' start up; a bullet's bands.
+    pub fn steps(mut self, steps: impl IntoIterator<Item = ChartStep>) -> Self {
+        self.steps = steps.into_iter().collect();
+        self
+    }
+
+    /// A dashed line down at a category, labeled at its top.
+    pub fn mark(mut self, mark: ChartMark) -> Self {
+        self.marks.push(mark);
+        self
+    }
+
+    /// A dashed line across at a value, the value axis reaching it.
+    pub fn target(mut self, target: ChartTarget) -> Self {
+        self.targets.push(target);
+        self
+    }
+
+    /// `name` drawn as a reference: thin and dashed, with no area or points.
+    pub fn dashed(mut self, name: impl Into<String>) -> Self {
+        self.dashed.push(name.into());
+        self
+    }
+
+    /// These series left out, as a legend hides them.
+    pub fn hidden(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.hidden = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// This series emphasized and the others blurred, as a legend's hovered entry.
+    pub fn hovered(mut self, name: Option<impl Into<String>>) -> Self {
+        self.hovered = name.map(Into::into);
+        self
+    }
+
+    /// Whether `name` is drawn: not hidden by a legend.
+    pub fn shown(&self, name: &str) -> bool {
+        !self.hidden.iter().any(|one| one == name)
+    }
+
+    /// The token a state's status color is drawn in where `statuses` knows `name`: the app's own
+    /// states first, then the run states.
+    fn status_of(&self, name: &str) -> Option<String> {
+        let own = self.statuses.as_ref()?;
+        match own.iter().find(|(state, _)| state == name) {
+            Some((_, color)) => Some(look::status_token(color)),
+            None => crate::RUN_STATUSES.contains(&name).then(|| look::status_token(name)),
+        }
+    }
+
+    /// The spec's dashed lines across, as the web's `stepLines`: each step after the first with a
+    /// value, its figure written at its end, then each target with its label and figure, the axis
+    /// reaching it; in its color token, the muted ink by default.
+    pub(crate) fn across(&self, t: &Tokens) -> Vec<Across> {
+        let color = |token: &Option<String>| {
+            token
+                .as_deref()
+                .map_or_else(|| t.color("muted-foreground"), |c| token_color(t, c))
+        };
+        let steps = self.steps.iter().skip(1).filter_map(|step| {
+            Some(Across {
+                value: step.value?,
+                color: color(&step.color),
+                text: Some(self.written(step.value)),
+                tick: false,
+                reach: false,
+                width: 1.0,
+            })
+        });
+        let targets = self.targets.iter().map(|target| {
+            let value = self.written(Some(target.value));
+            Across {
+                value: target.value,
+                color: color(&target.color),
+                text: Some(match &target.label {
+                    Some(label) => format!("{label} {value}"),
+                    None => value,
+                }),
+                tick: false,
+                reach: true,
+                width: 1.0,
+            }
+        });
+        steps.chain(targets).collect()
+    }
+
+    /// The spec's dashed lines down at its marked categories, among `categories`.
+    pub(crate) fn downs(&self, t: &Tokens, categories: &[String]) -> Vec<Down> {
+        self.marks
+            .iter()
+            .filter_map(|mark| {
+                Some(Down {
+                    at: categories.iter().position(|c| *c == mark.x)?,
+                    color: mark
+                        .color
+                        .as_deref()
+                        .map_or_else(|| t.color("muted-foreground"), |c| token_color(t, c)),
+                    label: mark.label.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The rows as categories and series, as shares where the spec stacks them to 100%.
@@ -617,16 +730,18 @@ impl ChartSpec {
         Some(palette[index % palette.len()].as_str())
     }
 
-    /// A series' or a category's color: the token `colors` names for it, or the next in the palette
-    /// or the theme's order, as the web's `colorOf`.
+    /// A series' or a category's color: the token `colors` names for it, its state's status color
+    /// where `statuses` knows it, or the next in the palette or the theme's order, as the web's
+    /// `colorOf` over `withStatuses`.
     pub fn color_of(&self, t: &Tokens, name: &str, index: usize) -> Color32 {
         let named = self
             .colors
             .iter()
             .find(|(one, _)| one == name)
-            .map(|(_, token)| token.as_str());
-        match named.or_else(|| self.palette_token(index)) {
-            Some(token) => token_color(t, token),
+            .map(|(_, token)| token.clone())
+            .or_else(|| self.status_of(name));
+        match named.or_else(|| self.palette_token(index).map(str::to_owned)) {
+            Some(token) => token_color(t, &token),
             None => t.color(SERIES_ORDER[index % SERIES_ORDER.len()]),
         }
     }
@@ -816,45 +931,69 @@ impl Widget for Chart<'_> {
                         .allocate_exact_size(vec2(ui.available_width(), height), Sense::hover())
                         .1;
                 };
+                // each series keeps its color by its place, a hidden one left out, as a legend
+                // hides a series by its name
                 let painted: Vec<Series> = data
                     .series
                     .into_iter()
                     .enumerate()
+                    .filter(|(_, entry)| spec.shown(&entry.name))
                     .map(|(index, entry)| {
                         let color = spec.color_of(&t, &entry.name, index);
-                        entry.painted(color)
+                        let dashed = spec.dashed.contains(&entry.name);
+                        let entry = entry.painted(color);
+                        if dashed { entry.dashed() } else { entry }
                     })
                     .collect();
-                let unit = if spec.stack == Some(Stack::Percent) {
-                    "%".to_owned()
+                let percent = spec.stack == Some(Stack::Percent);
+                let unit = if percent { "%".to_owned() } else { spec.unit.clone() };
+                // shares are written with one decimal, as the web's percent tooltip
+                let format: Option<Format> = if percent {
+                    Some(Arc::new(|value: f64| format!("{value:.1}")))
                 } else {
-                    spec.unit.clone()
+                    spec.format.clone()
+                };
+                let hovered = spec.hovered.clone().filter(|name| spec.shown(name));
+                let reach: Vec<f64> = if percent {
+                    Vec::new()
+                } else {
+                    spec.targets.iter().map(|target| target.value).collect()
                 };
                 if kind == ChartKind::Bar {
                     let mut chart = BarChart::new(data.categories)
                         .stacked(spec.stack.is_some())
                         .horizontal(spec.horizontal == Some(true))
                         .height(height)
-                        .parted();
+                        .parted()
+                        .reach(reach)
+                        .hovered(hovered);
                     chart.writing.unit = unit;
-                    chart.writing.format = spec.format.clone();
+                    chart.writing.format = format;
                     for series in painted {
                         chart = chart.series(series);
                     }
                     ui.add(chart)
                 } else {
+                    let downs = spec.downs(&t, &data.categories);
                     let mut chart = LineChart::new(data.categories)
                         .stacked(spec.stack.is_some())
-                        .fit(spec.fit && spec.stack.is_none())
+                        .fit(spec.fit && !percent)
                         .fill(match kind {
                             ChartKind::Area => Fill::Solid,
                             ChartKind::Step => spec.fill.unwrap_or(Fill::None),
                             _ => Fill::None,
                         })
                         .step(kind == ChartKind::Step)
-                        .height(height);
+                        .height(height)
+                        .hovered(hovered);
                     chart.writing.unit = unit;
-                    chart.writing.format = spec.format.clone();
+                    chart.writing.format = format;
+                    for line in spec.across(&t) {
+                        chart = chart.across(line);
+                    }
+                    for line in downs {
+                        chart = chart.down(line);
+                    }
                     for series in painted {
                         chart = chart.series(series);
                     }
@@ -899,11 +1038,15 @@ pub(crate) fn mark_corner(t: &Tokens) -> CornerRadius {
 pub(crate) struct Slice {
     pub color: Color32,
     pub value: f64,
+    /// Drawn emphasized, as a legend's hovered entry asks.
+    pub emphasized: bool,
 }
 
 /// Slices of a circle from the top clockwise, each its share of the whole, 1 degree apart and
 /// edged in the card `edge` wide: a ring from `inner` to `outer`, or a pie with `inner` 0. The
-/// slice under the pointer, if any.
+/// slice under the pointer, if any, is emphasized as ECharts' `emphasis.scaleSize` draws it, its
+/// outer edge 4 further out, as is one marked `emphasized` (a legend's hovered entry); the slice
+/// under the pointer is returned.
 pub(crate) fn draw_slices(
     painter: &egui::Painter,
     card: Color32,
@@ -915,18 +1058,33 @@ pub(crate) fn draw_slices(
 ) -> Option<usize> {
     let total: f64 = slices.iter().map(|s| s.value.max(0.0)).sum();
     let pad = 1f32.to_radians();
+    // each slice's angles first, so the one under the pointer is known before any is drawn
     let mut start = -std::f32::consts::FRAC_PI_2;
-    let mut hovered = None;
-    for (index, slice) in slices.iter().enumerate() {
+    let mut spans: Vec<Option<(f32, f32)>> = Vec::with_capacity(slices.len());
+    for slice in slices {
         if total <= 0.0 || slice.value <= 0.0 {
+            spans.push(None);
             continue;
         }
         let sweep = (slice.value / total) as f32 * std::f32::consts::TAU;
         let (from, to) = (start + pad / 2.0, start + sweep - pad / 2.0);
         start += sweep;
-        if to <= from {
-            continue;
+        spans.push((to > from).then_some((from, to)));
+    }
+    let hovered = pointer.and_then(|p| {
+        let d = p.distance(center);
+        let mut angle = (p.y - center.y).atan2(p.x - center.x);
+        if angle < -std::f32::consts::FRAC_PI_2 {
+            angle += std::f32::consts::TAU;
         }
+        spans
+            .iter()
+            .position(|span| span.is_some_and(|(from, to)| d >= inner && d <= outer && angle >= from && angle <= to))
+    });
+    for (index, (slice, span)) in slices.iter().zip(&spans).enumerate() {
+        let Some((from, to)) = *span else { continue };
+        let lifted = hovered.map_or(slice.emphasized, |at| at == index);
+        let outer = if lifted { outer + 4.0 } else { outer };
         let steps = ((to - from) / 0.03).ceil().max(2.0) as usize;
         let at = |r: f32, a: f32| pos2(center.x + r * a.cos(), center.y + r * a.sin());
         let mut points: Vec<Pos2> = (0..=steps)
@@ -954,16 +1112,6 @@ pub(crate) fn draw_slices(
         }
         painter.add(Shape::mesh(mesh));
         painter.add(Shape::closed_line(points, Stroke::new(edge, card)));
-        if let Some(p) = pointer {
-            let d = p.distance(center);
-            let mut angle = (p.y - center.y).atan2(p.x - center.x);
-            if angle < -std::f32::consts::FRAC_PI_2 {
-                angle += std::f32::consts::TAU;
-            }
-            if d >= inner && d <= outer && angle >= from && angle <= to {
-                hovered = Some(index);
-            }
-        }
     }
     hovered
 }
@@ -976,13 +1124,16 @@ fn slices_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hole: bool, heig
         return response;
     };
     let values = data.series.first().map(|s| s.values.clone()).unwrap_or_default();
-    let slices: Vec<Slice> = data
-        .categories
+    // a slice the legend hides is left out, the others keeping their colors and taking its room
+    let shown: Vec<usize> = (0..data.categories.len())
+        .filter(|index| spec.shown(&data.categories[*index]))
+        .collect();
+    let slices: Vec<Slice> = shown
         .iter()
-        .enumerate()
-        .map(|(index, name)| Slice {
-            color: spec.color_of(t, name, index),
-            value: values.get(index).copied().flatten().unwrap_or(0.0),
+        .map(|index| Slice {
+            color: spec.color_of(t, &data.categories[*index], *index),
+            value: values.get(*index).copied().flatten().unwrap_or(0.0),
+            emphasized: spec.hovered.as_ref() == Some(&data.categories[*index]),
         })
         .collect();
     let center = rect.center();
@@ -1035,36 +1186,14 @@ fn slices_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hole: bool, heig
     if let Some(index) = hovered {
         let value = slices[index].value;
         let share = if total == 0.0 { 0.0 } else { value / total * 100.0 };
-        let row = (
-            slices[index].color,
-            data.categories[index].clone(),
+        let row = TipRow::new(
+            Some(slices[index].color),
+            data.categories[shown[index]].clone(),
             format!("{} ({share:.1}%)", spec.written(Some(value))),
         );
-        tooltip(response.clone(), t, "", vec![row]);
+        look::tooltip(&response, t, "", vec![row]);
     }
     response
-}
-
-/// A tooltip at the pointer: a title, then a row per figure with its swatch, its name and the
-/// figure as written.
-pub(crate) fn tooltip(response: Response, t: &Arc<Tokens>, title: &str, rows: Vec<(Color32, String, String)>) {
-    let t = t.clone();
-    let title = title.to_owned();
-    response.on_hover_ui_at_pointer(move |ui| {
-        if !title.is_empty() {
-            ui.label(TextRole::Label.rich(&t, &title).color(t.color("popover-foreground")));
-        }
-        for (color, name, value) in rows {
-            ui.horizontal(|ui| {
-                if color != Color32::TRANSPARENT {
-                    let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 4.0, color);
-                }
-                ui.label(TextRole::Help.rich(&t, name).color(t.color("muted-foreground")));
-                ui.label(TextRole::Help.rich(&t, value).color(t.color("popover-foreground")));
-            });
-        }
-    });
 }
 
 /// A heatmap's scale's colors, as the web's `scaleColors`: one token shaded from the card to it in
@@ -1245,11 +1374,11 @@ fn heatmap_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
             Some(field) => spec.named(field).to_owned(),
             None => spec.words.count.clone(),
         };
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             &title,
-            vec![(Color32::TRANSPARENT, measure, spec.written(Some(value)))],
+            vec![TipRow::new(None, measure, spec.written(Some(value)))],
         );
     }
     response
@@ -1315,6 +1444,10 @@ fn scatter_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
                 }
                 None => 0,
             };
+            // a group the legend hides is left out, the axes fitting what is left
+            if !spec.shown(&groups[group]) {
+                return None;
+            }
             let (px, py) = (number_of(row.get(x))?, number_of(row.get(y))?);
             let size = match &spec.value {
                 Some(_) => 6.0 + 18.0 * (sizes[at].max(0.0) / biggest).sqrt() as f32,
@@ -1397,10 +1530,8 @@ fn scatter_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
     let card = t.color("card");
     let pointer = response.hover_pos();
     let mut nearest: Option<(f32, usize)> = None;
-    for (index, (group, px, py, size, _)) in points.iter().enumerate() {
+    for (index, (_, px, py, size, _)) in points.iter().enumerate() {
         let center = pos2(at_x(*px), at_y(*py));
-        let color = spec.color_of(t, &groups[*group], *group);
-        painter.circle(center, size / 2.0, color.gamma_multiply(0.7), Stroke::new(1.0, card));
         if let Some(p) = pointer {
             let d = p.distance(center);
             if d <= size / 2.0 + 3.0 && nearest.is_none_or(|(best, _)| d < best) {
@@ -1408,19 +1539,34 @@ fn scatter_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
             }
         }
     }
+    // the group of the point under the pointer is emphasized, else the legend's hovered one
+    let emphasized = nearest
+        .map(|(_, index)| groups[points[index].0].clone())
+        .or_else(|| spec.hovered.clone());
+    for (group, px, py, size, _) in &points {
+        let center = pos2(at_x(*px), at_y(*py));
+        let color = spec.color_of(t, &groups[*group], *group);
+        let blur = Blur::of(&groups[*group], emphasized.as_deref());
+        painter.circle(
+            center,
+            size / 2.0,
+            color.gamma_multiply(0.7 * blur.mark),
+            Stroke::new(1.0, card.gamma_multiply(blur.mark)),
+        );
+    }
     if let Some((_, index)) = nearest {
         let (group, px, py, size, at) = points[index];
         let color = spec.color_of(t, &groups[group], group);
         painter.circle_stroke(pos2(at_x(px), at_y(py)), size / 2.0 + 1.0, Stroke::new(1.5, color));
         let bare = |v: f64| spec.written_bare(v);
         let mut rows = vec![
-            (Color32::TRANSPARENT, spec.named(x).to_owned(), bare(px)),
-            (Color32::TRANSPARENT, spec.named(y).to_owned(), spec.written(Some(py))),
+            TipRow::new(None, spec.named(x), bare(px)),
+            TipRow::new(None, spec.named(y), spec.written(Some(py))),
         ];
         if let Some(field) = &spec.value {
-            rows.push((Color32::TRANSPARENT, spec.named(field).to_owned(), bare(sizes[at])));
+            rows.push(TipRow::new(None, spec.named(field), bare(sizes[at])));
         }
-        tooltip(response.clone(), t, &groups[group], rows);
+        look::tooltip(&response, t, &groups[group], rows);
     }
     response
 }
@@ -1500,17 +1646,36 @@ impl<'a> ChartPanel<'a> {
             ..Head::new(&self.title)
         };
         let (kind, spec, height, legend) = (self.kind, self.spec, self.height, self.legend);
+        // the frame keeps what its legend hides and emphasizes, as the web's `ChartFrame`
+        let id = ui.scope_id().with(("chart-legend", self.title.as_str()));
         chart_frame(ui, head, |ui| {
             let height = fill_height(ui, height);
-            ui.add(Chart::new(kind, spec).height(height));
+            let mut state = LegendState::load(ui, id);
+            let mut hidden = spec.hidden.clone();
+            hidden.extend(state.hidden.iter().filter(|key| !spec.hidden.contains(key)).cloned());
+            let drawn = if state == LegendState::default() {
+                std::borrow::Cow::Borrowed(spec)
+            } else {
+                std::borrow::Cow::Owned(ChartSpec {
+                    hidden: hidden.clone(),
+                    hovered: state.hovered.clone().or_else(|| spec.hovered.clone()),
+                    ..spec.clone()
+                })
+            };
+            ui.add(Chart::new(kind, &drawn).height(height));
             let under = ui.min_rect().bottom();
             if legend {
                 let t = tokens(ui.ctx());
                 let items = chart_legend(&t, kind, spec);
                 if !items.is_empty() {
                     ui.add_space(4.0);
-                    let pairs: Vec<(&str, Color32)> = items.iter().map(|i| (i.label.as_str(), i.color)).collect();
-                    legend_of(ui, &pairs);
+                    let answer = ChartLegend::new(&items).hidden(&hidden).show(ui);
+                    let before = state.clone();
+                    state.answer(&answer);
+                    if state != before {
+                        ui.ctx().request_repaint();
+                    }
+                    state.store(ui, id);
                 }
             }
             drawn_under(ui, under);

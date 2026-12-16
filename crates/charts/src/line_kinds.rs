@@ -10,8 +10,9 @@ use crate::axis::{self, Layout, Plot, Scale, fill_between, smooth};
 use crate::data::{PivotSpec, aggregate_at, distinct, extent, label_of, number_of, pivot, quantile};
 use crate::kinds::{
     AxisSide, ChartAxis, ChartSpec, ChartWords, LayerMark, LegendItem, axis_font, grid_color, mark_corner, mix_oklab,
-    token_color, tooltip,
+    token_color,
 };
+use crate::look::{self, TipRow};
 use crate::{SERIES_ORDER, compact_written};
 
 type Figures = Vec<Option<f64>>;
@@ -239,7 +240,7 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
         draw_line(painter, points, spec.smooth, Stroke::new(1.5, color), false);
     }
     if let Some(i) = hovered {
-        let rows = series
+        let rows: Vec<(Color32, String, String)> = series
             .iter()
             .enumerate()
             .filter(|(_, entry)| entry.middle[i].is_some())
@@ -254,7 +255,12 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
                 (spec.color_of(t, &entry.name, index), entry.name.clone(), value)
             })
             .collect();
-        tooltip(response.clone(), t, &categories[i], rows);
+        look::tooltip(
+            &response,
+            t,
+            &categories[i],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }
@@ -571,7 +577,15 @@ pub(crate) fn fan(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -
         }
     }
     if let Some(i) = hovered {
-        tooltip(response.clone(), t, &categories[i], fan_rows(t, spec, &words, &fans, i));
+        look::tooltip(
+            &response,
+            t,
+            &categories[i],
+            fan_rows(t, spec, &words, &fans, i)
+                .into_iter()
+                .map(TipRow::from)
+                .collect(),
+        );
     }
     response
 }
@@ -711,7 +725,7 @@ pub(crate) fn stream(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             4.0,
             4.0,
         ));
-        let rows = data
+        let rows: Vec<(Color32, String, String)> = data
             .series
             .iter()
             .enumerate()
@@ -723,7 +737,12 @@ pub(crate) fn stream(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
                 )
             })
             .collect();
-        tooltip(response.clone(), t, &data.categories[i], rows);
+        look::tooltip(
+            &response,
+            t,
+            &data.categories[i],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }
@@ -972,7 +991,7 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
         }
     }
     if let Some(i) = hovered {
-        let rows = data
+        let rows: Vec<(Color32, String, String)> = data
             .series
             .iter()
             .enumerate()
@@ -985,7 +1004,12 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
                 ))
             })
             .collect();
-        tooltip(response.clone(), t, &data.categories[i], rows);
+        look::tooltip(
+            &response,
+            t,
+            &data.categories[i],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }

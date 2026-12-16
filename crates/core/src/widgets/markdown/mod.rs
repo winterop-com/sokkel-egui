@@ -2,8 +2,9 @@
 //! and task lists, quotes and callouts, fenced code with a copy button, rules, tables, and in a
 //! sentence bold, italic, struck and code, links, and with `links` the `[[links]]` between notes and
 //! their `#tags`. Two scales: `message` (the default), whose headings stay within a reply, and
-//! `document`, from a page title down. Math, diagrams, images, footnotes and frontmatter are not
-//! read; their text shows as written.
+//! `document`, from a page title down. Images stand at their own size (an image inside a sentence
+//! is its alt text and address), and footnotes are numbered references with their notes at the
+//! end. Math and diagrams are not read; their text shows as written.
 
 mod inline;
 mod parse;
@@ -83,6 +84,9 @@ pub struct MarkdownWords {
     pub copy: String,
     /// The copy button's name for a moment after a press.
     pub copied: String,
+    /// What a screen reader calls a footnote's link back to where it is referred to,
+    /// `{number}` its number.
+    pub footnote_back: String,
 }
 
 impl Default for MarkdownWords {
@@ -95,6 +99,7 @@ impl Default for MarkdownWords {
             caution: "Caution".into(),
             copy: "Copy".into(),
             copied: "Copied".into(),
+            footnote_back: "Back to reference {number}".into(),
         }
     }
 }
@@ -158,6 +163,7 @@ pub struct Markdown<'a> {
     mention_opens: bool,
     embed: Option<MarkdownEmbed<'a>>,
     frontmatter: bool,
+    images: bool,
 }
 
 impl<'a> Markdown<'a> {
@@ -182,7 +188,17 @@ impl<'a> Markdown<'a> {
             mention_opens: false,
             embed: None,
             frontmatter: false,
+            images: true,
         }
+    }
+
+    /// Draws images, `![alt](address)`, each at its own size and at most the view's width, from
+    /// egui's image loaders (the app installs them, as `egui_extras::install_image_loaders`); off,
+    /// an image is its alt text and address, and nothing is fetched. On by default, as the web's
+    /// `images`.
+    pub fn images(mut self, images: bool) -> Self {
+        self.images = images;
+        self
     }
 
     /// Draws each `![[Note]]` standing alone as the text `embed` gives for the note and the heading
@@ -347,7 +363,17 @@ impl<'a> Markdown<'a> {
             target,
             marked,
             reached: None,
+            notes: std::collections::HashMap::new(),
+            cited: Vec::new(),
+            backs: std::collections::VecDeque::new(),
+            referred: std::collections::HashSet::new(),
         };
+        // the notes the text defines, the first of a label kept
+        for block in &read {
+            if let Block::Footnote(label, blocks) = block {
+                draw.notes.entry(label.to_lowercase()).or_insert_with(|| blocks.clone());
+            }
+        }
         let spacing = ui.spacing().item_spacing.y;
         let response = ui
             .scope(|ui| {
@@ -374,6 +400,7 @@ impl<'a> Markdown<'a> {
                         }
                     }
                     draw.blocks(ui, &read, t.color("foreground"), None);
+                    draw.footnotes(ui, t.color("foreground"));
                     // measured, the view is the pane's width whatever its column's, as the web's is
                     if self.measure {
                         ui.set_min_width(pane);
@@ -454,7 +481,7 @@ fn flat(read: &[Block]) -> String {
             Block::Quote(_, inner) => out.push(flat(inner)),
             Block::Embed(note, _) => out.push(note.clone()),
             Block::Code(_, code) => out.push(format!("`{}`", code.replace('`', ""))),
-            Block::Rule => {}
+            Block::Rule | Block::Footnote(..) => {}
             Block::Table(_, head, rows) => {
                 out.extend(
                     head.iter()
@@ -508,6 +535,8 @@ const MENTION_PAD: f32 = 2.0;
 const UNDERLINE_DROP: f32 = 3.0;
 /// `[&_[id]]:scroll-mt-4`: a revealed heading stands this far below the top.
 const SCROLL_MARGIN: f32 = 16.0;
+/// Where a note's link back goes in its last paragraph, a character no text writes.
+const BACK: char = '\u{e000}';
 /// A bullet's room before it in its list's indent.
 const BULLET_INSET: f32 = 3.0;
 /// A task's box, as the browser draws a checkbox: 13 square, 4 before and 3 after it, its foot 3
@@ -630,6 +659,15 @@ struct Draw<'a> {
     marked: bool,
     /// Where it was drawn and its words.
     reached: Option<(Rect, String)>,
+    /// The footnotes the text defines, by their labels in lower case.
+    notes: std::collections::HashMap<String, Vec<Block>>,
+    /// The footnotes referred to, in the order their first reference was drawn: each one's number
+    /// is its place here and 1.
+    cited: Vec<String>,
+    /// The back links still to set, one at each note's end, by the note's number.
+    backs: std::collections::VecDeque<usize>,
+    /// The notes whose first reference has been drawn.
+    referred: std::collections::HashSet<usize>,
 }
 
 impl Draw<'_> {
@@ -642,6 +680,7 @@ impl Draw<'_> {
             Block::Quote(Some(_), _) => CALLOUT,
             Block::Code(..) | Block::Table(..) => CODE,
             Block::Rule => RULE,
+            Block::Footnote(..) => (0.0, 0.0),
         }
     }
 
@@ -654,6 +693,10 @@ impl Draw<'_> {
         let center = self.md.measure_align == MeasureAlign::Center;
         let mut below: Option<f32> = None;
         for (index, block) in read.iter().enumerate() {
+            // a footnote's definition is drawn with the notes at the text's end
+            if matches!(block, Block::Footnote(..)) {
+                continue;
+            }
             let (above, after) = self.room(block, paragraph);
             if let Some(below) = below {
                 ui.add_space(below.max(above));
@@ -726,6 +769,16 @@ impl Draw<'_> {
                 }
             }
             Block::Paragraph(text) => {
+                let runs = self.runs(text);
+                let pictures = self.md.images
+                    && runs.iter().any(|r| matches!(r.link, Some(RunLink::Image(_))))
+                    && runs
+                        .iter()
+                        .all(|r| matches!(r.link, Some(RunLink::Image(_))) || r.text.trim().is_empty());
+                if pictures {
+                    self.images(ui, &runs);
+                    return;
+                }
                 let style = Style {
                     role: TextRole::Body,
                     wght: 0.0,
@@ -757,6 +810,7 @@ impl Draw<'_> {
                 ui.painter().rect_filled(rect, 0.0, t.color("border"));
             }
             Block::Table(aligns, head, rows) => self.table(ui, aligns, head, rows, ink),
+            Block::Footnote(..) => {}
         }
     }
 
@@ -1239,10 +1293,122 @@ impl Draw<'_> {
         };
         if !self.md.live {
             for run in &mut read {
-                run.link = None;
+                if !matches!(run.link, Some(RunLink::Footnote(_) | RunLink::Image(_))) {
+                    run.link = None;
+                }
             }
         }
         read
+    }
+
+    /// A sentence's runs as they are drawn: an image inside words, or with images off, is its alt
+    /// text and address; a footnote's reference its note's number, or as written when the text
+    /// defines no such note; the mark at a note's end its link back.
+    fn drawn_runs(&mut self, text: &str) -> Vec<Run> {
+        let mut out = Vec::new();
+        for mut run in self.runs(text) {
+            match run.link.clone() {
+                Some(RunLink::Image(address)) => {
+                    let alt = run.text.trim();
+                    let address = address.trim();
+                    run.text = match (alt.is_empty(), address.is_empty()) {
+                        (false, false) => format!("{alt} ({address})"),
+                        (false, true) => alt.to_owned(),
+                        _ => address.to_owned(),
+                    };
+                    run.link = None;
+                }
+                Some(RunLink::Footnote(label)) => {
+                    let key = label.to_lowercase();
+                    if self.notes.contains_key(&key) {
+                        let number = match self.cited.iter().position(|c| *c == key) {
+                            Some(at) => at + 1,
+                            None => {
+                                self.cited.push(key);
+                                self.cited.len()
+                            }
+                        };
+                        run.text = number.to_string();
+                    } else {
+                        run.text = format!("[^{label}]");
+                        run.link = None;
+                    }
+                }
+                _ => {}
+            }
+            if run.link.is_none()
+                && let Some((before, after)) = run.text.split_once(BACK)
+                && let Some(number) = self.backs.pop_front()
+            {
+                let after = after.to_owned();
+                if !before.is_empty() {
+                    out.push(Run {
+                        text: before.to_owned(),
+                        ..run.clone()
+                    });
+                }
+                out.push(Run {
+                    text: "\u{21a9}".into(),
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    marked: false,
+                    code: false,
+                    link: Some(RunLink::FootnoteBack(number)),
+                });
+                if !after.is_empty() {
+                    out.push(Run { text: after, ..run });
+                }
+                continue;
+            }
+            out.push(run);
+        }
+        out
+    }
+
+    /// A paragraph of images alone, each at its own size and at most the view's width, one under
+    /// another as the browser wraps them in a narrow view.
+    fn images(&mut self, ui: &mut Ui, runs: &[Run]) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for run in runs {
+                if let Some(RunLink::Image(address)) = &run.link {
+                    let width = ui.available_width().max(1.0);
+                    ui.add(
+                        egui::Image::new(address.clone())
+                            .fit_to_original_size(1.0)
+                            .max_width(width)
+                            .alt_text(run.text.clone()),
+                    );
+                }
+            }
+        });
+    }
+
+    /// The notes referred to, at the text's end in the order their references came: a numbered
+    /// list, each note ending in its link back.
+    fn footnotes(&mut self, ui: &mut Ui, ink: Color32) {
+        let mut drawn = 0;
+        // a note may refer to a further one, drawn after it
+        while drawn < self.cited.len() {
+            let number = drawn + 1;
+            let mut blocks = self.notes.get(&self.cited[drawn]).cloned().unwrap_or_default();
+            match blocks.last_mut() {
+                Some(Block::Paragraph(text)) => text.push(BACK),
+                _ => blocks.push(Block::Paragraph(BACK.to_string())),
+            }
+            self.backs.push_back(number);
+            ui.add_space(if drawn == 0 { PARAGRAPH.0 } else { ITEM_GAP });
+            let top = ui.cursor().top();
+            let item = ListItem { task: None, blocks };
+            self.list(ui, Some(number as u32), std::slice::from_ref(&item), ink);
+            let rect = Rect::from_min_max(
+                pos2(ui.max_rect().left(), top),
+                pos2(ui.max_rect().right(), ui.min_rect().bottom()),
+            );
+            ui.data_mut(|d| d.insert_temp(self.base.with(("footnote", number)), rect));
+            drawn += 1;
+        }
     }
 
     /// One sentence wrapped in the room there is: its glyphs, the grounds under its chips and marks,
@@ -1257,7 +1423,8 @@ impl Draw<'_> {
         let mut spans: Vec<Span> = Vec::new();
         let mut at = 0;
         let mut pad = std::mem::take(&mut self.lead);
-        for run in self.runs(text) {
+        let mut after_note = false;
+        for run in self.drawn_runs(text) {
             let pieces = if run.code || self.md.highlight.trim().is_empty() {
                 vec![(run.text.clone(), false)]
             } else {
@@ -1308,7 +1475,28 @@ impl Draw<'_> {
                     }
                     rich
                 };
-                rich.append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
+                let note = matches!(run.link, Some(RunLink::Footnote(_)));
+                if note {
+                    // a footnote's reference, superscript: at three quarters of the size, its
+                    // baseline raised half its size, as the browser's `sup`; its box shorter than
+                    // the line and set at its top. References side by side keep a gap, so they
+                    // read as 2 3 and not 23
+                    let small = (size * 0.75).round();
+                    let mut alone = LayoutJob::default();
+                    rich.size(small)
+                        .append_to(&mut alone, ui.style(), FontSelection::Default, Align::Min);
+                    // a run is one section
+                    for section in alone.sections.into_iter().take(1) {
+                        let mut format = section.format;
+                        format.valign = Align::TOP;
+                        format.line_height = Some((line_height - 8.0).max(small));
+                        let room = if after_note { 4.0 } else { 0.0 };
+                        job.append(&alone.text, room, format);
+                    }
+                } else {
+                    rich.append_to(&mut job, ui.style(), FontSelection::Default, Align::Min);
+                }
+                after_note = note;
                 let chip = if run.code || matches!(run.link, Some(RunLink::Tag(_))) {
                     CHIP_PAD
                 } else if matches!(run.link, Some(RunLink::Mention(_))) {
@@ -1337,7 +1525,9 @@ impl Draw<'_> {
                     None
                 };
                 let underline = match &run.link {
-                    Some(RunLink::Note { .. } | RunLink::Url(_)) => Some(ink),
+                    Some(RunLink::Note { .. } | RunLink::Url(_) | RunLink::Footnote(_) | RunLink::FootnoteBack(_)) => {
+                        Some(ink)
+                    }
                     _ => None,
                 };
                 let count = piece.chars().count();
@@ -1416,7 +1606,7 @@ impl Draw<'_> {
                     RunLink::Mention(id) => self.md.people.iter().find(|p| &p.id == id),
                     _ => None,
                 };
-                let opens = person.is_none() || self.md.mention_opens;
+                let opens = (person.is_none() || self.md.mention_opens) && self.md.live;
                 let hit = ui.interact(
                     piece.rect.expand2(vec2(pad, 0.0)),
                     self.base.with((self.count, k, row)),
@@ -1429,7 +1619,13 @@ impl Draw<'_> {
                         (true, true) => egui::Role::Button,
                         (true, false) => egui::Role::Label,
                     };
-                    hit.widget_info(|| WidgetInfo::labeled(role, true, &words));
+                    let name = match &link {
+                        RunLink::FootnoteBack(number) => {
+                            self.md.words.footnote_back.replace("{number}", &number.to_string())
+                        }
+                        _ => words.clone(),
+                    };
+                    hit.widget_info(|| WidgetInfo::labeled(role, true, &name));
                 }
                 if hit.hovered() && opens {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1448,12 +1644,30 @@ impl Draw<'_> {
                     Some(person) => hit.on_hover_text(&person.name),
                     None => hit,
                 };
+                // a footnote's reference: the first of a note's stands where its link back goes
+                if let RunLink::Footnote(_) = &link
+                    && row == 0
+                    && let Ok(number) = words.parse::<usize>()
+                    && self.referred.insert(number)
+                {
+                    ui.data_mut(|d| d.insert_temp(self.base.with(("footnote-ref", number)), piece.rect));
+                }
                 if hit.clicked() {
                     match &link {
                         RunLink::Note { target, heading } => self.opened = Some((target.clone(), heading.clone())),
                         RunLink::Tag(tag) => self.tag = Some(tag.clone()),
                         RunLink::Url(url) => self.url = Some(url.clone()),
                         RunLink::Mention(id) => self.mention = Some(id.clone()),
+                        RunLink::Footnote(_) | RunLink::FootnoteBack(_) => {
+                            let to = match &link {
+                                RunLink::FootnoteBack(number) => self.base.with(("footnote-ref", *number)),
+                                _ => self.base.with(("footnote", words.parse::<usize>().unwrap_or(0))),
+                            };
+                            if let Some(rect) = ui.data(|d| d.get_temp::<Rect>(to)) {
+                                ui.scroll_to_rect(rect.with_min_y(rect.top() - SCROLL_MARGIN), Some(Align::TOP));
+                            }
+                        }
+                        RunLink::Image(_) => {}
                     }
                 }
             }
