@@ -747,7 +747,9 @@ impl<'a> VideoPlayer<'a> {
                 .qualities
                 .iter()
                 .map(|one| {
-                    let mut item = MenuItem::action(&one.label).checked(one.value == chosen.value);
+                    let mut item = MenuItem::action(&one.label)
+                        .checked(one.value == chosen.value)
+                        .close_on_click(true);
                     if let Some(detail) = &one.detail {
                         item = item.hint(detail);
                     }

@@ -468,6 +468,21 @@ pub const STORIES: &[Story] = &[
         show: overlays::dialog_parts,
     },
     Story {
+        path: "Primitives/Overlays/Dialog/Busy",
+        doc: "A busy confirm: it spins saying what it does, and the dialog holds, Cancel shut, until the wait runs out; then Cancel says Stop waiting and Escape lets it go.",
+        show: overlays::dialog_busy,
+    },
+    Story {
+        path: "Primitives/Overlays/Dialog/Nested",
+        doc: "A question asked over a dialog: the dialog under it wears the nested shade.",
+        show: overlays::dialog_nested,
+    },
+    Story {
+        path: "Primitives/Overlays/Dialog/Verbs",
+        doc: "More verbs than one row holds: Cancel, Back, two more ways to finish and the confirm, a line each sharing the box's width, the confirm's line on top.",
+        show: overlays::dialog_verbs,
+    },
+    Story {
         path: "Primitives/Overlays/Tooltip",
         doc: "A short line on the foreground ground, above its part after the pointer rests or while the part has focus; near the edge it shifts along its side, or goes under where there is no room above.",
         show: overlays::tooltips,
@@ -501,6 +516,16 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Menus/Dropdown menu/Submenus",
         doc: "Submenus open two levels deep, open with the story: Move to holds the projects as radio items and an Archived submenu of its own; a submenu opens beside its row when pointed at.",
         show: menus::dropdown_submenus,
+    },
+    Story {
+        path: "Primitives/Menus/Dropdown menu/Items",
+        doc: "Every kind of row open at once: a label, checks, a radio group, an inset row, a disabled one with its key, and a destructive one. A check turns over and a radio row is chosen with the menu staying open; the rows' words start past the checks' gutter.",
+        show: menus::dropdown_items,
+    },
+    Story {
+        path: "Primitives/Menus/Dropdown menu/Checks",
+        doc: "A view menu mixing a label, checks, a radio group and a plain row: the checks stand in a gutter at the start, and every row's words start at one edge past it.",
+        show: menus::dropdown_checks,
     },
     Story {
         path: "Primitives/Navigation/Tabs",
