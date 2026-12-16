@@ -596,6 +596,33 @@ files, so sokkel-egui's panels have no Export menu: an app that exports asks egu
 panel in its window through `PanelMenu::expandable`; whether that window takes the screen is the
 app's viewport's. The contract could mark `file` and `fullscreen` as the web's.
 
+### (f78) A drag across linked panels zooms them, by touch too
+
+`chart.json`'s `linked` and `candlestick` kinds zoom by dragging across a panel, by a pinch or Ctrl
+and the wheel, and by the slider under the last panel; on the web a finger dragged across the chart
+still scrolls the page (`preventDefaultMouseMove: false`). egui gives a drag to one widget, so a
+drag that starts on the panels moves the part in view, by mouse or finger, and the page does not
+scroll under it; a pinch and Ctrl with the wheel zoom about the pointer, as `zoom_delta` reports
+them. The slider's handles are drawn as grips 8 wide on the card, edged in the muted ink and the
+foreground while held, not ECharts' handle icon. The contract could say a native renderer's drag
+belongs to the chart.
+
+## (f, continued) Following on a map
+
+From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
+for the map's size, and the end of a follow eases the map back.
+
+### (f81) A follow eases back to what Fit frames, and a reader's own move is a drag, a wheel or a button
+
+`map-follow.json` eases the map back, when the follow ends, to its `bounds` or else to its layers'
+extent, unless the reader moved it meanwhile. egui's map layers carry no extent of their own, so
+`MapView` eases back to what its Fit button frames: the bounds the app gave, else the markers', else
+the areas'. A follow ends when the banner's button lets it go or when the app stops drawing
+`MapFollow`, and the map counts as moved by the reader once a drag, the wheel or a zoom button has
+moved it since the follow began; the follow's own camera moves do not count. The first move waits
+until the map has been laid out once, so it lands on a frame of the map's real size. The contract
+could say what a renderer eases back to where its layers report no extent.
+
 ## (f, continued) The chart kinds along categories
 
 From drawing sokkel-ui's `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`,

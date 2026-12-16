@@ -501,6 +501,8 @@ pub struct MapView {
     room: Rect,
     /// The bounds last framed, which Fit goes back to; every marker when none were.
     bounds: Option<[f64; 4]>,
+    /// What Fit frames without bounds on the last frame: every marker, else every area.
+    every: Option<[f64; 4]>,
     /// The size and zoom the bounds were last framed at: a map the reader has not moved since is
     /// framed again when its size changes, as a grid settles its widths.
     fitted: Option<(Vec2, f64)>,
@@ -563,6 +565,7 @@ impl MapView {
             points: Vec::new(),
             room: Rect::NOTHING,
             bounds: None,
+            every: None,
             fitted: None,
             fitted_corners: Vec::new(),
             corners: Vec::new(),
@@ -603,6 +606,18 @@ impl MapView {
     /// from its edges and clear of the corners its overlays (the controls, a legend) took on the
     /// last frame, as the web's `fitCamera`: the bounds' middle in the middle of the room left.
     fn fit(&mut self, bounds: [f64; 4], size: Vec2) {
+        let (home, zoom) = self.fit_view(bounds, size);
+        self.home = home;
+        self.memory = MapMemory::default();
+        let _ = self.memory.set_zoom(zoom);
+        self.fitted = Some((size, self.memory.zoom()));
+        self.fitted_corners = self.corners.clone();
+        self.camera.land();
+    }
+
+    /// Where the map looks, and how far in, to frame `bounds` in a map `size` large, as
+    /// [`fit`](Self::fit) frames them.
+    fn fit_view(&self, bounds: [f64; 4], size: Vec2) -> (walkers::Position, f64) {
         let [west, south, east, north] = bounds;
         let y = |lat: f64| {
             let r = lat.clamp(-85.0, 85.0).to_radians();
@@ -624,12 +639,7 @@ impl MapView {
         let x = ((west + east) / 2.0 + 180.0) / 360.0 - f64::from(left - right) / 2.0 / world;
         let middle = (top + bottom) / 2.0 - f64::from(over - under) / 2.0 / world;
         let lat = (std::f64::consts::PI * (1.0 - 2.0 * middle)).sinh().atan().to_degrees();
-        self.home = lat_lon(lat, x * 360.0 - 180.0);
-        self.memory = MapMemory::default();
-        let _ = self.memory.set_zoom(zoom);
-        self.fitted = Some((size, self.memory.zoom()));
-        self.fitted_corners = corners;
-        self.camera.land();
+        (lat_lon(lat, x * 360.0 - 180.0), zoom)
     }
 
     /// Draw OpenFreeMap's vector street map under the map, light or dark by the scheme, as
@@ -769,6 +779,22 @@ impl MapView {
             .and_then(|id| ui.ctx().data_mut(|d| d.remove_temp::<CornerBox>(legend_corner_id(id))));
         self.corners.retain(|corner| !(corner.left && !corner.top));
         self.corners.extend(legend);
+        // what Fit frames without bounds: every marker, else every area
+        self.every = markers
+            .iter()
+            .fold(None::<[f64; 4]>, |b, m| {
+                Some(match b {
+                    None => [m.lon, m.lat, m.lon, m.lat],
+                    Some([w, s, e, n]) => [w.min(m.lon), s.min(m.lat), e.max(m.lon), n.max(m.lat)],
+                })
+            })
+            .or_else(|| areas_bounds(&self.areas));
+        self.room = Rect::from_min_size(ui.cursor().min, size);
+        // a follow not shown on the frame before has ended: the camera is taken back
+        let frame_nr = ui.ctx().cumulative_frame_nr();
+        if self.camera.followed.is_some_and(|(_, shown)| shown + 1 < frame_nr) {
+            self.let_go();
+        }
         match self.pending.take() {
             Some(Some(bounds)) => self.fit(bounds, size),
             Some(None) => self.reset(),
@@ -787,10 +813,14 @@ impl MapView {
         let reduced = ui.style().animation_time <= 0.0;
         let now = ui.input(|i| i.time);
         let center = self.memory.detached().unwrap_or(self.home);
-        if let Some((at, zoom)) = self.camera.step(now, center, self.memory.zoom(), reduced) {
+        if let Some((at, zoom, refit)) = self.camera.step(now, center, self.memory.zoom(), reduced) {
             self.memory.center_at(at);
             if let Some(zoom) = zoom {
                 let _ = self.memory.set_zoom(zoom.clamp(0.0, 18.0));
+            }
+            // landed back on its bounds: framed by them again, as a map the reader has not moved
+            if let Some(bounds) = refit {
+                self.fit(bounds, size);
             }
             ui.ctx().request_repaint();
         }
@@ -800,6 +830,8 @@ impl MapView {
         if self.memory.zoom() < least {
             let _ = self.memory.set_zoom(least);
         }
+        // a zoom the reader makes by hand (the wheel, a pinch) keeps the map where they leave it
+        let zoom_before = self.memory.zoom();
         let home = self.home;
         // over a dark basemap (the dark street map, the satellite's) in the light scheme the map
         // wears the dark scheme, in the page's theme, so its layers, labels, chips and controls read
@@ -977,6 +1009,9 @@ impl MapView {
         if dragged {
             self.camera.land();
         }
+        if dragged || self.memory.zoom() != zoom_before {
+            self.camera.by_hand = true;
+        }
         // the tokens the map wears, for its legend, which knows the map by its response
         ui.ctx().data_mut(|d| d.insert_temp(worn_id(response.id), t.clone()));
         if self.framed && !self.full {
@@ -1104,10 +1139,12 @@ impl MapView {
         match pressed {
             Some("Zoom in") => {
                 let _ = self.memory.set_zoom((self.memory.zoom() + 1.0).clamp(2.0, 18.0));
+                self.camera.by_hand = true;
             }
             Some("Zoom out") => {
                 let least = least_zoom(rect.size()).max(2.0);
                 let _ = self.memory.set_zoom((self.memory.zoom() - 1.0).clamp(least, 18.0));
+                self.camera.by_hand = true;
             }
             Some(label) if label == fit_words => {
                 let every = markers.iter().fold(None::<[f64; 4]>, |b, m| {

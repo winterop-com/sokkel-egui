@@ -19,6 +19,7 @@ mod line_kinds;
 mod look;
 mod panel;
 mod spread_kinds;
+mod stacked;
 mod treemap;
 pub use kinds::{
     AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartWords, HistogramBins,
@@ -32,6 +33,7 @@ pub use panel::{
     BarGauge, BarPanel, BoxPlotPanel, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel, LegendStat, LegendWords,
     PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
+pub use stacked::{Candle, LinkedPanel, Ohlc, PanelMark, Scales, Zoom, candles_of, moving_average};
 pub use treemap::{TreeGroup, TreemapPanel, squarify, tree_of};
 
 use sokkel_egui::{TextRole, Tokens, tokens};
