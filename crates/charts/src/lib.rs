@@ -12,12 +12,16 @@ use egui::{
 };
 use std::sync::Arc;
 
+mod axis;
 pub mod data;
 mod kinds;
+mod line_kinds;
 mod panel;
+mod spread_kinds;
 mod treemap;
 pub use kinds::{
-    Chart, ChartKind, ChartPanel, ChartSpec, ChartWords, LegendItem, Stack, chart_legend, mix_oklab, token_color,
+    AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartStep, ChartWords,
+    HistogramBins, LayerMark, LegendItem, Stack, chart_legend, mix_oklab, token_color,
 };
 pub use panel::{
     BarGauge, BarPanel, BoxPlotPanel, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel, LegendStat, LegendWords,
@@ -548,6 +552,8 @@ pub struct LineChart {
     height: f32,
     stacked: bool,
     fit: bool,
+    /// Each figure held flat until the next category, then a step, as the web's `step` kind.
+    step: bool,
 }
 
 /// How the areas under a line chart's series are filled: not at all, fading from each line toward
@@ -575,11 +581,19 @@ impl LineChart {
             height: 240.0,
             stacked: false,
             fit: false,
+            step: false,
         }
     }
 
     pub fn series(mut self, series: Series) -> Self {
         self.series.push(series);
+        self
+    }
+
+    /// Each figure held flat until the next category, then a step up or down to the next figure
+    /// (ECharts' `step: 'end'`), its area filled under the flats.
+    pub fn step(mut self, step: bool) -> Self {
+        self.step = step;
         self
     }
 
@@ -744,8 +758,14 @@ impl Widget for LineChart {
                 for i in 0..values.len().saturating_sub(1) {
                     if let (Some(a), Some(b)) = (values[i], values[i + 1]) {
                         let base = mesh.vertices.len() as u32;
+                        // stepped, a segment holds its first figure flat to the next category
+                        let b = if self.step { a } else { b };
                         let (ya, yb) = (frame.y(a), frame.y(b));
-                        let (fa, fb) = (under(i), under(i + 1));
+                        let (fa, fb) = if self.step {
+                            (under(i), under(i))
+                        } else {
+                            (under(i), under(i + 1))
+                        };
                         mesh.colored_vertex(pos2(x(i), ya), shade(ya));
                         mesh.colored_vertex(pos2(x(i + 1), yb), shade(yb));
                         mesh.colored_vertex(pos2(x(i + 1), fb), shade(fb));
@@ -827,7 +847,15 @@ impl Widget for LineChart {
             let mut run: Vec<Pos2> = Vec::new();
             for (i, value) in tops[index].iter().enumerate() {
                 match value {
-                    Some(v) => run.push(pos2(x(i), frame.y(*v))),
+                    Some(v) => {
+                        let at = pos2(x(i), frame.y(*v));
+                        if self.step
+                            && let Some(last) = run.last()
+                        {
+                            run.push(pos2(at.x, last.y));
+                        }
+                        run.push(at);
+                    }
                     None => line(std::mem::take(&mut run)),
                 }
             }

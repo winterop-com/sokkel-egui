@@ -11,14 +11,14 @@ use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, TextWrapMode,
     Ui, Widget, WidgetText, pos2, vec2,
 };
-use sokkel_egui::{TextRole, Tokens, tokens};
+use sokkel_egui::{Catalog, TextRole, Tokens, tokens};
 
 use crate::data::{
     Aggregate, Pivot, PivotSpec, Row, as_shares, distinct, extent, format_number, format_tick, label_of, number_of,
     pivot,
 };
 use crate::panel::{Head, PanelWords, chart_frame, drawn_under, fill_height};
-use crate::{BarChart, Fill, Format, LineChart, SERIES_ORDER, Series, legend_of};
+use crate::{BarChart, Fill, Format, LineChart, SERIES_ORDER, Series, legend_of, line_kinds, spread_kinds};
 
 /// The kinds a chart of rows is drawn as, as the web's `ChartKind` names the ones the visualizer
 /// and the dashboards draw from rows.
@@ -38,10 +38,32 @@ pub enum ChartKind {
     Heatmap,
     /// A point per row, `x` against `y`, colored by `series` and sized by `value`.
     Scatter,
+    /// The spread of one number: `x` cut into bins on round edges, each bar the rows in it.
+    Histogram,
+    /// Each category's spread of `y`: the quartiles' box, the median, whiskers and outliers.
+    Boxplot,
+    /// A running total: each category's change from where the one before ended, then the total.
+    Waterfall,
+    /// Stages narrowing by their figure, each with its share of the first.
+    Funnel,
+    /// A figure against its target and the bands of `steps` it falls in, a bar per category.
+    Bullet,
+    /// A line that holds each figure until the next category, then steps.
+    Step,
+    /// A band from low to high with a line through its middle, per category.
+    Range,
+    /// A forecast's nested bands and median against the truth.
+    Fan,
+    /// Each series a band flowing along `x`, stacked about a middle line.
+    Stream,
+    /// Bars and lines over the same categories, on a value axis each side.
+    Dual,
 }
 
 impl ChartKind {
-    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`, `scatter`.
+    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`,
+    /// `scatter`, `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`, `fan`,
+    /// `stream`, `dual`.
     pub fn from_id(id: &str) -> Option<ChartKind> {
         Some(match id {
             "bar" => ChartKind::Bar,
@@ -51,6 +73,16 @@ impl ChartKind {
             "donut" => ChartKind::Donut,
             "heatmap" => ChartKind::Heatmap,
             "scatter" => ChartKind::Scatter,
+            "histogram" => ChartKind::Histogram,
+            "boxplot" => ChartKind::Boxplot,
+            "waterfall" => ChartKind::Waterfall,
+            "funnel" => ChartKind::Funnel,
+            "bullet" => ChartKind::Bullet,
+            "step" => ChartKind::Step,
+            "range" => ChartKind::Range,
+            "fan" => ChartKind::Fan,
+            "stream" => ChartKind::Stream,
+            "dual" => ChartKind::Dual,
             _ => return None,
         })
     }
@@ -64,6 +96,16 @@ impl ChartKind {
             ChartKind::Donut => "donut",
             ChartKind::Heatmap => "heatmap",
             ChartKind::Scatter => "scatter",
+            ChartKind::Histogram => "histogram",
+            ChartKind::Boxplot => "boxplot",
+            ChartKind::Waterfall => "waterfall",
+            ChartKind::Funnel => "funnel",
+            ChartKind::Bullet => "bullet",
+            ChartKind::Step => "step",
+            ChartKind::Range => "range",
+            ChartKind::Fan => "fan",
+            ChartKind::Stream => "stream",
+            ChartKind::Dual => "dual",
         }
     }
 }
@@ -76,13 +118,36 @@ pub enum Stack {
 }
 
 /// The words a chart writes itself, beside the names its rows give, as the web's `ChartWords` as
-/// far as these kinds say them. English by default.
-#[derive(Clone, Debug)]
+/// far as these kinds say them, under their message ids (`chart.*`). English by default; a word
+/// left at its English default is read from the catalog installed on the context as the chart
+/// draws.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChartWords {
     /// The one series where rows are counted.
     pub count: String,
     /// The one group a scatter draws without `series`.
     pub all: String,
+    /// A waterfall's last bar and its running total.
+    pub total: String,
+    /// A waterfall's rises and falls, and what each changed by.
+    pub rise: String,
+    pub fall: String,
+    pub change: String,
+    /// A box plot's figures: the whiskers' ends, the quartiles, the median and a value beyond.
+    pub low: String,
+    pub lower: String,
+    pub median: String,
+    pub upper: String,
+    pub high: String,
+    pub outlier: String,
+    /// After a funnel stage's share of the first.
+    pub of_first: String,
+    /// A bullet's target.
+    pub target: String,
+    /// A fan's truth against its forecast.
+    pub observed: String,
+    /// Between the ends of a range in a tooltip, `10 to 90`.
+    pub to: String,
 }
 
 impl Default for ChartWords {
@@ -90,7 +155,162 @@ impl Default for ChartWords {
         Self {
             count: "Count".into(),
             all: "All".into(),
+            total: "Total".into(),
+            rise: "Rise".into(),
+            fall: "Fall".into(),
+            change: "Change".into(),
+            low: "Low".into(),
+            lower: "Lower quartile".into(),
+            median: "Median".into(),
+            upper: "Upper quartile".into(),
+            high: "High".into(),
+            outlier: "Outlier".into(),
+            of_first: "of first".into(),
+            target: "Target".into(),
+            observed: "Observed".into(),
+            to: "to".into(),
         }
+    }
+}
+
+impl ChartWords {
+    /// The words under their message ids (`chart.*`) in `catalog`, each one the app set itself
+    /// kept: a word still at its English default is the catalog's where it holds one.
+    pub fn resolved(&self, catalog: &Catalog) -> Self {
+        let e = Self::default();
+        let w = |id: &str, given: &String, english: &String| {
+            if given == english {
+                catalog.word(&format!("chart.{id}"), english)
+            } else {
+                given.clone()
+            }
+        };
+        Self {
+            count: w("count", &self.count, &e.count),
+            all: w("all", &self.all, &e.all),
+            total: w("total", &self.total, &e.total),
+            rise: w("rise", &self.rise, &e.rise),
+            fall: w("fall", &self.fall, &e.fall),
+            change: w("change", &self.change, &e.change),
+            low: w("low", &self.low, &e.low),
+            lower: w("lower", &self.lower, &e.lower),
+            median: w("median", &self.median, &e.median),
+            upper: w("upper", &self.upper, &e.upper),
+            high: w("high", &self.high, &e.high),
+            outlier: w("outlier", &self.outlier, &e.outlier),
+            of_first: w("ofFirst", &self.of_first, &e.of_first),
+            target: w("target", &self.target, &e.target),
+            observed: w("observed", &self.observed, &e.observed),
+            to: w("to", &self.to, &e.to),
+        }
+    }
+}
+
+/// One step of a scale, from its `value` up to the next step's: a bullet's band. The first step's
+/// `value` is ignored, so it starts where the axis starts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChartStep {
+    pub value: Option<f64>,
+    /// A color token; a bullet's bands without one are shades of the muted ink, darkest first.
+    pub color: Option<String>,
+    /// What the step means, such as `Poor`, shown in the legend.
+    pub label: Option<String>,
+}
+
+/// How a histogram cuts its numbers into bins, as the web's `bins`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HistogramBins {
+    /// About this many bins on round edges.
+    Count(usize),
+    /// Bins this wide; from `start`, `count` of them, where both are given, as a grid of charts
+    /// gives each so they bin alike.
+    Width {
+        width: f64,
+        start: Option<f64>,
+        count: Option<usize>,
+    },
+}
+
+/// One band of a fan, from its `low` field to its `high` field, as the web's `ChartBand`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartBand {
+    pub low: String,
+    pub high: String,
+    /// What the band is called in the legend and the tooltip; the fields' figures by default,
+    /// `10-90` for `q10` and `q90`.
+    pub label: Option<String>,
+}
+
+impl ChartBand {
+    pub fn new(low: impl Into<String>, high: impl Into<String>) -> Self {
+        Self {
+            low: low.into(),
+            high: high.into(),
+            label: None,
+        }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+/// How a two-axis chart draws one series: bars or a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerMark {
+    Bar,
+    Line,
+}
+
+/// A two-axis chart's value axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AxisSide {
+    Left,
+    Right,
+}
+
+/// How a two-axis chart draws one series, as the web's `ChartLayer`: the first series is bars on
+/// the left axis and the rest lines on the right by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChartLayer {
+    pub mark: Option<LayerMark>,
+    pub axis: Option<AxisSide>,
+}
+
+/// One value axis of a two-axis chart, as the web's `ChartAxis`: its name written over it, a unit
+/// and a format in place of the spec's, and its range.
+#[derive(Clone, Default)]
+pub struct ChartAxis {
+    pub name: Option<String>,
+    pub unit: Option<String>,
+    pub format: Option<Format>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+impl ChartAxis {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    pub fn format(mut self, format: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
+        self.format = Some(Arc::new(format));
+        self
+    }
+
+    pub fn range(mut self, min: Option<f64>, max: Option<f64>) -> Self {
+        self.min = min;
+        self.max = max;
+        self
     }
 }
 
@@ -112,8 +332,9 @@ pub struct ChartSpec {
     /// the sum when none is given.
     pub aggregate: Vec<Aggregate>,
     pub stack: Option<Stack>,
-    /// Bars running sideways, the categories down the side.
-    pub horizontal: bool,
+    /// Bars running sideways, the categories down the side; a bullet runs sideways unless this
+    /// is `Some(false)`.
+    pub horizontal: Option<bool>,
     /// Categories in this order first.
     pub order: Option<Vec<String>>,
     /// Series in this order first.
@@ -143,6 +364,32 @@ pub struct ChartSpec {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub words: ChartWords,
+    /// How a histogram cuts its numbers; about one more bin than the base-2 log of how many there
+    /// are, from 5 to 30, by default.
+    pub bins: Option<HistogramBins>,
+    /// Steps along the value axis: a bullet's bands.
+    pub steps: Vec<ChartStep>,
+    /// A step chart's area: none by default, or filled evenly or fading.
+    pub fill: Option<Fill>,
+    /// A range's, a fan's or a two-axis chart's lines drawn smooth rather than straight between
+    /// points.
+    pub smooth: bool,
+    /// A fan's bands from the outermost in.
+    pub bands: Vec<ChartBand>,
+    /// The field drawn as dots against a fan: the truth.
+    pub points: Option<String>,
+    /// The field drawn as a solid line on the rows before a fan's forecast starts.
+    pub history: Option<String>,
+    /// Whether a fan's median is drawn from the last `history` figure before the forecast; true
+    /// when not given.
+    pub bridge: Option<bool>,
+    /// Series drawn as a thin dashed line, as a reference: a two-axis chart's target.
+    pub dashed: Vec<String>,
+    /// How a two-axis chart draws each series or `y` field, by its name.
+    pub layers: Vec<(String, ChartLayer)>,
+    /// A two-axis chart's value axes: each one's name, unit, format and range.
+    pub left_axis: Option<ChartAxis>,
+    pub right_axis: Option<ChartAxis>,
 }
 
 impl ChartSpec {
@@ -185,7 +432,7 @@ impl ChartSpec {
     }
 
     pub fn horizontal(mut self, horizontal: bool) -> Self {
-        self.horizontal = horizontal;
+        self.horizontal = Some(horizontal);
         self
     }
 
@@ -251,6 +498,88 @@ impl ChartSpec {
         self
     }
 
+    /// The value axis' start, for a kind that fixes it, such as a bullet's scale.
+    pub fn min(mut self, min: f64) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    /// The value axis' end, for a kind that fixes it.
+    pub fn max(mut self, max: f64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    pub fn bins(mut self, bins: HistogramBins) -> Self {
+        self.bins = Some(bins);
+        self
+    }
+
+    /// A scale's steps: a bullet's bands.
+    pub fn steps(mut self, steps: impl IntoIterator<Item = ChartStep>) -> Self {
+        self.steps = steps.into_iter().collect();
+        self
+    }
+
+    /// A step chart's area under its line.
+    pub fn fill(mut self, fill: Fill) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    pub fn smooth(mut self, smooth: bool) -> Self {
+        self.smooth = smooth;
+        self
+    }
+
+    /// A fan's band; called again, the next one in.
+    pub fn band(mut self, band: ChartBand) -> Self {
+        self.bands.push(band);
+        self
+    }
+
+    pub fn points(mut self, field: impl Into<String>) -> Self {
+        self.points = Some(field.into());
+        self
+    }
+
+    pub fn history(mut self, field: impl Into<String>) -> Self {
+        self.history = Some(field.into());
+        self
+    }
+
+    pub fn bridge(mut self, bridge: bool) -> Self {
+        self.bridge = Some(bridge);
+        self
+    }
+
+    /// `name` drawn as a thin dashed line, as a reference.
+    pub fn dashed(mut self, name: impl Into<String>) -> Self {
+        self.dashed.push(name.into());
+        self
+    }
+
+    /// How a two-axis chart draws `name`.
+    pub fn layer(mut self, name: impl Into<String>, layer: ChartLayer) -> Self {
+        self.layers.push((name.into(), layer));
+        self
+    }
+
+    pub fn left_axis(mut self, axis: ChartAxis) -> Self {
+        self.left_axis = Some(axis);
+        self
+    }
+
+    pub fn right_axis(mut self, axis: ChartAxis) -> Self {
+        self.right_axis = Some(axis);
+        self
+    }
+
+    /// The words as the chart writes them: the app's own, the rest from the catalog on `ctx`.
+    pub(crate) fn words_in(&self, ctx: &egui::Context) -> ChartWords {
+        self.words.resolved(&Catalog::of(ctx))
+    }
+
     /// The rows as categories and series, as shares where the spec stacks them to 100%.
     pub fn pivot(&self) -> Option<Pivot> {
         let x = self.x.as_deref()?;
@@ -283,7 +612,7 @@ impl ChartSpec {
     }
 
     /// The `index`th token of the palette, where it gives one.
-    fn palette_token(&self, index: usize) -> Option<&str> {
+    pub(crate) fn palette_token(&self, index: usize) -> Option<&str> {
         let palette = self.palette.as_ref().filter(|p| !p.is_empty())?;
         Some(palette[index % palette.len()].as_str())
     }
@@ -311,7 +640,7 @@ impl ChartSpec {
         }
     }
 
-    fn written_bare(&self, value: f64) -> String {
+    pub(crate) fn written_bare(&self, value: f64) -> String {
         match &self.format {
             Some(format) => format(value),
             None => format_number(value),
@@ -319,7 +648,7 @@ impl ChartSpec {
     }
 
     /// A value axis' tick: by `format`, its figure short, then `unit`, as the web's `tickWriter`.
-    fn tick(&self, value: f64, unit: &str) -> String {
+    pub(crate) fn tick(&self, value: f64, unit: &str) -> String {
         match &self.format {
             Some(format) => format!("{}{unit}", crate::compact_written(&format(value), value)),
             None => format!("{}{unit}", format_tick(value)),
@@ -392,7 +721,7 @@ pub struct LegendItem {
 /// for a heatmap, whose scale says what its shades mean.
 pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<LegendItem> {
     match kind {
-        ChartKind::Bar | ChartKind::Line | ChartKind::Area => {
+        ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Step | ChartKind::Stream | ChartKind::Dual => {
             // the series' own figures, not their shares
             let plain = ChartSpec {
                 stack: None,
@@ -434,7 +763,13 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                 label: name,
             })
             .collect(),
-        ChartKind::Heatmap => Vec::new(),
+        ChartKind::Heatmap | ChartKind::Boxplot => Vec::new(),
+        ChartKind::Histogram => spread_kinds::histogram_legend(t, spec),
+        ChartKind::Waterfall => spread_kinds::waterfall_legend(t, spec),
+        ChartKind::Funnel => spread_kinds::funnel_legend(t, spec),
+        ChartKind::Bullet => spread_kinds::bullet_legend(t, spec),
+        ChartKind::Range => line_kinds::range_legend(t, spec),
+        ChartKind::Fan => line_kinds::fan_legend(t, spec),
     }
 }
 
@@ -475,7 +810,7 @@ impl Widget for Chart<'_> {
         let (kind, spec, height) = (self.kind, self.spec, self.height);
         let t = tokens(ui.ctx());
         match kind {
-            ChartKind::Bar | ChartKind::Line | ChartKind::Area => {
+            ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Step => {
                 let Some(data) = spec.pivot() else {
                     return ui
                         .allocate_exact_size(vec2(ui.available_width(), height), Sense::hover())
@@ -498,7 +833,7 @@ impl Widget for Chart<'_> {
                 if kind == ChartKind::Bar {
                     let mut chart = BarChart::new(data.categories)
                         .stacked(spec.stack.is_some())
-                        .horizontal(spec.horizontal)
+                        .horizontal(spec.horizontal == Some(true))
                         .height(height)
                         .parted();
                     chart.writing.unit = unit;
@@ -511,11 +846,12 @@ impl Widget for Chart<'_> {
                     let mut chart = LineChart::new(data.categories)
                         .stacked(spec.stack.is_some())
                         .fit(spec.fit && spec.stack.is_none())
-                        .fill(if kind == ChartKind::Area {
-                            Fill::Solid
-                        } else {
-                            Fill::None
+                        .fill(match kind {
+                            ChartKind::Area => Fill::Solid,
+                            ChartKind::Step => spec.fill.unwrap_or(Fill::None),
+                            _ => Fill::None,
                         })
+                        .step(kind == ChartKind::Step)
                         .height(height);
                     chart.writing.unit = unit;
                     chart.writing.format = spec.format.clone();
@@ -528,25 +864,34 @@ impl Widget for Chart<'_> {
             ChartKind::Pie | ChartKind::Donut => slices_chart(ui, &t, spec, kind == ChartKind::Donut, height),
             ChartKind::Heatmap => heatmap_chart(ui, &t, spec, height),
             ChartKind::Scatter => scatter_chart(ui, &t, spec, height),
+            ChartKind::Histogram => spread_kinds::histogram(ui, &t, spec, height),
+            ChartKind::Boxplot => spread_kinds::boxplot(ui, &t, spec, height),
+            ChartKind::Waterfall => spread_kinds::waterfall(ui, &t, spec, height),
+            ChartKind::Funnel => spread_kinds::funnel(ui, &t, spec, height),
+            ChartKind::Bullet => spread_kinds::bullet(ui, &t, spec, height),
+            ChartKind::Range => line_kinds::range(ui, &t, spec, height),
+            ChartKind::Fan => line_kinds::fan(ui, &t, spec, height),
+            ChartKind::Stream => line_kinds::stream(ui, &t, spec, height),
+            ChartKind::Dual => line_kinds::dual(ui, &t, spec, height),
         }
     }
 }
 
 /// The grid's lines across: the border 65% into the card, as the web's `look.grid`.
-fn grid_color(t: &Tokens) -> Color32 {
+pub(crate) fn grid_color(t: &Tokens) -> Color32 {
     mix_oklab(t.color("border"), t.color("card"), 0.65)
 }
 
-fn axis_font(t: &Tokens) -> FontId {
+pub(crate) fn axis_font(t: &Tokens) -> FontId {
     FontId::new(t.length("chart-text-size"), FontFamily::Proportional)
 }
 
-fn small_font(t: &Tokens) -> FontId {
+pub(crate) fn small_font(t: &Tokens) -> FontId {
     FontId::new(t.length("chart-text-size-small"), FontFamily::Proportional)
 }
 
 /// A mark's corner, as the web's `look.corner`: 0.4 of the radius token, to the whole pixel.
-fn mark_corner(t: &Tokens) -> CornerRadius {
+pub(crate) fn mark_corner(t: &Tokens) -> CornerRadius {
     CornerRadius::same((t.length("radius") * 0.4).floor().max(0.0) as u8)
 }
 
@@ -702,7 +1047,7 @@ fn slices_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hole: bool, heig
 
 /// A tooltip at the pointer: a title, then a row per figure with its swatch, its name and the
 /// figure as written.
-fn tooltip(response: Response, t: &Arc<Tokens>, title: &str, rows: Vec<(Color32, String, String)>) {
+pub(crate) fn tooltip(response: Response, t: &Arc<Tokens>, title: &str, rows: Vec<(Color32, String, String)>) {
     let t = t.clone();
     let title = title.to_owned();
     response.on_hover_ui_at_pointer(move |ui| {
@@ -756,7 +1101,7 @@ pub(crate) fn along(stops: &[Color32], share: f32) -> Color32 {
 
 /// Every how-many-th label of `count` fits in a row `unit` apart: the widest label and 30% more
 /// over the room, rounded down, and one more, as ECharts' `interval: 'auto'`.
-fn label_every(widest: f32, unit: f32) -> usize {
+pub(crate) fn label_every(widest: f32, unit: f32) -> usize {
     ((widest * 1.3).max(7.0) / unit.max(f32::EPSILON)).floor() as usize + 1
 }
 
@@ -1235,6 +1580,16 @@ mod tests {
             ChartKind::Donut,
             ChartKind::Heatmap,
             ChartKind::Scatter,
+            ChartKind::Histogram,
+            ChartKind::Boxplot,
+            ChartKind::Waterfall,
+            ChartKind::Funnel,
+            ChartKind::Bullet,
+            ChartKind::Step,
+            ChartKind::Range,
+            ChartKind::Fan,
+            ChartKind::Stream,
+            ChartKind::Dual,
         ] {
             assert_eq!(ChartKind::from_id(kind.id()), Some(kind));
         }
