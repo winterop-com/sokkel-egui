@@ -1784,6 +1784,26 @@ pub const STORIES: &[Story] = &[
         show: chat::composer,
     },
     Story {
+        path: "Patterns/Composer/Files",
+        doc: "The files waiting to go, drawn by their kind: a picture as a square of it, a video as a square of its first frame that plays it in a dialog, a recording with its player line; uploading, the picture under its ring and the file with its share done, each with Cancel upload at its corner.",
+        show: chat::composer_files,
+    },
+    Story {
+        path: "Patterns/Composer/Dictation",
+        doc: "The app's dictation: the microphone before Send; listening, the strip in the tools' place (the pulsing mark, the words heard cut at their start or the voice's level, and the time) with Cancel dictation in attach's place and the secondary check that finishes; and transcribing.",
+        show: chat::composer_dictation,
+    },
+    Story {
+        path: "Patterns/Composer/Dictation failed",
+        doc: "The app's dictation failed: stacked, the reason on a line of its own over the row, Escape clearing it; inline, the failure opening the pill into the box.",
+        show: chat::composer_dictation_failed,
+    },
+    Story {
+        path: "Patterns/Composer/Mentions",
+        doc: "People suggested at the caret as an @ is typed: 256 wide over the caret's line, each with their initials, name, detail and @handle, the chosen one on accent; then the app's search not answered yet, under the caret where the window has no room above.",
+        show: chat::composer_mentions,
+    },
+    Story {
         path: "Patterns/Message composer",
         doc: "Where a message to people is written, after sokkel-design's message-composer: the format bar over a draft with Write and Preview at its end, the same composer empty with the bar hidden, and narrow, its groups behind More formatting.",
         show: chat::message_composer,

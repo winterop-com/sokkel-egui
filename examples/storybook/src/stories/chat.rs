@@ -6,9 +6,12 @@ use eframe::egui::{Ui, vec2};
 use sokkel_egui::{
     AnswerColumn, AnswerState, AssistantReply, AssistantState, AttachmentKind, Bubble, BubbleVariant, Button,
     ButtonSize, ButtonVariant, Composer, ComposerAttachment, ComposerLayout, ComposerWords, Conversation,
-    ConversationEntry, ConversationHistory, Icon, IconButton, MessageComposer, MessageComposerWords, MessageSchedule,
-    PaneHeader, Reaction, ReactionChips, ReplyFeedback, UsageFigures, UsageLine, composer_action,
+    ConversationEntry, ConversationHistory, Dictation, DictationProblem, Icon, IconButton, MessageComposer,
+    MessageComposerWords, MessageSchedule, PaneHeader, Reaction, ReactionChips, ReplyFeedback, UsageFigures, UsageLine,
+    composer_action,
 };
+
+use sokkel_egui::mentions::MentionPerson;
 
 use super::{State, section};
 
@@ -212,6 +215,198 @@ fn model_tool(ui: &mut Ui) {
     );
 }
 
+/// A dusk sky over the harbor, for an image waiting to go.
+const HARBOR_DUSK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2f5c"/><stop offset="0.6" stop-color="#b8607a"/><stop offset="0.7" stop-color="#f2a65a"/><stop offset="0.7" stop-color="#3d4f74"/><stop offset="1" stop-color="#1d2b44"/></linearGradient></defs><rect width="64" height="64" fill="url(#s)"/><circle cx="40" cy="43" r="6" fill="#ffd28a"/><rect y="45" width="64" height="20" fill="#2f3f60"/></svg>"##;
+
+/// A pier at noon, a video's first frame.
+const PIER_FRAME: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><rect width="64" height="40" fill="#8fb8d8"/><rect y="40" width="64" height="24" fill="#3e6f8f"/><rect x="10" y="34" width="44" height="6" fill="#7a5a3a"/><rect x="14" y="40" width="3" height="14" fill="#5a4028"/><rect x="47" y="40" width="3" height="14" fill="#5a4028"/></svg>"##;
+
+/// A recording's levels from start to end.
+fn levels(count: usize) -> Vec<f32> {
+    (0..count)
+        .map(|i| {
+            let x = i as f32;
+            (0.35 + 0.3 * (x * 0.7).sin() + 0.2 * (x * 0.23).cos()).clamp(0.05, 1.0)
+        })
+        .collect()
+}
+
+pub fn composer_files(_: &mut State, ui: &mut Ui) {
+    ui.ctx()
+        .include_bytes("bytes://composer-harbor-dusk.svg", HARBOR_DUSK.as_bytes());
+    ui.ctx()
+        .include_bytes("bytes://composer-pier.svg", PIER_FRAME.as_bytes());
+    let width = 720.0_f32.min(ui.available_width());
+    ui.allocate_ui(vec2(width, 860.0), |ui| {
+        ui.set_width(width);
+        section(ui, "A picture, a video and a recording waiting to go");
+        let files = [
+            ComposerAttachment {
+                id: "dusk".into(),
+                name: "harbor-dusk.png".into(),
+                kind: AttachmentKind::Image,
+                url: Some("bytes://composer-harbor-dusk.svg".into()),
+                ..ComposerAttachment::default()
+            },
+            ComposerAttachment {
+                id: "pier".into(),
+                name: "pier-walkthrough.mp4".into(),
+                kind: AttachmentKind::Video,
+                url: Some("pier-walkthrough.mp4".into()),
+                poster: Some("bytes://composer-pier.svg".into()),
+                ..ComposerAttachment::default()
+            },
+            ComposerAttachment {
+                id: "note".into(),
+                name: "standup-note.m4a".into(),
+                kind: AttachmentKind::Audio,
+                url: Some("standup-note.m4a".into()),
+                waveform: levels(48),
+                duration: Some(42.0),
+                position: 12.0,
+                ..ComposerAttachment::default()
+            },
+        ];
+        let mut text = kept(ui, "files", "What changed on the pier since last week?");
+        let _ = Composer::new("story-files", &mut text)
+            .attach(true)
+            .attachments(&files)
+            .show(ui, |_| {});
+        keep(ui, "files", text);
+        ui.add_space(20.0);
+        section(
+            ui,
+            "Uploading: a picture under its ring, a file with its share, each with Cancel upload",
+        );
+        let going = [
+            ComposerAttachment {
+                id: "dusk-up".into(),
+                name: "harbor-dusk.png".into(),
+                kind: AttachmentKind::Image,
+                url: Some("bytes://composer-harbor-dusk.svg".into()),
+                uploading: true,
+                progress: Some(0.4),
+                ..ComposerAttachment::default()
+            },
+            ComposerAttachment {
+                id: "rows-up".into(),
+                name: "sync-inventory-rows.csv".into(),
+                uploading: true,
+                progress: Some(0.64),
+                ..ComposerAttachment::default()
+            },
+        ];
+        let mut waiting = kept(ui, "uploading", "Compare these with last night's run");
+        let _ = Composer::new("story-uploading", &mut waiting)
+            .attach(true)
+            .cancel(true)
+            .attachments(&going)
+            .show(ui, |_| {});
+        keep(ui, "uploading", waiting);
+    });
+}
+
+pub fn composer_dictation(_: &mut State, ui: &mut Ui) {
+    let width = 720.0_f32.min(ui.available_width());
+    ui.allocate_ui(vec2(width, 900.0), |ui| {
+        ui.set_width(width);
+        let looks = [
+            (
+                "Ready: the microphone before Send",
+                Dictation::Idle,
+                "Why did nightly-export fail?",
+            ),
+            (
+                "Listening: the words heard so far, cut at their start, and the time",
+                Dictation::Recording {
+                    seconds: 7.0,
+                    heard: Some("and which rows did sync-inventory stop at last night".into()),
+                    levels: Vec::new(),
+                },
+                "",
+            ),
+            (
+                "Listening through a recording: the voice's level",
+                Dictation::Recording {
+                    seconds: 3.0,
+                    heard: None,
+                    levels: levels(32),
+                },
+                "",
+            ),
+            ("Transcribing", Dictation::Transcribing, ""),
+        ];
+        for (index, (title, dictation, first)) in looks.iter().enumerate() {
+            section(ui, title);
+            let key = format!("dictation-{index}");
+            let mut text = kept(ui, &key, first);
+            let _ = Composer::new(("story-dictation", index), &mut text)
+                .attach(true)
+                .dictation(dictation)
+                .show(ui, |_| {});
+            keep(ui, &key, text);
+            ui.add_space(16.0);
+        }
+    });
+}
+
+pub fn composer_dictation_failed(_: &mut State, ui: &mut Ui) {
+    let width = 720.0_f32.min(ui.available_width());
+    ui.allocate_ui(vec2(width, 600.0), |ui| {
+        ui.set_width(width);
+        section(ui, "Stacked: the microphone refused");
+        let refused = Dictation::Failed(DictationProblem::Refused);
+        let mut text = kept(ui, "dictation-refused", "Why did nightly-export fail?");
+        let _ = Composer::new("story-dictation-refused", &mut text)
+            .attach(true)
+            .dictation(&refused)
+            .show(ui, |_| {});
+        keep(ui, "dictation-refused", text);
+        ui.add_space(16.0);
+        section(ui, "Inline, no microphone: the failure opens the pill into the box");
+        let failed = Dictation::Failed(DictationProblem::Missing);
+        let mut text = kept(ui, "dictation-inline", "");
+        let _ = Composer::new("story-dictation-inline", &mut text)
+            .layout(ComposerLayout::Inline)
+            .attach(true)
+            .dictation(&failed)
+            .show(ui, |_| {});
+        keep(ui, "dictation-inline", text);
+    });
+}
+
+pub fn composer_mentions(_: &mut State, ui: &mut Ui) {
+    let people = [
+        MentionPerson::new("ada", "Ada Berg").detail("Owns nightly-export"),
+        MentionPerson::new("grace", "Grace Lind").detail("On call this week"),
+        MentionPerson::new("linus", "Linus Dahl"),
+        MentionPerson::new("margaret", "Margaret Holm").detail("harbor"),
+    ];
+    let width = 720.0_f32.min(ui.available_width());
+    ui.allocate_ui(vec2(width, 760.0), |ui| {
+        ui.set_width(width);
+        section(
+            ui,
+            "The app's search not answered yet, under the caret where there is no room above",
+        );
+        let mut asked = kept(ui, "mentions-search", "Ask @mar");
+        let _ = Composer::new("story-mentions-search", &mut asked)
+            .mention_search(None)
+            .mentions_open(true)
+            .show(ui, |_| {});
+        keep(ui, "mentions-search", asked);
+        ui.add_space(240.0);
+        section(ui, "People suggested at the caret as an @ is typed, the first chosen");
+        let mut text = kept(ui, "mentions", "Ask @");
+        let _ = Composer::new("story-mentions", &mut text)
+            .mentions(&people)
+            .mentions_open(true)
+            .show(ui, |_| {});
+        keep(ui, "mentions", text);
+        ui.add_space(64.0);
+    });
+}
+
 pub fn composer(_: &mut State, ui: &mut Ui) {
     let width = 720.0_f32.min(ui.available_width());
     ui.allocate_ui(vec2(width, 860.0), |ui| {
@@ -248,14 +443,14 @@ pub fn composer(_: &mut State, ui: &mut Ui) {
                 name: "failed-rows.csv".into(),
                 kind: AttachmentKind::File,
                 detail: Some("CSV, 37 lines".into()),
-                uploading: false,
+                ..ComposerAttachment::default()
             },
             ComposerAttachment {
                 id: "a2".into(),
                 name: "supplier-feed.json".into(),
                 kind: AttachmentKind::File,
-                detail: None,
                 uploading: true,
+                ..ComposerAttachment::default()
             },
         ];
         let mut stacked = kept(ui, "stacked", "What do these rows have in common?");

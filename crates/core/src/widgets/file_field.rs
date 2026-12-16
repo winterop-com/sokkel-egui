@@ -123,7 +123,7 @@ impl FileLimits {
 
     /// Whether a file's name matches `accept`, as the web's `accepts` (a native file has no type
     /// to match a family by, so a family takes it by its extension's family when known).
-    fn accepts(&self, file: &PickedFile) -> bool {
+    pub(crate) fn accepts(&self, file: &PickedFile) -> bool {
         if self.accept.is_empty() {
             return true;
         }

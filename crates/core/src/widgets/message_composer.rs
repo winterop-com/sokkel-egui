@@ -1330,7 +1330,7 @@ fn char_slice(text: &str, start: usize, end: usize) -> String {
 }
 
 /// Puts the text's selection from `start` to `end`, by characters, and the focus in it.
-fn set_selection(ui: &Ui, field_id: Id, start: usize, end: usize) {
+pub(crate) fn set_selection(ui: &Ui, field_id: Id, start: usize, end: usize) {
     let mut state = egui::text_edit::TextEditState::load(ui.ctx(), field_id).unwrap_or_default();
     state
         .cursor

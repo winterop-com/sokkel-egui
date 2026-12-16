@@ -469,7 +469,7 @@ pub fn chat_page(ui: &mut Ui, app: &ModelsApp, id: Option<&str>, views: &mut Vie
                             crate::data::model::AttachmentKind::File => ComposerKind::File,
                         },
                         detail: Some(file.detail.clone()),
-                        uploading: false,
+                        ..ComposerAttachment::default()
                     })
                     .collect();
                 let mut picked = None;
