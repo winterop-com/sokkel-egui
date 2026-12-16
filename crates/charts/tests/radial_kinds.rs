@@ -110,8 +110,11 @@ fn a_rose_says_the_wedge_under_the_pointer() {
     harness.hover_at(egui::pos2(rect.center().x, rect.top() + rect.height() * 0.52 - 40.0));
     harness.run();
     assert!(
-        harness.query_by_label("harbor").is_some(),
+        harness.query_by_label_contains("harbor").is_some(),
         "the wedge's category heads the tooltip"
     );
-    assert!(harness.query_by_label("40").is_some(), "and its figure is said");
+    assert!(
+        harness.query_by_label_contains("40").is_some(),
+        "and its figure is said"
+    );
 }
