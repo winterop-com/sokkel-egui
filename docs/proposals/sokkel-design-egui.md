@@ -612,6 +612,39 @@ moved it since the follow began; the follow's own camera moves do not count. The
 until the map has been laid out once, so it lands on a frame of the map's real size. The contract
 could say what a renderer eases back to where its layers report no extent.
 
+## (f, continued) The board
+
+From closing the board's cards, columns, lanes, locks and moves (against
+sokkel-design 5f6e6e0).
+
+### (f68) A finger drags a card at once
+
+`board.json` (`rendererSpecific.sokkel-ui`) has a finger hold still a moment before a card lifts,
+so a swipe across the board still scrolls it. egui hears a touch as a pointer and has no hold of
+its own before a drag, so on a touch screen a card lifts as soon as the finger moves on it, and the
+board scrolls by its scroll bars or from an empty part of a column. The contract could keep the hold
+as sokkel-ui's, and say that a renderer whose drag starts at once lets the board scroll from
+outside its cards.
+
+### (f69) A move is said by the parts' names, not by a live region
+
+The web's drag engine says each step of a drag to a screen reader through its live region (picked
+up, over a place, dropped, put back). egui's AccessKit tree has no live region a part can speak
+into, so the board names what a screen reader can reach instead: each card's control by its code or
+title, its grip `Move {card}`, a column's grip `Move {column}` and a lane's fold button by
+`collapse` or `expand`; the place a carried card would land is drawn, not said. The contract could
+mark the spoken steps of a drag as sokkel-ui's.
+
+### (f70) A card carried from the keyboard steps by places, not by the pointer's geometry
+
+On the web the arrows move a carried card's copy by a step and the engine finds the nearest place
+under it. egui's board steps the place itself: Up and Down along the zone's places (before each
+card, then its end), past its first or last to the open zone above or below, and Left and Right to
+the nearest zone that way at the place level with the line; a locked zone is passed by, and a place
+`can_drop` refuses shows no line and lets go back where it was. No copy follows the keyboard, the
+card fading in its place and the line showing where it lands. The contract could describe the
+keyboard's carry by the places it reaches rather than by the engine's step.
+
 ## (f, continued) The composer's dictation, drops, media and touch
 
 From closing the composer's gaps (against sokkel-design 5f6e6e0).
