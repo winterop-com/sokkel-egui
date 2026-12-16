@@ -26,6 +26,13 @@ pub enum RunLink {
     Mention(String),
     /// A link to an address.
     Url(String),
+    /// A footnote's reference, `[^label]`, by its label: drawn as its note's number when the text
+    /// defines it, else as written.
+    Footnote(String),
+    /// An image, `![alt](address)`, by its address; the run's text is its alt text.
+    Image(String),
+    /// The link at a footnote's end back to where it is first referred to, by its number.
+    FootnoteBack(usize),
 }
 
 /// What the reader takes as links besides markdown's own.
@@ -244,6 +251,54 @@ impl Reader<'_> {
                         continue;
                     }
                 }
+            }
+            // a footnote's reference, `[^label]`, not a definition's `[^label]:`
+            if c == '['
+                && chars.get(i + 1) == Some(&'^')
+                && let Some(end) = (i + 2..n).find(|j| chars[*j] == ']')
+                && end > i + 2
+                && chars[i + 2..end].iter().all(|c| !c.is_whitespace() && *c != '[')
+                && chars.get(end + 1) != Some(&':')
+            {
+                let label: String = chars[i + 2..end].iter().collect();
+                self.push();
+                self.out.push(Run {
+                    text: label.clone(),
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    marked: false,
+                    code: false,
+                    link: Some(RunLink::Footnote(label)),
+                });
+                i = end + 1;
+                continue;
+            }
+            // an image, `![alt](address)`: its alt text, and its address
+            if c == '!'
+                && chars.get(i + 1) == Some(&'[')
+                && chars.get(i + 2) != Some(&'[')
+                && let Some(close) = (i + 2..n).find(|j| chars[*j] == ']')
+                && chars.get(close + 1) == Some(&'(')
+                && let Some(end) = (close + 2..n).find(|j| chars[*j] == ')')
+            {
+                let alt: String = chars[i + 2..close].iter().collect();
+                let inside: String = chars[close + 2..end].iter().collect();
+                let inside = inside.trim();
+                let address = inside.split_once([' ', '\t']).map_or(inside, |(a, _)| a);
+                let address = address.trim_start_matches('<').trim_end_matches('>');
+                self.push();
+                self.out.push(Run {
+                    text: alt,
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    marked: false,
+                    code: false,
+                    link: Some(RunLink::Image(address.to_owned())),
+                });
+                i = end + 1;
+                continue;
             }
             if c == '[' {
                 // `[words](address)`: the words up to the matching `]`, the address up to `)`
@@ -556,6 +611,22 @@ mod tests {
                 ("Started ".to_owned(), false),
                 ("Start here".to_owned(), true),
                 (".".to_owned(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn footnote_references_and_images_are_read() {
+        let read = runs("Twice[^a] ![Runs by state](runs.svg) [^b]: not a reference");
+        let links: Vec<(&str, Option<&RunLink>)> = read.iter().map(|r| (r.text.as_str(), r.link.as_ref())).collect();
+        assert_eq!(
+            links,
+            vec![
+                ("Twice", None),
+                ("a", Some(&RunLink::Footnote("a".into()))),
+                (" ", None),
+                ("Runs by state", Some(&RunLink::Image("runs.svg".into()))),
+                (" [^b]: not a reference", None),
             ]
         );
     }
