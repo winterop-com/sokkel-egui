@@ -133,6 +133,7 @@ mod table_edit;
 mod tags_field;
 mod task_card;
 mod text_field;
+mod threshold_legend;
 mod time;
 mod time_axis;
 mod time_field;
@@ -282,8 +283,8 @@ pub use form_fields::{
 };
 pub use frame::{
     AppBar, Crumb, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords,
-    Shell, ShellPanel, ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusTone, TopBar,
-    desktop_viewport, is_phone, state_shell_trail,
+    Shell, ShellPanel, ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusServer,
+    StatusTone, TopBar, desktop_viewport, is_phone, state_shell_trail,
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
@@ -350,7 +351,7 @@ pub use page::{
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
-pub use panel_state::PanelStateWords;
+pub use panel_state::{PanelStateWords, loading_bar, long_wait};
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SidePanelResponse, SoleTab, SubNav, group_label, group_label_galley,
     group_label_text, inspector_section, panel_section, panel_section_actions, panel_section_last,
@@ -432,6 +433,7 @@ pub use task_card::{
     TaskAction, TaskActionConfirm, TaskCard, TaskCardResponse, TaskCardWords, TaskEnd, TaskState, format_elapsed,
 };
 pub use text_field::{FieldSize, Input, TextField, TextFieldResponse};
+pub use threshold_legend::{ThresholdLayout, ThresholdLegend, ThresholdWords, threshold_bands};
 pub use time::{relative_time, relative_time_short};
 pub use time_axis::timeline_ticks;
 pub use time_field::{TimeField, TimeFieldResponse, TimeFieldWords, read_time};

@@ -216,6 +216,42 @@ pub fn status_line_story(_: &mut State, ui: &mut Ui) {
     line(ui, 140.0);
 }
 
+/// The server among the facts: up and being asked, a dot alone; not answering, or in a state of the
+/// app's own, its words after the name in the state's ink.
+pub fn status_line_server(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{ServerOwnState, ServerState, StatusServer};
+    let states = [ServerOwnState {
+        name: "degraded",
+        words: "Slow to answer",
+        color: "warning",
+    }];
+    let line = |ui: &mut Ui, width: f32, server: StatusServer| {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+        inner.add(StatusLine::new("All changes saved").item("going", 2).server(server));
+    };
+    section(ui, "Connected: the dot alone");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Up));
+    section(ui, "Being asked: the dot pulses");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Checking));
+    section(ui, "Not answering: its words after the name");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Down));
+    section(ui, "A state of the app's own, the name as code");
+    line(
+        ui,
+        720.0,
+        StatusServer::new("tidevann-api", ServerState::Own("degraded"))
+            .states(&states)
+            .code(true),
+    );
+    section(ui, "Alone and too wide: the name cut short, the dot and the words kept");
+    let (rect, _) = ui.allocate_exact_size(vec2(260.0, 28.0), Sense::hover());
+    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+    inner.add(
+        StatusLine::new("All changes saved").server(StatusServer::new("Tidevann records, harbor", ServerState::Down)),
+    );
+}
+
 pub fn shell(state: &mut State, ui: &mut Ui) {
     let width = ui.available_width();
     section(ui, "Open");
