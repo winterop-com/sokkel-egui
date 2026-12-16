@@ -12,8 +12,7 @@ use super::{
     VolumeWords,
 };
 use crate::captions::{
-    CAPTION_BACKGROUNDS, CAPTION_COLORS, CAPTION_EDGES, CAPTION_SIZES, CaptionStyle, caption_ground, caption_ink,
-    caption_text_size,
+    CAPTION_BACKGROUNDS, CAPTION_COLORS, CAPTION_EDGES, CAPTION_SIZES, CaptionStyle, caption_text_size, paint_cue,
 };
 use crate::{Icon, TextRole, icons, mono_font, tokens};
 
@@ -424,50 +423,21 @@ impl<'a> VideoPlayer<'a> {
         if let Some(cue) = &self.cue {
             let style = &self.caption_style;
             let size = caption_text_size(&t, style, rect.width());
-            let font = egui::FontId::new(size, TextRole::Body.font(&t).family);
-            let galley = painter.layout(cue.clone(), font, caption_ink(&t, style), rect.width() * 0.85);
             let bottom = if shown {
                 rect.bottom() - 64.0
             } else {
                 rect.bottom() - (rect.width() * 0.025).max(16.0)
             };
-            let at = pos2(rect.center().x - galley.size().x / 2.0, bottom - galley.size().y);
-            let pad = vec2(size * 0.3, size * 0.05);
-            let ground = caption_ground(&t, style);
-            if ground != Color32::TRANSPARENT {
-                painter.rect_filled(
-                    Rect::from_min_size(at - pad, galley.size() + pad * 2.0),
-                    t.radius("mini"),
-                    ground,
-                );
-            }
-            let edge = t.color("caption-edge");
-            match style.edge {
-                "outline" => {
-                    let w = (size * 0.055).max(1.0);
-                    for (dx, dy) in [
-                        (-w, 0.0),
-                        (w, 0.0),
-                        (0.0, -w),
-                        (0.0, w),
-                        (-0.7 * w, -0.7 * w),
-                        (0.7 * w, -0.7 * w),
-                        (-0.7 * w, 0.7 * w),
-                        (0.7 * w, 0.7 * w),
-                    ] {
-                        painter.galley_with_override_text_color(at + vec2(dx, dy), galley.clone(), edge);
-                    }
-                }
-                "shadow" => {
-                    painter.galley_with_override_text_color(
-                        at + vec2(size * 0.05, size * 0.07),
-                        galley.clone(),
-                        edge.gamma_multiply(0.9),
-                    );
-                }
-                _ => {}
-            }
-            painter.galley(at, galley, caption_ink(&t, style));
+            paint_cue(
+                &painter,
+                &t,
+                style,
+                cue,
+                size,
+                rect.center().x,
+                bottom,
+                rect.width() * 0.85,
+            );
         }
 
         // the big play button, before it has played and while the controls hide
