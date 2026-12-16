@@ -79,13 +79,48 @@ pub struct ServerMenuResponse {
     pub recheck: bool,
 }
 
-/// A state as the menu draws it: its words, its dot's color, the menu label's icon, and whether it
-/// is well (a quiet face then draws the dot alone).
-struct Said {
-    words: String,
-    color: Color32,
-    icon: Icon,
-    well: bool,
+/// A state as the menu draws it: its words, its dot's color, the darker ink its words are drawn in,
+/// the menu label's icon, and whether it is well (a quiet face then draws the dot alone).
+pub(crate) struct Said {
+    pub(crate) words: String,
+    pub(crate) color: Color32,
+    pub(crate) ink: Color32,
+    pub(crate) icon: Icon,
+    pub(crate) well: bool,
+}
+
+/// A server's state as words and paints, sokkel-ui's `serverStates`: up, down and checking in
+/// succeeded, failed and skipped, `own` (the app's words and color token for the state, when it
+/// names one) in their place.
+pub(crate) fn server_said(t: &Tokens, words: &ServerMenuWords, own: Option<(&str, &str)>, state: ServerState) -> Said {
+    let (said, color, icon) = match state {
+        ServerState::Up => (words.up.as_str(), "status-succeeded", Icon::PlugZap),
+        ServerState::Down => (words.down.as_str(), "status-failed", Icon::ServerCrash),
+        ServerState::Checking => (words.checking.as_str(), "status-skipped", Icon::RefreshCw),
+        ServerState::Own(name) => (name, "status-skipped", Icon::CircleAlert),
+    };
+    let words = own.map_or(said, |(words, _)| words).to_owned();
+    let color = own.map_or(color, |(_, color)| color);
+    let well = matches!(color, "status-succeeded" | "good" | "succeeded");
+    let fill = t.color(color);
+    Said {
+        words,
+        color: fill,
+        // the color's ink, the darker shade words are drawn in (`status-failed-ink`)
+        ink: t.color_or(&format!("{color}-ink"), fill),
+        icon,
+        well,
+    }
+}
+
+/// A state's name as an app's own states name it: `up`, `down`, `checking`, or its own.
+pub(crate) fn server_state_name(state: ServerState) -> &'static str {
+    match state {
+        ServerState::Up => "up",
+        ServerState::Down => "down",
+        ServerState::Checking => "checking",
+        ServerState::Own(name) => name,
+    }
 }
 
 /// The server an app talks to: a dot in the state's color (pulsing while the app asks), the
@@ -207,28 +242,9 @@ impl<'a> ServerMenu<'a> {
 
     /// A state's words, color, icon and whether it is well.
     fn said(&self, t: &Tokens, state: ServerState) -> Said {
-        let name = match state {
-            ServerState::Up => "up",
-            ServerState::Down => "down",
-            ServerState::Checking => "checking",
-            ServerState::Own(name) => name,
-        };
-        let own = self.states.iter().find(|s| s.name == name);
-        let (words, color, icon) = match state {
-            ServerState::Up => (&self.words.up, "status-succeeded", Icon::PlugZap),
-            ServerState::Down => (&self.words.down, "status-failed", Icon::ServerCrash),
-            ServerState::Checking => (&self.words.checking, "status-skipped", Icon::RefreshCw),
-            ServerState::Own(name) => (&name.to_owned(), "status-skipped", Icon::CircleAlert),
-        };
-        let words = own.map_or_else(|| words.clone(), |s| s.words.to_owned());
-        let color = own.map_or(color, |s| s.color);
-        let well = matches!(color, "status-succeeded" | "good" | "succeeded");
-        Said {
-            words,
-            color: t.color(color),
-            icon,
-            well,
-        }
+        let name = server_state_name(state);
+        let own = self.states.iter().find(|s| s.name == name).map(|s| (s.words, s.color));
+        server_said(t, &self.words, own, state)
     }
 
     pub fn show(self, ui: &mut Ui) -> ServerMenuResponse {
