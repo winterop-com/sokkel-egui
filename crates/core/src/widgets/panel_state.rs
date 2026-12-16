@@ -40,7 +40,7 @@ const LONG_WAIT: f64 = 0.3;
 
 /// Whether the loading kept under `id` has lasted 300 ms, so a quick read never flickers; asks for
 /// the frame it will have.
-pub(crate) fn long_wait(ui: &Ui, id: Id, loading: bool) -> bool {
+pub fn long_wait(ui: &Ui, id: Id, loading: bool) -> bool {
     let key = id.with("loading-since");
     if !loading {
         ui.data_mut(|d| d.remove::<f64>(key));
@@ -59,7 +59,7 @@ pub(crate) fn long_wait(ui: &Ui, id: Id, loading: bool) -> bool {
 /// The loading bar across the top of `rect`, as the web's `LoadingBar` over a panel: 2 tall, a
 /// segment two fifths as wide in `primary` sliding across every 1.4 s, eased in and out (held at
 /// its start while motion is off); named `label` for a screen reader as a progress bar.
-pub(crate) fn loading_bar(ui: &Ui, id: Id, rect: Rect, label: &str) {
+pub fn loading_bar(ui: &Ui, id: Id, rect: Rect, label: &str) {
     let t = crate::tokens(ui.ctx());
     let track = Rect::from_min_size(rect.min, vec2(rect.width(), 2.0));
     let segment = track.width() * 0.4;

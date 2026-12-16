@@ -46,6 +46,7 @@ pub mod settings;
 mod spec;
 mod table;
 mod themes;
+mod time_series;
 mod tracks;
 mod trees;
 mod video;
@@ -1397,6 +1398,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dashboard panels/States",
         doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
         show: parts::panel_states,
+    },
+    Story {
+        path: "Charts/Time series",
+        doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Threshold legend",
+        doc: "The key to a threshold scale, the same scale that inks a stat tile or draws a time series' threshold lines: as a list of swatches with each band's name and the range it covers, and as one bar with the values under the joins, each with a hatched swatch for no data.",
+        show: time_series::threshold_legend,
     },
     Story {
         path: "Charts/Dashboard",

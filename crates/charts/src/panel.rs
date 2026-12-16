@@ -2,11 +2,13 @@
 
 use egui::{Color32, Rect, Sense, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 use sokkel_egui::{
-    Cell, Column, DataTable, TableState, TableVariant, TextRole, Threshold, cell_height, format_value,
+    Cell, Column, DataTable, PanelStateWords, TableState, TableVariant, TextRole, Threshold, cell_height, format_value,
     report_natural_height, threshold_color, tokens,
 };
 
-use crate::{BarChart, Fill, Gauge, LineChart, Series, color_of, legend_of};
+use crate::{
+    BarChart, ChartLegend, ChartTarget, Fill, Gauge, LegendItem, LegendState, LineChart, Series, color_of, legend_of,
+};
 
 /// A figure a legend's table works out from each series' values, as sokkel-ui's `LegendStat`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,8 +138,9 @@ fn legend_table(
     ui.data_mut(|d| d.insert_temp(id, state));
 }
 
-/// A dashboard panel of values over time: lines over fading areas, dashed threshold lines, and a
-/// legend under it, in a chart's frame (a card with the plain border, its title and subtitle in a
+/// A dashboard panel of values over time: lines over fading areas, or steps, dashed threshold lines
+/// with their figures and targets with their labels, and a legend under it whose entries hide and
+/// emphasize their series, in a chart's frame (a card with the plain border, its title and subtitle in a
 /// 32 tall head, the chart 192 tall under it). Laid in a `DashboardGrid`, it stretches to its row.
 #[must_use = "draw it with `show`"]
 pub struct TimeSeriesPanel {
@@ -145,6 +148,7 @@ pub struct TimeSeriesPanel {
     subtitle: Option<String>,
     info: Option<String>,
     empty: bool,
+    loading: bool,
     words: PanelWords,
     chart: LineChart,
     series: Vec<Series>,
@@ -161,6 +165,7 @@ impl TimeSeriesPanel {
             subtitle: None,
             info: None,
             empty: false,
+            loading: false,
             words: PanelWords::default(),
             chart: LineChart::new(x).fill(Fill::Gradient),
             series: Vec::new(),
@@ -168,6 +173,47 @@ impl TimeSeriesPanel {
             table: None,
             height: 192.0,
         }
+    }
+
+    /// Still reading: once that has lasted 300 ms the chart dims to half under a sliding bar and
+    /// takes no presses, as the frame's `loading`.
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// Steps rather than lines: each figure held flat until the next time, as the web's `step`.
+    pub fn step(mut self, step: bool) -> Self {
+        self.chart = self.chart.step(step);
+        self
+    }
+
+    /// Where the value axis starts, as the web's `min`.
+    pub fn min(mut self, min: f64) -> Self {
+        self.chart = self.chart.min(min);
+        self
+    }
+
+    /// Where the value axis ends, as the web's `max`.
+    pub fn max(mut self, max: f64) -> Self {
+        self.chart = self.chart.max(max);
+        self
+    }
+
+    /// The threshold scale the panel's figures are read against, as the web's `thresholds`: each
+    /// step after the first a dashed line 1 wide across at its value, in its color, its figure
+    /// written at its end. The same scale a `ThresholdLegend` writes out.
+    pub fn thresholds(mut self, scale: &[Threshold]) -> Self {
+        self.chart = self.chart.thresholds(scale);
+        self
+    }
+
+    /// A line across at a value, such as a target or a limit, as the web's `marks`: dashed, in its
+    /// color (the muted ink by default), its label and value written at its end above it; the value
+    /// axis reaches it.
+    pub fn target(mut self, target: ChartTarget) -> Self {
+        self.chart = self.chart.target(target);
+        self
     }
 
     /// The legend as a table of `stats` worked out from each series' values, as the web's
@@ -240,26 +286,27 @@ impl TimeSeriesPanel {
         self
     }
 
-    /// A target: a dashed line across at `value` in `color`, the axis reaching it, its value
-    /// written at its end, as a goal's line.
+    /// A target in `color` with no label: a dashed line across at `value`, the axis reaching it,
+    /// its value written at its end, as a goal's line.
     pub fn mark(mut self, value: f64, color: Color32) -> Self {
         self.chart = self.chart.mark(value, color);
         self
     }
 
-    /// A threshold's step: a dashed line across at `value`, in `color`.
+    /// A threshold's step in `color`: a dashed line 1 wide across at `value`, its figure written at
+    /// its end.
     pub fn threshold(mut self, value: f64, color: Color32) -> Self {
         self.chart = self.chart.threshold(value, color);
         self
     }
 
-    /// Whether the legend is drawn under the chart.
     /// Each series on top of those before it, as shares of a whole.
     pub fn stacked(mut self, stacked: bool) -> Self {
         self.chart = self.chart.stacked(stacked);
         self
     }
 
+    /// Whether the legend is drawn under the chart.
     pub fn legend(mut self, legend: bool) -> Self {
         self.legend = legend;
         self
@@ -278,13 +325,25 @@ impl TimeSeriesPanel {
     /// Draws the panel with `actions` at its head's end, as the web's `actions`: a time range.
     pub fn show_with(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) {
         let actions: Option<HeadActions<'_>> = actions.map(|a| Box::new(a) as HeadActions<'_>);
-        let (chart, height, legend_on, names, table) = (self.chart, self.height, self.legend, self.series, self.table);
+        let (mut chart, height, legend_on, names, table) =
+            (self.chart, self.height, self.legend, self.series, self.table);
         let head = Head {
             subtitle: self.subtitle.as_deref(),
             info: self.info.as_deref(),
             empty: self.empty.then_some(self.words.empty.as_str()),
+            loading: self.loading,
             ..Head::new(&self.title)
         };
+        // what the legend has hidden and emphasized, kept between frames
+        let legend_id = ui.scope_id().with(("time-series-legend", &self.title));
+        let mut state = LegendState::load(ui, legend_id);
+        let t = tokens(ui.ctx());
+        // each series keeps its place's color while others are hidden
+        for (index, series) in chart.series.iter_mut().enumerate() {
+            series.paint = Some(color_of(&t, series, index));
+        }
+        chart.series.retain(|series| !state.hidden.contains(&series.name));
+        let chart = chart.hovered(state.hovered.clone());
         chart_frame_with(ui, head, actions, |ui| {
             let writing = chart.writing.clone();
             let height = fill_height(ui, height);
@@ -301,16 +360,26 @@ impl TimeSeriesPanel {
                 legend_table(ui, &entries, stats, words, |v| writing.value(v));
             } else if legend_on && !names.is_empty() {
                 ui.add_space(4.0);
-                let t = tokens(ui.ctx());
-                let items: Vec<(&str, Color32)> = names
+                let items: Vec<LegendItem> = names
                     .iter()
                     .enumerate()
-                    .map(|(i, s)| (s.name.as_str(), color_of(&t, s, i)))
+                    .map(|(i, s)| LegendItem {
+                        key: s.name.clone(),
+                        label: s.name.clone(),
+                        color: color_of(&t, s, i),
+                        values: s.values.clone(),
+                    })
                     .collect();
-                legend_of(ui, &items);
+                let answer = ChartLegend::new(&items).hidden(&state.hidden).show(ui);
+                let before = state.clone();
+                state.answer(&answer);
+                if state != before {
+                    ui.ctx().request_repaint();
+                }
             }
             drawn_under(ui, under);
         });
+        state.store(ui, legend_id);
     }
 }
 
@@ -344,6 +413,8 @@ pub(crate) struct Head<'a> {
     pub(crate) info: Option<&'a str>,
     /// Nothing to draw: the body says so instead, as the web's `empty`.
     pub(crate) empty: Option<&'a str>,
+    /// Still reading: after 300 ms the body dims under a sliding bar, as the web's `loading`.
+    pub(crate) loading: bool,
 }
 
 impl<'a> Head<'a> {
@@ -456,7 +527,8 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                     ink,
                 );
             }
-            egui::Frame::new()
+            let long = sokkel_egui::long_wait(ui, cell, head_of.loading && head_of.empty.is_none());
+            let body_frame = egui::Frame::new()
                 .inner_margin(egui::Margin {
                     left: 8,
                     right: 8,
@@ -465,6 +537,10 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                 })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    // still reading after 300 ms: the chart at half strength
+                    if long {
+                        ui.multiply_opacity(0.5);
+                    }
                     if let Some(empty) = head_of.empty {
                         // 16 in and 32 over and under, centered, as the web's empty body
                         ui.add_space(24.0);
@@ -490,6 +566,12 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                         sokkel_egui::body_drawn(ui, cell, ui.min_rect().bottom() - top);
                     }
                 });
+            if long {
+                // the bar along the body's top, which takes no presses while it reads
+                let veil = body_frame.response.rect;
+                let _ = ui.interact(veil, cell.with("loading-veil"), Sense::click_and_drag());
+                sokkel_egui::loading_bar(ui, cell, veil, &PanelStateWords::default().loading);
+            }
             let used = ui.min_rect().height() + 2.0;
             let frame = ui.min_rect().expand(1.0);
             ui.data_mut(|d| d.insert_temp(cell.with("frame-rect"), frame));
