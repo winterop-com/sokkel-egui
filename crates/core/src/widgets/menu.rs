@@ -77,8 +77,11 @@ pub enum MenuItem {
         /// The label in the code face, for a command named by a code rather than words.
         mono: bool,
         /// Also drawn as a button on a table's row, shown while the row is pointed at, as the
-        /// web's `DataAction.inline`. Needs an icon.
+        /// web's `DataAction.inline`. Needs an icon, unless `inline_label`.
         inline: bool,
+        /// Drawn on the row with its label beside its icon (an `xs` ghost button), as the web's
+        /// `inline: 'label'`.
+        inline_label: bool,
         /// Why a disabled command cannot run now, said in the hint's place.
         reason: Option<String>,
         /// The status ink of the hint, or of a two-line row's second line, as the web's `tone`.
@@ -173,6 +176,7 @@ impl MenuItem {
             keywords: Vec::new(),
             mono: false,
             inline: false,
+            inline_label: false,
             reason: None,
             tone: None,
             meta_tone: None,
@@ -375,6 +379,19 @@ impl MenuItem {
     pub fn inline(mut self, on: bool) -> Self {
         if let MenuItem::Action { inline, .. } = &mut self {
             *inline = on;
+        }
+        self
+    }
+
+    /// Also a button on a table's row with its label beside its icon, if any: an `xs` ghost
+    /// button, as the web's `DataAction.inline` of `'label'`.
+    pub fn inline_label(mut self, on: bool) -> Self {
+        if let MenuItem::Action {
+            inline, inline_label, ..
+        } = &mut self
+        {
+            *inline = on;
+            *inline_label = on;
         }
         self
     }
