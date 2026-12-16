@@ -1694,6 +1694,46 @@ pub const STORIES: &[Story] = &[
         show: presentation::free,
     },
     Story {
+        path: "Presentation/Deck/Default",
+        doc: "The talk at its title slide, driven live: the controls under the stage, the progress line along its foot. With the focus the arrows, Space, Page Up and Page Down, Home and End move it, P switches to the presenter's view and F asks for full screen.",
+        show: presentation::deck,
+    },
+    Story {
+        path: "Presentation/Deck/Steps",
+        doc: "The four steps revealed one by one: at the third, the steps taken on raised tiles, the current one's in the accent, the last dimmed.",
+        show: presentation::deck_steps,
+    },
+    Story {
+        path: "Presentation/Deck/Chapters",
+        doc: "A chapter badge over every slide saying where the talk stands, given as an index and a count.",
+        show: presentation::deck_chapters,
+    },
+    Story {
+        path: "Presentation/Deck/Presenter",
+        doc: "The presenter's view: the slide, the next stop, the speaker's notes and the time the talk has run from the app's clock.",
+        show: presentation::deck_presenter,
+    },
+    Story {
+        path: "Presentation/Deck/Explainer",
+        doc: "The same slides as an explainer at 0:29 of the narration: the slide and step from the cue in force, the caption at the stage's foot in the viewer's caption settings, and the chapter badge following the same position.",
+        show: presentation::deck_explainer,
+    },
+    Story {
+        path: "Presentation/Deck/Lower third",
+        doc: "At 0:39, the picture with its lower third, kept above the caption's two lines as over a video.",
+        show: presentation::deck_lower_third,
+    },
+    Story {
+        path: "Presentation/Deck/Narrated",
+        doc: "The explainer with its narration's player under the stage: the app plays the sound, the player keeps its clock and the slides follow it; play, the scrubber, K and the deck's keys move it.",
+        show: presentation::deck_narrated,
+    },
+    Story {
+        path: "Presentation/Deck/Filled",
+        doc: "A deck filling the height it is given, the stage fitted to the room the controls leave, its slide centered on the dark ground.",
+        show: presentation::deck_filled,
+    },
+    Story {
         path: "Presentation/Lower third/Default",
         doc: "A title over a picture: the accent's bar down the start edge, the kicker in capitals in the accent and the headline under it, on the dark ground at 80%; and kept above two lines of captions the player holds at its foot.",
         show: presentation::lower_third,
