@@ -1328,6 +1328,7 @@ impl DonutPanel {
                 .map(|(_, value, token)| crate::kinds::Slice {
                     color: t.color(token),
                     value: *value,
+                    emphasized: false,
                 })
                 .collect();
             let hovered = crate::kinds::draw_slices(
