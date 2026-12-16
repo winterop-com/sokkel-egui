@@ -517,6 +517,47 @@ focus row by row, each named as a tree item with its chosen state. Rows out of v
 rows stays fast. The contract could say that a renderer without such focus may make the stop the
 only row a reader focuses directly.
 
+## (f, continued) Data views: what egui draws in their place
+
+From closing the markdown view's images and footnotes, and from the asset grid's and the reaction
+bar's notes (against sokkel-design 5f6e6e0).
+
+### (f62) Math is its source in the code face
+
+`markdown-view.json` draws `$...$`, `$$...$$`, `\(...\)`, `\[...\]` and a `math` fence with KaTeX,
+a formula that does not parse as its source in the failed ink. egui lays out text in runs and has
+no TeX layout, and carrying one (its fonts, its boxes and glue) is far past what a renderer of the
+contract should hold. sokkel-egui's `Markdown` leaves math as written, in the sentence or the
+paragraph it stands in. The contract could let a renderer without TeX draw a formula as its source
+in the code face (a display formula as a code block without a copy), and say so under
+`rendererSpecific`, as it says the web's KaTeX.
+
+### (f63) An image inside a sentence is its alt text and address
+
+The web sets an image inline, on the sentence's line. An egui galley holds glyphs only, so
+sokkel-egui's `Markdown` draws a paragraph of images alone as the images, each at its own size and
+at most the view's width (`Markdown::images`, from egui's image loaders, which the app installs),
+and an image among words as it draws every image with `images` off: its alt text and its address.
+The contract could say that a renderer which cannot place a picture in a line of text draws it so.
+
+### (f64) An asset's kind icon at the icon font's stroke
+
+`asset-grid.json` draws a thumb's kind icon half the thumb wide and thin (`stroke-[1.25]` on
+Lucide's 24 grid). egui draws Lucide from its icon font, whose glyphs are filled outlines of the
+2 stroke, so the icon scales with the thumb at the font's one weight and cannot be thinned. The
+contract could leave the stroke to the renderer where its icons come from a font, or name a light
+icon face for renderers that draw icons as text.
+
+### (f65) A reaction drawn from an emoji sequence is not offered
+
+`reaction-bar.json` offers any emoji, skin tones and flags among them. egui shapes no emoji
+sequences (a modifier or a joiner after a base, two regional letters), so it would draw a skin-toned
+hand or a flag as its parts. sokkel-egui's reaction bar and its picker offer only emoji of one code
+point (with an optional variation selector) that its fonts draw; a reaction an app hands in that
+is a sequence still draws as its parts. The contract could let a renderer that cannot shape a
+sequence leave it out of what it offers, and say that apps hand such a renderer reactions of one
+emoji.
+
 ## (f, continued) The composer's dictation, drops, media and touch
 
 From closing the composer's gaps (against sokkel-design 5f6e6e0).
