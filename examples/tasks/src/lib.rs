@@ -503,6 +503,7 @@ impl TasksApp {
                 let (title, icon, ink) = column_of(state, &t);
                 BoardColumn::new(title, held.len())
                     .id(state_id(state))
+                    .empty("Nothing here")
                     .icon(icon, ink)
                     .show(ui, height, |ui| {
                         for task in &held {
@@ -534,7 +535,7 @@ impl TasksApp {
             }
         });
         // a card dropped in a column: its state, and a rank between the cards it lands beside
-        if let Some(BoardMove { card, to, index }) = moved
+        if let Some(BoardMove { card, to, index, .. }) = moved.moved
             && let Some(state) = STATES.into_iter().find(|s| state_id(*s) == to)
         {
             let mut others: Vec<Task> = in_list
