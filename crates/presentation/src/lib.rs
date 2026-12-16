@@ -2,15 +2,23 @@
 //! slide's 16:9 stage, always dark, its slide laid out on a canvas of 64 by 36 rem and scaled to
 //! fit (`Stage`, `SlideView`); the slide layouts (`Slide`, `TitleSlide`, `StepsSlide`,
 //! `StatementSlide`, `QuoteSlide`, `ComparisonSlide`, `PictureSlide`) with the `Kicker` over their
-//! headlines; and the titles drawn over a picture or a slide (`LowerThird`, `ChapterBadge`).
+//! headlines; the titles drawn over a picture or a slide (`LowerThird`, `ChapterBadge`); and the
+//! deck that shows them one by one, live or timed by a narration's cues (`Deck`, `DeckPlayer`).
 
 pub mod chapter_badge;
+pub mod deck;
+pub mod deck_player;
 pub mod kicker;
 pub mod lower_third;
 pub mod slides;
 pub mod stage;
 
 pub use chapter_badge::{ChapterBadge, ChapterBadgeWords, ChapterSegment, chapter_at, chapter_segments};
+pub use deck::{
+    Deck, DeckCaption, DeckCue, DeckKeyAction, DeckResponse, DeckSlide, DeckStop, DeckView, DeckWords, caption_at,
+    clamp_stop, cue_at, cue_seek, deck_key_action, deck_stops, move_stop, step_count, stop_index,
+};
+pub use deck_player::{DeckPlayer, DeckPlayerResponse, DeckPlayerWords};
 pub use kicker::{Kicker, VideoOverlaySize, VideoOverlayTone};
 pub use lower_third::{LowerThird, LowerThirdResponse, in_span};
 pub use slides::{
@@ -22,6 +30,7 @@ pub use stage::{CANVAS_HEIGHT, CANVAS_WIDTH, SLIDE_PADDING, SlideCanvas, SlideVi
 /// Every paint the presentation parts read, which sokkel-design resolves for every theme.
 pub const PAINTS_READ: &[&str] = &[
     "deck.base.rest.stage",
+    "deck.base.rest.progress",
     "kicker.primary.rest.container",
     "kicker.neutral.rest.container",
     "kicker.warning.rest.container",
