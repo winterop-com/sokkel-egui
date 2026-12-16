@@ -1435,6 +1435,25 @@ pub fn markdown_mentions(_: &mut State, ui: &mut Ui) {
     }
 }
 
+/// The runs of a week by state, as bars: a picture for a note to show.
+const RUNS_BY_STATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 96" width="240" height="96"><rect width="240" height="96" rx="6" fill="#eef2f6"/><g fill="#3b82c4"><rect x="20" y="22" width="28" height="58"/><rect x="68" y="40" width="28" height="40"/><rect x="116" y="30" width="28" height="50"/><rect x="164" y="56" width="28" height="24"/></g><rect x="212" y="70" width="12" height="10" fill="#d0443f"/></svg>"##;
+
+pub fn markdown_footnotes(_: &mut State, ui: &mut Ui) {
+    ui.ctx().include_bytes(
+        "bytes://runs-by-state.svg",
+        eframe::egui::load::Bytes::Static(RUNS_BY_STATE.as_bytes()),
+    );
+    let text = "nightly-export retries a failed step twice[^retries] before it gives up, and send-digest waits for it[^digest][^hours].\n\n![Runs of the week by state](bytes://runs-by-state.svg)\n\nA reference to a note no one wrote stays as written: [^missing].\n\n[^retries]: Set in the job's `retry` block; harbor's jobs keep the default.\n[^digest]: Until 06:00, then it mails what it has.\n[^hours]: In the workspace's time zone.";
+    ui.set_max_width(448.0);
+    section(ui, "Footnotes and an image");
+    Markdown::new(text).show(ui);
+    ui.add_space(12.0);
+    section(ui, "Images off: the alt text and address, nothing fetched");
+    Markdown::new("![Runs of the week by state](https://example.org/runs.svg)")
+        .images(false)
+        .show(ui);
+}
+
 pub fn inline_code(_: &mut State, ui: &mut Ui) {
     use sokkel_egui::{InlineCode, InlineCodeTone};
     section(ui, "Tones");

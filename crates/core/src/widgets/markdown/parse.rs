@@ -22,6 +22,9 @@ pub enum Block {
     Rule,
     /// A table: each column's alignment, the head row's cells and the body's rows.
     Table(Vec<ColumnAlign>, Vec<String>, Vec<Vec<String>>),
+    /// A footnote's definition, `[^label]: words`: its label and its blocks, drawn with the notes
+    /// at the text's end rather than where it is written.
+    Footnote(String, Vec<Block>),
 }
 
 /// How a table's column stands its cells, as its delimiter row's colons say.
@@ -362,7 +365,7 @@ pub fn block_at(read: &[Block], spans: &[Lines], line: usize) -> Option<Vec<usiz
                 found.after = Some((span.first, path.clone()));
             }
             match block {
-                Block::Quote(_, inner) => walk(inner, &span.inner, line, path, found),
+                Block::Quote(_, inner) | Block::Footnote(_, inner) => walk(inner, &span.inner, line, path, found),
                 Block::List(_, items) => {
                     for (j, (item, lines)) in items.iter().zip(&span.inner).enumerate() {
                         path.push(j);
@@ -588,6 +591,19 @@ fn starts_block(line: &str) -> bool {
 
 /// A callout's marker at the start of a quote's first line: its head, the rest of the line its
 /// title, `-` or `+` after the marker folding it.
+/// A footnote's definition opening a line, `[^label]: words`: its label and the words after.
+fn footnote_start(line: &str) -> Option<(String, String)> {
+    if indent(line) > 3 {
+        return None;
+    }
+    let rest = line.trim_start().strip_prefix("[^")?;
+    let (label, after) = rest.split_once("]:")?;
+    if label.is_empty() || label.contains(char::is_whitespace) || label.contains(['[', ']']) {
+        return None;
+    }
+    Some((label.to_owned(), after.trim().to_owned()))
+}
+
 fn callout(text: &str) -> Option<CalloutHead> {
     let rest = text.strip_prefix("[!")?;
     let close = rest.find(']')?;
@@ -743,6 +759,43 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
             let (read, held) = parse(&inner[skip..], base + opened + skip);
             let kind = head;
             out.push(Block::Quote(kind, read));
+            spans.push(Lines {
+                inner: held,
+                ..span(opened, i - 1)
+            });
+            continue;
+        }
+        if let Some((label, first)) = footnote_start(line) {
+            flush(&mut paragraph, &mut out, &mut spans, from);
+            let opened = i;
+            // its words: the rest of its line, then lines indented 4 and lazy lines of its paragraph
+            let mut inner: Vec<String> = vec![first];
+            i += 1;
+            while i < lines.len() {
+                let next = &lines[i];
+                if blank(next) {
+                    if lines
+                        .get(i + 1)
+                        .is_some_and(|after| !blank(after) && indent(after) >= 4)
+                    {
+                        inner.push(String::new());
+                    } else {
+                        break;
+                    }
+                } else if indent(next) >= 4 {
+                    inner.push(next[4..].to_owned());
+                } else if inner.last().is_some_and(|last| !blank(last))
+                    && !starts_block(next)
+                    && footnote_start(next).is_none()
+                {
+                    inner.push(next.trim().to_owned());
+                } else {
+                    break;
+                }
+                i += 1;
+            }
+            let (read, held) = parse(&inner, base + opened);
+            out.push(Block::Footnote(label, read));
             spans.push(Lines {
                 inner: held,
                 ..span(opened, i - 1)
@@ -1016,6 +1069,21 @@ mod tests {
         assert_eq!(
             markdown_section("# A\n\n## Steps\n\n1. one\n\n## After\n\nno", "Steps").as_deref(),
             Some("1. one")
+        );
+    }
+
+    #[test]
+    fn footnote_definitions_are_read_apart() {
+        assert_eq!(
+            blocks("Retried twice[^retries].\n\n[^retries]: Set in the job's\n    retry block.\n\nAfter."),
+            vec![
+                Block::Paragraph("Retried twice[^retries].".into()),
+                Block::Footnote(
+                    "retries".into(),
+                    vec![Block::Paragraph("Set in the job's retry block.".into())]
+                ),
+                Block::Paragraph("After.".into()),
+            ]
         );
     }
 }
