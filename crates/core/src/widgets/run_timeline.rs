@@ -352,7 +352,8 @@ impl<'a> RunTimeline<'a> {
             // the chosen lane's upcoming runs, as one thing to drag
             if chosen && let Some(snap) = self.shift.filter(|_| can_shift) {
                 let upcoming: Vec<i64> = lane.runs.iter().filter(|r| r.state.is_none()).map(|r| r.at).collect();
-                let first = upcoming.iter().copied().min().unwrap_or(self.now).max(self.now);
+                let earliest = upcoming.iter().copied().min().unwrap_or(self.now);
+                let first = earliest.max(self.now);
                 let last = upcoming.iter().copied().max().unwrap_or(self.now);
                 let by = carried.unwrap_or(0.0);
                 let handle = Rect::from_min_max(
@@ -362,6 +363,29 @@ impl<'a> RunTimeline<'a> {
                 let grip = ui.interact(handle, self.id.with(("handle", index)), Sense::drag());
                 let name = self.words.upcoming.replace("{lane}", &lane.name);
                 grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &name));
+                // a touch holds still 300 ms before it drags, as the web's drag engine waits, and
+                // one that moves first is let go; a drag put back by Escape stays let go until
+                // the press ends
+                let hold_id = self.id.with(("hold", index));
+                let let_go_id = self.id.with(("let-go", index));
+                let pressed = grip.is_pointer_button_down_on() || grip.dragged();
+                if !pressed && !grip.drag_stopped() {
+                    ui.data_mut(|d| {
+                        d.remove::<f64>(hold_id);
+                        d.remove::<bool>(let_go_id);
+                    });
+                }
+                let mut let_go = ui.data(|d| d.get_temp::<bool>(let_go_id)).unwrap_or(false);
+                let mut holding = false;
+                if pressed && ui.input(|i| i.any_touches()) {
+                    let now = ui.input(|i| i.time);
+                    let since: f64 = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(hold_id, || now));
+                    if now - since < 0.3 {
+                        holding = true;
+                        let_go |= grip.drag_delta().length() > 0.0;
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                }
                 let wash = if grip.hovered() || grip.dragged() { 0.10 } else { 0.05 };
                 ui.painter()
                     .rect_filled(handle, t.radius("mini"), t.color_at("primary", wash));
@@ -378,6 +402,8 @@ impl<'a> RunTimeline<'a> {
                     3.0,
                 );
                 ui.painter().extend(dashes);
+                // the frame's focus outline, drawn inside the handle
+                super::focus_ring_inset(ui.painter(), &t, handle, t.radius("mini"), &grip);
                 icons::paint(
                     ui.painter(),
                     pos2(handle.left() + 2.0 + 7.0, handle.center().y),
@@ -390,7 +416,53 @@ impl<'a> RunTimeline<'a> {
                 }
                 let per_ms = track_width / (self.to - self.from).max(1) as f32;
                 let to_ms = |px: f32| ((px / per_ms) as f64 / snap as f64).round() as i64 * snap;
-                if grip.dragged() {
+                // Left and Right shift the runs a snap, with Shift a tick's step; a shift that
+                // would put the first at or before now does nothing
+                if grip.has_focus() {
+                    // the arrows are the handle's own, never egui's move to the widget beside
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            grip.id,
+                            egui::EventFilter {
+                                horizontal_arrows: true,
+                                ..Default::default()
+                            },
+                        )
+                    });
+                }
+                if grip.has_focus() && !grip.dragged() {
+                    // each press as it came, with the Shift held with it
+                    let presses: Vec<(bool, bool)> = ui.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|event| match event {
+                                egui::Event::Key {
+                                    key: key @ (egui::Key::ArrowLeft | egui::Key::ArrowRight),
+                                    pressed: true,
+                                    modifiers,
+                                    ..
+                                } => Some((*key == egui::Key::ArrowLeft, modifiers.shift)),
+                                _ => None,
+                            })
+                            .collect()
+                    });
+                    if let Some(&(left, wide)) = presses.last() {
+                        let amount = if wide { step } else { snap } * if left { -1 } else { 1 };
+                        if earliest + amount > self.now {
+                            out.shifted = Some((lane.id.clone(), amount));
+                        }
+                    }
+                }
+                // Escape during a drag puts the runs back
+                if grip.dragged() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    let_go = true;
+                }
+                if let_go {
+                    ui.data_mut(|d| {
+                        d.remove::<f32>(drag_id);
+                        d.insert_temp(let_go_id, true);
+                    });
+                } else if grip.dragged() && !holding {
                     let mut moved = carried.unwrap_or(0.0) + grip.drag_delta().x;
                     // never before now
                     let least = (x_of(self.now) - x_of(first)).min(0.0) + per_ms * MINUTE as f32;
@@ -420,8 +492,12 @@ impl<'a> RunTimeline<'a> {
                     }
                 }
                 if grip.drag_stopped() {
-                    let by = to_ms(carried.unwrap_or(0.0));
-                    ui.data_mut(|d| d.remove::<f32>(drag_id));
+                    let by = to_ms(ui.data(|d| d.get_temp::<f32>(drag_id)).unwrap_or(0.0));
+                    ui.data_mut(|d| {
+                        d.remove::<f32>(drag_id);
+                        d.remove::<f64>(hold_id);
+                        d.remove::<bool>(let_go_id);
+                    });
                     if by != 0 {
                         out.shifted = Some((lane.id.clone(), by));
                     }

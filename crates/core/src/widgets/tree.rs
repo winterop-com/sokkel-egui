@@ -1136,6 +1136,30 @@ impl<'a> Tree<'a> {
                 loads.remove(&id);
             }
         }
+        // the first choice, and one that changes from outside, opens the levels above it and is
+        // scrolled to, once the tree holds the node: a choice not loaded yet is opened to when it
+        // arrives
+        let choice_key = self.id.with("choice");
+        let shown_key = self.id.with("choice-shown");
+        let choice = match &self.selected {
+            Chosen::One(one) => one.as_deref().map(str::to_owned),
+            Chosen::Many(_) => None,
+        };
+        let last_choice: Option<String> = ui.data(|d| d.get_temp(choice_key));
+        if choice != last_choice {
+            match &choice {
+                None => ui.data_mut(|d| d.remove::<String>(choice_key)),
+                Some(id) => {
+                    if let Some(above) = ancestors_in(self.nodes, id, self.loads.as_deref()) {
+                        self.open.extend(above);
+                        ui.data_mut(|d| {
+                            d.insert_temp(choice_key, id.clone());
+                            d.insert_temp(shown_key, id.clone());
+                        });
+                    }
+                }
+            }
+        }
         let loads: Option<&TreeLoads> = self.loads.as_deref();
         let search: Option<&TreeSearch> = self.search.as_deref();
         let matches = (!needle.is_empty() && !remote).then(|| matches_in(self.nodes, &needle, loads));
@@ -1244,6 +1268,15 @@ impl<'a> Tree<'a> {
             let movable = self.movable.is_some() && row.trail.is_none();
             // one stop in the tab order: the focused row, else the first
             let focusable = stop == Some(index) || ui.memory(|m| m.has_focus(id));
+            // only the rows in view, and a few rows round it, are drawn, as the web's window:
+            // the others hold their place, save the tree's stop, a row being renamed or dragged
+            if !ui.is_rect_visible(rect.expand(height * 4.0))
+                && !focusable
+                && dragging.as_deref() != Some(row.node.id.as_str())
+                && renaming.as_ref().is_none_or(|r| r.id != row.node.id)
+            {
+                continue;
+            }
             let mut sense = if movable {
                 Sense::CLICK | Sense::DRAG
             } else {
@@ -1342,6 +1375,7 @@ impl<'a> Tree<'a> {
             // 24 over for it, as the web's `mr-6`) only while it shows
             let mut right = rect.right() - 8.0;
             let row_lit = hit.hovered() || hit.has_focus();
+            let mut fading = false;
             if let Some(items) = &menu {
                 let button = egui::Rect::from_center_size(pos2(rect.right() - 4.0 - 12.0, center), vec2(24.0, 24.0));
                 // out of the tab order, as the web's; a right-click on the row opens the same menu
@@ -1360,8 +1394,14 @@ impl<'a> Tree<'a> {
                 if let Some(chosen) = DropdownMenu::new(items).width(192.0).context(true).show(&hit) {
                     response.action = Some((row.node.id.clone(), chosen));
                 }
+                // while it shows it moves the toggles 24 over for it; without toggles the row's
+                // words keep their whole width and fade out under it, as the web's mask
                 if hit.hovered() || trigger.hovered() || open || hit.has_focus() {
-                    right -= 24.0;
+                    if self.toggles.is_empty() || row.trail.is_some() {
+                        fading = true;
+                    } else {
+                        right -= 24.0;
+                    }
                 }
             }
             // the row's toggles, last first from its end: an unset one only while the row is lit;
@@ -1401,6 +1441,9 @@ impl<'a> Tree<'a> {
                     right -= 6.0;
                 }
             }
+            // the row's words, from here to the label, fade out at their end while its menu shows
+            let words_end = right;
+            let words_from = painter.add(egui::Shape::Noop);
             if let Some((color, _)) = &row.node.dot {
                 right -= 6.0;
                 painter.circle_filled(pos2(right + 3.0, center), 3.0, *color);
@@ -1522,6 +1565,15 @@ impl<'a> Tree<'a> {
                         None => row.node.label.clone(),
                     };
                     super::tooltip(hit.clone(), whole);
+                }
+                if fading {
+                    let words_to = painter.add(egui::Shape::Noop);
+                    fade_out(
+                        ui.ctx(),
+                        &painter,
+                        (words_from, words_to),
+                        egui::Rangef::new(words_end - 48.0, words_end - 28.0),
+                    );
                 }
             }
             if hit.double_clicked() && !is_renaming && row.trail.is_none() {
@@ -1996,8 +2048,18 @@ impl<'a> Tree<'a> {
             ui.scroll_to_rect(rects[at], None);
             reveal = None;
         }
+        // a choice opened down to is scrolled to and made the tree's stop, the focus left where it is
+        let mut stop_at: Option<String> = None;
+        if !remote
+            && let Some(id) = ui.data(|d| d.get_temp::<String>(shown_key))
+            && let Some(at) = items.iter().copied().find(|i| rows[*i].node.id == id)
+        {
+            ui.scroll_to_rect(rects[at], None);
+            ui.data_mut(|d| d.remove::<String>(shown_key));
+            stop_at = Some(id);
+        }
         let focus_id = focus_row.map(|to| rows[to].node.id.clone());
-        let focused_id = any_focus.map(|at| rows[at].node.id.clone());
+        let focused_id = any_focus.map(|at| rows[at].node.id.clone()).or(stop_at);
         // what follows changes the loads, the search and the open set the rows were drawn from
         drop(rows);
         if let Some(trail) = reveal_trail {
@@ -2162,6 +2224,44 @@ impl Label<'_> {
 
 /// A row under an open branch in place of its children: loading with a spinner, failed with a
 /// button to try again, or empty. The branch's id when its retry was pressed.
+/// The words painted between `shapes` fade out from `fade.min` to nothing at `fade.max`, as a
+/// mask's gradient: each text becomes its glyphs' mesh with every corner's ink weighed by where it
+/// stands.
+fn fade_out(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    shapes: (egui::layers::ShapeIdx, egui::layers::ShapeIdx),
+    fade: egui::Rangef,
+) {
+    let weigh = |x: f32| ((fade.max - x) / (fade.max - fade.min).max(1.0)).clamp(0.0, 1.0);
+    ctx.graphics_mut(|layers| {
+        let list = layers.entry(painter.layer_id());
+        for at in shapes.0.0 + 1..shapes.1.0 {
+            list.mutate_shape(egui::layers::ShapeIdx(at), |clipped| {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    return;
+                };
+                let mut meshes = Vec::new();
+                for row in &text.galley.rows {
+                    let mut mesh = row.row.visuals.mesh.clone();
+                    let offset = text.pos.to_vec2() + row.pos.to_vec2();
+                    for vertex in &mut mesh.vertices {
+                        vertex.pos += offset;
+                        let ink = match text.override_text_color {
+                            Some(ink) => ink,
+                            None if vertex.color == egui::Color32::PLACEHOLDER => text.fallback_color,
+                            None => vertex.color,
+                        };
+                        vertex.color = ink.gamma_multiply(text.opacity_factor * weigh(vertex.pos.x));
+                    }
+                    meshes.push(egui::Shape::mesh(mesh));
+                }
+                clipped.shape = egui::Shape::Vec(meshes);
+            });
+        }
+    });
+}
+
 fn status_row(
     ui: &mut Ui,
     t: &crate::Tokens,

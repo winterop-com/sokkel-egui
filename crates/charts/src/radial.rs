@@ -12,7 +12,8 @@ use sokkel_egui::{TextRole, Tokens, Weight};
 
 use crate::SERIES_ORDER;
 use crate::data::{aggregate, aggregate_at, distinct, label_of, number_of};
-use crate::kinds::{ChartSpec, GaugeDial, axis_font, grid_color, small_font, token_color, tooltip, value_ticks_in};
+use crate::kinds::{ChartSpec, GaugeDial, axis_font, grid_color, small_font, token_color, value_ticks_in};
+use crate::look::{self, TipRow};
 
 /// A round number at or above `value`, whole steps of 1, 2, 2.5, 5 or 10 times a power of ten
 /// about a fifth of it, as the web's `niceCeil`.
@@ -249,7 +250,7 @@ pub(crate) fn radar_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
         && response.hover_pos().is_some()
     {
         let (_, series) = shown[k];
-        let rows = data
+        let rows: Vec<(Color32, String, String)> = data
             .categories
             .iter()
             .enumerate()
@@ -261,7 +262,7 @@ pub(crate) fn radar_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
                 )
             })
             .collect();
-        tooltip(response.clone(), t, &series.name, rows);
+        look::tooltip(&response, t, &series.name, rows.into_iter().map(TipRow::from).collect());
     }
     response
 }
@@ -365,7 +366,7 @@ pub(crate) fn rose_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height:
         painter.galley(place.min, galley, t.color("muted-foreground"));
     }
     if let Some(i) = hovered {
-        let rows = shown
+        let rows: Vec<(Color32, String, String)> = shown
             .iter()
             .filter_map(|(index, series)| {
                 let value = series.values.get(i).copied().flatten()?;
@@ -378,7 +379,12 @@ pub(crate) fn rose_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height:
                 Some((color, series.name.clone(), spec.written(Some(value))))
             })
             .collect();
-        tooltip(response.clone(), t, &data.categories[i], rows);
+        look::tooltip(
+            &response,
+            t,
+            &data.categories[i],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }
@@ -706,11 +712,14 @@ pub(crate) fn rings_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
     }
     if let Some(index) = hovered {
         let (color, figure) = &figures[index];
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             "",
-            vec![(*color, figure.name.clone(), spec.written(figure.value))],
+            vec![(*color, figure.name.clone(), spec.written(figure.value))]
+                .into_iter()
+                .map(TipRow::from)
+                .collect(),
         );
     }
     response

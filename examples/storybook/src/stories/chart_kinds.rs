@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use eframe::egui::{Ui, vec2};
 use sokkel_egui::{MenuItem, PanelMenu, tokens};
 use sokkel_egui_charts::data::{Aggregate, Cell, Row};
-use sokkel_egui_charts::{ChartKind, ChartPanel, ChartSpec, PanelWords, Stack};
+use sokkel_egui_charts::{ChartKind, ChartMark, ChartPanel, ChartSpec, ChartStep, ChartTarget, PanelWords, Stack};
 use sokkel_egui_maps::{
     Area, Emphasis, MapLegend, MapPopup, MapPopupRow, MapView, SequentialScale, areas_bounds, areas_from_geojson_text,
 };
@@ -314,6 +314,133 @@ thread_local! {
 /// The rows each region moved this month, the last two with no figure.
 fn moved(index: usize, count: usize) -> Option<f64> {
     (index + 2 < count).then(|| 2200.0 + wander(index, 5, 9) * 95.0 + (index % 4) as f64 * 60.0)
+}
+
+pub fn statuses_and_lines(_: &mut State, ui: &mut Ui) {
+    let rows = runs();
+    let days: Vec<String> = (1..=14).map(|d| format!("Oct {d}")).collect();
+    section(ui, "Run states in their status colors, and lines across and down");
+    let states = ChartSpec::new(rows.clone())
+        .x("job")
+        .y("runs")
+        .series("state")
+        .stack(Stack::Stacked)
+        .statuses(true)
+        .format(figures());
+    let own = ChartSpec::new(
+        ["ok", "warn", "fail", "ok", "ok", "warn"]
+            .iter()
+            .zip(JOBS.iter().cycle())
+            .map(|(check, job)| {
+                Row::of([
+                    ("check", Cell::from(*check)),
+                    ("job", Cell::from(*job)),
+                    ("checks", Cell::Number(1.0)),
+                ])
+            })
+            .collect(),
+    )
+    .x("check")
+    .y("checks")
+    .status("ok", "good")
+    .status("warn", "warning")
+    .status("fail", "critical")
+    .total("checks");
+    pair(
+        ui,
+        |ui| panel(ui, "Runs by job and state", "Statuses", ChartKind::Bar, &states),
+        |ui| panel(ui, "Health checks", "The app's own states", ChartKind::Donut, &own),
+    );
+    ui.add_space(16.0);
+    let steps = ChartSpec::new(rows.clone())
+        .x("day")
+        .y("duration")
+        .aggregate(Aggregate::Max)
+        .order(days.clone())
+        .unit(" s")
+        .steps([
+            ChartStep::new(None).color("good"),
+            ChartStep::new(Some(200.0)).color("warning"),
+            ChartStep::new(Some(240.0)).color("critical"),
+        ])
+        .mark(ChartMark::new("Oct 8").label("Release"));
+    let target = ChartSpec::new(rows)
+        .x("day")
+        .y("runs")
+        .series("state")
+        .order(days)
+        .statuses(true)
+        .format(figures())
+        .target(ChartTarget::new(260.0).label("Target"))
+        .mark(ChartMark::new("Oct 4"))
+        .mark(ChartMark::new("Oct 11").color("info"));
+    pair(
+        ui,
+        |ui| panel(ui, "Longest run", "Steps and a release", ChartKind::Line, &steps),
+        |ui| {
+            panel(
+                ui,
+                "Runs by state",
+                "A target the axis reaches",
+                ChartKind::Line,
+                &target,
+            )
+        },
+    );
+}
+
+pub fn legend(_: &mut State, ui: &mut Ui) {
+    let rows = runs();
+    let days: Vec<String> = (1..=14).map(|d| format!("Oct {d}")).collect();
+    section(
+        ui,
+        "A legend that hides and emphasizes: press an entry, hover or focus one",
+    );
+    let lines = ChartSpec::new(rows.clone())
+        .x("day")
+        .y("duration")
+        .series("project")
+        .aggregate(Aggregate::Avg)
+        .order(days)
+        .unit(" s")
+        .hovered(Some("juniper"));
+    let bars = ChartSpec::new(rows.clone())
+        .x("job")
+        .y("runs")
+        .series("state")
+        .statuses(true)
+        .format(figures())
+        .hidden(["succeeded"]);
+    pair(
+        ui,
+        |ui| panel(ui, "Duration by project", "Juniper emphasized", ChartKind::Line, &lines),
+        |ui| panel(ui, "Runs by job and state", "Succeeded hidden", ChartKind::Bar, &bars),
+    );
+    ui.add_space(16.0);
+    let pie = ChartSpec::new(rows.clone())
+        .x("project")
+        .y("runs")
+        .format(figures())
+        .hidden(["harbor"]);
+    let scatter = ChartSpec::new(rows)
+        .x("runs")
+        .y("duration")
+        .series("project")
+        .fit(true)
+        .hovered(Some("larkspur"));
+    pair(
+        ui,
+        |ui| panel(ui, "Runs by project", "Harbor hidden", ChartKind::Pie, &pie),
+        |ui| {
+            panel(
+                ui,
+                "Runs against duration",
+                "Larkspur emphasized",
+                ChartKind::Scatter,
+                &scatter,
+            )
+        },
+    );
 }
 
 pub fn choropleth(_: &mut State, ui: &mut Ui) {
