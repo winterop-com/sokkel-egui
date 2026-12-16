@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn a_legend_figure_has_two_decimals_below_ten() {
-        assert_eq!(figure_of(3.14159), "3.14");
+        assert_eq!(figure_of(1.23456), "1.23");
         assert_eq!(figure_of(1234.56), "1,234.6");
         assert_eq!(figure_of(-12.0), "-12");
         assert_eq!(figure_of(2.5), "2.5");
