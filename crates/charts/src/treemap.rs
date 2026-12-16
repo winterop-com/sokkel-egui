@@ -22,6 +22,11 @@ pub struct TreeGroup {
 /// as the web's `nest`: the groups largest first (those of one figure in the order they first
 /// come), and none without a figure above nothing.
 pub fn tree_of(rows: &[Row], path: &[&str], y: &str) -> Vec<TreeGroup> {
+    nest(rows, path, Some(y))
+}
+
+/// [`tree_of`], each group's figure the sum of `y`, or its rows counted without one.
+pub(crate) fn nest(rows: &[Row], path: &[&str], y: Option<&str>) -> Vec<TreeGroup> {
     let Some((field, rest)) = path.split_first() else {
         return Vec::new();
     };
@@ -39,11 +44,14 @@ pub fn tree_of(rows: &[Row], path: &[&str], y: &str) -> Vec<TreeGroup> {
     let mut tree: Vec<TreeGroup> = groups
         .into_iter()
         .map(|(name, kept)| {
-            let value = kept.iter().filter_map(|row| number_of(row.get(y))).sum();
+            let value = match y {
+                Some(y) => kept.iter().filter_map(|row| number_of(row.get(y))).sum(),
+                None => kept.len() as f64,
+            };
             TreeGroup {
                 name,
                 value,
-                children: tree_of(&kept, rest, y),
+                children: nest(&kept, rest, y),
             }
         })
         .filter(|group| group.value > 0.0)
@@ -231,7 +239,6 @@ impl<'a> TreemapPanel<'a> {
                 }
             }
         }
-        let total: f64 = tree.iter().map(|one| one.value).sum();
         let format = self.format.clone();
         let written = move |value: f64| match &format {
             Some(format) => format(value),
@@ -239,39 +246,9 @@ impl<'a> TreemapPanel<'a> {
         };
         chart_frame(ui, head, |ui| {
             let height = fill_height(ui, self.height);
-            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
             let t = tokens(ui.ctx());
-            // the boxes drawn within the map, as the web's canvas holds them
-            let mut canvas = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            canvas.set_clip_rect(rect.intersect(ui.clip_rect()));
-            let look = Look {
-                card: t.color("card"),
-                ink: t.color("foreground"),
-                label: FontId::new(t.length("chart-text-size"), FontFamily::Proportional),
-                figure: sokkel_egui::mono_font(ui.ctx(), t.length("chart-text-size-small"), 400.0),
-                header: (t.length("chart-text-size") * 1.8).round(),
-            };
-            // the root: no edge, its groups 2 apart and reaching the box's edges
-            let values: Vec<f64> = tree.iter().map(|one| one.value).collect();
-            let places = squarify_gapped(&values, rect.expand(1.0), 1.0);
-            let mut hovered: Option<(String, f64)> = None;
-            let pointer = response.hover_pos();
-            for (group, place) in tree.iter().zip(&places) {
-                let at = top.iter().position(|one| *one == group.name).unwrap_or(0);
-                let color = crate::series_color(&t, at);
-                let mut node = Node {
-                    ui: &canvas,
-                    look: &look,
-                    written: &written,
-                    pointer,
-                    hovered: &mut hovered,
-                };
-                node.paint(group, *place, color, color, &group.name);
-            }
-            if let Some((said, value)) = hovered {
-                let share = if total > 0.0 { value / total * 100.0 } else { 0.0 };
-                response.on_hover_text_at_pointer(format!("{said}\n{} ({share:.1}%)", written(value)));
-            }
+            let color = |name: &str| crate::series_color(&t, top.iter().position(|one| one == name).unwrap_or(0));
+            paint_treemap(ui, height, &tree, &color, &|_| None, &written);
             // the frame's edges, its 32 head and its body's 8 under: the rest of its height left empty
             if let Some(frame) = self.frame_height
                 && !sokkel_egui::windowed(ui)
@@ -281,6 +258,54 @@ impl<'a> TreemapPanel<'a> {
             drawn_under(ui, ui.min_rect().bottom());
         });
     }
+}
+
+/// A treemap `height` tall across the room, as the web's ECharts treemap: the top groups 2 apart,
+/// each a group headed by its name or a leaf, in `top`'s color for it, a group `named` colors in
+/// that color; under the pointer the path to a leaf with its figure and its share.
+pub(crate) fn paint_treemap(
+    ui: &mut Ui,
+    height: f32,
+    tree: &[TreeGroup],
+    top: &dyn Fn(&str) -> Color32,
+    named: &dyn Fn(&str) -> Option<Color32>,
+    written: &dyn Fn(f64) -> String,
+) -> egui::Response {
+    let total: f64 = tree.iter().map(|one| one.value).sum();
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let t = tokens(ui.ctx());
+    // the boxes drawn within the map, as the web's canvas holds them
+    let mut canvas = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    canvas.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let look = Look {
+        card: t.color("card"),
+        ink: t.color("foreground"),
+        label: FontId::new(t.length("chart-text-size"), FontFamily::Proportional),
+        figure: sokkel_egui::mono_font(ui.ctx(), t.length("chart-text-size-small"), 400.0),
+        header: (t.length("chart-text-size") * 1.8).round(),
+    };
+    // the root: no edge, its groups 2 apart and reaching the box's edges
+    let values: Vec<f64> = tree.iter().map(|one| one.value).collect();
+    let places = squarify_gapped(&values, rect.expand(1.0), 1.0);
+    let mut hovered: Option<(String, f64)> = None;
+    let pointer = response.hover_pos();
+    for (group, place) in tree.iter().zip(&places) {
+        let color = named(&group.name).unwrap_or_else(|| top(&group.name));
+        let mut node = Node {
+            ui: &canvas,
+            look: &look,
+            written,
+            named,
+            pointer,
+            hovered: &mut hovered,
+        };
+        node.paint(group, *place, color, color, &group.name);
+    }
+    if let Some((said, value)) = hovered {
+        let share = if total > 0.0 { value / total * 100.0 } else { 0.0 };
+        return response.on_hover_text_at_pointer(format!("{said}\n{} ({share:.1}%)", written(value)));
+    }
+    response
 }
 
 /// What every node is drawn with.
@@ -298,6 +323,7 @@ struct Node<'n, 'u> {
     ui: &'u Ui,
     look: &'n Look,
     written: &'n dyn Fn(f64) -> String,
+    named: &'n dyn Fn(&str) -> Option<Color32>,
     pointer: Option<egui::Pos2>,
     hovered: &'n mut Option<(String, f64)>,
 }
@@ -344,8 +370,14 @@ impl Node<'_, '_> {
         let count = group.children.len();
         for (index, (child, at)) in group.children.iter().zip(places).enumerate() {
             // each sibling a step lighter: 92 percent of the top group's color down to 56
-            let share = (92.0 - 36.0 * index as f32 / (count.max(2) - 1) as f32).round() / 100.0;
-            let shade = mix_oklab(own, look.card, share);
+            // a group named a color of its own keeps it, and its children shade from it
+            let (shade, own) = match (self.named)(&child.name) {
+                Some(color) => (color, color),
+                None => {
+                    let share = (92.0 - 36.0 * index as f32 / (count.max(2) - 1) as f32).round() / 100.0;
+                    (mix_oklab(own, look.card, share), own)
+                }
+            };
             let path = format!("{said} / {}", child.name);
             self.paint(child, at, shade, own, &path);
         }

@@ -516,3 +516,39 @@ focus row by row, each named as a tree item with its chosen state. Rows out of v
 (a few rows round the view are), as the web windows a long tree, so a tree of tens of thousands of
 rows stays fast. The contract could say that a renderer without such focus may make the stop the
 only row a reader focuses directly.
+
+## (f, continued) Chart kinds drawn round a middle
+
+From building sokkel-ui's `radar`, `rose`, `gauge` and `rings` kinds (against sokkel-design 5f6e6e0)
+as `ChartKind`s in the charts add-on, drawn with the painter in `crates/charts/src/radial.rs`.
+
+### (f82) The round kinds are painted as ECharts lays them out, and a half dial keeps within its box
+
+The web draws these kinds with ECharts, which egui does not have, so each is painted from the same
+numbers: a radar's spokes from the top counterclockwise at 68% of the room's half round a middle 52%
+down, a rose's wedges from the top clockwise from 6% to 80% with 8% of each turn between them,
+a gauge's five dials by the web's `GEOMETRY` and `PLACES`, rings 12 thick and 2 apart. Under the
+pointer a radar emphasizes the polygon the pointer is inside (the topmost), a rose shades the
+category's wedge, rings say the ring the pointer is on; the tooltip is the chart kinds' own. A rose's
+category names that would lie over one already written are left out, as `hideOverlap` does. One
+difference: the half dial's radius is 160% of the room's half, which overruns a box less than about
+twice as wide as it is tall, so egui draws it smaller there to keep within the sides. The spec's
+`dial`, `small`, `levels`, `round`, `rims`, `fill`, `dashed`, `steps` and `hidden` are `ChartSpec`
+fields with builders of the same names (`rim` adds one). The contract could say that a half dial
+fits its box.
+
+### (f83) The nesting and flowing kinds are painted too, with three differences
+
+sokkel-ui's `treemap`, `sunburst`, `sankey`, `calendar` and `parallel` kinds, as `ChartKind`s in
+`crates/charts/src/flows.rs`, are painted from the numbers ECharts uses. The treemap kind lays out
+and paints its boxes as `TreemapPanel` does (one painter, `paint_treemap`), a group `colors` names
+taking that color at any depth. A sunburst's opened group is kept in egui's memory under the chart's
+id, as the web keeps its root in state. A sankey lays its nodes out as ECharts does, in 32 rounds of
+moving each toward the nodes it joins. Three differences:
+1. A sunburst writes a slice's name along its ring only where it fits the slice (ECharts writes any
+   slice of 18 degrees and lets a long name run over its edges).
+2. A sankey's bands overlap their neighbours by half a point: egui fills a mesh without smoothing
+   its edges, and bands that meet would leave hairlines of the card between them.
+3. A calendar's cells stretch to the room rather than staying square.
+`path` and `smooth` are `ChartSpec` fields with builders of the same names. The contract could say
+that a sunburst's labels may be left out where they do not fit.

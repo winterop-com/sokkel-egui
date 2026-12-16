@@ -21,6 +21,7 @@ mod fhir;
 mod field_options;
 mod files;
 mod filters;
+mod flow_kinds;
 mod foundations;
 mod frame;
 mod icon_list;
@@ -39,6 +40,7 @@ mod players;
 mod portraits;
 mod presentation;
 mod primitives;
+mod radial_kinds;
 mod reactions;
 mod runner;
 mod scene;
@@ -1422,6 +1424,46 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Scatter",
         doc: "A point per run, rows moved against duration: fitted to the points, then by project and sized by retries; and a panel filtered to nothing.",
         show: chart_kinds::scatter,
+    },
+    Story {
+        path: "Charts/Radar",
+        doc: "A spoke per category and a polygon per series: runs by job for each project, and harbor against a dashed target on five round rings with the other projects hidden. Hover a polygon for its figures.",
+        show: radial_kinds::radar,
+    },
+    Story {
+        path: "Charts/Rose",
+        doc: "A wedge per category round a circle, as long as its figure: runs by weekday as one series with the weekend in a color of its own, and stacked outward by state. Hover a wedge for its figures.",
+        show: radial_kinds::rose,
+    },
+    Story {
+        path: "Charts/Gauge",
+        doc: "One figure on a dial, colored by the step it reaches: a success rate as an arc, a ring, a half circle and bands from 80, the longest run on a needle over round figures, and a small figure with no label.",
+        show: radial_kinds::gauge,
+    },
+    Story {
+        path: "Charts/Rings",
+        doc: "A ring per figure from the outermost in, each filling toward its share of the scale: each project's success rate from 80, and one ring alone with its figure at the chart's figure size.",
+        show: radial_kinds::rings,
+    },
+    Story {
+        path: "Charts/Nested rows",
+        doc: "The rows grouped field by field: runs by project and job as a treemap, by project, job and state as a sunburst with failures in their own color, runs counted by who started them, and a treemap with one project hidden. Press a slice of the sunburst to open it as the middle, the middle to go back.",
+        show: flow_kinds::nested,
+    },
+    Story {
+        path: "Charts/Sankey",
+        doc: "The rows flowing from stage to stage: runs from project to job to state, weighed by runs and colored by state at the end; and runs counted from who started them to their project. Hover a node or a band for its figure.",
+        show: flow_kinds::flows,
+    },
+    Story {
+        path: "Charts/Calendar",
+        doc: "Each day shaded by its figure: November as a wall calendar, Monday first with each day's date; and three months of autumn with the weeks running across, each month named and edged.",
+        show: flow_kinds::calendar,
+    },
+    Story {
+        path: "Charts/Parallel",
+        doc: "An upright axis per field and a line per row through its values: runs, duration and rows moved; and runs, job, duration and state by project, the labels on axes of their own, curved between them.",
+        show: flow_kinds::parallel,
     },
     Story {
         path: "Maps/Map",
