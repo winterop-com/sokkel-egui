@@ -29,8 +29,11 @@ impl Default for MapFollowWords {
 /// Keeps the map centered on one moving thing, such as the chosen track, for as long as it is shown
 /// each frame after [`MapView::show`]: it goes to the thing first (to `zoom`, unless the map is in
 /// closer already), then eases after each new position over `duration`, the camera held so the map
-/// no longer fits its data. A banner in its corner says what is followed, with a button that lets
-/// it go; dragging the map lets it go too. Stop showing it once it is let go.
+/// no longer fits its data. A map without its size yet is gone in to once it has it. A banner in
+/// its corner says what is followed, with a button that lets it go; dragging the map lets it go
+/// too. Stop showing it once it is let go: when the follow ends, by the button or by the app no
+/// longer showing it, the map eases back to its bounds (or what Fit frames) unless the reader
+/// moved it meanwhile.
 pub struct MapFollow {
     lat: f64,
     lon: f64,
@@ -90,24 +93,35 @@ impl MapFollow {
         let at = lat_lon(self.lat, self.lon);
         // shown on the frame before too: it is following already
         let last = map.camera.followed.filter(|(_, shown)| shown + 1 >= frame);
+        // a map not given its size yet cannot go in to a place: the first move waits for it
+        let sized = map.has_size();
         match last {
-            None => {
+            None if sized => {
+                map.camera.by_hand = false;
                 let zoom = map.zoom().max(self.zoom.unwrap_or(0.0));
                 map.fly_to(self.lat, self.lon, Some(zoom), 0.5);
             }
+            None => {}
             Some((was, _)) if was != at => map.ease_after(at, self.duration / 1000.0),
             Some(_) => {}
         }
-        map.camera.followed = Some((at, frame));
+        if sized || last.is_some() {
+            map.camera.followed = Some((at, frame));
+        }
         ui.ctx().request_repaint();
+        // the banner sits in the map's corner, which a map not laid out yet does not have
+        if !sized {
+            return false;
+        }
         let released = if map.dark_ground() {
             let theme = tokens(ui.ctx()).theme.clone();
             sokkel_egui::scope(ui, &theme, Some(true), |ui| self.banner(ui, map))
         } else {
             self.banner(ui, map)
         };
+        // the map takes its camera back, unless the reader moved it meanwhile
         if released {
-            map.camera.followed = None;
+            map.let_go();
         }
         released
     }
