@@ -576,6 +576,22 @@ Emphasis is drawn a frame after the legend answers it, as the legend is drawn un
 pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
 'series'` does. The contract could say the two are state a renderer may hold with the spec.
 
+## (f, continued) Following on a map
+
+From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
+for the map's size, and the end of a follow eases the map back.
+
+### (f81) A follow eases back to what Fit frames, and a reader's own move is a drag, a wheel or a button
+
+`map-follow.json` eases the map back, when the follow ends, to its `bounds` or else to its layers'
+extent, unless the reader moved it meanwhile. egui's map layers carry no extent of their own, so
+`MapView` eases back to what its Fit button frames: the bounds the app gave, else the markers', else
+the areas'. A follow ends when the banner's button lets it go or when the app stops drawing
+`MapFollow`, and the map counts as moved by the reader once a drag, the wheel or a zoom button has
+moved it since the follow began; the follow's own camera moves do not count. The first move waits
+until the map has been laid out once, so it lands on a frame of the map's real size. The contract
+could say what a renderer eases back to where its layers report no extent.
+
 ## (f, continued) The board
 
 From closing the board's cards, columns, lanes, locks and moves (against
