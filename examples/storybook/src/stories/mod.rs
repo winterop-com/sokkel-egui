@@ -48,6 +48,7 @@ pub mod settings;
 mod spec;
 mod table;
 mod themes;
+mod time_series;
 mod tracks;
 mod trees;
 mod video;
@@ -1201,6 +1202,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown_mentions,
     },
     Story {
+        path: "Patterns/Markdown footnotes and images",
+        doc: "Footnote references as raised numbers in the order they are first referred to, side by side with a gap, their notes in a numbered list at the end, each with its link back; a reference to a note no one wrote stays as written. An image at its own size, at most the view's width; with images off, its alt text and address.",
+        show: parts::markdown_footnotes,
+    },
+    Story {
         path: "Patterns/Markdown at a line",
         doc: "A long page opened at a line of its source, as a check naming `notes/runbook.md:17` opens it: the block written there is scrolled into view, marked for a moment and given the focus.",
         show: parts::markdown_at_line,
@@ -1391,6 +1397,16 @@ pub const STORIES: &[Story] = &[
         show: parts::panel_states,
     },
     Story {
+        path: "Charts/Time series",
+        doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Threshold legend",
+        doc: "The key to a threshold scale, the same scale that inks a stat tile or draws a time series' threshold lines: as a list of swatches with each band's name and the range it covers, and as one bar with the values under the joins, each with a hatched swatch for no data.",
+        show: time_series::threshold_legend,
+    },
+    Story {
         path: "Charts/Dashboard",
         doc: "Panels in a dashboard's grid: a time series of latency beside a panel holding an uptime bar.",
         show: parts::dashboard,
@@ -1424,6 +1440,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Scatter",
         doc: "A point per run, rows moved against duration: fitted to the points, then by project and sized by retries; and a panel filtered to nothing.",
         show: chart_kinds::scatter,
+    },
+    Story {
+        path: "Charts/Statuses, steps and marks",
+        doc: "Run states each in its status color, and an app's own states in its kind colors; a threshold scale's steps after the first dashed across with their figures, a release marked down, and a target the value axis reaches.",
+        show: chart_kinds::statuses_and_lines,
+    },
+    Story {
+        path: "Charts/Legend",
+        doc: "The legend beside each chart is made of buttons: a press, Enter or Space hides or shows a series, struck through and hollow while hidden, and hover or focus emphasizes it, the others blurred. A series, a slice or a scatter's group.",
+        show: chart_kinds::legend,
     },
     Story {
         path: "Charts/Radar",

@@ -96,7 +96,7 @@ pub fn radar(_: &mut State, ui: &mut Ui) {
         .series("project")
         .series_order(["harbor", "target"])
         .color("target", "muted-foreground")
-        .dashed(["target"])
+        .dashed("target")
         .hidden(["juniper", "larkspur"])
         .round(true)
         .levels(5)

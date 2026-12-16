@@ -8,7 +8,8 @@ use egui::{Align2, Color32, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, Ui
 use sokkel_egui::Tokens;
 
 use crate::data::{PivotSpec, Row, distinct, label_of, number_of, pivot};
-use crate::kinds::{ChartSpec, axis_font, mix_oklab, small_font, token_color, tooltip, value_ticks_in};
+use crate::kinds::{ChartSpec, axis_font, mix_oklab, small_font, token_color, value_ticks_in};
+use crate::look::{self, TipRow};
 use crate::treemap::{TreeGroup, nest};
 
 /// The weight a row adds: its `y`, or one where rows are counted.
@@ -288,15 +289,18 @@ pub(crate) fn sunburst_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
             Some(field) => spec.named(field).to_owned(),
             None => spec.words.count.clone(),
         };
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             &slice.path.join(" / "),
             vec![(
                 slice.fill,
                 measure,
                 format!("{} ({share:.1}%)", spec.written(Some(slice.value))),
-            )],
+            )]
+            .into_iter()
+            .map(TipRow::from)
+            .collect(),
         );
     }
     response
@@ -675,19 +679,25 @@ pub(crate) fn sankey_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, heigh
     };
     if let Some(i) = hovered_node {
         let node = &nodes[i];
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             &node.name,
-            vec![(color_of(node), measure, spec.written(Some(node.value)))],
+            vec![(color_of(node), measure, spec.written(Some(node.value)))]
+                .into_iter()
+                .map(TipRow::from)
+                .collect(),
         );
     } else if let Some(l) = hovered_link {
         let link = &links[l];
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             &format!("{} \u{2192} {}", nodes[link.source].name, nodes[link.target].name),
-            vec![(Color32::TRANSPARENT, measure, spec.written(Some(link.value)))],
+            vec![(Color32::TRANSPARENT, measure, spec.written(Some(link.value)))]
+                .into_iter()
+                .map(TipRow::from)
+                .collect(),
         );
     }
     response
@@ -898,11 +908,14 @@ pub(crate) fn calendar_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
             Some(field) => spec.named(field).to_owned(),
             None => spec.words.count.clone(),
         };
-        tooltip(
-            response.clone(),
+        look::tooltip(
+            &response,
             t,
             &format!("{y:04}-{m:02}-{d:02}"),
-            vec![(Color32::TRANSPARENT, measure, spec.written(Some(value)))],
+            vec![(Color32::TRANSPARENT, measure, spec.written(Some(value)))]
+                .into_iter()
+                .map(TipRow::from)
+                .collect(),
         );
     }
     response
@@ -1105,7 +1118,7 @@ pub(crate) fn parallel_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
     }
     if let Some(h) = hovered {
         let (group, row, _) = &lines[h];
-        let rows = fields
+        let rows: Vec<(Color32, String, String)> = fields
             .iter()
             .map(|field| {
                 let value = match number_of(row.get(field)) {
@@ -1124,7 +1137,12 @@ pub(crate) fn parallel_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
                 (Color32::TRANSPARENT, field.clone(), value)
             })
             .collect();
-        tooltip(response.clone(), t, &groups[*group], rows);
+        look::tooltip(
+            &response,
+            t,
+            &groups[*group],
+            rows.into_iter().map(TipRow::from).collect(),
+        );
     }
     response
 }
