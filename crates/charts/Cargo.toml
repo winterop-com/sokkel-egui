@@ -14,3 +14,6 @@ serde = { workspace = true, optional = true }
 [features]
 # `Serialize` for the data module's cells, rows and pivots, written as the web's JSON
 serde = ["dep:serde"]
+
+[dev-dependencies]
+egui_kittest.workspace = true

@@ -7,8 +7,9 @@ use egui::{
 };
 
 use super::panes::PanelSizing;
+use super::server_menu::{Said, server_said, server_state_name};
 use super::shortcuts::{KeyBinding, ShortcutGroup, ShortcutsDialog, ShortcutsDialogWords, shortcut_pressed};
-use crate::{Icon, TextRole, icons, tokens};
+use crate::{Icon, ServerMenuWords, ServerOwnState, ServerState, TextRole, icons, tokens};
 
 /// One place in the rail: an id the app routes by, a label, a Lucide icon and an optional count.
 #[derive(Clone, Debug)]
@@ -2250,6 +2251,73 @@ pub enum StatusTone {
     Error,
 }
 
+/// A server among the status line's facts, after sokkel-ui's `StatusServer`: a dot in its state's
+/// color, pulsing while the app asks, and its name; while the server is neither well nor being asked
+/// its state's words follow the name in the state's ink. Its states and their words are the server
+/// menu's ([`ServerMenu`](super::ServerMenu)), so the top bar and the foot say a server's state alike.
+#[derive(Clone, Debug)]
+pub struct StatusServer {
+    name: String,
+    state: ServerState,
+    /// The app's own states: their names, words and color tokens.
+    states: Vec<(String, String, String)>,
+    code: bool,
+    words: ServerMenuWords,
+}
+
+impl StatusServer {
+    /// What the server is called, such as its host or the deployment's name, and its state.
+    pub fn new(name: impl Into<String>, state: ServerState) -> Self {
+        Self {
+            name: name.into(),
+            state,
+            states: Vec::new(),
+            code: false,
+            words: ServerMenuWords::default(),
+        }
+    }
+
+    /// The app's own states with their words and colors, such as `degraded` in `warning`; one named
+    /// `up`, `down` or `checking` changes that state's words or color.
+    pub fn states(mut self, states: &[ServerOwnState<'_>]) -> Self {
+        self.states = states
+            .iter()
+            .map(|s| (s.name.to_owned(), s.words.to_owned(), s.color.to_owned()))
+            .collect();
+        self
+    }
+
+    /// The name drawn as an identifier, in the foreground's code face.
+    pub fn code(mut self, code: bool) -> Self {
+        self.code = code;
+        self
+    }
+
+    /// The states' words: a server menu's, so the two say a state alike.
+    pub fn words(mut self, words: ServerMenuWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    fn said(&self, t: &crate::Tokens) -> Said {
+        let name = server_state_name(self.state);
+        let own = self
+            .states
+            .iter()
+            .find(|(n, _, _)| n == name)
+            .map(|(_, words, color)| (words.as_str(), color.as_str()));
+        server_said(t, &self.words, own, self.state)
+    }
+}
+
+/// One fact at the status line's end: a plain one, a labelled value, or a server.
+enum StatusFact {
+    Plain(String),
+    /// A label, its value, and whether the value is code.
+    Item(String, String, bool),
+    Server(StatusServer),
+}
+
 /// The foot strip across the window's bottom edge: a note at the start with a dot for its tone,
 /// and short facts at the end.
 #[must_use = "add it with `ui.add(...)`"]
@@ -2257,9 +2325,8 @@ pub struct StatusLine {
     note: String,
     tone: StatusTone,
     live: bool,
-    facts: Vec<String>,
-    /// A labelled value, and whether the value is code.
-    items: Vec<(String, String, bool)>,
+    /// The facts in the order they were given.
+    facts: Vec<StatusFact>,
 }
 
 impl StatusLine {
@@ -2269,7 +2336,6 @@ impl StatusLine {
             tone: StatusTone::Quiet,
             live: false,
             facts: Vec::new(),
-            items: Vec::new(),
         }
     }
 
@@ -2284,21 +2350,41 @@ impl StatusLine {
         self
     }
 
-    /// A labelled value at the end, as `StatusItem`: the label faint, the value in the foot's ink.
+    /// A labelled value at the end, as `StatusItem`: the label muted, the value in the foot's ink.
     pub fn item(mut self, label: impl Into<String>, value: impl ToString) -> Self {
-        self.items.push((label.into(), value.to_string(), false));
+        self.facts
+            .push(StatusFact::Item(label.into(), value.to_string(), false));
         self
     }
 
     /// A labelled value that is code, such as a version: the value in the foreground's code face.
     pub fn item_code(mut self, label: impl Into<String>, value: impl ToString) -> Self {
-        self.items.push((label.into(), value.to_string(), true));
+        self.facts.push(StatusFact::Item(label.into(), value.to_string(), true));
         self
     }
 
     pub fn fact(mut self, fact: impl Into<String>) -> Self {
-        self.facts.push(fact.into());
+        self.facts.push(StatusFact::Plain(fact.into()));
         self
+    }
+
+    /// The server the app talks to, as one fact at the end ([`StatusServer`]).
+    pub fn server(mut self, server: StatusServer) -> Self {
+        self.facts.push(StatusFact::Server(server));
+        self
+    }
+}
+
+/// A fact laid out: its lead (a label, or a server's dot), its value, and a server's state words.
+struct LaidFact {
+    lead: f32,
+    value: std::sync::Arc<egui::Galley>,
+    words: Option<std::sync::Arc<egui::Galley>>,
+}
+
+impl LaidFact {
+    fn width(&self) -> f32 {
+        self.lead + self.value.size().x + self.words.as_ref().map_or(0.0, |w| 6.0 + w.size().x)
     }
 }
 
@@ -2315,80 +2401,136 @@ impl Widget for StatusLine {
         painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, line));
         let ink = match self.tone {
             StatusTone::Quiet => quiet,
-            StatusTone::Live => t.color("info"),
-            StatusTone::Warn => t.color("warning"),
-            StatusTone::Error => t.color("destructive"),
+            StatusTone::Live => t.color_or("info-ink", t.color("info")),
+            StatusTone::Warn => t.color_or("warning-ink", t.color("warning")),
+            StatusTone::Error => t.color_or("critical-ink", t.color("destructive")),
         };
         // the facts at the end, 12 in and 12 apart, in at most 70% of the line (`max-w-[70%]`): each
         // keeps its whole width, one with no room left drops out of sight whole, from the end, and a
-        // fact alone in a strip too narrow for it has its value cut short in its own box; the note
-        // takes what they leave
+        // fact alone in a strip too narrow for it has its value (a server's name) cut short in its
+        // own box
+        let code_galley = |text: &str, room: f32| {
+            let rich = egui::RichText::new(text).font(crate::mono_font(
+                ui.ctx(),
+                crate::mono_small_size(&t, TextRole::Help.font(&t).size),
+                400.0,
+            ));
+            WidgetText::from(rich).into_galley(ui, Some(TextWrapMode::Truncate), room.max(1.0), TextRole::Help.font(&t))
+        };
         let value_galley = |text: &str, code: bool, room: f32| {
             if code {
-                let rich = egui::RichText::new(text).font(crate::mono_font(
-                    ui.ctx(),
-                    crate::mono_small_size(&t, TextRole::Help.font(&t).size),
-                    400.0,
-                ));
-                WidgetText::from(rich).into_galley(ui, Some(TextWrapMode::Truncate), room, TextRole::Help.font(&t))
+                code_galley(text, room)
             } else {
                 galley(ui, TextRole::Help, text, room)
             }
         };
-        // in reading order: the plain facts, then the labelled ones
-        let facts: Vec<(Option<&str>, &str, bool)> = self
+        let saids: Vec<Option<Said>> = self
             .facts
             .iter()
-            .map(|fact| (None, fact.as_str(), false))
-            .chain(
-                self.items
-                    .iter()
-                    .map(|(l, v, code)| (Some(l.as_str()), v.as_str(), *code)),
-            )
+            .map(|fact| match fact {
+                StatusFact::Server(server) => Some(server.said(&t)),
+                _ => None,
+            })
             .collect();
-        let labels: Vec<f32> = facts
-            .iter()
-            .map(|(label, _, _)| label.map_or(0.0, |l| galley(ui, TextRole::Help, l, f32::INFINITY).size().x + 6.0))
-            .collect();
-        let values: Vec<f32> = facts
-            .iter()
-            .map(|(_, value, code)| value_galley(value, *code, f32::INFINITY).size().x)
-            .collect();
+        // a server's state in words while it is neither well nor being asked, at 500
+        let state_words = |said: &Said, server: &StatusServer| {
+            (!said.well && server.state != ServerState::Checking).then(|| {
+                WidgetText::from(
+                    TextRole::Help
+                        .rich(&t, &said.words)
+                        .variation("wght", t.weight(crate::Weight::Medium)),
+                )
+                .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Help.font(&t))
+            })
+        };
+        let lay = |index: usize, room: f32| -> LaidFact {
+            match &self.facts[index] {
+                StatusFact::Plain(fact) => LaidFact {
+                    lead: 0.0,
+                    value: value_galley(fact, false, room),
+                    words: None,
+                },
+                StatusFact::Item(label, value, code) => {
+                    let lead = galley(ui, TextRole::Help, label, f32::INFINITY).size().x + 6.0;
+                    LaidFact {
+                        lead,
+                        value: value_galley(value, *code, room - lead),
+                        words: None,
+                    }
+                }
+                StatusFact::Server(server) => {
+                    let said = saids[index].as_ref().expect("a server's state");
+                    let words = state_words(said, server);
+                    // the dot and 6, the name in what the words leave
+                    let lead = 8.0 + 6.0;
+                    let rest = room - lead - words.as_ref().map_or(0.0, |w| 6.0 + w.size().x);
+                    LaidFact {
+                        lead,
+                        value: value_galley(&server.name, server.code, rest),
+                        words,
+                    }
+                }
+            }
+        };
         // as many whole facts from the first as fit, at least the first
         let budget = rect.width() * 0.7;
         let mut used = 0.0;
         let mut shown = 0;
-        for (i, (label, value)) in labels.iter().zip(&values).enumerate() {
-            let next = used + label + value + if i > 0 { 12.0 } else { 0.0 };
+        for i in 0..self.facts.len() {
+            let next = used + lay(i, f32::INFINITY).width() + if i > 0 { 12.0 } else { 0.0 };
             if next > budget {
                 break;
             }
             used = next;
             shown = i + 1;
         }
-        let alone = shown == 0 && !facts.is_empty();
-        let facts = &facts[..if alone { 1 } else { shown }];
+        let alone = shown == 0 && !self.facts.is_empty();
+        let count = if alone { 1 } else { shown };
         let mut right = rect.right() - 12.0;
-        for (i, (label, value, code)) in facts.iter().enumerate().rev() {
-            let room = if alone {
-                (budget - labels[i]).max(1.0)
-            } else {
-                f32::INFINITY
-            };
-            let value = value_galley(value, *code, room);
-            right -= value.size().x;
-            let value_ink = if *code { t.color("foreground") } else { quiet };
-            painter.galley(pos2(right, rect.center().y - value.size().y / 2.0), value, value_ink);
-            if let Some(label) = label {
-                let label = galley(ui, TextRole::Help, label, f32::INFINITY);
-                right -= 6.0 + label.size().x;
-                painter.galley(
-                    pos2(right, rect.center().y - label.size().y / 2.0),
-                    label,
-                    t.color("faint"),
-                );
+        for i in (0..count).rev() {
+            let room = if alone { budget.max(1.0) } else { f32::INFINITY };
+            let laid = lay(i, room);
+            let mid = rect.center().y;
+            let left = right - laid.width();
+            match &self.facts[i] {
+                StatusFact::Server(server) => {
+                    let said = saids[i].as_ref().expect("a server's state");
+                    // the dot pulses while the app asks, as `animate-pulse`; still while motion is off
+                    let alpha = if server.state == ServerState::Checking && ui.style().animation_time > 0.0 {
+                        ui.ctx().request_repaint();
+                        let time = ui.input(|i| i.time) as f32;
+                        0.5 + 0.5 * (time * std::f32::consts::PI).cos().abs()
+                    } else {
+                        1.0
+                    };
+                    painter.circle_filled(pos2(left + 4.0, mid), 4.0, said.color.gamma_multiply(alpha));
+                    let name_ink = if server.code { t.color("foreground") } else { quiet };
+                    let x = left + laid.lead;
+                    let name_width = laid.value.size().x;
+                    painter.galley(pos2(x, mid - laid.value.size().y / 2.0), laid.value, name_ink);
+                    if let Some(words) = laid.words {
+                        painter.galley(pos2(x + name_width + 6.0, mid - words.size().y / 2.0), words, said.ink);
+                    }
+                }
+                StatusFact::Item(label, _, code) => {
+                    let label = galley(ui, TextRole::Help, label, f32::INFINITY);
+                    painter.galley(
+                        pos2(left, mid - label.size().y / 2.0),
+                        label,
+                        t.color("muted-foreground"),
+                    );
+                    let value_ink = if *code { t.color("foreground") } else { quiet };
+                    painter.galley(
+                        pos2(left + laid.lead, mid - laid.value.size().y / 2.0),
+                        laid.value,
+                        value_ink,
+                    );
+                }
+                StatusFact::Plain(_) => {
+                    painter.galley(pos2(left, mid - laid.value.size().y / 2.0), laid.value, quiet);
+                }
             }
-            right -= 12.0;
+            right = left - 12.0;
         }
         let mut x = rect.left() + 12.0;
         if self.live {

@@ -452,6 +452,166 @@ its core, so `PictureSlide::texture` takes a texture the app loaded and its size
 said as an image to a screen reader. The contract could say a renderer may take the picture itself
 rather than its address.
 
+### (f35) The deck's slides are drawn by the app, its state answered each frame
+
+`deck.json` takes each slide's content as a node. egui draws as it goes, so `Deck::show` takes what
+the deck must know of each slide (`DeckSlide`: its steps, notes and title) and a closure that draws
+slide `index` on the stage at the `SlideView` it is given, called again for the presenter's next stop
+with `view.preview` set; an overlay (a chapter badge) is drawn by the same closure. The slide, the
+step and the view are held by the app (`Deck::stop`, `Deck::view`, as `&mut`) or by the deck (with
+`default_stop` and `default_view`), and each change, by a key, a button or a cue, is answered once in
+`DeckResponse` (`slide_changed`, `step_changed`, `view_changed`), as the web's `on*Change`. The stage
+is the deck's one stop for the focus, ringed as the web rings the region; the keys work while it or
+one of the deck's buttons has the focus, Space on a focused button pressing it. A screen reader hears
+the stage as the slide's group, "Slide 3 of 8: its title. Step 2 of 4"; egui has no live region, so
+it is said as the focus reaches the stage rather than as the deck moves. The contract could say that
+a renderer may hand a slide's drawing to the app.
+
+### (f36) Full screen and the caption settings are the app's
+
+`deck.json` goes full screen through the browser and keeps the captions' on and off in the viewer's
+caption settings (the video player's store). A native window's full screen is the app's, and egui's
+`VideoPlayer` already leaves the caption settings to the app, so `Deck` asks: `fullscreen` in the
+response when F or the button is pressed, `captions` when C or the button is, and draws as the app
+says with `Deck::fullscreen` and `Deck::captions_on`, the captions in the `CaptionStyle` the app keeps
+(`Deck::captions`). In full screen for the audience the deck fills what it is given with the stage
+alone on the terminal ground, and a press on the stage's start third goes back, elsewhere on. The
+caption is drawn by the video player's own painter (`captions::paint_cue`, moved out of the player),
+2.5% of the canvas from the stage's foot (16 at the least), at the caption size against the canvas's
+width; the room it holds, two lines at 1.35, is the `SlideView::held` a lower third keeps above.
+The contract could name full screen and the caption settings as what a renderer asks its app for.
+
+### (f37) The deck player keeps the narration's clock and the app plays it
+
+`deck-player.json` plays its narration in an audio element and reads its position each frame.
+egui plays no sound, so, as sokkel-tui's c114 reads it, the app plays the narration and
+`DeckPlayer` follows it: it holds the position and whether it plays (`&mut f64`, `&mut bool`), moves
+the position by the frame's time while it plays and stops at the duration, and answers `playing`
+(the play button, `K` while the deck has the focus, and the end) and `seek` (a deck key or button,
+landing on a cue, or the scrubber) so the app starts, pauses and seeks its sound; an app with the
+sound's own clock sets the position from it every frame instead. Under the deck's controls the
+narration is a card, as sokkel-ui's `AudioPlayer` card variant draws it (sokkel-egui has no audio
+player yet, so the deck player lays the card out from the media controls): the play button and the
+seek slider with the app's waveform and the time, the card named `deckPlayer.narration`. Asked for: the spec to say the
+audio element is the renderer's, as sokkel-tui asked, and `K` as the play key.
+
+## (f, continued) Data views: row actions, a JSON tree's counts and a tree's rows
+
+From closing the table's row actions, the JSON tree, the run timeline's handle and the tree's
+choice and fade (against sokkel-design 5f6e6e0).
+
+### (f60) A folded list's count says its items
+
+`json-tree.md`'s anatomy says a folded list shows "the bare number", while the part's words carry
+`items` ({count} item, {count} items, `jsonTree.items`) and sokkel-ui's `JsonTree` writes a folded
+list with `words.items`. sokkel-egui follows the words and the web: `[ 3 items ]`, grouped
+(`1,200 items`). The contract could say the same in its anatomy and its cells note.
+
+### (f61) A tree's rows are reached by the arrows alone
+
+The web's tree is one Tab stop whose rows a screen reader can still focus each, as `tabIndex={-1}`
+treeitems. egui has no focus that Tab passes by but a reader reaches, so sokkel-egui's `Tree`
+makes only its stop focusable; a reader hears the stop and moves with the arrows, which move the
+focus row by row, each named as a tree item with its chosen state. Rows out of view are not drawn
+(a few rows round the view are), as the web windows a long tree, so a tree of tens of thousands of
+rows stays fast. The contract could say that a renderer without such focus may make the stop the
+only row a reader focuses directly.
+
+## (f, continued) Data views: what egui draws in their place
+
+From closing the markdown view's images and footnotes, and from the asset grid's and the reaction
+bar's notes (against sokkel-design 5f6e6e0).
+
+### (f62) Math is its source in the code face
+
+`markdown-view.json` draws `$...$`, `$$...$$`, `\(...\)`, `\[...\]` and a `math` fence with KaTeX,
+a formula that does not parse as its source in the failed ink. egui lays out text in runs and has
+no TeX layout, and carrying one (its fonts, its boxes and glue) is far past what a renderer of the
+contract should hold. sokkel-egui's `Markdown` leaves math as written, in the sentence or the
+paragraph it stands in. The contract could let a renderer without TeX draw a formula as its source
+in the code face (a display formula as a code block without a copy), and say so under
+`rendererSpecific`, as it says the web's KaTeX.
+
+### (f63) An image inside a sentence is its alt text and address
+
+The web sets an image inline, on the sentence's line. An egui galley holds glyphs only, so
+sokkel-egui's `Markdown` draws a paragraph of images alone as the images, each at its own size and
+at most the view's width (`Markdown::images`, from egui's image loaders, which the app installs),
+and an image among words as it draws every image with `images` off: its alt text and its address.
+The contract could say that a renderer which cannot place a picture in a line of text draws it so.
+
+### (f64) An asset's kind icon at the icon font's stroke
+
+`asset-grid.json` draws a thumb's kind icon half the thumb wide and thin (`stroke-[1.25]` on
+Lucide's 24 grid). egui draws Lucide from its icon font, whose glyphs are filled outlines of the
+2 stroke, so the icon scales with the thumb at the font's one weight and cannot be thinned. The
+contract could leave the stroke to the renderer where its icons come from a font, or name a light
+icon face for renderers that draw icons as text.
+
+### (f65) A reaction drawn from an emoji sequence is not offered
+
+`reaction-bar.json` offers any emoji, skin tones and flags among them. egui shapes no emoji
+sequences (a modifier or a joiner after a base, two regional letters), so it would draw a skin-toned
+hand or a flag as its parts. sokkel-egui's reaction bar and its picker offer only emoji of one code
+point (with an optional variation selector) that its fonts draw; a reaction an app hands in that
+is a sequence still draws as its parts. The contract could let a renderer that cannot shape a
+sequence leave it out of what it offers, and say that apps hand such a renderer reactions of one
+emoji.
+
+## (f, continued) The chart's shared look
+
+From closing the gaps sokkel-design lists for sokkel-egui's `chart` (against sokkel-design 5f6e6e0):
+the run states' status colors, the steps, targets and marks, the tooltip on the popup's look, the
+axis pointer, and a legend whose entries hide and emphasize their series.
+
+### (f75) What a legend hides and emphasizes is the spec's, kept by the frame
+
+`chart.json` lists `hidden` (and `hovered`) beside the spec's options, and sokkel-ui passes them to
+`Chart` as props apart from the spec, held by the `ChartFrame` around it. egui's `Chart` takes the
+spec by reference and draws as it goes, so `ChartSpec::hidden` and `ChartSpec::hovered` carry them,
+every kind reading them there; `ChartPanel` keeps a `LegendState` in egui's memory, answered each
+frame by its `ChartLegend`, and draws a copy of the spec with them while the reader has hidden or
+emphasized something. An app with its own legend keeps a `LegendState` and sets the two on its spec.
+Emphasis is drawn a frame after the legend answers it, as the legend is drawn under the chart; the
+pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
+'series'` does. The contract could say the two are state a renderer may hold with the spec.
+
+### (f76) The legend as a table hides nothing yet
+
+`time-series-panel.json`'s legend in `table` mode is parts/chart's legend drawn as a `DataTable`,
+each series' name a button that hides it and emphasizes it, as the list's entries do. sokkel-egui
+draws the table with its core `DataTable`, whose cells are drawn rather than laid out as widgets, so
+a name cell cannot be a button; the list mode's entries hide and emphasize (`ChartLegend`), the
+table's rows only show their figures. Either the core table grows a cell that is a toggle with its
+hidden look (struck through, its swatch hollow), or the contract lets a renderer's table legend
+leave hiding to the list.
+
+### (f77) A chart's export is the app's
+
+`ChartFrame` exports its chart as SVG or PNG under `file`, the title and legend drawn into the
+image, and with `fullscreen` the page takes the screen while the chart's window is open. An egui
+chart is shapes painted for the frame, with no SVG to write, and the core reads and writes no
+files, so sokkel-egui's panels have no Export menu: an app that exports asks egui for a screenshot
+(`ViewportCommand::Screenshot`) and saves it where its own file dialog says. Expanding opens the
+panel in its window through `PanelMenu::expandable`; whether that window takes the screen is the
+app's viewport's. The contract could mark `file` and `fullscreen` as the web's.
+
+## (f, continued) Following on a map
+
+From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
+for the map's size, and the end of a follow eases the map back.
+
+### (f81) A follow eases back to what Fit frames, and a reader's own move is a drag, a wheel or a button
+
+`map-follow.json` eases the map back, when the follow ends, to its `bounds` or else to its layers'
+extent, unless the reader moved it meanwhile. egui's map layers carry no extent of their own, so
+`MapView` eases back to what its Fit button frames: the bounds the app gave, else the markers', else
+the areas'. A follow ends when the banner's button lets it go or when the app stops drawing
+`MapFollow`, and the map counts as moved by the reader once a drag, the wheel or a zoom button has
+moved it since the follow began; the follow's own camera moves do not count. The first move waits
+until the map has been laid out once, so it lands on a frame of the map's real size. The contract
+could say what a renderer eases back to where its layers report no extent.
+
 ## (f, continued) The app's chrome: where egui draws what fits
 
 From closing the shell's keys and panel strip and the side panel's options (against sokkel-design

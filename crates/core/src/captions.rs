@@ -3,10 +3,10 @@
 //! by an older version (each field that is not one of the options falling back alone), which of a
 //! video's tracks shows, and the tokens a cue is painted with.
 
-use egui::Color32;
+use egui::{Color32, Painter, Rect, pos2, vec2};
 use serde::Serialize;
 
-use crate::Tokens;
+use crate::{TextRole, Tokens};
 
 /// The sizes the captions menu offers, as shares of the usual.
 pub const CAPTION_SIZES: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
@@ -124,6 +124,63 @@ pub fn caption_text_size(t: &Tokens, style: &CaptionStyle, width: f32) -> f32 {
         .and_then(|number| number.trim().parse::<f32>().ok())
         .unwrap_or(2.2);
     (width * share / 100.0 * style.size as f32).max(t.length("caption-size-min"))
+}
+
+/// Paint a cue's words at `size` in the style's ink, ground and edge, centered on `center_x` with
+/// their foot at `bottom`, wrapped at `width`, as a player draws the captions over its picture; the
+/// rect the words take.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_cue(
+    painter: &Painter,
+    t: &Tokens,
+    style: &CaptionStyle,
+    cue: &str,
+    size: f32,
+    center_x: f32,
+    bottom: f32,
+    width: f32,
+) -> Rect {
+    let font = egui::FontId::new(size, TextRole::Body.font(t).family);
+    let galley = painter.layout(cue.to_owned(), font, caption_ink(t, style), width);
+    let at = pos2(center_x - galley.size().x / 2.0, bottom - galley.size().y);
+    let taken = Rect::from_min_size(at, galley.size());
+    let pad = vec2(size * 0.3, size * 0.05);
+    let ground = caption_ground(t, style);
+    if ground != Color32::TRANSPARENT {
+        painter.rect_filled(
+            Rect::from_min_size(at - pad, galley.size() + pad * 2.0),
+            t.radius("mini"),
+            ground,
+        );
+    }
+    let edge = t.color("caption-edge");
+    match style.edge {
+        "outline" => {
+            let w = (size * 0.055).max(1.0);
+            for (dx, dy) in [
+                (-w, 0.0),
+                (w, 0.0),
+                (0.0, -w),
+                (0.0, w),
+                (-0.7 * w, -0.7 * w),
+                (0.7 * w, -0.7 * w),
+                (-0.7 * w, 0.7 * w),
+                (0.7 * w, 0.7 * w),
+            ] {
+                painter.galley_with_override_text_color(at + vec2(dx, dy), galley.clone(), edge);
+            }
+        }
+        "shadow" => {
+            painter.galley_with_override_text_color(
+                at + vec2(size * 0.05, size * 0.07),
+                galley.clone(),
+                edge.gamma_multiply(0.9),
+            );
+        }
+        _ => {}
+    }
+    painter.galley(at, galley, caption_ink(t, style));
+    taken
 }
 
 #[cfg(test)]

@@ -1,12 +1,14 @@
 //! The presentation parts, as sokkel-ui's `Presentation/*` stories show them: each slide layout
-//! alone on a stage, and the titles drawn over a picture. The talk is Tidevann's: how the harbor
+//! alone on a stage, the titles drawn over a picture, and the deck that shows a talk's slides live
+//! or played to a narration. The talk is Tidevann's: how the harbor
 //! project's nightly-export moved from a cron line to the scheduler.
 
 use eframe::egui::{self, Color32, ColorImage, Rect, Sense, TextureHandle, TextureOptions, Ui, Vec2, vec2};
 use sokkel_egui_charts::{BarChart, Series};
 use sokkel_egui_presentation::{
-    ChapterBadge, ComparisonSlide, LowerThird, PictureSlide, QuoteSlide, Slide, SlideView, Stage, StatementSlide,
-    StepsLater, StepsSlide, TitleSlide, VideoOverlaySize, VideoOverlayTone,
+    ChapterBadge, ComparisonSlide, Deck, DeckCaption, DeckCue, DeckPlayer, DeckSlide, DeckStop, DeckView, LowerThird,
+    PictureSlide, QuoteSlide, Slide, SlideView, Stage, StatementSlide, StepsLater, StepsSlide, TitleSlide,
+    VideoOverlaySize, VideoOverlayTone,
 };
 
 use super::{State, section};
@@ -364,5 +366,240 @@ pub fn chapter_badge_sizes(_: &mut State, ui: &mut Ui) {
                 .title("Spring tide at the harbor wall")
                 .show(ui, rect, 1.0);
         });
+    });
+}
+
+/// The talk's slides: what the deck knows of each, its steps, notes and title.
+pub fn talk() -> Vec<DeckSlide> {
+    vec![
+        DeckSlide::new()
+            .title("Nightly-export moves to the scheduler")
+            .notes("Open with the night it failed twice and Ada ran it by hand before the morning."),
+        DeckSlide::new()
+            .title("The problem")
+            .notes("Nobody had touched the host in two years. Nothing told us when a run failed."),
+        DeckSlide::new()
+            .title("Before and after")
+            .steps(2)
+            .notes("Show the before first. The after comes in on the next press."),
+        DeckSlide::new()
+            .title("Four steps, every night")
+            .steps(EXPORT_STEPS.len())
+            .notes("One press per step. Validate is the one that used to fail silently."),
+        DeckSlide::new()
+            .title("Where the export lands")
+            .steps(2)
+            .notes("The archive sits with the harbor team; they read it first thing."),
+        DeckSlide::new()
+            .title("On time")
+            .notes("One late night, during the worker upgrade in May."),
+        DeckSlide::new()
+            .title("Every run, by state")
+            .notes("Failed runs now show up here, not in an inbox."),
+        DeckSlide::new().title("We stopped watching the export"),
+    ]
+}
+
+/// Draws the talk's slide `index` on the stage.
+pub fn draw_talk(ui: &mut Ui, view: &SlideView, index: usize) {
+    match index {
+        0 => TitleSlide::new("Nightly-export moves to the scheduler")
+            .kicker("Harbor · Tidevann")
+            .subtitle("How the harbor project's export left a cron line behind")
+            .show(ui, view),
+        1 => StatementSlide::new("One cron line on one host ran the whole export.")
+            .kicker("The problem")
+            .show(ui, view),
+        2 => the_move().show(ui, view),
+        3 => StepsSlide::new(EXPORT_STEPS)
+            .kicker("Nightly-export · 02:00")
+            .headline("Four steps, every night")
+            .show(ui, view),
+        4 => {
+            let (texture, size) = harbor_dusk(ui.ctx());
+            PictureSlide::new()
+                .texture(texture, size)
+                .alt("The harbor at dusk, a breakwater and two boats")
+                .kicker("Harbor project")
+                .headline("Where the export lands")
+                .show(ui, view);
+        }
+        5 => StatementSlide::new("of nightly runs done before six")
+            .kicker("Since the move")
+            .figure("99.8%")
+            .detail("412 nights on the scheduler")
+            .show(ui, view),
+        6 => Slide::new()
+            .kicker("Runs")
+            .headline("Every run, by state")
+            .body(|ui, _| {
+                let height = ui.max_rect().height();
+                ui.add(
+                    BarChart::new(["nightly-export", "sync-inventory", "rebuild-index", "send-digest"])
+                        .series(Series::new("succeeded", [124.0, 310.0, 48.0, 30.0]))
+                        .series(Series::new("failed", [6.0, 22.0, 9.0, 1.0]))
+                        .series(Series::new("cancelled", [2.0, 8.0, 3.0, 0.0]))
+                        .stacked(true)
+                        .height(height),
+                );
+            })
+            .show(ui, view),
+        _ => QuoteSlide::new("We stopped watching the export. It just runs.")
+            .name("Grace")
+            .role("Harbor project")
+            .show(ui, view),
+    }
+}
+
+/// The talk's three chapters, by the slide each starts at.
+const TALK_CHAPTERS: [(&str, usize); 3] = [("The problem", 0), ("The move", 2), ("Since the move", 5)];
+
+/// The chapter a slide falls in, from 0.
+fn chapter_of_slide(slide: usize) -> usize {
+    TALK_CHAPTERS
+        .iter()
+        .rposition(|(_, first)| *first <= slide)
+        .unwrap_or(0)
+}
+
+/// The talk as an explainer: the moment of the narration each slide and step shows at, over 64 seconds.
+pub fn talk_cues(share: f64) -> Vec<DeckCue> {
+    [
+        (0.0, 0, 0),
+        (6.0, 1, 0),
+        (12.0, 2, 0),
+        (17.0, 2, 1),
+        (22.0, 3, 0),
+        (25.0, 3, 1),
+        (28.0, 3, 2),
+        (31.0, 3, 3),
+        (35.0, 4, 0),
+        (38.0, 4, 1),
+        (44.0, 5, 0),
+        (50.0, 6, 0),
+        (57.0, 7, 0),
+    ]
+    .into_iter()
+    .map(|(start, slide, step)| DeckCue::new(start * share, slide, step))
+    .collect()
+}
+
+/// The narration's captions, in step with the cues.
+pub fn talk_captions(share: f64) -> Vec<DeckCaption> {
+    [
+        (0.0, 5.5, "This is how the harbor project's nightly export moved."),
+        (6.0, 11.5, "For two years, one cron line on one host ran all of it."),
+        (12.0, 16.5, "So we gave the same job a new home."),
+        (17.0, 21.5, "On the worker it retries twice, and every run is logged."),
+        (22.0, 24.5, "Every night at two, it fetches,"),
+        (25.0, 27.5, "transforms,"),
+        (28.0, 30.5, "validates,"),
+        (31.0, 34.5, "and uploads."),
+        (35.0, 43.5, "The files land in the harbor's archive by morning."),
+        (44.0, 49.5, "Since the move, almost every run is done before six."),
+        (50.0, 56.5, "Failed runs now show up here, not in an inbox."),
+        (57.0, 64.0, "As Grace put it: we stopped watching the export."),
+    ]
+    .into_iter()
+    .map(|(start, end, text)| DeckCaption::new(start * share, end * share, text))
+    .collect()
+}
+
+/// The explainer's chapters as a chapter badge reads them, each starting at its first slide's cue.
+fn timed_chapters() -> Vec<(&'static str, f64)> {
+    let cues = talk_cues(1.0);
+    TALK_CHAPTERS
+        .iter()
+        .map(|(title, slide)| {
+            let start = cues.iter().find(|cue| cue.slide == *slide).map_or(0.0, |cue| cue.start);
+            (*title, start)
+        })
+        .collect()
+}
+
+pub fn deck(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let _ = Deck::new("story-deck", &slides).show(ui, draw_talk);
+}
+
+pub fn deck_steps(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let _ = Deck::new("story-deck-steps", &slides)
+        .default_stop(DeckStop::new(3, 2))
+        .show(ui, draw_talk);
+}
+
+pub fn deck_chapters(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let _ = Deck::new("story-deck-chapters", &slides)
+        .default_stop(DeckStop::new(3, 1))
+        .show(ui, |ui, view, index| {
+            draw_talk(ui, view, index);
+            let chapter = chapter_of_slide(index);
+            let _ = ChapterBadge::new()
+                .index(chapter)
+                .count(TALK_CHAPTERS.len())
+                .title(TALK_CHAPTERS[chapter].0)
+                .show_on(ui, view);
+        });
+}
+
+pub fn deck_presenter(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let _ = Deck::new("story-deck-presenter", &slides)
+        .default_stop(DeckStop::new(2, 0))
+        .default_view(DeckView::Presenter)
+        .elapsed(754.0)
+        .show(ui, draw_talk);
+}
+
+/// The explainer at `position` of the narration, the chapter badge following the same position.
+fn explainer(ui: &mut Ui, id: &str, position: f64) {
+    let slides = talk();
+    let cues = talk_cues(1.0);
+    let captions = talk_captions(1.0);
+    let chapters = timed_chapters();
+    let _ = Deck::new(("story-explainer", id), &slides)
+        .timed(&cues, position)
+        .captions(&captions, sokkel_egui::captions::CAPTION_STYLE)
+        .show(ui, |ui, view, index| {
+            draw_talk(ui, view, index);
+            let _ = ChapterBadge::new()
+                .chapters(chapters.iter().copied())
+                .position(position)
+                .show_on(ui, view);
+        });
+}
+
+pub fn deck_explainer(_: &mut State, ui: &mut Ui) {
+    explainer(ui, "explainer", 29.0);
+}
+
+pub fn deck_lower_third(_: &mut State, ui: &mut Ui) {
+    explainer(ui, "lower-third", 39.0);
+}
+
+pub fn deck_narrated(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let cues = talk_cues(8.0 / 64.0);
+    let captions = talk_captions(8.0 / 64.0);
+    let levels = sokkel_egui::static_levels(96, 7);
+    let id = egui::Id::unique("story-narrated");
+    let (mut position, mut playing) = ui.data(|d| d.get_temp::<(f64, bool)>(id)).unwrap_or((2.9, false));
+    let deck = Deck::new("story-deck-narrated", &slides).captions(&captions, sokkel_egui::captions::CAPTION_STYLE);
+    let _ = DeckPlayer::new(deck, &cues, &mut position, &mut playing)
+        .duration(8.0)
+        .waveform(&levels)
+        .show(ui, draw_talk);
+    ui.data_mut(|d| d.insert_temp(id, (position, playing)));
+}
+
+pub fn deck_filled(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    ui.allocate_ui(vec2(ui.available_width(), 560.0), |ui| {
+        let _ = Deck::new("story-deck-filled", &slides)
+            .default_stop(DeckStop::new(5, 0))
+            .fill(true)
+            .show(ui, draw_talk);
     });
 }

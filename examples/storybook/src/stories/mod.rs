@@ -46,6 +46,7 @@ pub mod settings;
 mod spec;
 mod table;
 mod themes;
+mod time_series;
 mod tracks;
 mod trees;
 mod video;
@@ -1044,6 +1045,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_cards,
     },
     Story {
+        path: "Patterns/Data table row actions",
+        doc: "A row's own actions shown on every row: Retry as a small ghost button with its label, Cancel as an icon, shut and faded once the run has ended, its reason in its tooltip; the rest behind the menu. Stacked, the same actions stand on each card's title line before its menu.",
+        show: table::data_table_row_actions,
+    },
+    Story {
         path: "Patterns/Data table tree",
         doc: "Rows with children: runs under their jobs under their projects, each level indented 20 with the chevron that opens it, harbor open; a branch's box takes every row under it and is mixed while some are chosen. The arrows move along the rows and Home, End, PageUp and PageDown reach along them; Right opens a branch, Left closes it or moves to its parent. Then each person's tokens, loaded as their row first opens, the control a spinner while they come and named for its person (Show the tokens of ada); a load that failed says so under its branch with Try again.",
         show: table::data_table_tree,
@@ -1112,6 +1118,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Status line",
         doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
+    },
+    Story {
+        path: "Patterns/Status line/Server",
+        doc: "The server the app talks to as one fact at the end: a dot in its state's color, pulsing while the app asks, and its name; while it is neither well nor being asked, the state's words after the name in its ink, the server menu's words and colors.",
+        show: frame::status_line_server,
     },
     Story {
         path: "Patterns/Shell",
@@ -1202,6 +1213,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Markdown mentions",
         doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
         show: parts::markdown_mentions,
+    },
+    Story {
+        path: "Patterns/Markdown footnotes and images",
+        doc: "Footnote references as raised numbers in the order they are first referred to, side by side with a gap, their notes in a numbered list at the end, each with its link back; a reference to a note no one wrote stays as written. An image at its own size, at most the view's width; with images off, its alt text and address.",
+        show: parts::markdown_footnotes,
     },
     Story {
         path: "Patterns/Markdown at a line",
@@ -1394,6 +1410,16 @@ pub const STORIES: &[Story] = &[
         show: parts::panel_states,
     },
     Story {
+        path: "Charts/Time series",
+        doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Threshold legend",
+        doc: "The key to a threshold scale, the same scale that inks a stat tile or draws a time series' threshold lines: as a list of swatches with each band's name and the range it covers, and as one bar with the values under the joins, each with a hatched swatch for no data.",
+        show: time_series::threshold_legend,
+    },
+    Story {
         path: "Charts/Dashboard",
         doc: "Panels in a dashboard's grid: a time series of latency beside a panel holding an uptime bar.",
         show: parts::dashboard,
@@ -1427,6 +1453,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Scatter",
         doc: "A point per run, rows moved against duration: fitted to the points, then by project and sized by retries; and a panel filtered to nothing.",
         show: chart_kinds::scatter,
+    },
+    Story {
+        path: "Charts/Statuses, steps and marks",
+        doc: "Run states each in its status color, and an app's own states in its kind colors; a threshold scale's steps after the first dashed across with their figures, a release marked down, and a target the value axis reaches.",
+        show: chart_kinds::statuses_and_lines,
+    },
+    Story {
+        path: "Charts/Legend",
+        doc: "The legend beside each chart is made of buttons: a press, Enter or Space hides or shows a series, struck through and hollow while hidden, and hover or focus emphasizes it, the others blurred. A series, a slice or a scatter's group.",
+        show: chart_kinds::legend,
     },
     Story {
         path: "Maps/Map",
@@ -1697,6 +1733,46 @@ pub const STORIES: &[Story] = &[
         path: "Presentation/Slide layouts/Free",
         doc: "A free slide holding a chart from the charts add-on, which fills the room under the headline.",
         show: presentation::free,
+    },
+    Story {
+        path: "Presentation/Deck/Default",
+        doc: "The talk at its title slide, driven live: the controls under the stage, the progress line along its foot. With the focus the arrows, Space, Page Up and Page Down, Home and End move it, P switches to the presenter's view and F asks for full screen.",
+        show: presentation::deck,
+    },
+    Story {
+        path: "Presentation/Deck/Steps",
+        doc: "The four steps revealed one by one: at the third, the steps taken on raised tiles, the current one's in the accent, the last dimmed.",
+        show: presentation::deck_steps,
+    },
+    Story {
+        path: "Presentation/Deck/Chapters",
+        doc: "A chapter badge over every slide saying where the talk stands, given as an index and a count.",
+        show: presentation::deck_chapters,
+    },
+    Story {
+        path: "Presentation/Deck/Presenter",
+        doc: "The presenter's view: the slide, the next stop, the speaker's notes and the time the talk has run from the app's clock.",
+        show: presentation::deck_presenter,
+    },
+    Story {
+        path: "Presentation/Deck/Explainer",
+        doc: "The same slides as an explainer at 0:29 of the narration: the slide and step from the cue in force, the caption at the stage's foot in the viewer's caption settings, and the chapter badge following the same position.",
+        show: presentation::deck_explainer,
+    },
+    Story {
+        path: "Presentation/Deck/Lower third",
+        doc: "At 0:39, the picture with its lower third, kept above the caption's two lines as over a video.",
+        show: presentation::deck_lower_third,
+    },
+    Story {
+        path: "Presentation/Deck/Narrated",
+        doc: "The explainer with its narration's player under the stage: the app plays the sound, the player keeps its clock and the slides follow it; play, the scrubber, K and the deck's keys move it.",
+        show: presentation::deck_narrated,
+    },
+    Story {
+        path: "Presentation/Deck/Filled",
+        doc: "A deck filling the height it is given, the stage fitted to the room the controls leave, its slide centered on the dark ground.",
+        show: presentation::deck_filled,
     },
     Story {
         path: "Presentation/Lower third/Default",
