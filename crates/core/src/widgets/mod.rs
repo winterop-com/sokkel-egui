@@ -285,8 +285,8 @@ pub use form_fields::{
 };
 pub use frame::{
     AppBar, Crumb, DesktopWindow, Rail, RailBody, RailCollapse, RailDrop, RailEntry, RailGroup, RailReorder, RailWords,
-    Shell, ShellPanel, ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusTone, TopBar,
-    desktop_viewport, is_phone, state_shell_trail,
+    Shell, ShellPanel, ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusServer,
+    StatusTone, TopBar, desktop_viewport, is_phone, state_shell_trail,
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,

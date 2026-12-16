@@ -1136,6 +1136,11 @@ pub const STORIES: &[Story] = &[
         show: frame::status_line_story,
     },
     Story {
+        path: "Patterns/Status line/Server",
+        doc: "The server the app talks to as one fact at the end: a dot in its state's color, pulsing while the app asks, and its name; while it is neither well nor being asked, the state's words after the name in its ink, the server menu's words and colors.",
+        show: frame::status_line_server,
+    },
+    Story {
         path: "Patterns/Shell",
         doc: "The frame every app has: the rail of its places, the top bar with the trail, the page, and the status line across the bottom. Press a place to go there.",
         show: frame::shell,
