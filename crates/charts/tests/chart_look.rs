@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{Appearance, Scheme, Tokens, install, themes};
 use sokkel_egui_charts::data::{Cell, Row};
 use sokkel_egui_charts::{ChartKind, ChartLegend, ChartSpec, LegendItem, LegendState, PAINTS_READ, chart_legend};
