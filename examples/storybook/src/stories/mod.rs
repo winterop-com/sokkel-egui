@@ -1220,6 +1220,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown_mentions,
     },
     Story {
+        path: "Patterns/Markdown footnotes and images",
+        doc: "Footnote references as raised numbers in the order they are first referred to, side by side with a gap, their notes in a numbered list at the end, each with its link back; a reference to a note no one wrote stays as written. An image at its own size, at most the view's width; with images off, its alt text and address.",
+        show: parts::markdown_footnotes,
+    },
+    Story {
         path: "Patterns/Markdown at a line",
         doc: "A long page opened at a line of its source, as a check naming `notes/runbook.md:17` opens it: the block written there is scrolled into view, marked for a moment and given the focus.",
         show: parts::markdown_at_line,
