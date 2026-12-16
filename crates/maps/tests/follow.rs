@@ -109,6 +109,124 @@ fn dragging_the_map_lets_it_go() {
     assert!(!harness.state().following);
 }
 
+/// A follow on a map framed on harbor's bounds, not following yet.
+fn framed_harness() -> Harness<'static, Follow> {
+    let mut map = MapView::new(59.9, 10.7, 6.0);
+    map.frame(Some([5.0, 60.0, 6.0, 60.6]));
+    let mut harness = follow_harness_with(map);
+    harness.state_mut().following = false;
+    harness.run_steps(2);
+    harness
+}
+
+fn follow_harness_with(map: MapView) -> Harness<'static, Follow> {
+    Harness::builder().with_size([640.0, 480.0]).build_ui_state(
+        |ui, state: &mut Follow| {
+            install(ui.ctx(), &Default::default());
+            state.map.show(ui, egui::vec2(600.0, 400.0), &[], &[]);
+            if state.following {
+                let (lat, lon) = state.at;
+                if MapFollow::new(lat, lon, "Patrol 7").zoom(9.0).show(ui, &mut state.map) {
+                    state.following = false;
+                    state.released += 1;
+                }
+            }
+        },
+        Follow {
+            map,
+            at: (60.45, 5.6),
+            following: true,
+            released: 0,
+        },
+    )
+}
+
+#[test]
+fn letting_it_go_eases_the_map_back_to_its_bounds() {
+    let mut harness = framed_harness();
+    let (framed, zoom) = (harness.state().map.center(), harness.state().map.zoom());
+    harness.state_mut().following = true;
+    harness.run_steps(4);
+    assert!(
+        near(harness.state().map.center(), (60.45, 5.6)),
+        "it went to the patrol"
+    );
+    harness.get_by_label("Stop following").click();
+    // the ease back is asked for on one frame, begun on the next, and on its way on the third
+    harness.run_steps(3);
+    let midway = harness.state().map.center();
+    assert!(
+        !near(midway, framed) && !near(midway, (60.45, 5.6)),
+        "on its way: {midway:?}"
+    );
+    harness.run_steps(3);
+    assert!(
+        near(harness.state().map.center(), framed),
+        "{:?}",
+        harness.state().map.center()
+    );
+    assert!(
+        (harness.state().map.zoom() - zoom).abs() < 1e-6,
+        "out to the bounds' zoom"
+    );
+}
+
+#[test]
+fn a_follow_the_app_stops_showing_eases_back_too() {
+    let mut harness = framed_harness();
+    let framed = harness.state().map.center();
+    harness.state_mut().following = true;
+    harness.run_steps(4);
+    harness.state_mut().following = false;
+    harness.run_steps(6);
+    assert!(
+        near(harness.state().map.center(), framed),
+        "{:?}",
+        harness.state().map.center()
+    );
+}
+
+#[test]
+fn a_map_the_reader_zoomed_stays_where_they_left_it() {
+    let mut harness = framed_harness();
+    harness.state_mut().following = true;
+    harness.run_steps(4);
+    harness.get_by_label("Zoom in").click();
+    harness.run_steps(2);
+    harness.get_by_label("Stop following").click();
+    harness.run_steps(6);
+    assert!(
+        near(harness.state().map.center(), (60.45, 5.6)),
+        "{:?}",
+        harness.state().map.center()
+    );
+    assert!(
+        (harness.state().map.zoom() - 10.0).abs() < 1e-6,
+        "the reader's zoom kept"
+    );
+}
+
+#[test]
+fn a_follow_drawn_before_its_map_waits_for_its_size() {
+    // the follow is drawn before the map, so on the first frame the map has no size yet: it neither
+    // goes in nor places its banner until the map has been laid out, then lands where it should
+    let mut harness = Harness::builder().with_size([640.0, 480.0]).build_ui_state(
+        |ui, map: &mut MapView| {
+            install(ui.ctx(), &Default::default());
+            MapFollow::new(60.40, 5.26, "Patrol 7").zoom(9.0).show(ui, map);
+            map.show(ui, egui::vec2(600.0, 400.0), &[], &[]);
+        },
+        MapView::new(59.9, 10.7, 6.0),
+    );
+    harness.run_steps(4);
+    assert!(
+        near(harness.state().center(), (60.40, 5.26)),
+        "{:?}",
+        harness.state().center()
+    );
+    assert!((harness.state().zoom() - 9.0).abs() < 1e-6);
+}
+
 /// The map, its field, and each position it went to.
 type GoTo = (MapView, MapGoToState, Vec<(f64, f64)>);
 

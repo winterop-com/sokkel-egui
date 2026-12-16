@@ -632,3 +632,39 @@ emphasized something. An app with its own legend keeps a `LegendState` and sets 
 Emphasis is drawn a frame after the legend answers it, as the legend is drawn under the chart; the
 pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
 'series'` does. The contract could say the two are state a renderer may hold with the spec.
+
+### (f76) The legend as a table hides nothing yet
+
+`time-series-panel.json`'s legend in `table` mode is parts/chart's legend drawn as a `DataTable`,
+each series' name a button that hides it and emphasizes it, as the list's entries do. sokkel-egui
+draws the table with its core `DataTable`, whose cells are drawn rather than laid out as widgets, so
+a name cell cannot be a button; the list mode's entries hide and emphasize (`ChartLegend`), the
+table's rows only show their figures. Either the core table grows a cell that is a toggle with its
+hidden look (struck through, its swatch hollow), or the contract lets a renderer's table legend
+leave hiding to the list.
+
+### (f77) A chart's export is the app's
+
+`ChartFrame` exports its chart as SVG or PNG under `file`, the title and legend drawn into the
+image, and with `fullscreen` the page takes the screen while the chart's window is open. An egui
+chart is shapes painted for the frame, with no SVG to write, and the core reads and writes no
+files, so sokkel-egui's panels have no Export menu: an app that exports asks egui for a screenshot
+(`ViewportCommand::Screenshot`) and saves it where its own file dialog says. Expanding opens the
+panel in its window through `PanelMenu::expandable`; whether that window takes the screen is the
+app's viewport's. The contract could mark `file` and `fullscreen` as the web's.
+
+## (f, continued) Following on a map
+
+From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
+for the map's size, and the end of a follow eases the map back.
+
+### (f81) A follow eases back to what Fit frames, and a reader's own move is a drag, a wheel or a button
+
+`map-follow.json` eases the map back, when the follow ends, to its `bounds` or else to its layers'
+extent, unless the reader moved it meanwhile. egui's map layers carry no extent of their own, so
+`MapView` eases back to what its Fit button frames: the bounds the app gave, else the markers', else
+the areas'. A follow ends when the banner's button lets it go or when the app stops drawing
+`MapFollow`, and the map counts as moved by the reader once a drag, the wheel or a zoom button has
+moved it since the follow began; the follow's own camera moves do not count. The first move waits
+until the map has been laid out once, so it lands on a frame of the map's real size. The contract
+could say what a renderer eases back to where its layers report no extent.
