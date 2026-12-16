@@ -595,6 +595,101 @@ pub fn stat_direction(_: &mut State, ui: &mut Ui) {
         });
 }
 
+/// Stat tiles toward a target, the trend a quarter of the tile; tiles that are one link or one
+/// button with a menu of their own; and a long title on two lines, cut short with its whole text on
+/// hover.
+pub fn stat_panel_targets(_: &mut State, ui: &mut Ui) {
+    const SUCCESS: [Threshold; 3] = [
+        Threshold::base("critical"),
+        Threshold::from(97.0, "warning"),
+        Threshold::from(98.5, "good"),
+    ];
+    const COVERAGE: [Threshold; 3] = [
+        Threshold::base("critical"),
+        Threshold::from(60.0, "warning"),
+        Threshold::from(80.0, "good"),
+    ];
+    const FAILED_IS_BAD: [Threshold; 2] = [Threshold::base("good"), Threshold::from(1.0, "critical")];
+    let rate = [98.1, 98.4, 97.9, 98.6, 98.8, 98.2, 98.7];
+    let runs = [23900.0, 24400.0, 24100.0, 24800.0, 25300.0, 24900.0, 25600.0];
+    section(ui, "Toward a target, the trend behind it a quarter of the tile");
+    DashboardGrid::new("story-stat-targets").show(ui, |grid| {
+        grid.cell(PanelSpan::Quarter, move |ui| {
+            StatPanel::new("Success rate", Some(98.7))
+                .unit("%")
+                .decimals(1)
+                .thresholds(&SUCCESS)
+                .sparkline(&rate)
+                .delta("+0.2%")
+                .good(Some(true))
+                .target(99.0, Some((95.0, 100.0)))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Quarter, move |ui| {
+            StatPanel::new("Runs", Some(25600.0))
+                .color("chart-2")
+                .sparkline(&runs)
+                .delta("+3%")
+                .good(Some(true))
+                .target(26000.0, None)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Quarter, |ui| {
+            StatPanel::new("Jobs covered", Some(72.0))
+                .unit("%")
+                .thresholds(&COVERAGE)
+                .color_mode(sokkel_egui::StatColorMode::Background)
+                .target(80.0, Some((0.0, 100.0)))
+                .note("18 of 25 jobs")
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Quarter, |ui| {
+            StatPanel::new("Failed now", Some(2.0))
+                .thresholds(&FAILED_IS_BAD)
+                .color_mode(sokkel_egui::StatColorMode::Background)
+                .show(ui);
+        });
+    });
+    section(
+        ui,
+        "One link or one button, a menu of its own, a long title on two lines",
+    );
+    let items = [
+        sokkel_egui::MenuItem::action("View runs"),
+        sokkel_egui::MenuItem::action("Inspect"),
+    ];
+    DashboardGrid::new("story-stat-links").show(ui, |grid| {
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("Failed now", Some(2.0))
+                .thresholds(&FAILED_IS_BAD)
+                .color_mode(sokkel_egui::StatColorMode::Background)
+                .href("#failed-runs")
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            let (mut selected, mut chosen) = (false, None);
+            StatPanel::new("Runs today", Some(3526.0))
+                .selected(&mut selected)
+                .menu(&items, &mut chosen)
+                .info("Runs started since midnight.")
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new(
+                "Rows imported by sync-inventory into harbor's warehouse",
+                Some(182400.0),
+            )
+            .delta("+9%")
+            .compared("vs yesterday")
+            .good(Some(true))
+            .show(ui);
+        });
+        grid.cell(PanelSpan::Sixth, |ui| {
+            StatPanel::new("Rows imported by import-orders since the last full export", Some(96.0)).show(ui);
+        });
+    });
+}
+
 /// A stat panel's change: beside the title while both fit whole, with what it is against; under
 /// the title in a narrow tile; flat across, and down for the minus sign.
 pub fn stat_panel_change(_: &mut State, ui: &mut Ui) {
