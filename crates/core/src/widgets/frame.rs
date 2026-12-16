@@ -6,7 +6,9 @@ use egui::{
     vec2,
 };
 
+use super::panes::PanelSizing;
 use super::server_menu::{Said, server_said, server_state_name};
+use super::shortcuts::{KeyBinding, ShortcutGroup, ShortcutsDialog, ShortcutsDialogWords, shortcut_pressed};
 use crate::{Icon, ServerMenuWords, ServerOwnState, ServerState, TextRole, icons, tokens};
 
 /// One place in the rail: an id the app routes by, a label, a Lucide icon and an optional count.
@@ -2605,6 +2607,10 @@ pub struct ShellWords {
     pub resize_panel: String,
     /// The top bar's toggle that opens the side panel while it is shut.
     pub show_panel: String,
+    /// What `?` does, as the shortcuts dialog lists it (`shell.openShortcuts`).
+    pub open_shortcuts: String,
+    /// The name of the panel's tab strip at the foot below 768 (`shell.panelTabs`).
+    pub panel_tabs: String,
 }
 
 impl Default for ShellWords {
@@ -2615,6 +2621,8 @@ impl Default for ShellWords {
             hide_panel: "Hide the panel".into(),
             resize_panel: "Resize the side panel".into(),
             show_panel: "Show the panel".into(),
+            open_shortcuts: "Show the keyboard shortcuts".into(),
+            panel_tabs: "Panel".into(),
         }
     }
 }
@@ -2657,13 +2665,14 @@ impl PanelOpen<'_> {
     }
 
     /// Leaves the room a screen's panel is drawn into for the screen, on this pass.
-    fn publish(&self, ctx: &egui::Context, area: Rect, layer: egui::LayerId, sheet: bool) {
+    fn publish(&self, ctx: &egui::Context, area: Rect, layer: egui::LayerId, sheet: bool, hidden: bool) {
         if let PanelOpen::Screen { id, .. } = self {
             let slot = PanelSlot {
                 id: *id,
                 area,
                 layer,
                 sheet,
+                hidden,
                 pass: ctx.cumulative_pass_nr(),
             };
             ctx.data_mut(|d| d.insert_temp(panel_slot_id(), slot));
@@ -2688,6 +2697,8 @@ struct PanelSlot {
     area: Rect,
     layer: egui::LayerId,
     sheet: bool,
+    /// Shut, drawn unseen so its tabs reach the shell's strip.
+    hidden: bool,
     pass: u64,
 }
 
@@ -2888,10 +2899,19 @@ impl<'a> ShellPanel<'a> {
                 .layout(Layout::top_down(Align::Min)),
         );
         child.set_clip_rect(slot.area);
-        super::panes::set_panel_sheet(&ctx, slot.sheet);
+        if slot.hidden {
+            // shut while the strip stands: drawn unseen, so its tabs reach the strip
+            child.set_invisible();
+        }
+        let place = if slot.sheet {
+            super::panes::PanelPlace::Sheet
+        } else {
+            super::panes::PanelPlace::Column
+        };
+        super::panes::set_panel_place(&ctx, place);
         panel(&mut child);
-        super::panes::set_panel_sheet(&ctx, false);
-        response.shown = true;
+        super::panes::set_panel_place(&ctx, super::panes::PanelPlace::Page);
+        response.shown = !slot.hidden;
         response
     }
 }
@@ -2966,7 +2986,74 @@ pub struct Shell<'a> {
     /// What the top bar leaves at its end for the shut panel's toggle.
     top_inset: f32,
     bottom: Option<ShellBanner<'a>>,
+    /// The sizing the panel's column was laid out with on this pass.
+    sizing_used: Option<PanelSizing>,
+    /// Below 768 the panel's tabs stand in a strip at the foot.
+    panel_strip: bool,
+    /// Where the panel's strip stands on this pass, while it does: the sheet rises from it.
+    strip: Option<Rect>,
+    keys: ShellKeys<'a>,
 }
+
+/// The keys the shell answers: the app's bindings and the shortcuts dialog it holds.
+#[derive(Default)]
+struct ShellKeys<'a> {
+    bindings: &'a [KeyBinding],
+    ran: Option<&'a mut Vec<String>>,
+    dialog: Option<(&'a mut bool, &'a [ShortcutGroup])>,
+    words: Option<ShortcutsDialogWords>,
+    open_shortcuts: String,
+}
+
+impl ShellKeys<'_> {
+    /// Hears this pass's keys, after the page has taken its own, and draws the shortcuts dialog
+    /// while it is open. `covered` says the shell's sheet or drawer stands over the page.
+    fn finish(self, ctx: &egui::Context, covered: bool) {
+        let ShellKeys {
+            bindings,
+            ran,
+            dialog,
+            words,
+            open_shortcuts,
+        } = self;
+        if bindings.is_empty() && dialog.is_none() {
+            return;
+        }
+        // the shell's own `?`, yielding to every binding of the app's, listed in the dialog
+        let mut all: Vec<KeyBinding> = bindings.to_vec();
+        if dialog.is_some() {
+            all.push(KeyBinding::new(SHORTCUTS_ID, "?").label(open_shortcuts));
+        }
+        let open = dialog.as_ref().is_some_and(|(open, _)| **open);
+        // quiet while the dialog is open, as under any other layer
+        let heard = shortcut_pressed(ctx, &all, covered || open);
+        let mut asked = false;
+        let mut theirs = Vec::new();
+        for id in heard {
+            if id == SHORTCUTS_ID && dialog.is_some() {
+                asked = true;
+            } else {
+                theirs.push(id);
+            }
+        }
+        if let Some(ran) = ran {
+            *ran = theirs;
+        }
+        if let Some((open, groups)) = dialog {
+            if asked {
+                *open = true;
+            }
+            let mut dialog = ShortcutsDialog::new(open).bindings(&all).groups(groups);
+            if let Some(words) = words {
+                dialog = dialog.words(words);
+            }
+            dialog.show(ctx);
+        }
+    }
+}
+
+/// The shell's own binding for `?`.
+const SHORTCUTS_ID: &str = "sokkel-shell-shortcuts";
 
 /// What a shell's banner line draws.
 type ShellBanner<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -2993,7 +3080,45 @@ impl<'a> Shell<'a> {
             panel_width: 352.0,
             top_inset: 0.0,
             bottom: None,
+            sizing_used: None,
+            panel_strip: false,
+            strip: None,
+            keys: ShellKeys::default(),
         }
+    }
+
+    /// Below 768 the side panel's tabs stand in a strip at the window's foot, under the status
+    /// line, in place of the panel's toggle, as the web's `panelStrip`: a tab raises the panel as a
+    /// sheet from the strip on that tab, another tab switches the sheet to it, and the open tab, a
+    /// press above the sheet or Escape lowers it. The tabs are the panel's `SidePanel`'s, drawn
+    /// unseen while the sheet is down so the strip knows them.
+    pub fn panel_strip(mut self, strip: bool) -> Self {
+        self.panel_strip = strip;
+        self
+    }
+
+    /// The keys the app binds, as the web's `useShortcuts`: heard after the page has drawn, quiet
+    /// in a field and under a layer unless a binding asks, a sequence such as G then D waiting a
+    /// second for its second key; the ids of those that ran this pass are put in `ran` for the app
+    /// to answer. Those with a label are listed in the shortcuts dialog.
+    pub fn keys(mut self, bindings: &'a [KeyBinding], ran: &'a mut Vec<String>) -> Self {
+        self.keys.bindings = bindings;
+        self.keys.ran = Some(ran);
+        self
+    }
+
+    /// The keyboard shortcuts dialog, held by the shell and opened on `?` outside a field, as the
+    /// web's `shortcuts`: it lists every key bound with a label ([`Shell::keys`]), the shell's own
+    /// `?`, then `groups` for keys the app answers itself. `open` holds it, so the account menu's
+    /// Keyboard shortcuts or a palette row may open it too.
+    pub fn shortcuts(mut self, open: &'a mut bool, groups: &'a [ShortcutGroup]) -> Self {
+        self.keys.dialog = Some((open, groups));
+        self
+    }
+
+    pub fn shortcuts_words(mut self, words: ShortcutsDialogWords) -> Self {
+        self.keys.words = Some(words);
+        self
     }
 
     /// A strip docked across the whole window between the content and the status line, under the
@@ -3096,15 +3221,20 @@ impl<'a> Shell<'a> {
                 Stroke::new(1.0, t.color("border-strong")),
             );
             let hit = ui.interact(toggle, egui::Id::unique("sokkel-shell-panel-show"), Sense::click());
-            let word = self.show_word();
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+            // pressed while its sheet is up, named for what a press does
+            let shown = open.is_none();
+            let word = if shown { self.hide_word() } else { self.show_word() };
+            hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, shown, &word));
             let ink = if hit.hovered() {
                 ui.painter().rect_filled(toggle, t.radius("md"), t.color("hover"));
+                t.color("foreground")
+            } else if shown {
                 t.color("foreground")
             } else {
                 t.color("muted-foreground")
             };
             icons::paint(ui.painter(), toggle.center(), Icon::PanelRight, 16.0, ink);
+            super::focus_ring(ui.painter(), &t, toggle, t.radius("md"), &hit);
             if hit.clicked()
                 && let Some(open) = open
             {
@@ -3112,6 +3242,30 @@ impl<'a> Shell<'a> {
             }
             self.top_inset = control + 8.0;
         }
+    }
+
+    /// The panel's sizing: what its `SidePanel` handed over on the last pass (its `min_size`,
+    /// `max_size`, `resizable`, `default_size` and `size`), else 280 to 640 at `panel_width`.
+    fn sizing(&mut self, ctx: &egui::Context) -> PanelSizing {
+        let sizing = super::panes::panel_sizing(ctx).unwrap_or(PanelSizing {
+            min: PANEL_MIN,
+            max: PANEL_MAX,
+            resizable: true,
+            rest: None,
+            held: None,
+            pass: 0,
+        });
+        self.sizing_used = Some(sizing);
+        sizing
+    }
+
+    /// The panel's width under `sizing`: the app's, the reader's last drag, or its rest.
+    fn panel_width_of(&self, ctx: &egui::Context, sizing: &PanelSizing) -> f32 {
+        sizing
+            .held
+            .or_else(|| ctx.data(|d| d.get_temp(panel_size_id())))
+            .unwrap_or(sizing.rest.unwrap_or(self.panel_width))
+            .clamp(sizing.min, sizing.max)
     }
 
     /// The open panel as the column's end, its start edge resizing it. A screen's panel is drawn
@@ -3124,12 +3278,10 @@ impl<'a> Shell<'a> {
         panel: Option<ShellBanner<'_>>,
     ) -> Rect {
         let t = tokens(ui.ctx());
-        let size_id = panel_size_id();
-        let width: f32 = ui
-            .ctx()
-            .data(|d| d.get_temp(size_id))
-            .unwrap_or(self.panel_width)
-            .clamp(PANEL_MIN, (column.width() - 320.0).clamp(PANEL_MIN, PANEL_MAX));
+        let sizing = self.sizing(ui.ctx());
+        let width = self
+            .panel_width_of(ui.ctx(), &sizing)
+            .min((column.width() - 320.0).clamp(sizing.min, sizing.max));
         let area = Rect::from_min_max(pos2(column.right() - width, column.top()), column.max);
         ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
         match panel {
@@ -3138,13 +3290,15 @@ impl<'a> Shell<'a> {
                     UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
                     |ui| {
                         ui.set_clip_rect(area.intersect(ui.clip_rect()));
+                        super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Column);
                         panel(ui);
+                        super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Page);
                     },
                 );
-                self.column_chrome(ui, area, width, &mut open);
+                self.column_chrome(ui, area, width, &mut open, sizing);
             }
             None => {
-                open.publish(ui.ctx(), area, ui.layer_id(), false);
+                open.publish(ui.ctx(), area, ui.layer_id(), false, false);
                 self.chrome = Some((area, width, open));
             }
         }
@@ -3152,7 +3306,7 @@ impl<'a> Shell<'a> {
     }
 
     /// The open column's start edge and the toggle that hides it, over the panel.
-    fn column_chrome(&self, ui: &mut Ui, area: Rect, width: f32, open: &mut PanelOpen<'_>) {
+    fn column_chrome(&self, ui: &mut Ui, area: Rect, width: f32, open: &mut PanelOpen<'_>, sizing: PanelSizing) {
         let t = tokens(ui.ctx());
         let size_id = panel_size_id();
         ui.painter().vline(
@@ -3160,78 +3314,185 @@ impl<'a> Shell<'a> {
             area.y_range(),
             Stroke::new(1.0, t.color("border-strong")),
         );
-        // the toggle that hides it, in its head's corner
+        // the toggle that hides it, in its head's corner: a control square 8 from the window's end,
+        // as the shut one stands
         let top = t.length("spacing-shell-top");
-        let toggle = Rect::from_center_size(pos2(area.right() - 24.0, area.top() + top / 2.0), vec2(28.0, 28.0));
+        let control = t.density("control");
+        let toggle = Rect::from_center_size(
+            pos2(area.right() - 8.0 - control / 2.0, area.top() + top / 2.0),
+            vec2(control, control),
+        );
         let hit = ui.interact(toggle, size_id.with("toggle"), Sense::click());
         let word = self.hide_word();
-        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, true, &word));
         if hit.hovered() {
             ui.painter().rect_filled(toggle, t.radius("md"), t.color("hover"));
         }
+        // the open panel's toggle is in the foreground's ink
         icons::paint(
             ui.painter(),
             toggle.center(),
-            Icon::PanelRightClose,
+            Icon::PanelRight,
             16.0,
-            t.color("muted-foreground"),
+            t.color("foreground"),
         );
+        super::focus_ring(ui.painter(), &t, toggle, t.radius("md"), &hit);
         if hit.clicked() {
             open.set(ui.ctx(), false);
+        }
+        if !sizing.resizable {
+            return;
         }
         // its start edge drags it wider or narrower, the arrows move it 16 a press (ArrowLeft wider),
         // Home and End go to the ends, and Enter or a double press puts back its width; a 2 wide
         // primary line shows while it is hovered, focused or dragged
-        let edge = Rect::from_min_max(
-            pos2(area.left() - 4.0, area.top()),
-            pos2(area.left() + 4.0, area.bottom()),
+        let next = super::panes::panel_resize_edge(
+            ui,
+            size_id.with("edge"),
+            area.left(),
+            area.y_range(),
+            width,
+            (sizing.min, sizing.max),
+            -1.0,
+            &self.words.resize_panel,
         );
-        let grip = ui.interact(edge, size_id.with("edge"), Sense::click_and_drag());
-        grip.widget_info(|| {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, &self.words.resize_panel);
-            info.value = Some(f64::from(width));
-            info
-        });
-        if grip.hovered() || grip.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-        }
-        let mut next: Option<Option<f32>> = None;
-        if grip.dragged() {
-            next = Some(Some((width - grip.drag_delta().x).clamp(PANEL_MIN, PANEL_MAX)));
-        }
-        if grip.double_clicked() {
-            next = Some(None);
-        }
-        if grip.has_focus() {
-            ui.input_mut(|i| {
-                if i.key_pressed(egui::Key::ArrowLeft) {
-                    next = Some(Some((width + 16.0).clamp(PANEL_MIN, PANEL_MAX)));
-                } else if i.key_pressed(egui::Key::ArrowRight) {
-                    next = Some(Some((width - 16.0).clamp(PANEL_MIN, PANEL_MAX)));
-                } else if super::take_key(i, egui::Key::Home) {
-                    next = Some(Some(PANEL_MIN));
-                } else if super::take_key(i, egui::Key::End) {
-                    next = Some(Some(PANEL_MAX));
-                } else if i.key_pressed(egui::Key::Enter) {
-                    next = Some(None);
-                }
-            });
-        }
         if let Some(next) = next {
+            let rest = sizing.rest.unwrap_or(self.panel_width).clamp(sizing.min, sizing.max);
+            if sizing.held.is_some() {
+                // the app holds the width: its panel hears the new one on the next pass
+                super::panes::answer_panel_size(ui.ctx(), next.unwrap_or(rest));
+                ui.ctx().request_discard("the side panel's held width changed");
+            }
             ui.ctx().data_mut(|d| match next {
                 Some(width) => {
                     d.insert_temp(size_id, width);
                 }
                 None => d.remove::<f32>(size_id),
             });
-            ui.ctx().request_repaint();
         }
-        if grip.hovered() || grip.dragged() || grip.has_focus() {
-            ui.painter().rect_filled(
-                Rect::from_center_size(pos2(area.left() + 1.0, area.center().y), vec2(2.0, area.height())),
-                0.0,
-                t.color("primary"),
+    }
+
+    /// The panel's tabs as a strip at the window's foot, after sokkel-ui's `PanelTabStrip`: a rule
+    /// over the sidebar's ground, the tabs side by side 4 apart, each a finger tall or more, its
+    /// icon over its label; the open tab on `secondary` in the foreground's ink at 500, the others
+    /// muted until the pointer is over them. A press raises the sheet on that tab, the open tab
+    /// lowers it, and the arrows, Home and End move between the tabs without pressing them.
+    fn panel_strip_tabs(&self, ui: &mut Ui, strip: Rect, tabs: &super::panes::StripTabs, open: &mut PanelOpen<'_>) {
+        let t = tokens(ui.ctx());
+        let ctx = ui.ctx().clone();
+        ui.painter().rect_filled(strip, CornerRadius::ZERO, t.color("sidebar"));
+        ui.painter().hline(
+            strip.x_range(),
+            strip.top() + 0.5,
+            Stroke::new(1.0, t.color("border-strong")),
+        );
+        let id = egui::Id::unique("sokkel-shell-panel-strip");
+        let list = ui.interact(strip, id, Sense::hover());
+        list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TabList, true, &self.words.panel_tabs));
+        // padded 8 across and 6 down, the tabs sharing the room 4 apart
+        let inner = Rect::from_min_max(strip.min + vec2(8.0, 6.0), strip.max - vec2(8.0, 6.0));
+        let count = tabs.labels.len();
+        let gap = 4.0;
+        let width = ((inner.width() - gap * (count - 1) as f32) / count as f32).max(t.length("spacing-finger"));
+        let is_open = open.get();
+        let mut pressed = None;
+        let mut focus = None;
+        for (index, label) in tabs.labels.iter().enumerate() {
+            let rect = Rect::from_min_size(
+                pos2(inner.left() + index as f32 * (width + gap), inner.top()),
+                vec2(width, inner.height()),
             );
+            let hit = ui.interact(rect, id.with(index), Sense::click());
+            let on = is_open && index == tabs.active;
+            hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+            if on {
+                ui.painter().rect_filled(rect, t.radius("md"), t.color("secondary"));
+            } else if hit.hovered() {
+                ui.painter().rect_filled(rect, t.radius("md"), t.color("hover"));
+            }
+            let ink = if on || hit.hovered() {
+                t.color("foreground")
+            } else {
+                t.color("muted-foreground")
+            };
+            let icon = tabs.icons.get(index).copied().flatten();
+            let role = if icon.is_some() { TextRole::Help } else { TextRole::Body };
+            let mut rich = role.rich(&t, label);
+            if on {
+                rich = rich.variation("wght", t.weight(crate::Weight::Medium));
+            }
+            let words = WidgetText::from(rich).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                (rect.width() - 8.0).max(1.0),
+                role.font(&t),
+            );
+            // the icon at 20 over the label, 2 apart, the two centered in the tab
+            let tall = words.size().y + icon.map_or(0.0, |_| 20.0 + 2.0);
+            let mut y = rect.center().y - tall / 2.0;
+            if let Some(icon) = icon {
+                icons::paint(ui.painter(), pos2(rect.center().x, y + 10.0), icon, 20.0, ink);
+                y += 22.0;
+            }
+            ui.painter()
+                .galley(pos2(rect.center().x - words.size().x / 2.0, y), words, ink);
+            super::focus_ring(ui.painter(), &t, rect, t.radius("md"), &hit);
+            if hit.has_focus() {
+                ui.input_mut(|i| {
+                    if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) {
+                        focus = Some((index + 1) % count);
+                    } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
+                        focus = Some((index + count - 1) % count);
+                    } else if super::take_key(i, egui::Key::Home) {
+                        focus = Some(0);
+                    } else if super::take_key(i, egui::Key::End) {
+                        focus = Some(count - 1);
+                    }
+                });
+            }
+            if hit.clicked() {
+                pressed = Some(index);
+            }
+        }
+        if let Some(next) = focus {
+            ctx.memory_mut(|m| m.request_focus(id.with(next)));
+        }
+        if let Some(index) = pressed {
+            if is_open && index == tabs.active {
+                open.set(&ctx, false);
+            } else {
+                if index != tabs.active {
+                    super::panes::choose_strip_tab(&ctx, index);
+                }
+                if is_open {
+                    ctx.request_discard("the shell's strip chose another tab");
+                } else {
+                    open.set(&ctx, true);
+                }
+            }
+        }
+    }
+
+    /// The shut panel drawn unseen where its sheet would stand, so its `SidePanel` hands the shell
+    /// its tabs for the strip; a screen's panel is told to draw unseen.
+    fn draw_unseen(&self, ui: &mut Ui, rect: Rect, open: &PanelOpen<'_>, panel: Option<ShellBanner<'_>>) {
+        let t = tokens(ui.ctx());
+        let area = Rect::from_min_max(pos2(rect.left(), rect.top() + t.length("spacing-shell-top")), rect.max);
+        match panel {
+            Some(panel) => {
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(area)
+                        .layout(Layout::top_down(Align::Min))
+                        .invisible(),
+                    |ui| {
+                        super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Sheet);
+                        panel(ui);
+                        super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Page);
+                    },
+                );
+            }
+            None => open.publish(ui.ctx(), area, ui.layer_id(), true, true),
         }
     }
 
@@ -3268,11 +3529,15 @@ impl<'a> Shell<'a> {
     /// is drawn into).
     fn draw_sheet(&self, ctx: &egui::Context, rect: Rect, open: &mut PanelOpen<'_>, panel: Option<ShellBanner<'_>>) {
         let t = tokens(ctx);
-        let width: f32 = ctx
-            .data(|d| d.get_temp(panel_size_id()))
-            .unwrap_or(self.panel_width)
-            .clamp(PANEL_MIN, PANEL_MAX)
-            .min(rect.width() - 48.0);
+        let sizing = super::panes::panel_sizing(ctx).unwrap_or(PanelSizing {
+            min: PANEL_MIN,
+            max: PANEL_MAX,
+            resizable: true,
+            rest: None,
+            held: None,
+            pass: 0,
+        });
+        let width = self.panel_width_of(ctx, &sizing).min(rect.width() - 48.0);
         let hide = self.hide_word();
         egui::Area::new(egui::Id::unique("sokkel-shell-sheet"))
             .order(egui::Order::Foreground)
@@ -3284,10 +3549,32 @@ impl<'a> Shell<'a> {
                 if scrim.clicked() {
                     open.set(ctx, false);
                 }
-                let area = Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max);
+                // from the strip, the sheet rises across the window under the top bar, its top
+                // corners rounded; else it slides in from the window's end
+                let (area, corners) = if self.strip.is_some() {
+                    let radius = t.radius("surface");
+                    (
+                        Rect::from_min_max(pos2(rect.left(), rect.top() + t.length("spacing-shell-top")), rect.max),
+                        CornerRadius {
+                            nw: radius.nw,
+                            ne: radius.ne,
+                            sw: 0,
+                            se: 0,
+                        },
+                    )
+                } else {
+                    (
+                        Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max),
+                        CornerRadius::ZERO,
+                    )
+                };
+                // risen from the strip, its shadow stays above the strip, which stands in front
+                if self.strip.is_some() {
+                    ui.set_clip_rect(rect);
+                }
                 let shadow = t.shadow("elevation-pop");
-                ui.painter().add(shadow.as_shape(area, CornerRadius::ZERO));
-                ui.painter().rect_filled(area, CornerRadius::ZERO, t.color("sidebar"));
+                ui.painter().add(shadow.as_shape(area, corners));
+                ui.painter().rect_filled(area, corners, t.color("sidebar"));
                 // the panel's own presses stay with it, not the scrim under it
                 let _ = ui.interact(area, egui::Id::unique("sokkel-shell-sheet-ground"), Sense::click());
                 match panel {
@@ -3296,13 +3583,13 @@ impl<'a> Shell<'a> {
                             UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
                             |ui| {
                                 ui.set_clip_rect(area);
-                                super::panes::set_panel_sheet(ui.ctx(), true);
+                                super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Sheet);
                                 panel(ui);
-                                super::panes::set_panel_sheet(ui.ctx(), false);
+                                super::panes::set_panel_place(ui.ctx(), super::panes::PanelPlace::Page);
                             },
                         );
                     }
-                    None => open.publish(ctx, area, ui.layer_id(), true),
+                    None => open.publish(ctx, area, ui.layer_id(), true, false),
                 }
             });
     }
@@ -3349,7 +3636,8 @@ impl<'a> Shell<'a> {
     /// the last pass lays the frame out again without its panel.
     fn finish_screen_panel(&mut self, ui: &mut Ui) {
         if let Some((area, width, mut open)) = self.chrome.take() {
-            self.column_chrome(ui, area, width, &mut open);
+            let sizing = self.sizing_used.unwrap_or_else(|| self.sizing(ui.ctx()));
+            self.column_chrome(ui, area, width, &mut open, sizing);
         }
         let ctx = ui.ctx();
         if self.screen_words.is_some()
@@ -3434,6 +3722,8 @@ impl<'a> Shell<'a> {
     /// Fill `rect` with the frame, asking `part` to draw each piece in its place.
     pub fn show(mut self, ui: &mut Ui, rect: Rect, mut part: impl FnMut(ShellPart, &mut Ui)) {
         self.take_screen_panel(ui.ctx());
+        let mut keys = std::mem::take(&mut self.keys);
+        keys.open_shortcuts = self.words.open_shortcuts.clone();
         {
             let t = tokens(ui.ctx());
             let top = t.length("spacing-shell-top");
@@ -3456,7 +3746,8 @@ impl<'a> Shell<'a> {
             }
         }
         if is_phone(ui.ctx()) {
-            self.show_phone(ui, rect, part);
+            let covered = self.show_phone(ui, rect, part);
+            keys.finish(ui.ctx(), covered);
             return;
         }
         set_drawer(ui.ctx(), |d| d.open = false);
@@ -3522,43 +3813,82 @@ impl<'a> Shell<'a> {
             );
         }
         self.finish_screen_panel(ui);
+        self.check_sizing(ui.ctx());
         ui.allocate_rect(rect, Sense::hover());
+        let covered = self.sheet.is_some();
         self.place_sheet(ui.ctx(), rect);
+        keys.finish(ui.ctx(), covered);
+    }
+
+    /// A panel whose options changed since the column was laid out has the frame laid out again.
+    fn check_sizing(&self, ctx: &egui::Context) {
+        let Some(used) = self.sizing_used else {
+            return;
+        };
+        if let Some(now) = super::panes::panel_sizing(ctx)
+            && now.pass == ctx.cumulative_pass_nr()
+            && !now.same(&used)
+        {
+            ctx.request_discard("the side panel's options changed");
+        }
     }
 
     /// Below 768: no rail in the frame; the top bar, the page and the status line across the
     /// window, and the top bar's menu button opening the rail as a drawer over them, expanded, with
     /// the account at its foot. A press on the scrim, Escape, the drawer's close or a place chosen
     /// in it closes it.
-    fn show_phone(mut self, ui: &mut Ui, rect: Rect, mut part: impl FnMut(ShellPart, &mut Ui)) {
+    fn show_phone(mut self, ui: &mut Ui, rect: Rect, mut part: impl FnMut(ShellPart, &mut Ui)) -> bool {
         let t = tokens(ui.ctx());
         let ctx = ui.ctx().clone();
         let foot = t.length("spacing-shell-foot");
         let top = t.length("spacing-shell-top");
         let finger = t.length("spacing-finger");
         let top_bar = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + top));
-        let floor = self.place_bottom(ui, rect.left(), rect.right(), rect.bottom() - foot);
+        // with the panel's strip, its tabs stand at the window's foot under the status line
+        let stripped = self.panel.is_some() && self.panel_strip;
+        let tabs = stripped
+            .then(|| super::panes::strip_tabs(&ctx))
+            .flatten()
+            .filter(|tabs| !tabs.labels.is_empty());
+        let strip_height = if tabs.is_some() {
+            t.length("spacing-shell-tabs")
+        } else {
+            0.0
+        };
+        let strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - strip_height), rect.max);
+        let rect_above = Rect::from_min_max(rect.min, pos2(rect.right(), strip.top()));
+        let floor = self.place_bottom(ui, rect.left(), rect.right(), strip.top() - foot);
         let page = Rect::from_min_max(pos2(rect.left(), top_bar.bottom()), pos2(rect.right(), floor));
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         let page = self.place_banner(ui, page);
         let page_content = Rect::from_min_max(page.min, pos2(page.right() - scroll_gutter(&t), page.bottom()));
-        let foot_strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - foot), rect.max);
+        let foot_strip = Rect::from_min_max(pos2(rect.left(), strip.top() - foot), pos2(rect.right(), strip.top()));
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         // the top bar's ground and rule under the menu button, then its own row after it, 8 on
         ui.painter()
             .rect_filled(top_bar, CornerRadius::ZERO, t.color("sidebar"));
-        // the panel's toggle at the bar's end; open, the panel is a sheet over the frame
+        // the panel's toggle at the bar's end, or its strip at the foot; open, the panel is a sheet
+        // over the frame, rising from the strip while it stands
         if let Some((mut open, panel)) = self.panel.take() {
+            match &tabs {
+                Some(tabs) => self.panel_strip_tabs(ui, strip, tabs, &mut open),
+                None if open.get() => self.panel_toggle(ui, rect, None),
+                None => self.panel_toggle(ui, rect, Some(&mut open)),
+            }
             if open.get() {
-                self.panel_toggle(ui, rect, None);
                 self.sheet = Some((open, panel));
-            } else {
-                self.panel_toggle(ui, rect, Some(&mut open));
+            } else if stripped {
+                // shut, the panel is drawn unseen, so its tabs reach the strip
+                self.draw_unseen(ui, rect_above, &open, panel);
+                if tabs.is_none() && super::panes::strip_tabs(&ctx).is_some() {
+                    ctx.request_discard("the side panel's tabs reached the shell's strip");
+                }
             }
         }
-        self.lay_screen_sheet(&ctx, rect);
+        self.strip = tabs.is_some().then_some(strip);
+        self.lay_screen_sheet(&ctx, rect_above);
         let top_bar = Rect::from_min_max(top_bar.min, pos2(top_bar.right() - self.top_inset, top_bar.bottom()));
         // after the window's buttons, where they stand over the bar
         let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
@@ -3598,15 +3928,17 @@ impl<'a> Shell<'a> {
             Stroke::new(1.0, t.color("border-strong")),
         );
         self.finish_screen_panel(ui);
+        self.check_sizing(&ctx);
         ui.allocate_rect(rect, Sense::hover());
-        self.place_sheet(&ctx, rect);
+        let sheet = self.sheet.is_some();
+        self.place_sheet(&ctx, rect_above);
 
         if !self.rail || !drawer(&ctx).open {
-            return;
+            return sheet;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             set_drawer(&ctx, |d| d.open = false);
-            return;
+            return true;
         }
         egui::Area::new(drawer_id().with("area"))
             .order(egui::Order::Foreground)
@@ -3645,5 +3977,6 @@ impl<'a> Shell<'a> {
                     Stroke::new(1.0, t.color("border-strong")),
                 );
             });
+        true
     }
 }
