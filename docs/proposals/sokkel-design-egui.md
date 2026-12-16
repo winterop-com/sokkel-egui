@@ -513,3 +513,14 @@ emphasized something. An app with its own legend keeps a `LegendState` and sets 
 Emphasis is drawn a frame after the legend answers it, as the legend is drawn under the chart; the
 pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
 'series'` does. The contract could say the two are state a renderer may hold with the spec.
+
+### (f78) A drag across linked panels zooms them, by touch too
+
+`chart.json`'s `linked` and `candlestick` kinds zoom by dragging across a panel, by a pinch or Ctrl
+and the wheel, and by the slider under the last panel; on the web a finger dragged across the chart
+still scrolls the page (`preventDefaultMouseMove: false`). egui gives a drag to one widget, so a
+drag that starts on the panels moves the part in view, by mouse or finger, and the page does not
+scroll under it; a pinch and Ctrl with the wheel zoom about the pointer, as `zoom_delta` reports
+them. The slider's handles are drawn as grips 8 wide on the card, edged in the muted ink and the
+foreground while held, not ECharts' handle icon. The contract could say a native renderer's drag
+belongs to the chart.
