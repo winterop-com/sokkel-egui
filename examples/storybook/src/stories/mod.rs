@@ -37,6 +37,7 @@ mod page;
 mod parts;
 mod players;
 mod portraits;
+mod presentation;
 mod primitives;
 mod reactions;
 mod runner;
@@ -1656,6 +1657,86 @@ pub const STORIES: &[Story] = &[
         path: "Media/Watch layout",
         doc: "A watch page: the player, what is under it, and what plays next beside both; in theater the player spans both columns and what plays next starts under it.",
         show: watching::watch_layout,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Title",
+        doc: "A title slide on its stage: the kicker in the accent, the largest headline a slide draws, and a muted subtitle, set from the start edge and centered down the slide. The stage is dark in either scheme and the slide is laid out at 1024 by 576 and scaled to fit.",
+        show: presentation::title,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Steps",
+        doc: "Numbered steps at the second of four: the first taken on a raised tile, the second current with its tile in the accent, the rest dimmed.",
+        show: presentation::steps,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Steps hidden",
+        doc: "The steps still to come hidden in their places, so the list never moves as it fills.",
+        show: presentation::steps_hidden,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Many steps",
+        doc: "Six steps, drawn a size down so they fit, the fifth current.",
+        show: presentation::many_steps,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Statement",
+        doc: "One statement in the middle of the stage, as large as a headline.",
+        show: presentation::statement,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Figure",
+        doc: "A big number in the accent, the statement under it saying what it counts, and a muted detail.",
+        show: presentation::figure,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Comparison",
+        doc: "Before and after at the second of two steps: the after panel in, edged and labeled in the accent, the arrow between them.",
+        show: presentation::comparison,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Comparison before",
+        doc: "The same comparison at its first step: the before panel alone, the after panel keeping its place.",
+        show: presentation::comparison_before,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Quote",
+        doc: "A quotation: the mark in the accent, the words large, who said it under them, the name strong and the role muted.",
+        show: presentation::quote,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Picture",
+        doc: "A picture the app loaded as a texture, covering the stage, with a lower third naming it at its lower start corner.",
+        show: presentation::picture,
+    },
+    Story {
+        path: "Presentation/Slide layouts/Free",
+        doc: "A free slide holding a chart from the charts add-on, which fills the room under the headline.",
+        show: presentation::free,
+    },
+    Story {
+        path: "Presentation/Lower third/Default",
+        doc: "A title over a picture: the accent's bar down the start edge, the kicker in capitals in the accent and the headline under it, on the dark ground at 80%; and kept above two lines of captions the player holds at its foot.",
+        show: presentation::lower_third,
+    },
+    Story {
+        path: "Presentation/Lower third/Tones",
+        doc: "Each tone: the theme's accent, then plain, worrying and bad news, the bar and the kicker in its ink.",
+        show: presentation::lower_third_tones,
+    },
+    Story {
+        path: "Presentation/Lower third/Sizes",
+        doc: "The three sizes on a picture 400 wide, and the small and large on one 560 wide: each steps up the type scale as the picture grows.",
+        show: presentation::lower_third_sizes,
+    },
+    Story {
+        path: "Presentation/Chapter badge/Default",
+        doc: "Where a long picture stands among its chapters, at its upper end corner: 3 / 10, the chapter's title in capitals in the accent and a segment for each chapter; and given as an index and a count in the warning tone beside a lower third.",
+        show: presentation::chapter_badge,
+    },
+    Story {
+        path: "Presentation/Chapter badge/Sizes",
+        doc: "The three sizes on a picture 400 wide and the large on one 560 wide; and thirty chapters, the segments shortening to fit.",
+        show: presentation::chapter_badge_sizes,
     },
     Story {
         path: "Dhis2/Expression editor",

@@ -4958,6 +4958,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sokkel-egui-presentation"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_kittest",
+ "sokkel-egui",
+]
+
+[[package]]
 name = "sokkel-egui-scene"
 version = "0.1.0"
 dependencies = [
@@ -5045,6 +5054,7 @@ dependencies = [
  "sokkel-egui-fhir",
  "sokkel-egui-maps",
  "sokkel-egui-media",
+ "sokkel-egui-presentation",
  "sokkel-egui-scene",
 ]
 
