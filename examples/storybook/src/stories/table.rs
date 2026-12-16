@@ -205,6 +205,70 @@ pub fn data_table_cards(state: &mut State, ui: &mut Ui) {
         .show(ui);
 }
 
+/// A run's own actions: Retry with its label on every row, Cancel shut with its reason once the
+/// run has ended, the rest behind the menu.
+fn run_actions(rows: &[Vec<Cell>], row: usize) -> Vec<MenuItem> {
+    let ended = matches!(&rows[row][2], Cell::Chip(state, _) if !matches!(state.as_str(), "running" | "queued"));
+    let cancel = MenuItem::action("Cancel").icon(Icon::X).inline(true);
+    vec![
+        MenuItem::action("Retry").icon(Icon::RotateCcw).inline_label(true),
+        if ended {
+            cancel.disabled_because("The run has ended")
+        } else {
+            cancel
+        },
+        MenuItem::action("Edit").icon(Icon::PencilLine),
+        MenuItem::Separator,
+        MenuItem::action("Delete").icon(Icon::Trash2).destructive(),
+    ]
+}
+
+pub fn data_table_row_actions(_: &mut State, ui: &mut Ui) {
+    let rows = runs();
+    let columns = || {
+        vec![
+            Column::new("Run", 110.0),
+            Column::new("Job", 140.0),
+            Column::new("State", 110.0),
+            Column::new("By", 90.0),
+            Column::new("Took", 80.0).numeric(),
+            Column::new("Rows", 80.0).numeric(),
+        ]
+    };
+    let rows = &rows[..4];
+    section(
+        ui,
+        "Retry with its label and Cancel on every row, Cancel shut once the run has ended",
+    );
+    let id = eframe::egui::Id::unique("story-row-actions");
+    let mut state: TableState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    DataTable::new("row-actions", &columns(), rows, &mut state)
+        .actions(|row| run_actions(rows, row))
+        .inline_actions_always(true)
+        .footer(false)
+        .height(200.0)
+        .show(ui);
+    ui.data_mut(|d| d.insert_temp(id, state));
+    section(
+        ui,
+        "Stacked: the same actions on each card's title line, before its menu",
+    );
+    let id = eframe::egui::Id::unique("story-row-actions-stacked");
+    let mut state: TableState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.scope(|ui| {
+        ui.set_max_width(420.0);
+        DataTable::new("row-actions-stacked", &columns(), &rows[..2], &mut state)
+            .actions(|row| run_actions(rows, row))
+            .inline_actions_always(true)
+            .stack_layout(StackLayout::Labeled)
+            .stack_below(10_000.0)
+            .footer(false)
+            .height(f32::INFINITY)
+            .show(ui);
+    });
+    ui.data_mut(|d| d.insert_temp(id, state));
+}
+
 pub fn item_card(_: &mut State, ui: &mut Ui) {
     section(ui, "A picture over the words, an icon before the title");
     ui.horizontal_top(|ui| {
