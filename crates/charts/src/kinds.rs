@@ -38,10 +38,19 @@ pub enum ChartKind {
     Heatmap,
     /// A point per row, `x` against `y`, colored by `series` and sized by `value`.
     Scatter,
+    /// A polygon per series over a spoke per category, as [`crate::radial`] draws it.
+    Radar,
+    /// A wedge per category round a circle, as long as its figure, the series stacked outward.
+    Rose,
+    /// One figure on a dial, in the shape `dial` names, colored by its step.
+    Gauge,
+    /// A ring per figure, from the outermost in, each filling toward its share of the scale.
+    Rings,
 }
 
 impl ChartKind {
-    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`, `scatter`.
+    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`, `scatter`,
+    /// `radar`, `rose`, `gauge`, `rings`.
     pub fn from_id(id: &str) -> Option<ChartKind> {
         Some(match id {
             "bar" => ChartKind::Bar,
@@ -51,6 +60,10 @@ impl ChartKind {
             "donut" => ChartKind::Donut,
             "heatmap" => ChartKind::Heatmap,
             "scatter" => ChartKind::Scatter,
+            "radar" => ChartKind::Radar,
+            "rose" => ChartKind::Rose,
+            "gauge" => ChartKind::Gauge,
+            "rings" => ChartKind::Rings,
             _ => return None,
         })
     }
@@ -64,6 +77,10 @@ impl ChartKind {
             ChartKind::Donut => "donut",
             ChartKind::Heatmap => "heatmap",
             ChartKind::Scatter => "scatter",
+            ChartKind::Radar => "radar",
+            ChartKind::Rose => "rose",
+            ChartKind::Gauge => "gauge",
+            ChartKind::Rings => "rings",
         }
     }
 }
@@ -142,7 +159,53 @@ pub struct ChartSpec {
     /// Where a heatmap's scale starts and ends; the smallest and largest figure by default.
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// A scale's steps, from the first up: a gauge's band and the step its figure takes its color
+    /// from.
+    pub steps: Vec<ChartStep>,
+    /// The series drawn dashed: a radar's outline alone.
+    pub dashed: Vec<String>,
+    /// The series, slices or groups the legend has hidden.
+    pub hidden: Vec<String>,
+    /// The one the legend's pointer is over, emphasized as the chart's own pointer would.
+    pub hovered: Option<String>,
+    /// A gauge's dial.
+    pub dial: GaugeDial,
+    /// A gauge's figure at the small figure size.
+    pub small: bool,
+    /// A radar's rings, 4 by default.
+    pub levels: Option<usize>,
+    /// A radar's rings as circles, not polygons.
+    pub round: bool,
+    /// A radar's spokes that end elsewhere than `max`, by category.
+    pub rims: Vec<(String, f64)>,
+    /// A radar's polygons' fill; none leaves them outlines.
+    pub fill: Option<Fill>,
     pub words: ChartWords,
+}
+
+/// One step of a scale, as the web's `ChartStep`: from its `value` up (the first from the start),
+/// its color token and its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChartStep {
+    pub value: Option<f64>,
+    pub color: Option<String>,
+    pub label: Option<String>,
+}
+
+/// The shape of a gauge's dial, as the web's `GaugeDial`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GaugeDial {
+    /// A thick arc from 215 degrees round to -35, filled to the figure.
+    #[default]
+    Arc,
+    /// A whole ring from the top, filled clockwise.
+    Ring,
+    /// A half circle across the room's foot.
+    Half,
+    /// The steps' colors as the arc, a pointer at the figure.
+    Bands,
+    /// A needle over ticks and round figures.
+    Needle,
 }
 
 impl ChartSpec {
@@ -251,6 +314,66 @@ impl ChartSpec {
         self
     }
 
+    pub fn min(mut self, min: f64) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    pub fn max(mut self, max: f64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    pub fn steps(mut self, steps: impl IntoIterator<Item = ChartStep>) -> Self {
+        self.steps = steps.into_iter().collect();
+        self
+    }
+
+    pub fn dashed(mut self, series: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.dashed = series.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn hidden(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.hidden = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn dial(mut self, dial: GaugeDial) -> Self {
+        self.dial = dial;
+        self
+    }
+
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
+        self
+    }
+
+    pub fn levels(mut self, levels: usize) -> Self {
+        self.levels = Some(levels);
+        self
+    }
+
+    pub fn round(mut self, round: bool) -> Self {
+        self.round = round;
+        self
+    }
+
+    pub fn rim(mut self, category: impl Into<String>, end: f64) -> Self {
+        self.rims.push((category.into(), end));
+        self
+    }
+
+    pub fn fill(mut self, fill: Fill) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    /// Whether the legend leaves `name` shown.
+    pub fn shown(&self, name: &str) -> bool {
+        !self.hidden.iter().any(|one| one == name)
+    }
+
     /// The rows as categories and series, as shares where the spec stacks them to 100%.
     pub fn pivot(&self) -> Option<Pivot> {
         let x = self.x.as_deref()?;
@@ -319,7 +442,7 @@ impl ChartSpec {
     }
 
     /// A value axis' tick: by `format`, its figure short, then `unit`, as the web's `tickWriter`.
-    fn tick(&self, value: f64, unit: &str) -> String {
+    pub(crate) fn tick(&self, value: f64, unit: &str) -> String {
         match &self.format {
             Some(format) => format!("{}{unit}", crate::compact_written(&format(value), value)),
             None => format!("{}{unit}", format_tick(value)),
@@ -388,8 +511,9 @@ pub struct LegendItem {
 }
 
 /// The legend a chart of `kind` lists for `spec`, as the web's `chartLegend`: a series per entry
-/// for bars, lines and areas; the slices of a pie or a ring; the groups of a scatter; and nothing
-/// for a heatmap, whose scale says what its shades mean.
+/// for bars, lines, areas and radars, and for a rose of several; the slices of a pie or a ring; the
+/// groups of a scatter; the rings of a rings chart with their figures; and nothing for a heatmap,
+/// whose scale says what its shades mean, or a gauge.
 pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<LegendItem> {
     match kind {
         ChartKind::Bar | ChartKind::Line | ChartKind::Area => {
@@ -434,7 +558,38 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                 label: name,
             })
             .collect(),
-        ChartKind::Heatmap => Vec::new(),
+        ChartKind::Radar | ChartKind::Rose => {
+            let plain = ChartSpec {
+                stack: None,
+                ..spec.clone()
+            };
+            let series = plain.pivot().map(|data| data.series).unwrap_or_default();
+            // a rose of one series colors its categories, and lists none
+            if kind == ChartKind::Rose && series.len() <= 1 {
+                return Vec::new();
+            }
+            series
+                .into_iter()
+                .enumerate()
+                .map(|(index, entry)| LegendItem {
+                    key: entry.name.clone(),
+                    color: spec.color_of(t, &entry.name, index),
+                    label: entry.name,
+                    values: entry.values,
+                })
+                .collect()
+        }
+        ChartKind::Rings => crate::radial::ring_figures(spec)
+            .into_iter()
+            .enumerate()
+            .map(|(index, figure)| LegendItem {
+                key: figure.name.clone(),
+                color: spec.color_of(t, &figure.name, index),
+                values: vec![figure.value],
+                label: figure.name,
+            })
+            .collect(),
+        ChartKind::Heatmap | ChartKind::Gauge => Vec::new(),
     }
 }
 
@@ -528,20 +683,24 @@ impl Widget for Chart<'_> {
             ChartKind::Pie | ChartKind::Donut => slices_chart(ui, &t, spec, kind == ChartKind::Donut, height),
             ChartKind::Heatmap => heatmap_chart(ui, &t, spec, height),
             ChartKind::Scatter => scatter_chart(ui, &t, spec, height),
+            ChartKind::Radar => crate::radial::radar_chart(ui, &t, spec, height),
+            ChartKind::Rose => crate::radial::rose_chart(ui, &t, spec, height),
+            ChartKind::Gauge => crate::radial::gauge_chart(ui, &t, spec, height),
+            ChartKind::Rings => crate::radial::rings_chart(ui, &t, spec, height),
         }
     }
 }
 
 /// The grid's lines across: the border 65% into the card, as the web's `look.grid`.
-fn grid_color(t: &Tokens) -> Color32 {
+pub(crate) fn grid_color(t: &Tokens) -> Color32 {
     mix_oklab(t.color("border"), t.color("card"), 0.65)
 }
 
-fn axis_font(t: &Tokens) -> FontId {
+pub(crate) fn axis_font(t: &Tokens) -> FontId {
     FontId::new(t.length("chart-text-size"), FontFamily::Proportional)
 }
 
-fn small_font(t: &Tokens) -> FontId {
+pub(crate) fn small_font(t: &Tokens) -> FontId {
     FontId::new(t.length("chart-text-size-small"), FontFamily::Proportional)
 }
 
@@ -702,7 +861,7 @@ fn slices_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hole: bool, heig
 
 /// A tooltip at the pointer: a title, then a row per figure with its swatch, its name and the
 /// figure as written.
-fn tooltip(response: Response, t: &Arc<Tokens>, title: &str, rows: Vec<(Color32, String, String)>) {
+pub(crate) fn tooltip(response: Response, t: &Arc<Tokens>, title: &str, rows: Vec<(Color32, String, String)>) {
     let t = t.clone();
     let title = title.to_owned();
     response.on_hover_ui_at_pointer(move |ui| {
@@ -1235,6 +1394,10 @@ mod tests {
             ChartKind::Donut,
             ChartKind::Heatmap,
             ChartKind::Scatter,
+            ChartKind::Radar,
+            ChartKind::Rose,
+            ChartKind::Gauge,
+            ChartKind::Rings,
         ] {
             assert_eq!(ChartKind::from_id(kind.id()), Some(kind));
         }
