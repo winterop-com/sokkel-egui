@@ -452,3 +452,46 @@ its core, so `PictureSlide::texture` takes a texture the app loaded and its size
 said as an image to a screen reader. The contract could say a renderer may take the picture itself
 rather than its address.
 
+### (f35) The deck's slides are drawn by the app, its state answered each frame
+
+`deck.json` takes each slide's content as a node. egui draws as it goes, so `Deck::show` takes what
+the deck must know of each slide (`DeckSlide`: its steps, notes and title) and a closure that draws
+slide `index` on the stage at the `SlideView` it is given, called again for the presenter's next stop
+with `view.preview` set; an overlay (a chapter badge) is drawn by the same closure. The slide, the
+step and the view are held by the app (`Deck::stop`, `Deck::view`, as `&mut`) or by the deck (with
+`default_stop` and `default_view`), and each change, by a key, a button or a cue, is answered once in
+`DeckResponse` (`slide_changed`, `step_changed`, `view_changed`), as the web's `on*Change`. The stage
+is the deck's one stop for the focus, ringed as the web rings the region; the keys work while it or
+one of the deck's buttons has the focus, Space on a focused button pressing it. A screen reader hears
+the stage as the slide's group, "Slide 3 of 8: its title. Step 2 of 4"; egui has no live region, so
+it is said as the focus reaches the stage rather than as the deck moves. The contract could say that
+a renderer may hand a slide's drawing to the app.
+
+### (f36) Full screen and the caption settings are the app's
+
+`deck.json` goes full screen through the browser and keeps the captions' on and off in the viewer's
+caption settings (the video player's store). A native window's full screen is the app's, and egui's
+`VideoPlayer` already leaves the caption settings to the app, so `Deck` asks: `fullscreen` in the
+response when F or the button is pressed, `captions` when C or the button is, and draws as the app
+says with `Deck::fullscreen` and `Deck::captions_on`, the captions in the `CaptionStyle` the app keeps
+(`Deck::captions`). In full screen for the audience the deck fills what it is given with the stage
+alone on the terminal ground, and a press on the stage's start third goes back, elsewhere on. The
+caption is drawn by the video player's own painter (`captions::paint_cue`, moved out of the player),
+2.5% of the canvas from the stage's foot (16 at the least), at the caption size against the canvas's
+width; the room it holds, two lines at 1.35, is the `SlideView::held` a lower third keeps above.
+The contract could name full screen and the caption settings as what a renderer asks its app for.
+
+### (f37) The deck player keeps the narration's clock and the app plays it
+
+`deck-player.json` plays its narration in an audio element and reads its position each frame.
+egui plays no sound, so, as sokkel-tui's c114 reads it, the app plays the narration and
+`DeckPlayer` follows it: it holds the position and whether it plays (`&mut f64`, `&mut bool`), moves
+the position by the frame's time while it plays and stops at the duration, and answers `playing`
+(the play button, `K` while the deck has the focus, and the end) and `seek` (a deck key or button,
+landing on a cue, or the scrubber) so the app starts, pauses and seeks its sound; an app with the
+sound's own clock sets the position from it every frame instead. Under the deck's controls the
+narration is a card, as sokkel-ui's `AudioPlayer` card variant draws it (sokkel-egui has no audio
+player yet, so the deck player lays the card out from the media controls): the play button and the
+seek slider with the app's waveform and the time, the card named `deckPlayer.narration`. Asked for: the spec to say the
+audio element is the renderer's, as sokkel-tui asked, and `K` as the play key.
+
