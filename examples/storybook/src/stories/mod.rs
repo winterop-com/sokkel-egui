@@ -1045,6 +1045,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_cards,
     },
     Story {
+        path: "Patterns/Data table row actions",
+        doc: "A row's own actions shown on every row: Retry as a small ghost button with its label, Cancel as an icon, shut and faded once the run has ended, its reason in its tooltip; the rest behind the menu. Stacked, the same actions stand on each card's title line before its menu.",
+        show: table::data_table_row_actions,
+    },
+    Story {
         path: "Patterns/Data table tree",
         doc: "Rows with children: runs under their jobs under their projects, each level indented 20 with the chevron that opens it, harbor open; a branch's box takes every row under it and is mixed while some are chosen. The arrows move along the rows and Home, End, PageUp and PageDown reach along them; Right opens a branch, Left closes it or moves to its parent. Then each person's tokens, loaded as their row first opens, the control a spinner while they come and named for its person (Show the tokens of ada); a load that failed says so under its branch with Try again.",
         show: table::data_table_tree,
