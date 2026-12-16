@@ -153,7 +153,7 @@ pub(crate) fn tooltip(response: &Response, t: &Arc<Tokens>, title: &str, rows: V
             .chain(rows.iter().map(|row| format!("{} {}", row.label, row.value)))
             .collect::<Vec<_>>()
             .join(", ");
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &said));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
         let painter = ui.painter();
         let mut y = rect.top();
         if let Some(head) = head {
