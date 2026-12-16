@@ -1429,6 +1429,16 @@ pub const STORIES: &[Story] = &[
         show: chart_kinds::scatter,
     },
     Story {
+        path: "Charts/Statuses, steps and marks",
+        doc: "Run states each in its status color, and an app's own states in its kind colors; a threshold scale's steps after the first dashed across with their figures, a release marked down, and a target the value axis reaches.",
+        show: chart_kinds::statuses_and_lines,
+    },
+    Story {
+        path: "Charts/Legend",
+        doc: "The legend beside each chart is made of buttons: a press, Enter or Space hides or shows a series, struck through and hollow while hidden, and hover or focus emphasizes it, the others blurred. A series, a slice or a scatter's group.",
+        show: chart_kinds::legend,
+    },
+    Story {
         path: "Maps/Map",
         doc: "A map with sites and routes in the chart colors. Drag to pan, scroll to zoom; with no tiles (in tests) it draws a graticule.",
         show: maps::map,
