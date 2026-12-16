@@ -892,6 +892,9 @@ pub struct DataTable<'a> {
     fits: bool,
     cards: Option<Cards<'a>>,
     actions_hover: bool,
+    inline_always: bool,
+    /// The room the rows' own actions take before the menu's button, measured as the table is shown.
+    inline_room: f32,
     bulk: Option<Bulk<'a>>,
     slot: Option<Slot<'a>>,
     cell_focus: CellFocus,
@@ -1083,6 +1086,8 @@ impl<'a> DataTable<'a> {
             fits: false,
             cards: None,
             actions_hover: false,
+            inline_always: false,
+            inline_room: 0.0,
             bulk: None,
             slot: None,
             parents: None,
@@ -1200,6 +1205,14 @@ impl<'a> DataTable<'a> {
     /// open, as the web's `actionButton="hover"`.
     pub fn actions_on_hover(mut self, hover: bool) -> Self {
         self.actions_hover = hover;
+        self
+    }
+
+    /// The actions a row draws on itself (`MenuItem::inline`) shown on every row, not only while
+    /// it is pointed at, for a table whose rows each exist for an action; a stacked row or a card
+    /// draws them too, before its menu's button, as the web's `inlineActions="always"`.
+    pub fn inline_actions_always(mut self, always: bool) -> Self {
+        self.inline_always = always;
         self
     }
 
@@ -1349,8 +1362,10 @@ impl<'a> DataTable<'a> {
     }
 
     /// A menu of actions at each row's end, built for the row. An action marked `inline` (with an
-    /// icon) is also a 24 button before the menu's, shown while its row is pointed at; the end
-    /// column makes room for as many as the first row has, 28 each.
+    /// icon) is also a 24 button before the menu's, shown while its row is pointed at; one marked
+    /// `inline_label` an `xs` ghost button with its label. The end column makes room for those the
+    /// first row has, 28 an icon, and for the widest labeled ones a row has drawn. A shut action
+    /// (`disabled_because`) is faded on the row, its reason in the button's tooltip.
     pub fn actions(mut self, actions: impl Fn(usize) -> Vec<MenuItem> + 'a) -> Self {
         self.actions = Some(Box::new(actions));
         self
@@ -1618,8 +1633,13 @@ impl<'a> DataTable<'a> {
                 x += width + 8.0;
             }
         }
-        // the title runs to 8 before the menu's 24 box at the row's end
-        let end = rect.right() - pad - if self.actions.is_some() { 24.0 + 8.0 } else { 0.0 };
+        // the title runs to 8 before the menu's 24 box at the row's end, and before the row's own
+        // actions where they always show
+        let own = match &self.actions {
+            Some(actions) if self.inline_always => inline_room(ui, t, &actions(index)),
+            _ => 0.0,
+        };
+        let end = rect.right() - pad - if self.actions.is_some() { 24.0 + 8.0 + own } else { 0.0 };
         let columns = self.columns;
         if let Some(c) = title {
             let place = Rect::from_min_max(pos2(x, line.top()), pos2(end, line.bottom()));
@@ -2482,8 +2502,14 @@ impl<'a> DataTable<'a> {
                         title_left += width + 8.0;
                     }
                 }
-                // the title, the menu at the line's end
-                let menu = if items.is_empty() { 0.0 } else { 28.0 + 8.0 };
+                // the title, the menu at the line's end, and the row's own actions before it where
+                // they always show
+                let own = if self.inline_always {
+                    inline_room(ui, t, &items)
+                } else {
+                    0.0
+                };
+                let menu = if items.is_empty() { 0.0 } else { 28.0 + 8.0 + own };
                 if let Some(c) = title
                     && matches!(row[c], Cell::Chip(..) | Cell::ChipNote { .. })
                 {
@@ -2530,6 +2556,19 @@ impl<'a> DataTable<'a> {
                     );
                     if let Some(chosen) = DropdownMenu::new(&items).show(&trigger) {
                         out.action = Some((index, chosen));
+                    }
+                    if self.inline_always
+                        && let Some(at) = paint_inline_actions(
+                            ui,
+                            t,
+                            self.id.with(("inline", index)),
+                            &items,
+                            button.left() + 2.0,
+                            button.y_range(),
+                            true,
+                        )
+                    {
+                        out.action = Some((index, at));
                     }
                 }
                 y += 24.0 + gap;
@@ -2866,23 +2905,21 @@ impl<'a> DataTable<'a> {
     /// The width of the end column the actions take: the menu's button and the inline actions the
     /// first row has, as the web fits it.
     fn actions_width(&self) -> f32 {
-        let inline = match (&self.actions, self.rows.is_empty()) {
-            (Some(actions), false) => actions(0)
-                .iter()
-                .filter(|item| {
-                    matches!(
-                        item,
-                        MenuItem::Action {
-                            inline: true,
-                            icon: Some(_),
-                            ..
-                        }
-                    )
-                })
-                .count(),
-            _ => 0,
+        ACTIONS + self.inline_room
+    }
+
+    /// The room the rows' own actions take: the first row's, or the widest a drawn row has
+    /// needed, as the web measures a labeled end column.
+    fn measure_inline(&self, ui: &Ui, t: &crate::Tokens) -> f32 {
+        let first = match (&self.actions, self.rows.is_empty()) {
+            (Some(actions), false) => inline_room(ui, t, &actions(0)),
+            _ => 0.0,
         };
-        ACTIONS + INLINE * inline as f32
+        let drawn = ui
+            .ctx()
+            .data(|d| d.get_temp::<f32>(self.id.with("inline-room")))
+            .unwrap_or(0.0);
+        first.max(drawn)
     }
 
     fn end_pad(&self, pad: f32) -> f32 {
@@ -3162,6 +3199,7 @@ impl<'a> DataTable<'a> {
     fn show_stacked(mut self, ui: &mut Ui) -> TableOutput {
         self.state.dragged_out = None;
         let t = tokens(ui.ctx());
+        self.inline_room = self.measure_inline(ui, &t);
         // a paged table is never grouped, as the web's `grouped` (groupBy without paging): its
         // rows are drawn, paged and ranged as one list
         if self.paging.is_some() {
@@ -4304,51 +4342,29 @@ impl<'a> DataTable<'a> {
                                 );
                             }
                             let items = actions(index);
-                            // the inline actions, before the menu's button while the row is pointed at
-                            // or one of them has the focus, as the web's
-                            if !stacked {
-                                let mut end = button.left() + 2.0;
-                                for (at, item) in items.iter().enumerate().rev() {
-                                    let MenuItem::Action {
-                                        label,
-                                        icon: Some(icon),
-                                        inline: true,
-                                        destructive,
-                                        disabled,
-                                        ..
-                                    } = item
-                                    else {
-                                        continue;
-                                    };
-                                    let slot = Rect::from_min_max(
-                                        pos2(end - INLINE, button.top()),
-                                        pos2(end, button.bottom()),
-                                    );
-                                    end -= INLINE;
-                                    let place = Rect::from_center_size(slot.center(), vec2(24.0, 24.0));
-                                    let sense = if *disabled { Sense::hover() } else { Sense::click() };
-                                    let pressed = ui.interact(place, self.id.with(("inline", index, at)), sense);
-                                    pressed.widget_info(|| {
-                                        egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label)
-                                    });
-                                    if !(ui.rect_contains_pointer(rect) || pressed.has_focus()) {
-                                        continue;
-                                    }
-                                    if pressed.hovered() && !*disabled {
-                                        ui.painter().rect_filled(place, t.radius("control"), t.color("hover"));
-                                    }
-                                    let ink = if *disabled {
-                                        t.color("faint-foreground")
-                                    } else if *destructive {
-                                        t.color("destructive")
-                                    } else {
-                                        t.color("muted-foreground")
-                                    };
-                                    icons::paint(ui.painter(), place.center(), *icon, 14.0, ink);
-                                    if pressed.clicked() {
-                                        out.action = Some((index, at));
-                                    }
-                                    let _ = pressed.on_hover_text(label.as_str());
+                            // the row's own actions, before the menu's button: while the row is
+                            // pointed at or the table's focus is on it, or always, as the web's
+                            // `inlineActions`
+                            if !stacked || self.inline_always {
+                                let room = inline_room(ui, &t, &items);
+                                if room > self.inline_room + 0.5 {
+                                    // a wider end than measured: the column takes it on the next frame
+                                    ui.ctx().data_mut(|d| d.insert_temp(self.id.with("inline-room"), room));
+                                    ui.ctx().request_repaint();
+                                }
+                                let shown = self.inline_always
+                                    || ui.rect_contains_pointer(rect)
+                                    || (self.state.focused && self.state.active.is_some_and(|(r, _)| r == index));
+                                if let Some(at) = paint_inline_actions(
+                                    ui,
+                                    &t,
+                                    self.id.with(("inline", index)),
+                                    &items,
+                                    button.left() + 2.0,
+                                    button.y_range(),
+                                    shown,
+                                ) {
+                                    out.action = Some((index, at));
                                 }
                             }
                             if let Some(chosen) = DropdownMenu::new(&items).show(&trigger) {
@@ -5521,6 +5537,159 @@ fn cell_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, room: f32) -> f32 {
 
 /// Add `widget` at `rect` in a child of `ui` that leaves `ui`'s own layout where it was, so a cell's
 /// content never moves the rows after it.
+/// An action a row draws on itself (`MenuItem::inline`): an icon alone, which needs an icon, or
+/// with `inline_label` its label beside its icon, if any.
+fn drawn_inline(item: &MenuItem) -> bool {
+    matches!(
+        item,
+        MenuItem::Action {
+            inline: true,
+            inline_label: true,
+            ..
+        } | MenuItem::Action {
+            inline: true,
+            icon: Some(_),
+            ..
+        }
+    )
+}
+
+/// The room an action drawn on its row takes before the next: an icon's slot, as the web's
+/// 1.75rem, or a labeled `xs` ghost button's width and the 2 after it.
+fn inline_width(ui: &Ui, t: &crate::Tokens, item: &MenuItem) -> f32 {
+    match item {
+        MenuItem::Action {
+            label,
+            icon,
+            inline_label: true,
+            ..
+        } => {
+            let galley = WidgetText::from(TextRole::Badge.rich(t, label)).into_galley(
+                ui,
+                Some(TextWrapMode::Extend),
+                f32::INFINITY,
+                TextRole::Badge.font(t),
+            );
+            // 8 in and the border's 1 each side, the 12 icon and the 4 after it, as `Button`'s `xs`
+            let lead = if icon.is_some() { 12.0 + 4.0 } else { 0.0 };
+            galley.size().x + lead + 18.0 + 2.0
+        }
+        _ => INLINE,
+    }
+}
+
+/// The room a row's own actions take before its menu's button.
+fn inline_room(ui: &Ui, t: &crate::Tokens, items: &[MenuItem]) -> f32 {
+    items
+        .iter()
+        .filter(|item| drawn_inline(item))
+        .map(|item| inline_width(ui, t, item))
+        .sum()
+}
+
+/// A row's own actions, laid from `end` back toward its start, each in the middle of `line`: an
+/// icon a 24 square ghost button, a labeled one an `xs` ghost button, as the web's `InlineAction`.
+/// None is a Tab stop. A shut one (disabled, or a reason given) is faded and takes no press, its
+/// reason in its tooltip; a destructive one in the destructive ink. Answers the action pressed by
+/// its place among `items`.
+fn paint_inline_actions(
+    ui: &mut Ui,
+    t: &crate::Tokens,
+    id: Id,
+    items: &[MenuItem],
+    end: f32,
+    line: egui::Rangef,
+    shown: bool,
+) -> Option<usize> {
+    let mut chosen = None;
+    let mut end = end;
+    for (at, item) in items.iter().enumerate().rev() {
+        if !drawn_inline(item) {
+            continue;
+        }
+        let MenuItem::Action {
+            label,
+            icon,
+            inline_label,
+            destructive,
+            disabled,
+            reason,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        let width = inline_width(ui, t, item);
+        let slot = Rect::from_min_max(pos2(end - width, line.min), pos2(end, line.max));
+        end -= width;
+        let height = t.density("control-xs");
+        let place = if *inline_label {
+            Rect::from_min_size(
+                pos2(slot.left(), slot.center().y - height / 2.0),
+                vec2(width - 2.0, height),
+            )
+        } else {
+            Rect::from_center_size(slot.center(), vec2(height, height))
+        };
+        let shut = *disabled || reason.is_some();
+        // a press, but never a Tab stop: the row's menu holds every action, as the web's
+        // `tabIndex={-1}`
+        let sense = if shut { Sense::hover() } else { Sense::CLICK };
+        let pressed = ui.interact(place, id.with(("inline", at)), sense);
+        pressed.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !shut, label));
+        if !shown {
+            continue;
+        }
+        let radius = if *inline_label {
+            CornerRadius::same(t.length("radius-control").min(10.0).floor() as u8)
+        } else {
+            t.radius("control")
+        };
+        if pressed.hovered() && !shut {
+            ui.painter().rect_filled(place, radius, t.color("hover"));
+        }
+        let ink = if *destructive {
+            t.color("destructive")
+        } else if *inline_label {
+            t.color("foreground")
+        } else {
+            t.color("muted-foreground")
+        };
+        let ink = super::dim(ink, !shut);
+        if *inline_label {
+            let galley = WidgetText::from(TextRole::Badge.rich(t, label)).into_galley(
+                ui,
+                Some(TextWrapMode::Extend),
+                f32::INFINITY,
+                TextRole::Badge.font(t),
+            );
+            let mut x = place.left() + 9.0;
+            if let Some(icon) = icon {
+                icons::paint(ui.painter(), pos2(x + 6.0, place.center().y), *icon, 12.0, ink);
+                x += 16.0;
+            }
+            ui.painter()
+                .galley(pos2(x, place.center().y - galley.size().y / 2.0), galley, ink);
+        } else if let Some(icon) = icon {
+            icons::paint(ui.painter(), place.center(), *icon, 14.0, ink);
+        }
+        if pressed.clicked() && !shut {
+            chosen = Some(at);
+        }
+        // a shut action says why; an icon alone says its name
+        match reason {
+            Some(reason) => {
+                let _ = super::tooltip(pressed, reason.clone());
+            }
+            None if !*inline_label => {
+                let _ = super::tooltip(pressed, label.clone());
+            }
+            None => {}
+        }
+    }
+    chosen
+}
+
 fn put_at(ui: &mut Ui, rect: Rect, widget: impl egui::Widget) -> Response {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
