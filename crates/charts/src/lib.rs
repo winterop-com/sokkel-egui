@@ -277,6 +277,8 @@ struct Axes {
     fit: Option<f64>,
     /// The room above the plot: 10, more where a marked category's label needs it.
     room: Option<f32>,
+    /// Where the value axis starts and ends where the chart fixes them, as the web's `min` and `max`.
+    bounds: (Option<f64>, Option<f64>),
 }
 
 impl Frame {
@@ -293,7 +295,19 @@ impl Frame {
                 (0.0, (max / step - 1e-9).ceil().max(1.0) * step, step)
             }
         };
-        let ticks = ((top - low) / step).round() as usize;
+        // a fixed end holds, the step taken again over the range between them, as ECharts' `min`
+        // and `max`
+        let (low, top, step) = match axes.bounds {
+            (None, None) => (low, top, step),
+            (from, to) => {
+                let low = from.unwrap_or(low);
+                let span = to.map_or(max - low, |to| to - low).max(f64::MIN_POSITIVE);
+                let step = nice_step(span, steps_for(rect.height()));
+                let top = to.unwrap_or_else(|| low + (span / step - 1e-9).ceil().max(1.0) * step);
+                (low, top.max(low + f64::MIN_POSITIVE), step)
+            }
+        };
+        let ticks = ((top - low) / step + 1e-9).floor() as usize;
         let widest = (0..=ticks)
             .map(|i| {
                 painter
@@ -570,6 +584,10 @@ pub struct LineChart {
     height: f32,
     stacked: bool,
     fit: bool,
+    step: bool,
+    bounds: (Option<f64>, Option<f64>),
+    /// Dashed lines across whose color is a token, taken when drawn.
+    tokened: Vec<(look::Across, String)>,
 }
 
 /// How the areas under a line chart's series are filled: not at all, fading from each line toward
@@ -598,6 +616,9 @@ impl LineChart {
             height: 240.0,
             stacked: false,
             fit: false,
+            step: false,
+            bounds: (None, None),
+            tokened: Vec::new(),
         }
     }
 
@@ -617,6 +638,25 @@ impl LineChart {
     /// line kind draws shares of a whole; the pointer still reads each series' own value.
     pub fn stacked(mut self, stacked: bool) -> Self {
         self.stacked = stacked;
+        self
+    }
+
+    /// Each figure held flat until the next category, then a step to the next, as ECharts'
+    /// `step: 'end'` draws the web's `step` kind: lines and their areas.
+    pub fn step(mut self, step: bool) -> Self {
+        self.step = step;
+        self
+    }
+
+    /// Where the value axis starts, as the web's `min`; the figures past it are cut off.
+    pub fn min(mut self, min: f64) -> Self {
+        self.bounds.0 = Some(min);
+        self
+    }
+
+    /// Where the value axis ends, as the web's `max`; the figures past it are cut off.
+    pub fn max(mut self, max: f64) -> Self {
+        self.bounds.1 = Some(max);
         self
     }
 
@@ -656,15 +696,51 @@ impl LineChart {
             value,
             color,
             text: None,
-            tick: false,
+            tick: true,
             reach: false,
-            width: 1.25,
+            width: 1.0,
         });
         self
     }
 
+    /// A threshold scale's steps after the first, each a dashed line 1 wide across at its value in
+    /// its color token, its figure written at its end, as the web's `steps`.
+    pub fn thresholds(mut self, scale: &[sokkel_egui::Threshold]) -> Self {
+        for step in scale.iter().skip(1) {
+            if let Some(value) = step.value {
+                let line = look::Across {
+                    value,
+                    color: Color32::TRANSPARENT,
+                    text: None,
+                    tick: true,
+                    reach: false,
+                    width: 1.0,
+                };
+                self.tokened.push((line, step.color.to_owned()));
+            }
+        }
+        self
+    }
+
+    /// A target: a dashed line across at its value in its color token (the muted ink by default),
+    /// the axis reaching it, its label and value written at its end above it, as the web's
+    /// `targets`.
+    pub fn target(mut self, target: ChartTarget) -> Self {
+        let line = look::Across {
+            value: target.value,
+            color: Color32::TRANSPARENT,
+            text: target.label,
+            tick: true,
+            reach: true,
+            width: 1.0,
+        };
+        let token = target.color.unwrap_or_else(|| "muted-foreground".to_owned());
+        self.tokened.push((line, token));
+        self
+    }
+
     /// A target: a dashed line across at `value` in `color`, the axis reaching it, its value written
-    /// short at its end above it, as the web's thresholds with a value draw a goal's line.
+    /// at its end above it, as the web's `targets` draw a goal's line.
     pub fn mark(mut self, value: f64, color: Color32) -> Self {
         self.across.push(look::Across {
             value,
@@ -714,8 +790,13 @@ impl LineChart {
 }
 
 impl Widget for LineChart {
-    fn ui(self, ui: &mut Ui) -> Response {
+    fn ui(mut self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
+        // the lines across in a token's color, in their colors now
+        for (mut line, token) in std::mem::take(&mut self.tokened) {
+            line.color = crate::kinds::token_color(&t, &token);
+            self.across.push(line);
+        }
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), self.height), Sense::hover());
         let count = self.categories.len();
         // where each series is drawn: its values, or stacked on the series before it
@@ -765,6 +846,7 @@ impl Widget for LineChart {
             edge: true,
             fit: fit.filter(|min| min.is_finite()),
             room: Some(look::mark_room(&t, &self.downs)),
+            bounds: self.bounds,
         };
         let frame = Frame::draw(ui, rect, &t, &self.categories, max, &axes);
         let x = |i: usize| frame.x(i);
@@ -784,7 +866,15 @@ impl Widget for LineChart {
         });
         let emphasized = pointed.or_else(|| self.hovered.clone());
         let blur = |index: usize| look::Blur::of(&self.series[index].name, emphasized.as_deref());
-        let painter = ui.painter();
+        // fixed ends cut off the figures past them, as ECharts clips a series to its grid
+        let clipped = match self.bounds {
+            (None, None) => ui.painter().clone(),
+            _ => ui
+                .painter()
+                .with_clip_rect(frame.plot.expand(2.0).intersect(ui.clip_rect())),
+        };
+        let painter = &clipped;
+        let step = self.step;
         // the areas first, so every line lies over every area; the highest point is the gradient's top
         let fill = if self.stacked && self.fill == Fill::None {
             Fill::Solid
@@ -823,8 +913,10 @@ impl Widget for LineChart {
                 for i in 0..values.len().saturating_sub(1) {
                     if let (Some(a), Some(b)) = (values[i], values[i + 1]) {
                         let base = mesh.vertices.len() as u32;
+                        // a step holds its figure, and the one under it, to the next category
+                        let b = if step { a } else { b };
                         let (ya, yb) = (frame.y(a), frame.y(b));
-                        let (fa, fb) = (under(i), under(i + 1));
+                        let (fa, fb) = (under(i), if step { under(i) } else { under(i + 1) });
                         mesh.colored_vertex(pos2(x(i), ya), shade(ya));
                         mesh.colored_vertex(pos2(x(i + 1), yb), shade(yb));
                         mesh.colored_vertex(pos2(x(i + 1), fb), shade(fb));
@@ -843,7 +935,7 @@ impl Widget for LineChart {
             frame.plot,
             &self.across,
             |value| (value >= frame.low && value <= frame.top).then(|| frame.y(value)),
-            |value| writing.tick(value),
+            |value| writing.value(value),
         );
         look::draw_down(painter, &t, frame.plot, &self.downs, x);
         if let Some((low, high)) = &self.band {
@@ -894,7 +986,13 @@ impl Widget for LineChart {
             let mut run: Vec<Pos2> = Vec::new();
             for (i, value) in tops[index].iter().enumerate() {
                 match value {
-                    Some(v) => run.push(pos2(x(i), frame.y(*v))),
+                    Some(v) => {
+                        // a step runs flat to here at the figure before, then up or down
+                        if step && let Some(last) = run.last().copied() {
+                            run.push(pos2(x(i), last.y));
+                        }
+                        run.push(pos2(x(i), frame.y(*v)));
+                    }
                     None => line(std::mem::take(&mut run)),
                 }
             }

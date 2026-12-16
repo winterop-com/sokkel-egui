@@ -47,6 +47,7 @@ mod spec;
 mod stacked_charts;
 mod table;
 mod themes;
+mod time_series;
 mod tracks;
 mod trees;
 mod video;
@@ -1045,6 +1046,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_cards,
     },
     Story {
+        path: "Patterns/Data table row actions",
+        doc: "A row's own actions shown on every row: Retry as a small ghost button with its label, Cancel as an icon, shut and faded once the run has ended, its reason in its tooltip; the rest behind the menu. Stacked, the same actions stand on each card's title line before its menu.",
+        show: table::data_table_row_actions,
+    },
+    Story {
         path: "Patterns/Data table tree",
         doc: "Rows with children: runs under their jobs under their projects, each level indented 20 with the chevron that opens it, harbor open; a branch's box takes every row under it and is mixed while some are chosen. The arrows move along the rows and Home, End, PageUp and PageDown reach along them; Right opens a branch, Left closes it or moves to its parent. Then each person's tokens, loaded as their row first opens, the control a spinner while they come and named for its person (Show the tokens of ada); a load that failed says so under its branch with Try again.",
         show: table::data_table_tree,
@@ -1193,6 +1199,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Markdown mentions",
         doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
         show: parts::markdown_mentions,
+    },
+    Story {
+        path: "Patterns/Markdown footnotes and images",
+        doc: "Footnote references as raised numbers in the order they are first referred to, side by side with a gap, their notes in a numbered list at the end, each with its link back; a reference to a note no one wrote stays as written. An image at its own size, at most the view's width; with images off, its alt text and address.",
+        show: parts::markdown_footnotes,
     },
     Story {
         path: "Patterns/Markdown at a line",
@@ -1383,6 +1394,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dashboard panels/States",
         doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
         show: parts::panel_states,
+    },
+    Story {
+        path: "Charts/Time series",
+        doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Threshold legend",
+        doc: "The key to a threshold scale, the same scale that inks a stat tile or draws a time series' threshold lines: as a list of swatches with each band's name and the range it covers, and as one bar with the values under the joins, each with a hatched swatch for no data.",
+        show: time_series::threshold_legend,
     },
     Story {
         path: "Charts/Dashboard",

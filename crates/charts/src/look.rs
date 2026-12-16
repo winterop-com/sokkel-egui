@@ -527,79 +527,90 @@ impl<'a> ChartLegend<'a> {
             24.0
         };
         let radius = t.radius("md");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
-            for item in self.items {
-                let off = self.hidden.contains(&item.key);
-                let figure = if self.figures {
-                    item.values
-                        .iter()
-                        .rev()
-                        .flatten()
-                        .next()
-                        .map(|value| match &self.format {
-                            Some(format) => format(*value),
-                            None => figure_of(*value),
-                        })
-                } else {
-                    None
-                };
-                let label = sans_galley(ui, &t, &item.label, weight);
-                let figure = figure.map(|text| figure_galley(ui, &t, &text, figure_ink));
-                let wide = 6.0 + 10.0 + 6.0 + label.size().x + figure.as_ref().map_or(0.0, |f| 6.0 + f.size().x) + 6.0;
-                let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
-                response.widget_info(|| WidgetInfo::selected(Role::Button, true, !off, &item.label));
-                if response.clicked() {
-                    answer.toggled = Some(item.key.clone());
+        // a wrapped row is as tall as the entries, 2 under the one before, as `gap-y-0.5`
+        let mut spacing = ui.spacing().clone();
+        spacing.interact_size.y = tall;
+        spacing.item_spacing = vec2(4.0, 2.0);
+        ui.scope(|ui| {
+            *ui.spacing_mut() = spacing;
+            ui.horizontal_wrapped(|ui| {
+                for item in self.items {
+                    let off = self.hidden.contains(&item.key);
+                    let figure = if self.figures {
+                        item.values
+                            .iter()
+                            .rev()
+                            .flatten()
+                            .next()
+                            .map(|value| match &self.format {
+                                Some(format) => format(*value),
+                                None => figure_of(*value),
+                            })
+                    } else {
+                        None
+                    };
+                    let label = sans_galley(ui, &t, &item.label, weight);
+                    let figure = figure.map(|text| figure_galley(ui, &t, &text, figure_ink));
+                    let wide =
+                        6.0 + 10.0 + 6.0 + label.size().x + figure.as_ref().map_or(0.0, |f| 6.0 + f.size().x) + 6.0;
+                    let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
+                    response.widget_info(|| WidgetInfo::selected(Role::Button, true, !off, &item.label));
+                    if response.clicked() {
+                        answer.toggled = Some(item.key.clone());
+                    }
+                    if (response.hovered() || response.has_focus()) && !off {
+                        answer.hovered = Some(item.key.clone());
+                    }
+                    if response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let mut painter = ui.painter().clone();
+                    if off {
+                        painter.multiply_opacity(faded);
+                    }
+                    let lit = response.hovered();
+                    if lit {
+                        painter.rect_filled(rect, radius, hover_ground);
+                    }
+                    let color = if lit { hover_ink } else { ink };
+                    let middle = rect.center().y;
+                    let swatch = Rect::from_center_size(pos2(rect.left() + 6.0 + 5.0, middle), vec2(10.0, 10.0));
+                    if off {
+                        painter.rect_stroke(swatch, t.radius("mini"), Stroke::new(1.0, color), StrokeKind::Inside);
+                    } else {
+                        painter.rect_filled(swatch, t.radius("mini"), item.color);
+                    }
+                    let at = pos2(swatch.right() + 6.0, middle - label.size().y / 2.0);
+                    let label_rect = Rect::from_min_size(at, label.size());
+                    painter.galley(at, label, color);
+                    if off {
+                        painter.hline(label_rect.x_range(), label_rect.center().y, Stroke::new(1.0, color));
+                    }
+                    if let Some(figure) = figure {
+                        painter.galley(
+                            pos2(label_rect.right() + 6.0, middle - figure.size().y / 2.0),
+                            figure,
+                            figure_ink,
+                        );
+                    }
+                    if response.has_focus() {
+                        let (color, width, offset) = focus.unwrap_or((
+                            t.color("ring"),
+                            t.length("focus-ring-width"),
+                            -t.length("focus-ring-offset"),
+                        ));
+                        // drawn inside the entry, `offset` in from its edge
+                        let inset = offset.abs() + width / 2.0;
+                        let inner = CornerRadius::from(radius.nw.saturating_sub(inset as u8));
+                        ui.painter().rect_stroke(
+                            rect.shrink(inset),
+                            inner,
+                            Stroke::new(width, color),
+                            StrokeKind::Middle,
+                        );
+                    }
                 }
-                if (response.hovered() || response.has_focus()) && !off {
-                    answer.hovered = Some(item.key.clone());
-                }
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let mut painter = ui.painter().clone();
-                if off {
-                    painter.multiply_opacity(faded);
-                }
-                let lit = response.hovered();
-                if lit {
-                    painter.rect_filled(rect, radius, hover_ground);
-                }
-                let color = if lit { hover_ink } else { ink };
-                let middle = rect.center().y;
-                let swatch = Rect::from_center_size(pos2(rect.left() + 6.0 + 5.0, middle), vec2(10.0, 10.0));
-                if off {
-                    painter.rect_stroke(swatch, t.radius("mini"), Stroke::new(1.0, color), StrokeKind::Inside);
-                } else {
-                    painter.rect_filled(swatch, t.radius("mini"), item.color);
-                }
-                let at = pos2(swatch.right() + 6.0, middle - label.size().y / 2.0);
-                let label_rect = Rect::from_min_size(at, label.size());
-                painter.galley(at, label, color);
-                if off {
-                    painter.hline(label_rect.x_range(), label_rect.center().y, Stroke::new(1.0, color));
-                }
-                if let Some(figure) = figure {
-                    painter.galley(
-                        pos2(label_rect.right() + 6.0, middle - figure.size().y / 2.0),
-                        figure,
-                        figure_ink,
-                    );
-                }
-                if response.has_focus() {
-                    let (color, width, offset) = focus.unwrap_or((
-                        t.color("ring"),
-                        t.length("focus-ring-width"),
-                        -t.length("focus-ring-offset"),
-                    ));
-                    // drawn inside the entry, `offset` in from its edge
-                    let inset = offset.abs() + width / 2.0;
-                    let inner = CornerRadius::from(radius.nw.saturating_sub(inset as u8));
-                    ui.painter()
-                        .rect_stroke(rect.shrink(inset), inner, Stroke::new(width, color), StrokeKind::Middle);
-                }
-            }
+            });
         });
         answer
     }

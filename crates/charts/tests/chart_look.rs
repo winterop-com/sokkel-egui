@@ -159,6 +159,7 @@ fn every_paint_the_look_reads_is_in_every_theme_and_scheme() {
 /// The legend with one series hidden and another focused from the keyboard, in light and dark.
 #[test]
 fn the_legend_hidden_and_focused() {
+    let mut results = egui_kittest::SnapshotResults::new();
     for (scheme, name) in [
         (Scheme::Light, "chart_legend_hidden_focused"),
         (Scheme::Dark, "chart_legend_hidden_focused_dark"),
@@ -185,6 +186,6 @@ fn the_legend_hidden_and_focused() {
         harness.run();
         harness.get_by_label("cancelled").focus();
         harness.run();
-        harness.snapshot(name);
+        results.add(harness.try_snapshot(name));
     }
 }
