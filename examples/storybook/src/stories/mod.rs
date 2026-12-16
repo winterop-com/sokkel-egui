@@ -9,6 +9,7 @@ use sokkel_egui::{TextRole, tokens};
 
 mod answers;
 mod assets;
+mod board;
 mod call;
 mod chart_kinds;
 mod charts;
@@ -797,6 +798,26 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Bar list",
         doc: "Labeled bars of shares, the chosen one in the primary color, each value as a percent and the counts behind it.",
         show: parts::bar_list,
+    },
+    Story {
+        path: "Patterns/Board",
+        doc: "A board's cards from the barest to the fullest: a title alone; a code, labels and a comment count; one overdue with its checklist and menu; one due today; one finished, whose date is never overdue; and the chosen one, edged and ringed in primary.",
+        show: board::board_cards,
+    },
+    Story {
+        path: "Patterns/Board/Columns",
+        doc: "Three columns: Backlog empty, its words in a dashed box; Ready; and In progress past its limit of two, its count a warning. A card drags by the pointer or from the keyboard by its grip (Space or Enter picks it up, the arrows carry it between cards and columns, Space or Enter lets it go, Escape puts it back); a column drags by its head or by its grip. Add item stands under each column's cards.",
+        show: board::board_columns,
+    },
+    Story {
+        path: "Patterns/Board/Lanes",
+        doc: "A board in lanes, one per project: the columns' heads in a row over them, staying in view as the board scrolls down; each lane's head with its fold button, its title and its count, then a cell per column; larkspur folded.",
+        show: board::board_lanes,
+    },
+    Story {
+        path: "Patterns/Board/Locked and chosen",
+        doc: "Done locked, so no card leaves or lands in it and its cards draw no grip; a card locked in place in In progress; and the chosen card, its item open, edged and ringed in primary.",
+        show: board::board_locked,
     },
     Story {
         path: "Patterns/Board item panel",
