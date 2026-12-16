@@ -171,7 +171,10 @@ pub use asset_grid::{
     ASSET_DRAG_KIND, ASSET_TILE_SIZE, AssetGrid, AssetGridResponse, AssetGridState, AssetGridWords, AssetItem,
     AssetKindWords, AssetTile, AssetView, asset_drag_data, grid_step,
 };
-pub use board::{BOARD_COLUMN, Board, BoardCard, BoardColumn, BoardMove, CardResponse};
+pub use board::{
+    BOARD_COLUMN, Board, BoardAlign, BoardCard, BoardCardWords, BoardColumn, BoardColumnWords, BoardHead, BoardLabel,
+    BoardLane, BoardLaneWords, BoardMove, BoardResponse, BoardZone, CardResponse, LaneResponse,
+};
 pub use board_item_panel::{
     BoardChecklist, BoardChecklistWords, BoardItemPanel, BoardItemPanelResponse, BoardItemPanelWords, ChecklistChange,
     ChecklistStep, SayCount,
