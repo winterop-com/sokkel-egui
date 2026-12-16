@@ -495,3 +495,24 @@ player yet, so the deck player lays the card out from the media controls): the p
 seek slider with the app's waveform and the time, the card named `deckPlayer.narration`. Asked for: the spec to say the
 audio element is the renderer's, as sokkel-tui asked, and `K` as the play key.
 
+## (f, continued) Data views: row actions, a JSON tree's counts and a tree's rows
+
+From closing the table's row actions, the JSON tree, the run timeline's handle and the tree's
+choice and fade (against sokkel-design 5f6e6e0).
+
+### (f60) A folded list's count says its items
+
+`json-tree.md`'s anatomy says a folded list shows "the bare number", while the part's words carry
+`items` ({count} item, {count} items, `jsonTree.items`) and sokkel-ui's `JsonTree` writes a folded
+list with `words.items`. sokkel-egui follows the words and the web: `[ 3 items ]`, grouped
+(`1,200 items`). The contract could say the same in its anatomy and its cells note.
+
+### (f61) A tree's rows are reached by the arrows alone
+
+The web's tree is one Tab stop whose rows a screen reader can still focus each, as `tabIndex={-1}`
+treeitems. egui has no focus that Tab passes by but a reader reaches, so sokkel-egui's `Tree`
+makes only its stop focusable; a reader hears the stop and moves with the arrows, which move the
+focus row by row, each named as a tree item with its chosen state. Rows out of view are not drawn
+(a few rows round the view are), as the web windows a long tree, so a tree of tens of thousands of
+rows stays fast. The contract could say that a renderer without such focus may make the stop the
+only row a reader focuses directly.
