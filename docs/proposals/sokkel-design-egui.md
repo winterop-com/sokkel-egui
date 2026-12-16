@@ -558,6 +558,40 @@ is a sequence still draws as its parts. The contract could let a renderer that c
 sequence leave it out of what it offers, and say that apps hand such a renderer reactions of one
 emoji.
 
+## (f, continued) The chart's shared look
+
+From closing the gaps sokkel-design lists for sokkel-egui's `chart` (against sokkel-design 5f6e6e0):
+the run states' status colors, the steps, targets and marks, the tooltip on the popup's look, the
+axis pointer, and a legend whose entries hide and emphasize their series.
+
+### (f75) What a legend hides and emphasizes is the spec's, kept by the frame
+
+`chart.json` lists `hidden` (and `hovered`) beside the spec's options, and sokkel-ui passes them to
+`Chart` as props apart from the spec, held by the `ChartFrame` around it. egui's `Chart` takes the
+spec by reference and draws as it goes, so `ChartSpec::hidden` and `ChartSpec::hovered` carry them,
+every kind reading them there; `ChartPanel` keeps a `LegendState` in egui's memory, answered each
+frame by its `ChartLegend`, and draws a copy of the spec with them while the reader has hidden or
+emphasized something. An app with its own legend keeps a `LegendState` and sets the two on its spec.
+Emphasis is drawn a frame after the legend answers it, as the legend is drawn under the chart; the
+pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
+'series'` does. The contract could say the two are state a renderer may hold with the spec.
+
+## (f, continued) Following on a map
+
+From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
+for the map's size, and the end of a follow eases the map back.
+
+### (f81) A follow eases back to what Fit frames, and a reader's own move is a drag, a wheel or a button
+
+`map-follow.json` eases the map back, when the follow ends, to its `bounds` or else to its layers'
+extent, unless the reader moved it meanwhile. egui's map layers carry no extent of their own, so
+`MapView` eases back to what its Fit button frames: the bounds the app gave, else the markers', else
+the areas'. A follow ends when the banner's button lets it go or when the app stops drawing
+`MapFollow`, and the map counts as moved by the reader once a drag, the wheel or a zoom button has
+moved it since the follow began; the follow's own camera moves do not count. The first move waits
+until the map has been laid out once, so it lands on a frame of the map's real size. The contract
+could say what a renderer eases back to where its layers report no extent.
+
 ## (f, continued) The composer's dictation, drops, media and touch
 
 From closing the composer's gaps (against sokkel-design 5f6e6e0).

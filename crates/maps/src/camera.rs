@@ -63,6 +63,9 @@ struct Flight {
     ease: Ease,
     /// When it began, on the context's clock, once it is first drawn.
     began: Option<f64>,
+    /// The bounds the map frames again where it lands, so it fits them from then on as a map the
+    /// reader has not moved does.
+    refit: Option<[f64; 4]>,
 }
 
 /// What the camera does between frames, and what the overlays took of each corner on this one.
@@ -71,6 +74,9 @@ pub(crate) struct Camera {
     flight: Option<Flight>,
     /// What a follow keeps the map on, and the frame it last did.
     pub(crate) followed: Option<(Position, u64)>,
+    /// Whether the reader moved the map by hand (a drag, the wheel, the zoom buttons) since a
+    /// follow took the camera: the map then stays where the reader left it when the follow ends.
+    pub(crate) by_hand: bool,
     /// How far into the map each corner's overlays reach so far this frame.
     stacks: [f32; 4],
     /// Where each corner's stack starts, from the map's edges.
@@ -93,14 +99,15 @@ impl Camera {
         self.stacks = self.starts;
     }
 
-    /// Moves the camera along its flight, if one is under way: where and how far in it looks now.
+    /// Moves the camera along its flight, if one is under way: where and how far in it looks now,
+    /// and, as it lands, the bounds it frames again there.
     pub(crate) fn step(
         &mut self,
         now: f64,
         center: Position,
         zoom: f64,
         reduced: bool,
-    ) -> Option<(Position, Option<f64>)> {
+    ) -> Option<(Position, Option<f64>, Option<[f64; 4]>)> {
         let flight = self.flight.as_mut()?;
         let (from, from_zoom) = *flight.from.get_or_insert((center, zoom));
         let began = *flight.began.get_or_insert(now);
@@ -115,10 +122,12 @@ impl Camera {
             from.x() + (flight.to.x() - from.x()) * k,
         );
         let zoom = flight.zoom.map(|to| from_zoom + (to - from_zoom) * k);
+        let mut refit = None;
         if t >= 1.0 {
+            refit = flight.refit;
             self.flight = None;
         }
-        Some((at, zoom))
+        Some((at, zoom, refit))
     }
 
     #[cfg(test)]
@@ -159,7 +168,32 @@ impl MapView {
             seconds,
             ease,
             began: None,
+            refit: None,
         });
+    }
+
+    /// Whether the map had room to draw in on this frame: a map not given its size yet (under a
+    /// split pane that has not opened) cannot go to a place.
+    pub fn has_size(&self) -> bool {
+        self.room.width() > 0.0 && self.room.height() > 0.0
+    }
+
+    /// Takes the camera back when a follow ends, as the web's `holdCamera` lets it go: the map
+    /// eases over 400 ms, slow at both ends, back to its bounds, or to what Fit frames without
+    /// them, unless the reader moved it by hand meanwhile; then it stays where the reader left it.
+    pub(crate) fn let_go(&mut self) {
+        self.camera.followed = None;
+        if std::mem::take(&mut self.camera.by_hand) {
+            return;
+        }
+        let Some(bounds) = self.bounds.or(self.every) else {
+            return;
+        };
+        let (to, zoom) = self.fit_view(bounds, self.room.size());
+        self.move_camera(to, Some(zoom), 0.4, Ease::InOut);
+        if let Some(flight) = self.camera.flight.as_mut() {
+            flight.refit = Some(bounds);
+        }
     }
 
     /// Whether the reader began dragging the map on this frame, as an overlay that holds the
@@ -232,22 +266,23 @@ mod tests {
                 seconds: 1.0,
                 ease: Ease::InOut,
                 began: None,
+                refit: None,
             }),
             ..Camera::default()
         };
-        let (at, zoom) = camera.step(5.0, lat_lon(50.0, 0.0), 4.0, false).unwrap();
+        let (at, zoom, _) = camera.step(5.0, lat_lon(50.0, 0.0), 4.0, false).unwrap();
         assert_eq!(
             (at.y(), at.x(), zoom),
             (50.0, 0.0, Some(4.0)),
             "it starts where the map is"
         );
-        let (at, zoom) = camera.step(5.5, lat_lon(0.0, 0.0), 0.0, false).unwrap();
+        let (at, zoom, _) = camera.step(5.5, lat_lon(0.0, 0.0), 0.0, false).unwrap();
         assert!(
             (at.y() - 55.0).abs() < 1e-9 && (zoom.unwrap() - 7.0).abs() < 1e-9,
             "halfway at half time"
         );
         assert!(camera.flying());
-        let (at, _) = camera.step(6.0, lat_lon(0.0, 0.0), 0.0, false).unwrap();
+        let (at, _, _) = camera.step(6.0, lat_lon(0.0, 0.0), 0.0, false).unwrap();
         assert_eq!((at.y(), at.x()), (60.0, 10.0));
         assert!(!camera.flying(), "it lands");
     }
@@ -262,10 +297,11 @@ mod tests {
                 seconds: 1.0,
                 ease: Ease::Out,
                 began: None,
+                refit: None,
             }),
             ..Camera::default()
         };
-        let (at, zoom) = camera.step(0.0, lat_lon(50.0, 0.0), 4.0, true).unwrap();
+        let (at, zoom, _) = camera.step(0.0, lat_lon(50.0, 0.0), 4.0, true).unwrap();
         assert_eq!((at.y(), at.x(), zoom), (60.0, 10.0, None));
         assert!(!camera.flying());
     }
