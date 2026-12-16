@@ -495,3 +495,21 @@ player yet, so the deck player lays the card out from the media controls): the p
 seek slider with the app's waveform and the time, the card named `deckPlayer.narration`. Asked for: the spec to say the
 audio element is the renderer's, as sokkel-tui asked, and `K` as the play key.
 
+
+## (f, continued) The chart's shared look
+
+From closing the gaps sokkel-design lists for sokkel-egui's `chart` (against sokkel-design 5f6e6e0):
+the run states' status colors, the steps, targets and marks, the tooltip on the popup's look, the
+axis pointer, and a legend whose entries hide and emphasize their series.
+
+### (f75) What a legend hides and emphasizes is the spec's, kept by the frame
+
+`chart.json` lists `hidden` (and `hovered`) beside the spec's options, and sokkel-ui passes them to
+`Chart` as props apart from the spec, held by the `ChartFrame` around it. egui's `Chart` takes the
+spec by reference and draws as it goes, so `ChartSpec::hidden` and `ChartSpec::hovered` carry them,
+every kind reading them there; `ChartPanel` keeps a `LegendState` in egui's memory, answered each
+frame by its `ChartLegend`, and draws a copy of the spec with them while the reader has hidden or
+emphasized something. An app with its own legend keeps a `LegendState` and sets the two on its spec.
+Emphasis is drawn a frame after the legend answers it, as the legend is drawn under the chart; the
+pointer over a line's point or over a bar emphasizes its series at once, as ECharts' `focus:
+'series'` does. The contract could say the two are state a renderer may hold with the spec.

@@ -14,10 +14,15 @@ use std::sync::Arc;
 
 pub mod data;
 mod kinds;
+mod look;
 mod panel;
 mod treemap;
 pub use kinds::{
     Chart, ChartKind, ChartPanel, ChartSpec, ChartWords, LegendItem, Stack, chart_legend, mix_oklab, token_color,
+};
+pub use look::{
+    ChartLegend, ChartMark, ChartStep, ChartTarget, LegendResponse, LegendState, PAINTS_READ, RUN_STATUSES,
+    status_token,
 };
 pub use panel::{
     BarGauge, BarPanel, BoxPlotPanel, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel, LegendStat, LegendWords,
@@ -268,6 +273,8 @@ struct Axes {
     edge: bool,
     /// The lowest value, when the scale fits the values rather than starting at zero.
     fit: Option<f64>,
+    /// The room above the plot: 10, more where a marked category's label needs it.
+    room: Option<f32>,
 }
 
 impl Frame {
@@ -300,7 +307,10 @@ impl Frame {
         let size = font.size;
         let line = painter.layout_no_wrap("0".into(), font.clone(), ink).size().y;
         let plot = Rect::from_min_max(
-            pos2(rect.left() + 4.0 + widest + 8.0, rect.top() + 10.0 + size / 2.0),
+            pos2(
+                rect.left() + 4.0 + widest + 8.0,
+                rect.top() + axes.room.unwrap_or(10.0) + size / 2.0,
+            ),
             pos2(rect.right() - 10.0, rect.bottom() - 4.0 - 8.0 - size),
         );
         // where an x label's galley stands: its line centered on the label's box
@@ -502,6 +512,7 @@ pub fn legend_height(ui: &Ui, items: &[(&str, Color32)], width: f32) -> f32 {
     }
 }
 
+/// A tooltip of rows with their figures, written by `writing`; a row with none is left out.
 fn tooltip(
     response: Response,
     t: Arc<Tokens>,
@@ -509,23 +520,28 @@ fn tooltip(
     rows: Vec<(Color32, String, Option<f64>)>,
     writing: &Writing,
 ) {
-    response.on_hover_ui_at_pointer(|ui| {
-        ui.label(TextRole::Label.rich(&t, category).color(t.color("popover-foreground")));
-        for (color, name, value) in rows {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                ui.painter().circle_filled(rect.center(), 4.0, color);
-                ui.label(TextRole::Help.rich(&t, name).color(t.color("muted-foreground")));
-                if let Some(value) = value {
-                    ui.label(
-                        TextRole::Help
-                            .rich(&t, writing.value(value))
-                            .color(t.color("popover-foreground")),
-                    );
-                }
-            });
-        }
-    });
+    let rows = rows
+        .into_iter()
+        .filter_map(|(color, name, value)| Some(look::TipRow::new(Some(color), name, writing.value(value?))))
+        .collect();
+    look::tooltip(&response, &t, category, rows);
+}
+
+/// The tooltip's rows at category `i`: a row per series with a figure there, as the web's
+/// `axisTooltip` leaves a missing one out.
+fn tip_rows(t: &Tokens, series: &[Series], i: usize, writing: &Writing) -> Vec<look::TipRow> {
+    series
+        .iter()
+        .enumerate()
+        .filter_map(|(index, s)| {
+            let value = s.values.get(i).copied().flatten()?;
+            Some(look::TipRow::new(
+                Some(color_of(t, s, index)),
+                s.name.clone(),
+                writing.value(value),
+            ))
+        })
+        .collect()
 }
 
 fn max_of<'a>(values: impl Iterator<Item = &'a Option<f64>>) -> f64 {
@@ -543,8 +559,12 @@ pub struct LineChart {
     fill: Fill,
     writing: Writing,
     every: Option<usize>,
-    thresholds: Vec<(f64, Color32)>,
-    marks: Vec<(f64, Color32)>,
+    /// Dashed lines across: thresholds, steps and targets.
+    across: Vec<look::Across>,
+    /// Dashed lines down at marked categories.
+    downs: Vec<look::Down>,
+    /// The series emphasized from outside, as a legend's hovered entry: the others are blurred.
+    hovered: Option<String>,
     height: f32,
     stacked: bool,
     fit: bool,
@@ -570,8 +590,9 @@ impl LineChart {
             fill: Fill::None,
             writing: Writing::default(),
             every: None,
-            thresholds: Vec::new(),
-            marks: Vec::new(),
+            across: Vec::new(),
+            downs: Vec::new(),
+            hovered: None,
             height: 240.0,
             stacked: false,
             fit: false,
@@ -629,14 +650,46 @@ impl LineChart {
 
     /// A dashed line across at `value` in `color`, a threshold's step, drawn where the axis reaches it.
     pub fn threshold(mut self, value: f64, color: Color32) -> Self {
-        self.thresholds.push((value, color));
+        self.across.push(look::Across {
+            value,
+            color,
+            text: None,
+            tick: false,
+            reach: false,
+            width: 1.25,
+        });
         self
     }
 
     /// A target: a dashed line across at `value` in `color`, the axis reaching it, its value written
     /// short at its end above it, as the web's thresholds with a value draw a goal's line.
     pub fn mark(mut self, value: f64, color: Color32) -> Self {
-        self.marks.push((value, color));
+        self.across.push(look::Across {
+            value,
+            color,
+            text: None,
+            tick: true,
+            reach: true,
+            width: 1.0,
+        });
+        self
+    }
+
+    /// A dashed line across: a step after the first, or a target.
+    pub(crate) fn across(mut self, line: look::Across) -> Self {
+        self.across.push(line);
+        self
+    }
+
+    /// A dashed line down at a category, with its label at its top.
+    pub(crate) fn down(mut self, line: look::Down) -> Self {
+        self.downs.push(line);
+        self
+    }
+
+    /// The series emphasized, the others blurred, as a legend's hovered entry asks.
+    pub(crate) fn hovered(mut self, name: Option<String>) -> Self {
+        self.hovered = name;
         self
     }
 
@@ -695,10 +748,13 @@ impl Widget for LineChart {
             .as_ref()
             .map_or(0.0, |(_, high)| high.iter().copied().fold(0.0, f64::max));
         let max = tops.iter().map(|v| max_of(v.iter())).fold(band_top, f64::max);
-        let max = self.marks.iter().map(|m| m.0).fold(max, f64::max);
+        // the value axis reaches each target, as the web's `reachTargets`
+        let reached = self.across.iter().filter(|line| line.reach).map(|line| line.value);
+        let max = reached.clone().fold(max, f64::max);
         let fit = self.fit.then(|| {
             tops.iter()
                 .flat_map(|v| v.iter().flatten().copied())
+                .chain(reached)
                 .fold(f64::INFINITY, f64::min)
         });
         let axes = Axes {
@@ -706,9 +762,26 @@ impl Widget for LineChart {
             every: self.every,
             edge: true,
             fit: fit.filter(|min| min.is_finite()),
+            room: Some(look::mark_room(&t, &self.downs)),
         };
         let frame = Frame::draw(ui, rect, &t, &self.categories, max, &axes);
         let x = |i: usize| frame.x(i);
+        let hovered_at = frame.hovered(&response, count);
+        // a series is emphasized by its point under the pointer, else by the legend's hovered entry
+        let pointed = hovered_at.and_then(|i| {
+            let pointer = response.hover_pos()?;
+            tops.iter()
+                .enumerate()
+                .filter_map(|(index, values)| {
+                    let v = values.get(i).copied().flatten()?;
+                    let d = pointer.distance(pos2(x(i), frame.y(v)));
+                    (d <= 6.0).then_some((d, index))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, index)| self.series[index].name.clone())
+        });
+        let emphasized = pointed.or_else(|| self.hovered.clone());
+        let blur = |index: usize| look::Blur::of(&self.series[index].name, emphasized.as_deref());
         let painter = ui.painter();
         // the areas first, so every line lies over every area; the highest point is the gradient's top
         let fill = if self.stacked && self.fill == Fill::None {
@@ -726,11 +799,15 @@ impl Widget for LineChart {
                 }
                 let color = color_of(&t, &self.series[index], index);
                 let in_stack = self.stacked || self.series[index].stack.is_some();
+                let blurred = blur(index) != look::Blur::NONE;
                 let shade = |y: f32| match fill {
                     Fill::Gradient => {
                         let at = ((y - crest) / (floor - crest).max(1.0)).clamp(0.0, 1.0);
-                        color.gamma_multiply(0.40 + (0.04 - 0.40) * at)
+                        let strength = 0.40 + (0.04 - 0.40) * at;
+                        color.gamma_multiply(if blurred { strength * 0.04 } else { strength })
                     }
+                    // blurred, an area is at 4%, as the theme's `blur.areaStyle`
+                    _ if blurred => color.gamma_multiply(0.04),
                     // a stack's areas are stronger, as the web fills them
                     _ if in_stack => color.gamma_multiply(0.55),
                     _ => color.gamma_multiply(0.15),
@@ -757,33 +834,16 @@ impl Widget for LineChart {
                 painter.add(Shape::mesh(mesh));
             }
         }
-        for (value, color) in &self.thresholds {
-            if *value <= frame.top {
-                let y = frame.y(*value);
-                painter.add(Shape::dashed_line(
-                    &[pos2(frame.plot.left(), y), pos2(frame.plot.right(), y)],
-                    Stroke::new(1.25, *color),
-                    4.0,
-                    4.0,
-                ));
-            }
-        }
-        for (value, color) in &self.marks {
-            let y = frame.y(*value);
-            painter.add(Shape::dashed_line(
-                &[pos2(frame.plot.left(), y), pos2(frame.plot.right(), y)],
-                Stroke::new(1.0, *color),
-                4.0,
-                4.0,
-            ));
-            painter.text(
-                pos2(frame.plot.right() - 4.0, y - 2.0),
-                Align2::RIGHT_BOTTOM,
-                self.writing.tick(*value),
-                axis_font(&t),
-                *color,
-            );
-        }
+        let writing = &self.writing;
+        look::draw_across(
+            painter,
+            &t,
+            frame.plot,
+            &self.across,
+            |value| (value >= frame.low && value <= frame.top).then(|| frame.y(value)),
+            |value| writing.tick(value),
+        );
+        look::draw_down(painter, &t, frame.plot, &self.downs, x);
         if let Some((low, high)) = &self.band {
             let color = self
                 .series
@@ -812,10 +872,15 @@ impl Widget for LineChart {
                             pos2(x(i + 1), frame.plot.bottom()),
                             pos2(x(i), frame.plot.bottom()),
                         ];
-                        painter.add(Shape::convex_polygon(quad, color.gamma_multiply(0.14), Stroke::NONE));
+                        painter.add(Shape::convex_polygon(
+                            quad,
+                            color.gamma_multiply(0.14 * blur(index).area),
+                            Stroke::NONE,
+                        ));
                     }
                 }
             }
+            let color = color.gamma_multiply(blur(index).line);
             // a run of values between gaps is one line; a reference is thin and dashed
             let line = |points: Vec<Pos2>| {
                 if series.dashed {
@@ -833,32 +898,23 @@ impl Widget for LineChart {
             }
             line(run);
         }
-        if let Some(i) = frame.hovered(&response, count) {
-            painter.vline(x(i), frame.plot.y_range(), Stroke::new(1.0, t.color("border-strong")));
+        if let Some(i) = hovered_at {
+            look::pointer_line(painter, &t, x(i), frame.plot);
             for (index, values) in tops.iter().enumerate() {
                 if let Some(Some(v)) = values.get(i) {
                     painter.circle(
                         pos2(x(i), frame.y(*v)),
                         4.0,
                         t.color("background"),
-                        Stroke::new(2.0, color_of(&t, &self.series[index], index)),
+                        Stroke::new(
+                            2.0,
+                            color_of(&t, &self.series[index], index).gamma_multiply(blur(index).line),
+                        ),
                     );
                 }
             }
-            let rows = self
-                .series
-                .iter()
-                .enumerate()
-                .map(|(index, s)| {
-                    (
-                        color_of(&t, s, index),
-                        s.name.clone(),
-                        s.values.get(i).copied().flatten(),
-                    )
-                })
-                .collect();
-            let category = self.categories[i].clone();
-            tooltip(response.clone(), t.clone(), &category, rows, &self.writing);
+            let rows = tip_rows(&t, &self.series, i, &self.writing);
+            look::tooltip(&response, &t, &self.categories[i], rows);
         }
         response
     }
@@ -876,6 +932,10 @@ pub struct BarChart {
     /// As the web's bar kind draws a chart of rows: each bar, or each stack, rounded at its far
     /// end alone by the mark corner, and stacked bars parted by a line in the card.
     parted: bool,
+    /// Values the value axis reaches, as a chart of rows' targets.
+    reach: Vec<f64>,
+    /// The series emphasized from outside, as a legend's hovered entry: the others are blurred.
+    hovered: Option<String>,
 }
 
 impl BarChart {
@@ -888,6 +948,8 @@ impl BarChart {
             horizontal: false,
             height: 240.0,
             parted: false,
+            reach: Vec::new(),
+            hovered: None,
         }
     }
 
@@ -899,6 +961,18 @@ impl BarChart {
     /// Drawn as the bar kind of a chart of rows draws: see `parted`.
     pub(crate) fn parted(mut self) -> Self {
         self.parted = true;
+        self
+    }
+
+    /// The value axis reaching these values where the figures do not, as the web's `reachTargets`.
+    pub(crate) fn reach(mut self, values: impl IntoIterator<Item = f64>) -> Self {
+        self.reach.extend(values);
+        self
+    }
+
+    /// The series emphasized, the others blurred, as a legend's hovered entry asks.
+    pub(crate) fn hovered(mut self, name: Option<String>) -> Self {
+        self.hovered = name;
         self
     }
 
@@ -977,8 +1051,9 @@ impl Widget for BarChart {
         } else {
             self.series.iter().map(|s| max_of(s.values.iter())).fold(0.0, f64::max)
         };
+        let max = self.reach.iter().copied().fold(max, f64::max);
         if self.horizontal {
-            self.lying(ui, &t, rect, max);
+            self.lying(ui, &t, rect, max, &response);
             return response;
         }
         let axes = Axes {
@@ -994,10 +1069,11 @@ impl Widget for BarChart {
                 frame.plot.left() + step * i as f32..=frame.plot.left() + step * (i + 1) as f32,
                 frame.plot.y_range(),
             );
-            painter.rect_filled(column, CornerRadius::ZERO, t.color("hover"));
+            look::pointer_shade(painter, &t, column);
         }
         let groups = if self.stacked { 1 } else { self.series.len().max(1) };
         let width = (step * 0.7 / groups as f32).min(28.0);
+        let mut bars: Vec<(Rect, usize, usize)> = Vec::new();
         for i in 0..count {
             let center = frame.plot.left() + step * (i as f32 + 0.5);
             let mut base = 0.0;
@@ -1013,25 +1089,30 @@ impl Widget for BarChart {
                     (center - width * groups as f32 / 2.0 + width * index as f32, 0.0, value)
                 };
                 let bar = Rect::from_min_max(pos2(left + 1.0, frame.y(to)), pos2(left + width - 1.0, frame.y(from)));
-                let (corner, edge) = self.bar_look(&t, index, i, false);
-                painter.rect(bar, corner, color_of(&t, series, index), edge, egui::StrokeKind::Inside);
+                bars.push((bar, index, i));
             }
         }
+        // the bar under the pointer emphasizes its series, else the legend's hovered entry does
+        let pointed = response
+            .hover_pos()
+            .and_then(|p| bars.iter().find(|(bar, _, _)| bar.contains(p)))
+            .map(|(_, index, _)| self.series[*index].name.clone());
+        let emphasized = pointed.or_else(|| self.hovered.clone());
+        for (bar, index, i) in bars {
+            let (corner, edge) = self.bar_look(&t, index, i, false);
+            let series = &self.series[index];
+            let blur = look::Blur::of(&series.name, emphasized.as_deref());
+            painter.rect(
+                bar,
+                corner,
+                color_of(&t, series, index).gamma_multiply(blur.mark),
+                edge,
+                egui::StrokeKind::Inside,
+            );
+        }
         if let Some(i) = hovered {
-            let rows = self
-                .series
-                .iter()
-                .enumerate()
-                .map(|(index, s)| {
-                    (
-                        color_of(&t, s, index),
-                        s.name.clone(),
-                        s.values.get(i).copied().flatten(),
-                    )
-                })
-                .collect();
-            let category = self.categories[i].clone();
-            tooltip(response.clone(), t.clone(), &category, rows, &self.writing);
+            let rows = tip_rows(&t, &self.series, i, &self.writing);
+            look::tooltip(&response, &t, &self.categories[i], rows);
         }
         response
     }
@@ -1109,7 +1190,7 @@ impl Widget for Sparkline {
 impl BarChart {
     /// The bars lying down: the categories' names down the left, the values' rules across with
     /// their labels under them, each category's bars in its band.
-    fn lying(&self, ui: &Ui, t: &Tokens, rect: Rect, max: f64) {
+    fn lying(&self, ui: &Ui, t: &Arc<Tokens>, rect: Rect, max: f64, response: &Response) {
         let painter = ui.painter();
         let font = axis_font(t);
         let ink = t.color("muted-foreground");
@@ -1149,6 +1230,18 @@ impl BarChart {
         let band = plot.height() / count as f32;
         let groups = if self.stacked { 1 } else { self.series.len().max(1) };
         let thick = (band * 0.7 / groups as f32).min(28.0);
+        let pointer = response.hover_pos().filter(|p| plot.contains(*p));
+        let hovered = pointer
+            .map(|p| (((p.y - plot.top()) / band) as usize).min(count - 1))
+            .filter(|i| *i < self.categories.len());
+        if let Some(i) = hovered {
+            let row = Rect::from_x_y_ranges(
+                plot.x_range(),
+                plot.top() + band * i as f32..=plot.top() + band * (i + 1) as f32,
+            );
+            look::pointer_shade(painter, t, row);
+        }
+        let mut bars: Vec<(Rect, usize, usize)> = Vec::new();
         for (i, category) in self.categories.iter().enumerate() {
             let middle = plot.top() + band * (i as f32 + 0.5);
             painter.text(
@@ -1171,9 +1264,29 @@ impl BarChart {
                     (middle - thick * groups as f32 / 2.0 + thick * index as f32, 0.0, value)
                 };
                 let bar = Rect::from_min_max(pos2(x(from), y + 1.0), pos2(x(to), y + thick - 1.0));
-                let (corner, edge) = self.bar_look(t, index, i, true);
-                painter.rect(bar, corner, color_of(t, series, index), edge, egui::StrokeKind::Inside);
+                bars.push((bar, index, i));
             }
+        }
+        // the bar under the pointer emphasizes its series, else the legend's hovered entry does
+        let pointed = pointer
+            .and_then(|p| bars.iter().find(|(bar, _, _)| bar.contains(p)))
+            .map(|(_, index, _)| self.series[*index].name.clone());
+        let emphasized = pointed.or_else(|| self.hovered.clone());
+        for (bar, index, i) in bars {
+            let (corner, edge) = self.bar_look(t, index, i, true);
+            let series = &self.series[index];
+            let blur = look::Blur::of(&series.name, emphasized.as_deref());
+            painter.rect(
+                bar,
+                corner,
+                color_of(t, series, index).gamma_multiply(blur.mark),
+                edge,
+                egui::StrokeKind::Inside,
+            );
+        }
+        if let Some(i) = hovered {
+            let rows = tip_rows(t, &self.series, i, &self.writing);
+            look::tooltip(response, t, &self.categories[i], rows);
         }
     }
 }
