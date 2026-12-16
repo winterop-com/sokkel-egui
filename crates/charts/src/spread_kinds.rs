@@ -200,13 +200,24 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
     }
     let percent = spec.stack == Some(crate::Stack::Percent);
     let stacked = spec.stack.is_some();
+    // laid over each other by how many groups there are, hidden or not, as the web's builder
     let overlaid = !stacked && series.len() > 1;
+    // a group the legend hides is left out, the others keeping their colors, the axis fitting them
+    let shown = |index: &usize| spec.shown(&series[*index].0);
     let top = if stacked {
         (0..labels.len())
-            .map(|i| series.iter().map(|(_, v)| v[i]).sum::<f64>())
+            .map(|i| {
+                (0..series.len())
+                    .filter(shown)
+                    .map(|index| series[index].1[i])
+                    .sum::<f64>()
+            })
             .fold(0.0, f64::max)
     } else {
-        series.iter().flat_map(|(_, v)| v.iter().copied()).fold(0.0, f64::max)
+        (0..series.len())
+            .filter(shown)
+            .flat_map(|index| series[index].1.iter().copied())
+            .fold(0.0, f64::max)
     };
     let steps = crate::steps_for(height);
     let scale = if percent {
@@ -236,11 +247,11 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
     let corner = mark_corner(t);
     let card = t.color("card");
     let last = series.len().saturating_sub(1);
+    let mut bars = Vec::new();
     for i in 0..labels.len() {
         let mut base = 0.0;
-        for (index, (name, values)) in series.iter().enumerate() {
-            let value = values[i];
-            let color = spec.color_of(t, name, index);
+        for index in (0..series.len()).filter(shown) {
+            let value = series[index].1[i];
             let from = if stacked { base } else { 0.0 };
             let to = from + value;
             base = to;
@@ -248,31 +259,46 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
             if value == 0.0 {
                 continue;
             }
-            let bar = plot.bar(i, 0.0, width, plot.value(from), plot.value(to));
-            let round = if !stacked || index == last {
-                CornerRadius {
-                    nw: corner.nw,
-                    ne: corner.ne,
-                    sw: 0,
-                    se: 0,
-                }
-            } else {
-                CornerRadius::ZERO
-            };
-            let (fill, edge) = if overlaid {
-                (color.gamma_multiply(0.45), Stroke::new(1.0, color))
-            } else if stacked {
-                (color, Stroke::new(1.0, card))
-            } else {
-                (color, Stroke::NONE)
-            };
-            painter.rect(bar, round, fill, edge, StrokeKind::Inside);
+            bars.push((plot.bar(i, 0.0, width, plot.value(from), plot.value(to)), index));
         }
+    }
+    // the bar under the pointer emphasizes its group, else the legend's hovered entry does
+    let emphasized = response
+        .hover_pos()
+        .and_then(|p| bars.iter().rev().find(|(bar, _)| bar.contains(p)))
+        .map(|(_, index)| series[*index].0.clone())
+        .or_else(|| spec.hovered.clone().filter(|name| spec.shown(name)));
+    for (bar, index) in bars {
+        let name = &series[index].0;
+        let color = spec.color_of(t, name, index);
+        let blur = look::Blur::of(name, emphasized.as_deref()).mark;
+        let round = if !stacked || index == last {
+            CornerRadius {
+                nw: corner.nw,
+                ne: corner.ne,
+                sw: 0,
+                se: 0,
+            }
+        } else {
+            CornerRadius::ZERO
+        };
+        let (fill, edge) = if overlaid {
+            (
+                color.gamma_multiply(0.45 * blur),
+                Stroke::new(1.0, color.gamma_multiply(blur)),
+            )
+        } else if stacked {
+            (color.gamma_multiply(blur), Stroke::new(1.0, card))
+        } else {
+            (color.gamma_multiply(blur), Stroke::NONE)
+        };
+        painter.rect(bar, round, fill, edge, StrokeKind::Inside);
     }
     if let Some(i) = hovered {
         let rows: Vec<(Color32, String, String)> = series
             .iter()
             .enumerate()
+            .filter(|(index, _)| shown(index))
             .map(|(index, (name, values))| {
                 let value = if percent {
                     format!("{}%", fixed_one(values[i]))
@@ -502,7 +528,30 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
     names.push(words.total.clone());
     let mut bars = steps.clone();
     bars.push((0.0, total, total));
-    let ends: Vec<f64> = bars.iter().flat_map(|b| [b.0, b.1]).collect();
+    let last = bars.len() - 1;
+    // each bar is its rises', its falls' or the total's, as the web's three series, named as the
+    // legend names them
+    let word = |index: usize, change: f64| {
+        if index == last {
+            &spec.words.total
+        } else if change >= 0.0 {
+            &spec.words.rise
+        } else {
+            &spec.words.fall
+        }
+    };
+    // what the legend hides is left out, its bars and their lines, the axis fitting the rest
+    let shown: Vec<bool> = bars
+        .iter()
+        .enumerate()
+        .map(|(index, bar)| spec.shown(word(index, bar.2)))
+        .collect();
+    let ends: Vec<f64> = bars
+        .iter()
+        .zip(&shown)
+        .filter(|(_, shown)| **shown)
+        .flat_map(|(b, _)| [b.0, b.1])
+        .collect();
     let (low, high) = extent(&ends).unwrap_or((0.0, 1.0));
     let scale = Scale::new(low, high, false, crate::steps_for(height), None, None);
     let tick = ticks_of(spec);
@@ -511,7 +560,6 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
     let plot = axis::draw(painter, rect, t, &layout);
     let band = plot.band();
     let width = (band * 0.62).min(40.0);
-    let last = bars.len() - 1;
     let tone = |index: usize, change: f64| {
         let token = if index == last {
             &tones[2]
@@ -522,23 +570,41 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
         };
         token_color(t, token)
     };
-    let mut hovered = None;
-    for (index, (from, to, change)) in bars.iter().enumerate() {
-        let (a, b) = (plot.value(*from), plot.value(*to));
-        let mut bar = plot.bar(index, 0.0, width, a, b);
-        if bar.height() < 1.0 {
-            bar = Rect::from_min_max(bar.min, pos2(bar.max.x, bar.min.y + 1.0));
+    let rects: Vec<Rect> = bars
+        .iter()
+        .enumerate()
+        .map(|(index, (from, to, _))| {
+            let bar = plot.bar(index, 0.0, width, plot.value(*from), plot.value(*to));
+            if bar.height() < 1.0 {
+                Rect::from_min_max(bar.min, pos2(bar.max.x, bar.min.y + 1.0))
+            } else {
+                bar
+            }
+        })
+        .collect();
+    let hovered = response
+        .hover_pos()
+        .and_then(|p| (0..bars.len()).find(|index| shown[*index] && rects[*index].contains(p)));
+    // the bar under the pointer emphasizes its series, else the legend's hovered entry does
+    let emphasized = hovered
+        .map(|index| word(index, bars[index].2).clone())
+        .or_else(|| spec.hovered.clone().filter(|name| spec.shown(name)));
+    for (index, (_, to, change)) in bars.iter().enumerate() {
+        if !shown[index] {
+            continue;
         }
-        painter.rect_filled(bar, CornerRadius::same(2), tone(index, *change));
-        if response.hover_pos().is_some_and(|p| bar.contains(p)) {
-            hovered = Some(index);
-        }
+        let blur = look::Blur::of(word(index, *change), emphasized.as_deref()).mark;
+        painter.rect_filled(
+            rects[index],
+            CornerRadius::same(2),
+            tone(index, *change).gamma_multiply(blur),
+        );
         if index < last {
             let level = plot.value(*to);
             let x = plot.at(index);
             painter.extend(Shape::dashed_line(
                 &[pos2(x + width / 2.0, level), pos2(x + band - width / 2.0, level)],
-                Stroke::new(1.0, t.color("muted-foreground")),
+                Stroke::new(1.0, t.color("muted-foreground").gamma_multiply(blur)),
                 2.0,
                 2.0,
             ));
@@ -656,37 +722,47 @@ pub(crate) fn funnel(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
     let words = spec.words_in(ui.ctx());
     let stages = funnel_stages(spec);
     let count = stages.len();
-    if count == 0 {
+    // a stage the legend hides is left out, the rest sharing the height and keeping their colors,
+    // widths and shares, as ECharts' funnel drops an unselected item
+    let drawn: Vec<usize> = (0..count).filter(|index| spec.shown(&stages[*index].0)).collect();
+    if drawn.is_empty() {
         return response;
     }
     let area = rect.shrink(8.0);
     let gap = 2.0;
-    let tall = (area.height() - gap * (count - 1) as f32) / count as f32;
+    let tall = (area.height() - gap * (drawn.len() - 1) as f32) / drawn.len() as f32;
     let most = stages.iter().map(|s| s.1).fold(1.0, f64::max);
     let width_of = |value: f64| area.width() * (0.08 + 0.92 * (value / most).clamp(0.0, 1.0) as f32);
     let card = t.color("card");
     let painter = ui.painter();
     let font = crate::kinds::axis_font(t);
     let middle = area.center().x;
+    // each drawn stage's top and its widths at its top and its foot, narrowing to the next drawn one
+    let shapes: Vec<(usize, f32, f32, f32)> = drawn
+        .iter()
+        .enumerate()
+        .map(|(place, &index)| {
+            let top = area.top() + place as f32 * (tall + gap);
+            let lower = drawn
+                .get(place + 1)
+                .map_or(width_of(0.0), |next| width_of(stages[*next].1));
+            (index, top, width_of(stages[index].1), lower)
+        })
+        .collect();
     let pointer = response.hover_pos();
-    let mut hovered = None;
-    for (index, (_, value, _)) in stages.iter().enumerate() {
-        let top = area.top() + index as f32 * (tall + gap);
-        let (upper, lower) = (
-            width_of(*value),
-            stages.get(index + 1).map_or(width_of(0.0), |next| width_of(next.1)),
-        );
-        if pointer
+    let hovered = shapes.iter().find_map(|&(index, top, upper, lower)| {
+        pointer
             .is_some_and(|p| p.y >= top && p.y < top + tall + gap && (p.x - middle).abs() <= upper.max(lower) / 2.0)
-        {
-            hovered = Some(index);
-        }
-    }
-    for (index, (name, value, share)) in stages.iter().enumerate() {
-        let top = area.top() + index as f32 * (tall + gap);
+            .then_some(index)
+    });
+    // under the pointer, or the legend's hovered entry, a stage's words are semibold
+    let emphasized = hovered.or_else(|| {
+        let name = spec.hovered.as_deref()?;
+        drawn.iter().copied().find(|index| stages[*index].0 == name)
+    });
+    for &(index, top, upper, lower) in &shapes {
+        let (name, value, share) = &stages[index];
         let bottom = top + tall;
-        let upper = width_of(*value);
-        let lower = stages.get(index + 1).map_or(width_of(0.0), |next| width_of(next.1));
         let shape = vec![
             pos2(middle - upper / 2.0, top),
             pos2(middle + upper / 2.0, top),
@@ -701,7 +777,7 @@ pub(crate) fn funnel(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             share_written(*share)
         );
         let mut label = TextRole::Help.rich(t, text).size(font.size);
-        if hovered == Some(index) {
+        if emphasized == Some(index) {
             label = label.variation("wght", t.weight(sokkel_egui::Weight::Semibold));
         }
         let galley = egui::WidgetText::from(label).into_galley(
@@ -909,20 +985,51 @@ pub(crate) fn bullet(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             se: 0,
         }
     };
+    // what the legend hides is left out: a labeled band (each runs from the scale's start, so the
+    // others stay in place), the figure's bars or the target's ticks
+    let band_shown: Vec<bool> = figures
+        .steps
+        .iter()
+        .map(|step| step.label.as_deref().is_none_or(|label| spec.shown(label)))
+        .collect();
+    let target_word = &spec.words.target;
+    let bars: Vec<Rect> = if spec.shown(&figures.field) {
+        (0..figures.categories.len())
+            .filter_map(|i| {
+                let value = figures.values.get(i).copied().flatten()?;
+                Some(plot.bar(i, 0.0, (band * 0.26).min(16.0), start, plot.value(value)))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // the figure emphasized, by the pointer on a bar or the legend, blurs the target's ticks beside
+    // it; the bands are silent, and the ticks emphasize nothing, as ECharts' custom series
+    let pointed = response
+        .hover_pos()
+        .is_some_and(|p| bars.iter().any(|bar| bar.contains(p)));
+    let focused = pointed || spec.hovered.as_deref() == Some(figures.field.as_str());
+    let ticks = if focused { look::Blur::BLURRED.mark } else { 1.0 };
     for i in 0..figures.categories.len() {
         // the last band first, so each nearer one lies over it
-        for (end, color) in ends.iter().zip(&bands).rev() {
-            let strip = plot.bar(i, 0.0, (band * 0.64).min(44.0), start, plot.value(*end));
-            painter.rect_filled(strip, 0.0, *color);
+        for ((end, color), shown) in ends.iter().zip(&bands).zip(&band_shown).rev() {
+            if *shown {
+                let strip = plot.bar(i, 0.0, (band * 0.64).min(44.0), start, plot.value(*end));
+                painter.rect_filled(strip, 0.0, *color);
+            }
         }
-        if let Some(value) = figures.values.get(i).copied().flatten() {
-            let bar = plot.bar(i, 0.0, (band * 0.26).min(16.0), start, plot.value(value));
-            painter.rect_filled(bar, far, tone);
+    }
+    for bar in bars {
+        painter.rect_filled(bar, far, tone);
+    }
+    for i in 0..figures.categories.len() {
+        if !spec.shown(target_word) {
+            break;
         }
         if let Some(target) = figures.targets.get(i).copied().flatten() {
             let half = (band * 0.32).min(14.0);
             let at = plot.point(i, target);
-            let stroke = Stroke::new(2.5, t.color("foreground"));
+            let stroke = Stroke::new(2.5, t.color("foreground").gamma_multiply(ticks));
             if sideways {
                 painter.vline(at.x, at.y - half..=at.y + half, stroke);
             } else {

@@ -12,7 +12,7 @@ use crate::kinds::{
     AxisSide, ChartAxis, ChartSpec, ChartWords, LayerMark, LegendItem, axis_font, grid_color, mark_corner, mix_oklab,
     token_color,
 };
-use crate::look::{self, TipRow};
+use crate::look::{self, Blur, TipRow};
 use crate::{SERIES_ORDER, compact_written};
 
 type Figures = Vec<Option<f64>>;
@@ -194,6 +194,30 @@ fn fitted(values: impl Iterator<Item = f64>, height: f32) -> Scale {
     Scale::new(low, high, true, crate::steps_for(height), None, None)
 }
 
+/// An area's opacity while `blur` holds: its own, or 4% where another series is emphasized, as the
+/// theme's `blur.areaStyle`.
+fn area_alpha(own: f32, blur: Blur) -> f32 {
+    if blur == Blur::NONE { own } else { blur.area }
+}
+
+/// The series emphasized: the one with a point at the hovered category within 6 of the pointer,
+/// else the legend's hovered entry where it is shown.
+fn emphasized_of<'a>(
+    spec: &ChartSpec,
+    pointer: Option<Pos2>,
+    points: impl Iterator<Item = (&'a str, Option<Pos2>)>,
+) -> Option<String> {
+    pointer
+        .and_then(|p| {
+            points
+                .filter_map(|(name, point)| Some((p.distance(point?), name)))
+                .filter(|(d, _)| *d <= 6.0)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, name)| name.to_owned())
+        })
+        .or_else(|| spec.hovered.clone().filter(|name| spec.shown(name)))
+}
+
 /// A band with a line through it per category along `x`, as the web's `range` kind: the band at
 /// 18% of its series' color from its low to its high, the line 1.5 wide through its middle, on a
 /// value axis fitted to the figures.
@@ -204,10 +228,16 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
         return response;
     }
     let words = spec.words_in(ui.ctx());
+    // a series the legend hides is left out, band and line, the others keeping their colors and
+    // the value axis fitting them
+    let shown: Vec<usize> = (0..series.len())
+        .filter(|index| spec.shown(&series[*index].name))
+        .collect();
     let scale = fitted(
-        series
-            .iter()
-            .flat_map(|s| s.low.iter().chain(&s.middle).chain(&s.high).flatten().copied()),
+        shown.iter().flat_map(|index| {
+            let s = &series[*index];
+            s.low.iter().chain(&s.middle).chain(&s.high).flatten().copied()
+        }),
         height,
     );
     let tick = |v: f64| spec.tick(v, &spec.unit);
@@ -221,15 +251,27 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
     if let Some(i) = hovered {
         plot.guide(painter, t, i);
     }
-    for (index, entry) in series.iter().enumerate() {
+    let near: Vec<(&str, Option<Pos2>)> = hovered.map_or_else(Vec::new, |i| {
+        shown
+            .iter()
+            .map(|index| {
+                let entry = &series[*index];
+                (entry.name.as_str(), entry.middle[i].map(|v| plot.point(i, v)))
+            })
+            .collect()
+    });
+    let emphasized = emphasized_of(spec, response.hover_pos(), near.into_iter());
+    for &index in &shown {
+        let entry = &series[index];
         let color = spec.color_of(t, &entry.name, index);
+        let blur = Blur::of(&entry.name, emphasized.as_deref());
         draw_band(
             painter,
             &plot,
             &entry.low,
             &entry.high,
             spec.smooth,
-            color.gamma_multiply(0.18),
+            color.gamma_multiply(area_alpha(0.18, blur)),
         );
         let points = entry
             .middle
@@ -237,13 +279,19 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
             .enumerate()
             .map(|(i, v)| v.map(|v| plot.point(i, v)))
             .collect();
-        draw_line(painter, points, spec.smooth, Stroke::new(1.5, color), false);
+        draw_line(
+            painter,
+            points,
+            spec.smooth,
+            Stroke::new(1.5, color.gamma_multiply(blur.line)),
+            false,
+        );
     }
     if let Some(i) = hovered {
         let rows: Vec<(Color32, String, String)> = series
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.middle[i].is_some())
+            .filter(|(_, entry)| entry.middle[i].is_some() && spec.shown(&entry.name))
             .map(|(index, entry)| {
                 let value = format!(
                     "{} ({} {} {})",
@@ -405,6 +453,34 @@ fn fan_token<'a>(spec: &'a ChartSpec, name: &str) -> &'a str {
         .unwrap_or(SERIES_ORDER[0])
 }
 
+/// The names a fan's parts go by in the legend, as the web's `partNames`: one fan's median and
+/// bands by their words and labels, or each fan's by its series; the truth by its word.
+struct PartNames<'a> {
+    median: &'a str,
+    several: bool,
+    fan: &'a str,
+    observed: &'a str,
+}
+
+impl<'a> PartNames<'a> {
+    fn of(spec: &'a ChartSpec, fan: &'a Fan) -> Self {
+        Self {
+            median: &spec.words.median,
+            several: spec.series.is_some(),
+            fan: &fan.name,
+            observed: &spec.words.observed,
+        }
+    }
+
+    fn median(&self) -> &'a str {
+        if self.several { self.fan } else { self.median }
+    }
+
+    fn band(&self, label: &'a str) -> &'a str {
+        if self.several { self.fan } else { label }
+    }
+}
+
 /// A fan chart's legend, as the web's `fanLegend`: one fan's median, bands and truth, or each fan
 /// by its series and the truth once.
 pub(crate) fn fan_legend(t: &Tokens, spec: &ChartSpec) -> Vec<LegendItem> {
@@ -469,6 +545,8 @@ fn fan_rows(
     let none = Color32::TRANSPARENT;
     let mut rows = Vec::new();
     for (at, fan) in fans.iter().enumerate() {
+        // what the legend hides is left out, as the web's `fanTooltip`
+        let names = PartNames::of(spec, fan);
         let color = if several {
             spec.color_of(t, &fan.name, at)
         } else {
@@ -476,19 +554,22 @@ fn fan_rows(
         };
         let median = fan.median[index];
         let truth = fan.history[index].or(fan.points[index]);
-        if several && (median.is_some() || truth.is_some()) {
+        if several && spec.shown(&fan.name) && (median.is_some() || truth.is_some()) {
             rows.push((color, fan.name.clone(), spec.written(median)));
         }
-        if !several && median.is_some() {
+        if !several && spec.shown(names.median()) && median.is_some() {
             rows.push((color, words.median.clone(), spec.written(median)));
         }
         for (label, low, high) in &fan.bands {
+            if !spec.shown(names.band(label)) {
+                continue;
+            }
             if let (Some(low), Some(high)) = (low[index], high[index]) {
                 let value = format!("{} {} {}", bare(spec, Some(low)), words.to, spec.written(Some(high)));
                 rows.push((none, label.clone(), value));
             }
         }
-        if let Some(truth) = truth {
+        if let Some(truth) = truth.filter(|_| spec.shown(names.observed)) {
             let swatch = if several { none } else { t.color("foreground") };
             rows.push((swatch, words.observed.clone(), spec.written(Some(truth))));
         }
@@ -508,12 +589,22 @@ pub(crate) fn fan(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -
         return response;
     }
     let words = spec.words_in(ui.ctx());
+    // a part the legend hides is left out, the value axis fitting what is left
     let figures = fans.iter().flat_map(|fan| {
-        fan.line
+        let names = PartNames::of(spec, fan);
+        let line = spec.shown(names.median()).then_some(&fan.line);
+        let truth = spec
+            .shown(names.observed)
+            .then(|| fan.history.iter().chain(&fan.points));
+        let bands = fan
+            .bands
             .iter()
-            .chain(&fan.history)
-            .chain(&fan.points)
-            .chain(fan.bands.iter().flat_map(|(_, low, high)| low.iter().chain(high)))
+            .filter(move |(label, _, _)| spec.shown(names.band(label)))
+            .flat_map(|(_, low, high)| low.iter().chain(high));
+        line.into_iter()
+            .flatten()
+            .chain(truth.into_iter().flatten())
+            .chain(bands)
             .flatten()
             .copied()
     });
@@ -538,41 +629,62 @@ pub(crate) fn fan(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -
             .map(|(i, v)| v.map(|v| plot.point(i, v)))
             .collect()
     };
+    // a median's point near the pointer emphasizes its part, else the legend's hovered entry does
+    let near: Vec<(&str, Option<Pos2>)> = hovered.map_or_else(Vec::new, |i| {
+        fans.iter()
+            .map(|fan| (PartNames::of(spec, fan).median(), fan.line[i].map(|v| plot.point(i, v))))
+            .filter(|(name, _)| spec.shown(name))
+            .collect()
+    });
+    let emphasized = emphasized_of(spec, response.hover_pos(), near.into_iter());
+    let blur = |name: &str| Blur::of(name, emphasized.as_deref());
     for (index, fan) in fans.iter().enumerate() {
+        let names = PartNames::of(spec, fan);
         let color = if several {
             spec.color_of(t, &fan.name, index)
         } else {
             token_color(t, fan_token(spec, &fan.name))
         };
         let count = fan.bands.len();
-        for (at, (_, low, high)) in fan.bands.iter().enumerate() {
+        for (at, (label, low, high)) in fan.bands.iter().enumerate() {
+            let name = names.band(label);
+            if !spec.shown(name) {
+                continue;
+            }
             draw_band(
                 painter,
                 &plot,
                 low,
                 high,
                 spec.smooth,
-                color.gamma_multiply(band_opacity(at, count)),
+                color.gamma_multiply(area_alpha(band_opacity(at, count), blur(name))),
             );
         }
-        draw_line(painter, line_of(&fan.line), spec.smooth, Stroke::new(2.0, color), false);
+        if spec.shown(names.median()) {
+            let stroke = Stroke::new(2.0, color.gamma_multiply(blur(names.median()).line));
+            draw_line(painter, line_of(&fan.line), spec.smooth, stroke, false);
+        }
+        if !spec.shown(names.observed) {
+            continue;
+        }
+        let truth = blur(names.observed);
         if spec.history.is_some() {
             draw_line(
                 painter,
                 line_of(&fan.history),
                 spec.smooth,
-                Stroke::new(1.5, foreground),
+                Stroke::new(1.5, foreground.gamma_multiply(truth.line)),
                 false,
             );
         }
         let edge = if several {
-            Stroke::new(2.0, color)
+            Stroke::new(2.0, color.gamma_multiply(truth.mark))
         } else {
-            Stroke::new(1.0, t.color("card"))
+            Stroke::new(1.0, t.color("card").gamma_multiply(truth.mark))
         };
         for (i, value) in fan.points.iter().enumerate() {
             if let Some(value) = value {
-                painter.circle(plot.point(i, *value), 3.5, foreground, edge);
+                painter.circle(plot.point(i, *value), 3.5, foreground.gamma_multiply(truth.mark), edge);
             }
         }
     }
@@ -676,14 +788,19 @@ pub(crate) fn stream(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
     // the river 4% clear of the axis' top and foot, each category's stack centered on the middle
     let river = axis.shrink2(vec2(0.0, axis.height() * 0.04));
     let value = |s: &crate::Series, i: usize| s.values.get(i).copied().flatten().unwrap_or(0.0).max(0.0);
+    // a series the legend hides is left out and the river flows without it, the others keeping
+    // their colors
+    let shown: Vec<usize> = (0..data.series.len())
+        .filter(|index| spec.shown(&data.series[*index].name))
+        .collect();
     let sums: Vec<f64> = (0..count)
-        .map(|i| data.series.iter().map(|s| value(s, i)).sum())
+        .map(|i| shown.iter().map(|index| value(&data.series[*index], i)).sum())
         .collect();
     let most = sums.iter().copied().fold(0.0, f64::max).max(f64::MIN_POSITIVE);
     let ky = river.height() as f64 / most;
     let mut floors: Vec<f64> = sums.iter().map(|sum| (most - sum) / 2.0).collect();
     let mut layers: Vec<(Vec<Pos2>, Vec<Pos2>)> = Vec::new();
-    for series in &data.series {
+    for series in shown.iter().map(|index| &data.series[*index]) {
         let mut lower = Vec::with_capacity(count);
         let mut upper = Vec::with_capacity(count);
         for i in 0..count {
@@ -711,11 +828,15 @@ pub(crate) fn stream(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             p.y >= a.min(b) && p.y <= a.max(b)
         })
     });
-    for (index, (series, (lower, upper))) in data.series.iter().zip(&layers).enumerate() {
-        let mut color = spec.color_of(t, &series.name, index);
-        if over.is_some_and(|o| o != index) {
-            color = color.gamma_multiply(0.25);
-        }
+    // the band under the pointer is emphasized, else the legend's hovered entry, the others faded
+    let emphasized = over
+        .map(|at| data.series[shown[at]].name.clone())
+        .or_else(|| spec.hovered.clone().filter(|name| spec.shown(name)));
+    for (&index, (lower, upper)) in shown.iter().zip(&layers) {
+        let name = &data.series[index].name;
+        let color = spec
+            .color_of(t, name, index)
+            .gamma_multiply(Blur::of(name, emphasized.as_deref()).mark);
         fill_between(painter, upper, lower, color);
     }
     if let Some(i) = nearest {
@@ -729,6 +850,7 @@ pub(crate) fn stream(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
             .series
             .iter()
             .enumerate()
+            .filter(|(_, s)| spec.shown(&s.name))
             .map(|(index, s)| {
                 (
                     spec.color_of(t, &s.name, index),
@@ -843,13 +965,16 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
     let side_of = |index: usize| &sides[usize::from(right_of(index))];
     let stacked = spec.stack.is_some();
     let count = data.categories.len();
+    // a series the legend hides is left out, the others keeping their colors, layers and sides,
+    // and each axis fitting what is left on it
+    let shown = |index: usize| spec.shown(&data.series[index].name);
     // each axis' figures: bars stacked where they stack, so its range holds every stack
     let reach = |right: bool| -> Vec<f64> {
         let mut out = Vec::new();
         for i in 0..count {
             let (mut up, mut down) = (0.0, 0.0);
             for (index, s) in data.series.iter().enumerate() {
-                if right_of(index) != right {
+                if right_of(index) != right || !shown(index) {
                     continue;
                 }
                 let Some(v) = s.values[i] else { continue };
@@ -911,13 +1036,14 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
     };
     // the bars: side by side 30% of a bar apart, or one stack, in 72% of the band
     let bars: Vec<usize> = (0..data.series.len())
-        .filter(|index| layers[*index].0 == LayerMark::Bar)
+        .filter(|index| layers[*index].0 == LayerMark::Bar && shown(*index))
         .collect();
     let columns = if stacked { 1 } else { bars.len().max(1) };
     let room = plot.band() * 0.72;
     let width = (room / (columns as f32 + 0.3 * (columns as f32 - 1.0))).min(32.0);
     let corner = mark_corner(t);
     let card = t.color("card");
+    let mut drawn: Vec<(egui::Rect, CornerRadius, usize)> = Vec::new();
     for i in 0..count {
         let (mut up, mut down) = (0.0, 0.0);
         for (column, index) in bars.iter().copied().enumerate() {
@@ -963,30 +1089,53 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
             } else {
                 CornerRadius::ZERO
             };
-            let color = spec.color_of(t, &data.series[index].name, index);
-            let edge = if stacked { Stroke::new(1.0, card) } else { Stroke::NONE };
-            painter.rect(rect, round, color, edge, StrokeKind::Inside);
+            drawn.push((rect, round, index));
         }
     }
-    for (index, s) in data.series.iter().enumerate() {
-        if layers[index].0 != LayerMark::Line {
-            continue;
-        }
-        let color = spec.color_of(t, &s.name, index);
-        let dashed = spec.dashed.contains(&s.name);
-        let points: Vec<Option<Pos2>> = s
+    let line_points = |index: usize| -> Vec<Option<Pos2>> {
+        data.series[index]
             .values
             .iter()
             .enumerate()
             .map(|(i, v)| v.map(|v| pos2(plot.at(i), value_at(index, v))))
-            .collect();
-        let stroke = Stroke::new(if dashed { 1.25 } else { 2.0 }, color);
+            .collect()
+    };
+    // the bar under the pointer, or a line's point near it, emphasizes its series, else the
+    // legend's hovered entry does
+    let pointer = response.hover_pos();
+    let near: Vec<(&str, Option<Pos2>)> = hovered.map_or_else(Vec::new, |i| {
+        (0..data.series.len())
+            .filter(|index| layers[*index].0 == LayerMark::Line && shown(*index))
+            .map(|index| (data.series[index].name.as_str(), line_points(index)[i]))
+            .collect()
+    });
+    let emphasized = pointer
+        .and_then(|p| drawn.iter().find(|(rect, _, _)| rect.contains(p)))
+        .map(|(_, _, index)| data.series[*index].name.clone())
+        .or_else(|| emphasized_of(spec, pointer, near.into_iter()));
+    let blur = |index: usize| Blur::of(&data.series[index].name, emphasized.as_deref());
+    for (rect, round, index) in drawn {
+        let color = spec
+            .color_of(t, &data.series[index].name, index)
+            .gamma_multiply(blur(index).mark);
+        let edge = if stacked { Stroke::new(1.0, card) } else { Stroke::NONE };
+        painter.rect(rect, round, color, edge, StrokeKind::Inside);
+    }
+    for (index, s) in data.series.iter().enumerate() {
+        if layers[index].0 != LayerMark::Line || !shown(index) {
+            continue;
+        }
+        let color = spec.color_of(t, &s.name, index);
+        let blur = blur(index);
+        let dashed = spec.dashed.contains(&s.name);
+        let points = line_points(index);
+        let stroke = Stroke::new(if dashed { 1.25 } else { 2.0 }, color.gamma_multiply(blur.line));
         draw_line(painter, points.clone(), spec.smooth, stroke, dashed);
         if !dashed {
             // a point 5 across in its color, edged 1 wide in the card
             for point in points.into_iter().flatten() {
-                painter.circle_filled(point, 3.0, card);
-                painter.circle_filled(point, 2.0, color);
+                painter.circle_filled(point, 3.0, card.gamma_multiply(blur.mark));
+                painter.circle_filled(point, 2.0, color.gamma_multiply(blur.mark));
             }
         }
     }
@@ -995,6 +1144,7 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
             .series
             .iter()
             .enumerate()
+            .filter(|(index, _)| shown(*index))
             .filter_map(|(index, s)| {
                 let v = s.values[i]?;
                 Some((
@@ -1025,6 +1175,29 @@ mod tests {
         assert_eq!(band_label(&ChartBand::new("p2.5", "p97.5")), "2.5-97.5");
         assert_eq!(band_label(&ChartBand::new("low", "high")), "low-high");
         assert_eq!(band_label(&ChartBand::new("q10", "q90").label("Likely")), "Likely");
+    }
+
+    #[test]
+    fn a_fans_parts_go_by_their_words_or_by_its_series() {
+        let fan = Fan {
+            name: "harbor".to_owned(),
+            median: Vec::new(),
+            line: Vec::new(),
+            bands: Vec::new(),
+            history: Vec::new(),
+            points: Vec::new(),
+        };
+        let one = ChartSpec::new(Vec::new());
+        let names = PartNames::of(&one, &fan);
+        assert_eq!(names.median(), "Median");
+        assert_eq!(names.band("Likely"), "Likely");
+        let several = ChartSpec::new(Vec::new()).series("project");
+        let names = PartNames::of(&several, &fan);
+        assert_eq!(names.median(), "harbor");
+        assert_eq!(names.band("Likely"), "harbor");
+        assert_eq!(names.observed, "Observed");
+        assert_eq!(area_alpha(0.18, Blur::NONE), 0.18);
+        assert_eq!(area_alpha(0.18, Blur::BLURRED), 0.04);
     }
 
     #[test]
