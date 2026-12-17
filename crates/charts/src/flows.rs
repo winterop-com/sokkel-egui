@@ -786,8 +786,8 @@ const WEEKDAYS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// cell shaded by its figure from the card toward the color `colors` names for `value` (the second
 /// chart color) in six steps, an empty day in the muted ink at 7%. One month is a wall calendar,
 /// Monday first, weeks running down and each day's date in its cell, the cells parted by the card 3
-/// wide; more than one month (or `horizontal`) runs the weeks across with the months written over
-/// them and each month edged in the border, the cells parted 2 wide.
+/// wide; more than one month runs the weeks across with the months written over them and each
+/// month edged in the border, the cells parted 2 wide. `horizontal` chooses the way when it is set.
 pub(crate) fn calendar_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let days = by_day(spec);
