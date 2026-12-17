@@ -11,6 +11,7 @@ mod answers;
 mod assets;
 mod board;
 mod call;
+mod chart_axis_kinds;
 mod chart_kinds;
 mod charts;
 mod chat;
@@ -1500,6 +1501,56 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Candlestick",
         doc: "A candle per day of the queue's depth read every six hours: its body from where the day opened to where it closed, its wick from its low to its high, rises in the good tone and falls in the critical one, a moving average over five days, and a panel of the runs it took in, each in its candle's tone. It opens on the last seventy percent, with a slider under it. Then as bars, a tick left at the open and right at the close.",
         show: stacked_charts::candlestick,
+    },
+    Story {
+        path: "Charts/Histogram",
+        doc: "How long runs take, cut into bins on round edges: one series, projects laid over each other see-through, stacked in 25 s bins, and as shares of each bin. Hover a bin for its counts.",
+        show: chart_axis_kinds::histogram,
+    },
+    Story {
+        path: "Charts/Box plot",
+        doc: "Each job's spread of durations: the quartiles' box, the median across it, whiskers to the furthest values within one and a half box heights and the outliers beyond; lying down by project in a color of its own. Hover a box for its figures.",
+        show: chart_axis_kinds::boxplot,
+    },
+    Story {
+        path: "Charts/Waterfall",
+        doc: "A running total: each day's change rising or falling from where the one before ended, joined by a dotted line, then the total; rises, falls and the total in colors of their own.",
+        show: chart_axis_kinds::waterfall,
+    },
+    Story {
+        path: "Charts/Funnel",
+        doc: "Runs through the pipeline, each stage as wide as its figure, with its share of the first written on it; the last stage in a color of its own.",
+        show: chart_axis_kinds::funnel,
+    },
+    Story {
+        path: "Charts/Bullet",
+        doc: "Each job's success rate as a narrow bar across the bands it falls in, its target a tick: lying down in shades of the muted ink, and standing up with bands in tones.",
+        show: chart_axis_kinds::bullet,
+    },
+    Story {
+        path: "Charts/Step",
+        doc: "Workers per pool, held flat until the hour they change, then a step; stacked with the area fading under the steps.",
+        show: chart_axis_kinds::step,
+    },
+    Story {
+        path: "Charts/Range",
+        doc: "A band from the 10th to the 90th percentile of each day's durations with the median through it; two jobs smooth, a band each. Hover a day for the middle and its range.",
+        show: chart_axis_kinds::range,
+    },
+    Story {
+        path: "Charts/Fan",
+        doc: "A forecast of runs a day: the history as a solid line, the median bridged from it through nested bands deepening inward, and the truth as dots; one named band with the median on its own.",
+        show: chart_axis_kinds::fan,
+    },
+    Story {
+        path: "Charts/Stream",
+        doc: "Each project's time spent a band flowing through the fortnight, stacked about a middle line, placed by their dates; the jobs' average durations along the days. Hover a band to bring it forward.",
+        show: chart_axis_kinds::stream,
+    },
+    Story {
+        path: "Charts/Dual",
+        doc: "Runs a day in bars on the left and the share that failed in a line on the right, the right axis' ticks lined up with the left's; the axes named, the right one fixed to 0 to 10%, with a dashed goal.",
+        show: chart_axis_kinds::dual,
     },
     Story {
         path: "Maps/Map",

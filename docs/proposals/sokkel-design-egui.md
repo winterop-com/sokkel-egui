@@ -709,3 +709,35 @@ out again (as f4 and f14 do); a width the app holds, changed by the edge, reache
 next pass. Outside the shell, `SidePanel::side` places the panel in the room it is given at its own
 width, its edge and resize edge on its inner side. Nothing for the contract to change, unless it
 wants to say a renderer may read a panel's sizing before drawing it.
+
+## (f, continued) The chart kinds along categories
+
+From drawing sokkel-ui's `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`,
+`fan`, `stream` and `dual` kinds with the painter (against sokkel-design 5f6e6e0), on shared axes in
+the chart's look (`axis.rs`): the grid 4 in at the start and the foot and 10 at the end and the top,
+the category axis' line in the border at zero, the lines across in the border 65% into the card.
+
+### (f85) A stream's dates are placed by time, and written as the rows write them
+
+`chart.json`'s stream is ECharts' theme river on a single axis, a time axis when every category is a
+date: ECharts then picks its own ticks and writes them by level (a day's number, a month's name at
+a month's start). egui places each date by its day along the axis, so uneven days keep their gaps,
+and writes the labels as the rows give them, as many as fit 8 apart, a split line at each; the
+river's edges are drawn smooth through each category by a monotone cubic rather than ECharts'
+polygon smoothing. The spec could say a renderer may write a time axis' labels as its categories.
+
+### (f86) `smooth` is a monotone cubic
+
+`chart.json`'s `smooth` hands a range's, a fan's and a two-axis chart's lines to ECharts' own
+smoothing, which can overshoot a figure between two points. egui draws a monotone cubic through each
+run of points (flat at a turn), so a smoothed line never passes above or below the figures it joins;
+a band's edges are smoothed alike. Asked for: the spec to name the curve, or to allow either.
+
+### (f87) A chart's own words come from the catalog where the app left them in English
+
+`chart.json` reads its words from `words` over the English defaults (`chart.*` in the messages).
+egui's `ChartSpec::words` is a `ChartWords` with the English defaults, so each kind reads the words
+the app set itself and, for every word still at its English default, the catalog installed on the
+context (`ChartWords::resolved`): a box plot's figures, a waterfall's Rise, Fall, Change and Total, a
+funnel's "of first", a bullet's Target, a fan's Median and Observed and a range's "to". The contract
+could say a word the app gives always stands over the catalog's.
