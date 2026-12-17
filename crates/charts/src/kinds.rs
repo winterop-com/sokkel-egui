@@ -39,10 +39,17 @@ pub enum ChartKind {
     Heatmap,
     /// A point per row, `x` against `y`, colored by `series` and sized by `value`.
     Scatter,
+    /// Panels stacked on one shared axis of `x`, one per `y` field or label of `series`, pointed
+    /// at and zoomed together.
+    Linked,
+    /// A candle per category of `x` from the fields `ohlc` names, with moving averages and a
+    /// panel of volume.
+    Candlestick,
 }
 
 impl ChartKind {
-    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`, `scatter`.
+    /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`,
+    /// `scatter`, `linked`, `candlestick`.
     pub fn from_id(id: &str) -> Option<ChartKind> {
         Some(match id {
             "bar" => ChartKind::Bar,
@@ -52,6 +59,8 @@ impl ChartKind {
             "donut" => ChartKind::Donut,
             "heatmap" => ChartKind::Heatmap,
             "scatter" => ChartKind::Scatter,
+            "linked" => ChartKind::Linked,
+            "candlestick" => ChartKind::Candlestick,
             _ => return None,
         })
     }
@@ -65,6 +74,8 @@ impl ChartKind {
             ChartKind::Donut => "donut",
             ChartKind::Heatmap => "heatmap",
             ChartKind::Scatter => "scatter",
+            ChartKind::Linked => "linked",
+            ChartKind::Candlestick => "candlestick",
         }
     }
 }
@@ -84,6 +95,18 @@ pub struct ChartWords {
     pub count: String,
     /// The one group a scatter draws without `series`.
     pub all: String,
+    /// A candle that closed at or above its open, and its legend entry.
+    pub rise: String,
+    /// A candle that closed below its open.
+    pub fall: String,
+    /// The figure a candlestick's category opens at.
+    pub open: String,
+    pub high: String,
+    pub low: String,
+    /// The figure a candlestick's category closes at.
+    pub close: String,
+    /// A moving average's name, before the categories it spans: `Average 5`.
+    pub average: String,
 }
 
 impl Default for ChartWords {
@@ -91,6 +114,13 @@ impl Default for ChartWords {
         Self {
             count: "Count".into(),
             all: "All".into(),
+            rise: "Rise".into(),
+            fall: "Fall".into(),
+            open: "Open".into(),
+            high: "High".into(),
+            low: "Low".into(),
+            close: "Close".into(),
+            average: "Average".into(),
         }
     }
 }
@@ -163,6 +193,18 @@ pub struct ChartSpec {
     pub hidden: Vec<String>,
     /// The series emphasized, as a legend's hovered entry: the others are blurred.
     pub hovered: Option<String>,
+    /// How each of a linked chart's panels is drawn, by its series' name.
+    pub panels: Vec<(String, crate::LinkedPanel)>,
+    /// Whether a linked chart's panels share one value scale: by default where `series` splits
+    /// one measure into panels.
+    pub scales: Option<crate::Scales>,
+    /// The part of the axis a linked or candlestick chart opens on; a candlestick draws its
+    /// slider only with one.
+    pub zoom: Option<crate::Zoom>,
+    /// The fields a candlestick chart reads each category's figures from.
+    pub ohlc: Option<crate::Ohlc>,
+    /// Moving averages a candlestick chart draws over its closes, each over this many categories.
+    pub averages: Vec<usize>,
 }
 
 impl ChartSpec {
@@ -323,6 +365,32 @@ impl ChartSpec {
         self
     }
 
+    /// How a linked chart draws the panel of series `name`.
+    pub fn panel(mut self, name: impl Into<String>, panel: crate::LinkedPanel) -> Self {
+        self.panels.push((name.into(), panel));
+        self
+    }
+
+    pub fn scales(mut self, scales: crate::Scales) -> Self {
+        self.scales = Some(scales);
+        self
+    }
+
+    pub fn zoom(mut self, zoom: crate::Zoom) -> Self {
+        self.zoom = Some(zoom);
+        self
+    }
+
+    pub fn ohlc(mut self, ohlc: crate::Ohlc) -> Self {
+        self.ohlc = Some(ohlc);
+        self
+    }
+
+    pub fn averages(mut self, spans: impl IntoIterator<Item = usize>) -> Self {
+        self.averages = spans.into_iter().collect();
+        self
+    }
+
     /// Whether `name` is drawn: not hidden by a legend.
     pub fn shown(&self, name: &str) -> bool {
         !self.hidden.iter().any(|one| one == name)
@@ -461,7 +529,7 @@ impl ChartSpec {
     }
 
     /// A value axis' tick: by `format`, its figure short, then `unit`, as the web's `tickWriter`.
-    fn tick(&self, value: f64, unit: &str) -> String {
+    pub(crate) fn tick(&self, value: f64, unit: &str) -> String {
         match &self.format {
             Some(format) => format!("{}{unit}", crate::compact_written(&format(value), value)),
             None => format!("{}{unit}", format_tick(value)),
@@ -534,7 +602,7 @@ pub struct LegendItem {
 /// for a heatmap, whose scale says what its shades mean.
 pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<LegendItem> {
     match kind {
-        ChartKind::Bar | ChartKind::Line | ChartKind::Area => {
+        ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Linked => {
             // the series' own figures, not their shares
             let plain = ChartSpec {
                 stack: None,
@@ -547,7 +615,12 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                     .map(|(index, entry)| LegendItem {
                         key: entry.name.clone(),
                         color: spec.color_of(t, &entry.name, index),
-                        label: entry.name,
+                        // a linked chart's panels go by what their fields are called
+                        label: if kind == ChartKind::Linked {
+                            spec.named(&entry.name).to_owned()
+                        } else {
+                            entry.name
+                        },
                         values: entry.values,
                     })
                     .collect()
@@ -577,7 +650,49 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
             })
             .collect(),
         ChartKind::Heatmap => Vec::new(),
+        ChartKind::Candlestick => candlestick_legend(t, spec),
     }
+}
+
+/// A candlestick chart's legend, as the web's `candlestickLegend`: its rises and its falls, each
+/// with its changes from open to close, then its moving averages.
+fn candlestick_legend(t: &Tokens, spec: &ChartSpec) -> Vec<LegendItem> {
+    let (Some(x), Some(ohlc)) = (spec.x.as_deref(), spec.ohlc.as_ref()) else {
+        return Vec::new();
+    };
+    let (_, candles) = crate::stacked::candles_of(&spec.rows, x, ohlc, spec.order.as_deref());
+    let (rise, fall) = crate::stacked::tones(spec);
+    let changes = |up: bool| {
+        candles
+            .iter()
+            .flatten()
+            .filter(|candle| candle.rose() == up)
+            .map(|candle| Some(candle.close - candle.open))
+            .collect()
+    };
+    let mut items = vec![
+        LegendItem {
+            key: spec.words.rise.clone(),
+            label: spec.words.rise.clone(),
+            color: token_color(t, &rise),
+            values: changes(true),
+        },
+        LegendItem {
+            key: spec.words.fall.clone(),
+            label: spec.words.fall.clone(),
+            color: token_color(t, &fall),
+            values: changes(false),
+        },
+    ];
+    for (index, (name, values)) in crate::stacked::averages_of(spec, &candles).into_iter().enumerate() {
+        items.push(LegendItem {
+            key: name.clone(),
+            color: spec.color_of(t, &name, index),
+            label: name,
+            values,
+        });
+    }
+    items
 }
 
 /// A scatter's groups: the labels of `series`, or one for all.
@@ -694,6 +809,8 @@ impl Widget for Chart<'_> {
             ChartKind::Pie | ChartKind::Donut => slices_chart(ui, &t, spec, kind == ChartKind::Donut, height),
             ChartKind::Heatmap => heatmap_chart(ui, &t, spec, height),
             ChartKind::Scatter => scatter_chart(ui, &t, spec, height),
+            ChartKind::Linked => crate::stacked::linked_chart(ui, &t, spec, height),
+            ChartKind::Candlestick => crate::stacked::candlestick_chart(ui, &t, spec, height),
         }
     }
 }
@@ -712,7 +829,7 @@ fn small_font(t: &Tokens) -> FontId {
 }
 
 /// A mark's corner, as the web's `look.corner`: 0.4 of the radius token, to the whole pixel.
-fn mark_corner(t: &Tokens) -> CornerRadius {
+pub(crate) fn mark_corner(t: &Tokens) -> CornerRadius {
     CornerRadius::same((t.length("radius") * 0.4).floor().max(0.0) as u8)
 }
 
@@ -1427,6 +1544,8 @@ mod tests {
             ChartKind::Donut,
             ChartKind::Heatmap,
             ChartKind::Scatter,
+            ChartKind::Linked,
+            ChartKind::Candlestick,
         ] {
             assert_eq!(ChartKind::from_id(kind.id()), Some(kind));
         }

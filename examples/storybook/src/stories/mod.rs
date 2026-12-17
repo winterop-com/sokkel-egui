@@ -45,6 +45,7 @@ mod runner;
 mod scene;
 pub mod settings;
 mod spec;
+mod stacked_charts;
 mod table;
 mod themes;
 mod time_series;
@@ -1514,6 +1515,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Legend",
         doc: "The legend beside each chart is made of buttons: a press, Enter or Space hides or shows a series, struck through and hollow while hidden, and hover or focus emphasizes it, the others blurred. A series, a slice or a scatter's group.",
         show: chart_kinds::legend,
+    },
+    Story {
+        path: "Charts/Linked",
+        doc: "Panels stacked on one shared axis of days, one per field: runs as bars, the slowest run as an area twice as tall, and failures hanging from their top. Moving over one points at the same day in all of them; a drag across them, a pinch or Ctrl and the wheel zoom them together, as does the slider under the last, which opens on the last three weeks.",
+        show: stacked_charts::linked,
+    },
+    Story {
+        path: "Charts/Candlestick",
+        doc: "A candle per day of the queue's depth read every six hours: its body from where the day opened to where it closed, its wick from its low to its high, rises in the good tone and falls in the critical one, a moving average over five days, and a panel of the runs it took in, each in its candle's tone. It opens on the last seventy percent, with a slider under it. Then as bars, a tick left at the open and right at the close.",
+        show: stacked_charts::candlestick,
     },
     Story {
         path: "Maps/Map",
