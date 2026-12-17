@@ -2,7 +2,7 @@
 # and sokkel-ui is read from .parity/sokkel-ui (scripts/sokkel.ts): clones fetched from GitHub on
 # every run, read and never written.
 
-.PHONY: help tokens tokens-check parity parity-web fmt fmt-check check test snapshots clean storybook runs tasks status logs planner storage dashboard scene-editor apps all
+.PHONY: help tokens tokens-check parity parity-web fmt fmt-check check test snapshots clean storybook runs tasks status logs planner storage dashboard scene-editor apps release all
 
 help:
 	@echo "make tokens        copy sokkel-design's resolved tokens, as GitHub has them, into the core crate"
@@ -21,6 +21,7 @@ help:
 	@echo "make scene-editor  run sokkel-ui's scene editor example, ported one to one"
 	@echo "make logs, make planner, make storage   run egui's own example apps"
 	@echo "make apps          build every example app in release and bundle each as a macOS .app in dist/apps/"
+	@echo "make release       cut release VERSION=X.Y.Z on the contract's minor: version, changelog, gates, signed commit and tag (pushes nothing)"
 	@echo "make all           fmt-check, check and test"
 	@echo "make clean         remove the build, the bundled apps and snapshot leftovers (keeps .parity)"
 
@@ -87,5 +88,8 @@ scene-editor:
 
 apps:
 	scripts/bundle.sh
+
+release:
+	scripts/release.sh "$(VERSION)"
 
 all: fmt-check check test
