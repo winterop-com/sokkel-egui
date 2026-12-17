@@ -99,8 +99,16 @@ pub enum MenuItem {
         /// The artwork's tile round, as a person's picture.
         round: bool,
         /// One of a group of choices, as the web's `DropdownMenuRadioItem`: the label 28 in, a
-        /// check before it while it is the one chosen.
+        /// check before it while it is the one chosen; with `check`, a setting turned on or off.
         checked: Option<bool>,
+        /// A check row, as the web's `DropdownMenuCheckboxItem`, rather than a radio row: a
+        /// setting turned over by a press while the menu stays open.
+        check: bool,
+        /// The row stepped in 28, as the web's `inset`, for a menu lining its words up by hand.
+        inset: bool,
+        /// Whether a press closes the menu, as Base UI's `closeOnClick`: by default an action's
+        /// closes it and a check or radio row's leaves it open.
+        close_on_click: Option<bool>,
     },
     /// A label over the items after it.
     Label(String),
@@ -119,6 +127,8 @@ pub enum MenuItem {
         hint: Option<String>,
         /// Open the first time it is shown, as a story shows it (the web's `defaultOpen`).
         default_open: bool,
+        /// The row stepped in 28, as the web's `inset`.
+        inset: bool,
     },
 }
 
@@ -132,6 +142,7 @@ impl MenuItem {
             width: None,
             hint: None,
             default_open: false,
+            inset: false,
         }
     }
 
@@ -186,6 +197,9 @@ impl MenuItem {
             artwork: None,
             round: false,
             checked: None,
+            check: false,
+            inset: false,
+            close_on_click: None,
         }
     }
 
@@ -195,6 +209,62 @@ impl MenuItem {
             *checked = Some(on);
         }
         self
+    }
+
+    /// A setting turned on or off, the check before it while `on`, as the web's
+    /// `DropdownMenuCheckboxItem`: a press turns it over (the app flips it on the index the menu
+    /// answers) and the menu stays open.
+    pub fn check(mut self, on: bool) -> Self {
+        if let MenuItem::Action { checked, check, .. } = &mut self {
+            *checked = Some(on);
+            *check = true;
+        }
+        self
+    }
+
+    /// Step the row in 28, past where a check stands, as the web's `inset`.
+    pub fn inset(mut self, on: bool) -> Self {
+        if let MenuItem::Action { inset, .. } | MenuItem::Submenu { inset, .. } = &mut self {
+            *inset = on;
+        }
+        self
+    }
+
+    /// Whether a press closes the menu, as Base UI's `closeOnClick`: an action's does and a check
+    /// or radio row's does not, unless set here.
+    pub fn close_on_click(mut self, close: bool) -> Self {
+        if let MenuItem::Action { close_on_click, .. } = &mut self {
+            *close_on_click = Some(close);
+        }
+        self
+    }
+
+    /// Whether a press on the row closes its menu.
+    fn closes(&self) -> bool {
+        match self {
+            MenuItem::Action {
+                checked,
+                close_on_click,
+                ..
+            } => close_on_click.unwrap_or(checked.is_none()),
+            _ => true,
+        }
+    }
+
+    /// Whether the keys reach the row: an action that is not off, or a submenu's row.
+    fn reachable(&self) -> bool {
+        matches!(
+            self,
+            MenuItem::Action { disabled: false, .. } | MenuItem::Submenu { .. }
+        )
+    }
+
+    /// The words the row starts with, for typing to find it.
+    fn label(&self) -> Option<&str> {
+        match self {
+            MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => Some(label),
+            _ => None,
+        }
     }
 
     /// Lists the command dimmed and never runs it, saying why in the hint's place, as the web's
@@ -454,8 +524,16 @@ fn label_galley(ui: &Ui, t: &Tokens, label: &str, mono: bool, room: f32) -> std:
 }
 
 /// Draw one dropdown menu row (a control tall, 6 in, a finger tall on a phone, lit in the accent
-/// as every list of choices is); true when it was pressed.
-pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highlighted: bool) -> (Response, bool) {
+/// as every list of choices is); true when it was pressed. With `gutter` the menu holds a check or
+/// radio row, and the row's words start 28 in past where a check stands.
+pub(crate) fn action_row(
+    ui: &mut Ui,
+    t: &Tokens,
+    id: Id,
+    item: &MenuItem,
+    highlighted: bool,
+    gutter: bool,
+) -> (Response, bool) {
     let MenuItem::Action {
         label,
         icon,
@@ -468,6 +546,8 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         reason,
         mono,
         checked,
+        check,
+        inset,
         ..
     } = item
     else {
@@ -475,10 +555,24 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
     };
     let height = super::choice_row_height(ui.ctx(), t);
     let pad = 6.0;
-    let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    // the place alone, so the row is one focus stop: the one the keys reach by its id
+    let (row, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let sense = if *disabled { Sense::hover() } else { Sense::click() };
     let hit = ui.interact(row, id, sense).union(hit);
-    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label));
+    hit.widget_info(|| match checked {
+        // a check row and a radio row say whether they are on, as menuitemcheckbox and menuitemradio
+        Some(on) => egui::WidgetInfo::selected(
+            if *check {
+                egui::Role::MenuItemCheckBox
+            } else {
+                egui::Role::MenuItemRadio
+            },
+            !*disabled,
+            *on,
+            label,
+        ),
+        None => egui::WidgetInfo::labeled(egui::Role::Button, !*disabled, label),
+    });
     let painter = ui.painter();
     let lit = !*disabled && (highlighted || hit.hovered() || hit.has_focus());
     if lit {
@@ -486,7 +580,10 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
             row,
             t.radius("md"),
             if *destructive {
-                t.color_at("destructive", 0.1)
+                // destructive/10, destructive/20 in the dark
+                t.paint("dropdown-menu.base.destructive+highlighted.item")
+                    .and_then(|p| p.ground)
+                    .unwrap_or_else(|| t.color_at("destructive", if t.dark { 0.2 } else { 0.1 }))
             } else {
                 super::ground(t, "dropdown-menu.base.highlighted.item", "accent")
             },
@@ -506,13 +603,17 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
     );
     let mut x = row.left() + pad;
     if let Some(on) = checked {
-        // a radio item's check in a 16 box 6 in, its label 28 in (`pl-7`) whether chosen or not
+        // a check or radio item's check in a 16 box 6 in, its label 28 in (`pl-7`) whether on or not
         if *on {
             icons::paint(painter, pos2(x + 8.0, row.center().y), Icon::Check, 16.0, ink);
         }
+    }
+    if checked.is_some() || gutter || *inset {
+        // past the gutter, where a check stands, as every row of a menu holding one
         x = row.left() + 28.0;
     }
     if let Some(glyph) = icon {
+        // in the row's ink, as the web's icons take `currentColor`, unless it has a color of its own
         icons::paint(
             painter,
             pos2(x + 8.0, row.center().y),
@@ -522,7 +623,7 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
                 if *destructive || accent_ink {
                     ink
                 } else {
-                    tint.unwrap_or(t.color("muted-foreground"))
+                    tint.unwrap_or(ink)
                 },
                 !*disabled,
             ),
@@ -543,9 +644,10 @@ pub(crate) fn action_row(ui: &mut Ui, t: &Tokens, id: Id, item: &MenuItem, highl
         !*disabled,
     );
     // a menu says its quiet words (why it cannot run, or its hint) at its end, where no keys are
+    // tracked 0.1em, as the web's `tracking-widest`
     let keys = shortcut
         .as_ref()
-        .map(|keys| super::keys_galley(ui, t, TextRole::Help, keys, 1.0));
+        .map(|keys| super::keys_galley(ui, t, TextRole::Help, keys, 0.1 * TextRole::Help.font(t).size));
     let end = match keys {
         None => reason
             .as_deref()
@@ -1104,15 +1206,37 @@ pub(crate) fn palette_action_row(
     (hit, pressed)
 }
 
-/// A menu under its trigger: actions with icons and shortcuts, labels and separators. Returns the
-/// index of the action pressed this frame.
+/// Which side of its trigger a dropdown menu opens on, as the web's `side`; egui moves it to the
+/// other side when there is no room there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuSide {
+    Top,
+    #[default]
+    Bottom,
+    Left,
+    Right,
+    /// The line's start: the left, as egui lays its lines out left to right.
+    InlineStart,
+    /// The line's end: the right.
+    InlineEnd,
+}
+
+/// A menu under its trigger: actions with icons and shortcuts, labels and separators, check and
+/// radio rows, and submenus. Returns the index of the action pressed this frame, by the menu's
+/// depth-first order.
+///
+/// The keys are the web's: ArrowDown, ArrowUp, Enter or Space on the trigger open it with its first
+/// row (its last on ArrowUp) highlighted; the arrows stop at the first and the last row, Home and
+/// End reach them, typing moves to the next row whose label starts with what was typed, ArrowRight
+/// opens a submenu and ArrowLeft closes it, and Escape closes the menu, the focus back on the
+/// trigger.
 pub struct DropdownMenu<'a> {
     items: &'a [MenuItem],
     width: f32,
     default_open: bool,
     end: bool,
     center: bool,
-    up: bool,
+    side: MenuSide,
     context: bool,
 }
 
@@ -1120,11 +1244,11 @@ impl<'a> DropdownMenu<'a> {
     pub fn new(items: &'a [MenuItem]) -> Self {
         Self {
             items,
-            width: 220.0,
+            width: 0.0,
             default_open: false,
             end: false,
             center: false,
-            up: false,
+            side: MenuSide::Bottom,
             context: false,
         }
     }
@@ -1139,7 +1263,17 @@ impl<'a> DropdownMenu<'a> {
     /// Open the menu over its trigger rather than under it, as `side="top"` does, for a trigger
     /// at the window's foot such as a bottom pane's.
     pub fn up(mut self, up: bool) -> Self {
-        self.up = up;
+        if up {
+            self.side = MenuSide::Top;
+        } else if self.side == MenuSide::Top {
+            self.side = MenuSide::Bottom;
+        }
+        self
+    }
+
+    /// Which side of the trigger the menu opens on, as the web's `side`: under it by default.
+    pub fn side(mut self, side: MenuSide) -> Self {
+        self.side = side;
         self
     }
 
@@ -1155,7 +1289,8 @@ impl<'a> DropdownMenu<'a> {
         self
     }
 
-    /// At least this wide; by default the menu fits its widest entry.
+    /// At least this wide, as a class giving the web's menu a width; by default the menu fits its
+    /// widest entry, at least its trigger and 128, and at most the window less 32.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
@@ -1177,35 +1312,217 @@ impl<'a> DropdownMenu<'a> {
             ctx.data_mut(|d| d.insert_temp(opened_once, true));
             Popup::open_id(&ctx, popup_id);
         }
+        let was_open = Popup::is_id_open(&ctx, popup_id);
+        let (down, up, home, last, press_key, escape, typed, now) = ctx.input(|i| {
+            let typed: String = i
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            (
+                i.key_pressed(Key::ArrowDown),
+                i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::Home),
+                i.key_pressed(Key::End),
+                i.key_pressed(Key::Enter) || i.key_pressed(Key::Space),
+                i.key_pressed(Key::Escape),
+                typed,
+                i.time,
+            )
+        });
+        // a row asked for as the menu opened takes the focus the pass after, as the menu's first
+        // pass only sizes it and lets no row hold the focus
+        let focus_next = popup_id.with("focus-next");
+        let asked = ctx.data_mut(|d| {
+            let asked = d.get_temp::<Id>(focus_next);
+            d.remove::<Id>(focus_next);
+            asked
+        });
+        if let Some(id) = asked
+            && was_open
+        {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+        let mut open_now = None;
+        if !self.context && !was_open && trigger.has_focus() {
+            let rows = level_rows(self.items, popup_id, 0);
+            if down || up {
+                // the arrows open the menu rather than move the focus, the first row (the last
+                // on ArrowUp) highlighted
+                open_now = Some(egui::SetOpenCommand::Bool(true));
+                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                let row = if up { rows.last() } else { rows.first() };
+                if let Some((id, _)) = row {
+                    ctx.data_mut(|d| d.insert_temp(focus_next, *id));
+                }
+            } else if trigger.clicked() && press_key {
+                // Enter and Space press the trigger, which opens the menu: its first row highlighted
+                if let Some((id, _)) = rows.first() {
+                    ctx.data_mut(|d| d.insert_temp(focus_next, *id));
+                }
+            }
+        }
+        if was_open {
+            let focused = ctx.memory(|m| m.focused());
+            if let Some((rows, at)) = focused.and_then(|focused| focused_level(self.items, popup_id, 0, focused)) {
+                let mut go = None;
+                // the arrows stop at the first and the last row rather than go round
+                if (down && at + 1 == rows.len()) || (up && at == 0) {
+                    ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                }
+                if home {
+                    go = Some(0);
+                }
+                if last {
+                    go = Some(rows.len() - 1);
+                }
+                if !typed.is_empty() {
+                    let typed_id = popup_id.with("typed");
+                    let (before, at_time) = ctx.data(|d| d.get_temp::<(String, f64)>(typed_id)).unwrap_or_default();
+                    let typed = if now - at_time < 0.5 { before + &typed } else { typed };
+                    ctx.data_mut(|d| d.insert_temp(typed_id, (typed.clone(), now)));
+                    go = typed_match(&rows, &typed, at).or(go);
+                }
+                if let Some(go) = go {
+                    ctx.memory_mut(|m| {
+                        m.move_focus(egui::FocusDirection::None);
+                        m.request_focus(rows[go].0);
+                    });
+                }
+            }
+        }
+        let screen = ctx.content_rect();
         let width = menu_width(&ctx, &t, self.items)
             .max(trigger.rect.width())
             .max(128.0)
-            .max(self.width);
+            .max(self.width)
+            .min(screen.width() - 32.0);
+        // at most the room on its side, as the web's `--available-height`, scrolling past it
+        let room = match self.side {
+            MenuSide::Top | MenuSide::Bottom => {
+                (trigger.rect.top() - screen.top()).max(screen.bottom() - trigger.rect.bottom()) - 4.0
+            }
+            _ => screen.height(),
+        } - 2.0 * 4.0
+            - 2.0
+            - 8.0;
+        let tall = menu_height(&ctx, &t, self.items) > room;
         let mut pressed = None;
-        let popup = if self.context {
+        let mut popup = if self.context {
             Popup::context_menu(trigger)
         } else {
             Popup::menu(trigger)
         };
+        if let Some(command) = open_now {
+            popup = popup.open_memory(Some(command));
+        }
+        let align = |start: egui::RectAlign, middle: egui::RectAlign, end: egui::RectAlign| {
+            if self.center {
+                middle
+            } else if self.end {
+                end
+            } else {
+                start
+            }
+        };
+        use egui::RectAlign as A;
         popup
             .id(popup_id)
-            .align(match (self.up, self.center, self.end) {
-                (false, true, _) => egui::RectAlign::BOTTOM,
-                (false, false, true) => egui::RectAlign::BOTTOM_END,
-                (false, false, false) => egui::RectAlign::BOTTOM_START,
-                (true, true, _) => egui::RectAlign::TOP,
-                (true, false, true) => egui::RectAlign::TOP_END,
-                (true, false, false) => egui::RectAlign::TOP_START,
+            .align(match self.side {
+                MenuSide::Bottom => align(A::BOTTOM_START, A::BOTTOM, A::BOTTOM_END),
+                MenuSide::Top => align(A::TOP_START, A::TOP, A::TOP_END),
+                MenuSide::Left | MenuSide::InlineStart => align(A::LEFT_START, A::LEFT, A::LEFT_END),
+                MenuSide::Right | MenuSide::InlineEnd => align(A::RIGHT_START, A::RIGHT, A::RIGHT_END),
             })
             .frame(popover_frame(&t))
             .gap(4.0)
             .width(width)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
-                menu_body(ui, &t, popup_id, self.items, 0, width, &mut pressed);
+                if tall {
+                    egui::ScrollArea::vertical()
+                        .id_salt(popup_id.with("scroll"))
+                        .max_height(room.max(64.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| menu_body(ui, &t, popup_id, self.items, 0, width, &mut pressed));
+                } else {
+                    menu_body(ui, &t, popup_id, self.items, 0, width, &mut pressed);
+                }
             });
+        let closed = was_open && !Popup::is_id_open(&ctx, popup_id);
+        // closed by the keys, the focus goes back to the trigger, as the web's `finalFocus`
+        if closed && (escape || (press_key && pressed.is_some())) {
+            trigger.request_focus();
+        }
         pressed
     }
+}
+
+/// The rows of one level of a menu the keys reach, each with its id and its words: `menu` the
+/// level's id (a submenu's is its row's), `first` its first entry's index.
+fn level_rows(items: &[MenuItem], menu: Id, first: usize) -> Vec<(Id, &str)> {
+    let mut rows = Vec::new();
+    let mut index = first;
+    for item in items {
+        if item.reachable() {
+            rows.push((menu.with(index), item.label().unwrap_or_default()));
+        }
+        index += item.span();
+    }
+    rows
+}
+
+/// The level of a menu holding the focused row: its rows the keys reach and where the focused one
+/// is among them.
+fn focused_level(items: &[MenuItem], menu: Id, first: usize, focused: Id) -> Option<(Vec<(Id, &str)>, usize)> {
+    let rows = level_rows(items, menu, first);
+    if let Some(at) = rows.iter().position(|(id, _)| *id == focused) {
+        return Some((rows, at));
+    }
+    let mut index = first;
+    for item in items {
+        if let MenuItem::Submenu { items: inside, .. } = item
+            && let Some(found) = focused_level(inside, menu.with(index), index + 1, focused)
+        {
+            return Some(found);
+        }
+        index += item.span();
+    }
+    None
+}
+
+/// The next row after `from` whose words start with what was typed, as the web's typeahead: a
+/// character typed again steps through the rows it starts, more characters stay on a match.
+fn typed_match(rows: &[(Id, &str)], typed: &str, from: usize) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    let start = if typed.chars().count() == 1 { from + 1 } else { from };
+    (0..rows.len())
+        .map(|step| (start + step) % rows.len())
+        .find(|&at| rows[at].1.to_lowercase().starts_with(&typed))
+}
+
+/// Whether a menu's entries hold a check or a radio row, which puts every row's words past the
+/// gutter, as the web's `has-[[role=menuitemcheckbox],[role=menuitemradio]]`.
+fn has_gutter(items: &[MenuItem]) -> bool {
+    items
+        .iter()
+        .any(|item| matches!(item, MenuItem::Action { checked: Some(_), .. }))
+}
+
+/// How tall a menu of `items` stands, inside its frame.
+fn menu_height(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
+    let row = super::choice_row_height(ctx, t);
+    items
+        .iter()
+        .map(|item| match item {
+            MenuItem::Separator => 9.0,
+            MenuItem::Label(_) => 8.0 + TextRole::Badge.line_height(t),
+            _ => row,
+        })
+        .sum()
 }
 
 /// How wide a menu of `items` stands to fit its widest entry: its icon, label and keys, or a
@@ -1221,6 +1538,8 @@ fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
                 .x
         }) * 1.04
     };
+    // a row past the gutter is 22 wider than one 6 in
+    let gutter = has_gutter(items);
     items
         .iter()
         .map(|item| match item {
@@ -1230,10 +1549,15 @@ fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
                 dot,
                 shortcut,
                 checked,
+                inset,
                 ..
             } => {
                 16.0 + measure(label, TextRole::Body)
-                    + if checked.is_some() { 22.0 } else { 0.0 }
+                    + if checked.is_some() || gutter || *inset {
+                        22.0
+                    } else {
+                        0.0
+                    }
                     + if icon.is_some() {
                         24.0
                     } else if dot.is_some() {
@@ -1246,13 +1570,20 @@ fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
                         // "⌘" is drawn as an icon about as wide as a capital, which the text faces stand in for
                         .map_or(0.0, |keys| 24.0 + measure(&keys.replace('⌘', "W"), TextRole::Help))
             }
-            MenuItem::Submenu { label, icon, hint, .. } => {
+            MenuItem::Submenu {
+                label,
+                icon,
+                hint,
+                inset,
+                ..
+            } => {
                 16.0 + measure(label, TextRole::Body)
+                    + if gutter || *inset { 22.0 } else { 0.0 }
                     + if icon.is_some() { 24.0 } else { 0.0 }
                     + hint.as_deref().map_or(0.0, |hint| 6.0 + measure(hint, TextRole::Body))
                     + 22.0
             }
-            MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge),
+            MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge) + if gutter { 22.0 } else { 0.0 },
             MenuItem::Separator => 0.0,
         })
         .fold(0.0, f32::max)
@@ -1271,6 +1602,7 @@ pub(crate) fn menu_body(
 ) {
     ui.set_width(width);
     ui.spacing_mut().item_spacing.y = 0.0;
+    let gutter = has_gutter(items);
     let mut index = first;
     for item in items {
         match item {
@@ -1287,7 +1619,7 @@ pub(crate) fn menu_body(
             MenuItem::Label(label) => {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(6.0);
+                    ui.add_space(if gutter { 28.0 } else { 6.0 });
                     ui.label(TextRole::Badge.rich(t, label).color(t.color("muted-foreground")));
                 });
                 ui.add_space(4.0);
@@ -1299,12 +1631,13 @@ pub(crate) fn menu_body(
                 width: at_least,
                 hint,
                 default_open,
+                inset,
             } => {
                 sub_menu(
                     ui,
                     t,
                     popup_id.with(index),
-                    (label, *icon, hint.as_deref(), *default_open),
+                    (label, *icon, hint.as_deref(), *default_open, gutter || *inset),
                     inside,
                     index + 1,
                     *at_least,
@@ -1312,10 +1645,13 @@ pub(crate) fn menu_body(
                 );
             }
             action => {
-                let (_, clicked) = action_row(ui, t, popup_id.with(index), action, false);
+                let (_, clicked) = action_row(ui, t, popup_id.with(index), action, false, gutter);
                 if clicked {
                     *pressed = Some(index);
-                    ui.close();
+                    // a check or radio row leaves the menu open, unless it closes on a press
+                    if action.closes() {
+                        ui.close();
+                    }
                 }
             }
         }
@@ -1331,7 +1667,7 @@ fn sub_menu(
     ui: &mut Ui,
     t: &Tokens,
     id: Id,
-    (label, icon, hint, default_open): (&str, Option<Icon>, Option<&str>, bool),
+    (label, icon, hint, default_open, stepped): (&str, Option<Icon>, Option<&str>, bool, bool),
     items: &[MenuItem],
     first: usize,
     at_least: Option<f32>,
@@ -1342,7 +1678,7 @@ fn sub_menu(
     if let Some(glyph) = icon {
         row = row.icon(glyph);
     }
-    let (hit, _) = action_row(ui, t, id, &row, was_open);
+    let (hit, _) = action_row(ui, t, id, &row, was_open, stepped);
     // opened by the story until it has been seen open: egui forgets an open submenu it has not
     // shown yet, so it is marked shown too
     let opened_once = id.with("opened-once");

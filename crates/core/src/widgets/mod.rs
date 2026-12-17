@@ -325,8 +325,8 @@ pub use media_controls::{
 };
 pub use media_slider::{MediaRange, MediaSlider, MediaSliderResponse, MediaTone};
 pub use menu::{
-    CommandGroup, CommandPalette, DropdownMenu, MenuItem, PaletteFilter, PaletteFoot, PaletteOutcome, PaletteSearch,
-    PaletteTone, PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
+    CommandGroup, CommandPalette, DropdownMenu, MenuItem, MenuSide, PaletteFilter, PaletteFoot, PaletteOutcome,
+    PaletteSearch, PaletteTone, PaletteWords, RowArtwork, command_score, palette_shortcut, term_score,
 };
 pub use message_composer::{
     FenceLanguage, MessageComposer, MessageComposerMode, MessageComposerResponse, MessageComposerWords, MessageFormat,
@@ -492,6 +492,45 @@ pub(crate) fn take_key(input: &mut egui::InputState, key: egui::Key) -> bool {
 
 /// The keyboard focus outline: 2px in `ring`, 2px off the control, as `focus-visible:outline-2
 /// outline-offset-2` draws it.
+/// Whether a response's focus is to be shown, as the web's `:focus-visible`: it has the focus and
+/// the last thing pressed was a key rather than the pointer, so a button pressed by the pointer
+/// wears no ring while Tab onto it shows one. Before anything is pressed a focus given by the app
+/// shows, as a browser does.
+pub(crate) fn focus_visible(ctx: &egui::Context, response: &Response) -> bool {
+    response.has_focus() && keyboard_last(ctx)
+}
+
+/// Whether the last press was a key's rather than the pointer's, read once a pass.
+fn keyboard_last(ctx: &egui::Context) -> bool {
+    let id = egui::Id::unique("sokkel-keyboard-last");
+    let pass = ctx.cumulative_pass_nr();
+    if let Some((seen, keyboard)) = ctx.data(|d| d.get_temp::<(u64, bool)>(id))
+        && seen == pass
+    {
+        return keyboard;
+    }
+    let before = ctx
+        .data(|d| d.get_temp::<(u64, bool)>(id))
+        .is_none_or(|(_, keyboard)| keyboard);
+    let (pointer, key) = ctx.input(|i| {
+        (
+            i.pointer.any_pressed(),
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
+        )
+    });
+    let keyboard = if key {
+        true
+    } else if pointer {
+        false
+    } else {
+        before
+    };
+    ctx.data_mut(|d| d.insert_temp(id, (pass, keyboard)));
+    keyboard
+}
+
 pub(crate) fn focus_ring(painter: &Painter, tokens: &Tokens, rect: Rect, radius: CornerRadius, response: &Response) {
     if response.has_focus() {
         let outer = CornerRadius::from(radius.nw.saturating_add(2));
@@ -585,10 +624,13 @@ pub const PAINTS_READ: &[&str] = &[
     "repeat-field.base.rest.summary",
     "dropdown-menu.base.rest.popup",
     "dropdown-menu.base.highlighted.item",
+    "dropdown-menu.base.destructive+highlighted.item",
     "dialog.base.rest.box",
     "dialog.base.rest.backdrop",
+    "dialog.base.nested.nestedShade",
     "dialog.base.rest.footer",
     "tooltip.base.rest.box",
+    "tooltip.base.rest.arrow",
     "select.base.highlighted.row",
     "text-field.base.rest.control",
     "text-field.base.focus.control",

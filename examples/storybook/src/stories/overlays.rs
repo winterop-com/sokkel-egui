@@ -1,7 +1,8 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Button, ButtonVariant, Dialog, Icon, IssueCount, Select, Switch, Tabs, TextField, TextRole, Toast, ToastKind,
-    ToastPriority, Toaster, Tooltip, TooltipAlign, TooltipSide, tokens, tooltip, tooltip_shown,
+    Button, ButtonVariant, ConfirmDialog, Dialog, DialogShell, Icon, IssueCount, Select, Switch, Tabs, TextField,
+    TextRole, Toast, ToastKind, ToastPriority, Toaster, Tooltip, TooltipAlign, TooltipSide, tokens, tooltip,
+    tooltip_shown,
 };
 
 use super::{State, section};
@@ -81,6 +82,52 @@ pub fn dialog_parts(state: &mut State, ui: &mut Ui) {
             },
         );
     ui.data_mut(|d| d.insert_temp(tab_id, tab));
+}
+
+/// A busy confirm, as the web's `Busy`: the confirm spins saying what it does while the dialog
+/// holds, Cancel shut until the wait runs out.
+pub fn dialog_busy(_state: &mut State, ui: &mut Ui) {
+    section(ui, "Stop every run, the confirm busy");
+    let _ = DialogShell::new("story-dialog-busy", "Stop every run of import-orders?", "Stop 8 runs")
+        .description("3 runs are going and 5 are queued. Each stops after the step it is on.")
+        .width(384.0)
+        .destructive(true)
+        .busy(Some("Stopping 8 runs".into()))
+        .answer(ui.ctx(), |_| {});
+}
+
+/// A question asked over a dialog, as the web's `Nested`: the dialog under it wears the nested
+/// shade.
+pub fn dialog_nested(_state: &mut State, ui: &mut Ui) {
+    let t = tokens(ui.ctx());
+    section(ui, "Remove a step, asked over the steps");
+    let _ = DialogShell::new("story-dialog-steps", "Steps of harbor-orders", "Save steps")
+        .description("Each step hands its rows to the next.")
+        .answer(ui.ctx(), |ui| {
+            for (at, step) in ["fetch", "validate", "load"].iter().enumerate() {
+                ui.label(
+                    TextRole::Body
+                        .rich(&t, format!("{}. {step}", at + 1))
+                        .color(t.color("popover-foreground")),
+                );
+            }
+        });
+    let _ = ConfirmDialog::new("story-dialog-remove-step", "Remove the validate step?", "Remove step")
+        .detail("Rows go from fetch straight to load. Saving the steps makes it stick.")
+        .destructive(true)
+        .show(ui.ctx());
+}
+
+/// More verbs than one row holds: each line takes the box's width, the confirm's on top.
+pub fn dialog_verbs(_state: &mut State, ui: &mut Ui) {
+    section(ui, "Publish an export, its verbs wrapped");
+    let _ = DialogShell::new("story-dialog-verbs", "Publish nightly-export", "Save and publish")
+        .description("Publishing makes the export's files public to the harbor project.")
+        .width(384.0)
+        .back("Back")
+        .action("Save as draft")
+        .action("Save and run")
+        .answer(ui.ctx(), |_| {});
 }
 
 pub fn select(state: &mut State, ui: &mut Ui) {

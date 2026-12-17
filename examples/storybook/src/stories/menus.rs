@@ -65,6 +65,16 @@ pub fn dropdown_submenus(state: &mut State, ui: &mut Ui) {
             .icon(Icon::FolderInput)
             .sub_width(192.0)
             .sub_default_open(true),
+        MenuItem::submenu(
+            "Labels",
+            vec![
+                MenuItem::action("exports").check(true),
+                MenuItem::action("orders").check(false),
+                MenuItem::action("nightly").check(false),
+            ],
+        )
+        .icon(Icon::Tag)
+        .sub_width(176.0),
         MenuItem::submenu("Share", vec![MenuItem::action("Copy link"), MenuItem::action("Email")])
             .icon(Icon::Share2)
             .sub_width(176.0),
@@ -83,6 +93,72 @@ pub fn dropdown_submenus(state: &mut State, ui: &mut Ui) {
     {
         state.last_command = label.clone();
     }
+}
+
+/// Every kind of row open at once, as the web's `Items`: a label, checks, a radio group, an inset
+/// row and a disabled one with its key. The checks and radio rows leave the menu open.
+pub fn dropdown_items(_state: &mut State, ui: &mut Ui) {
+    section(ui, "Every kind of row");
+    let held = eframe::egui::Id::unique("story-dropdown-items");
+    // the two columns shown and the sort, held for the story
+    let (mut duration, mut started_by, mut slowest): (bool, bool, bool) =
+        ui.data(|d| d.get_temp(held)).unwrap_or((true, false, false));
+    let items = [
+        MenuItem::Label("Columns".into()),
+        MenuItem::action("Duration").check(duration),
+        MenuItem::action("Started by").check(started_by),
+        MenuItem::Separator,
+        MenuItem::Label("Sort".into()),
+        MenuItem::action("Newest first").checked(!slowest),
+        MenuItem::action("Slowest first").checked(slowest),
+        MenuItem::Separator,
+        MenuItem::action("Inset item").inset(true),
+        MenuItem::action("Export as CSV").shortcut("E").disabled(true),
+        MenuItem::action("Clear history").icon(Icon::Trash2).destructive(),
+    ];
+    let trigger = ui.add(Button::new("View").variant(ButtonVariant::Outline));
+    match DropdownMenu::new(&items).width(224.0).default_open(true).show(&trigger) {
+        Some(1) => duration = !duration,
+        Some(2) => started_by = !started_by,
+        Some(5) => slowest = false,
+        Some(6) => slowest = true,
+        _ => {}
+    }
+    ui.data_mut(|d| d.insert_temp(held, (duration, started_by, slowest)));
+}
+
+/// A view menu mixing plain rows, a label, checks and a radio group, as the web's `Checks`: the
+/// checks stand in a gutter at the start, and every row's words start at one edge past it.
+pub fn dropdown_checks(_state: &mut State, ui: &mut Ui) {
+    section(ui, "Checks in a gutter");
+    let held = eframe::egui::Id::unique("story-dropdown-checks");
+    let (mut shown, mut oldest): ([bool; 3], bool) =
+        ui.data(|d| d.get_temp(held)).unwrap_or(([true, true, false], false));
+    let mut items = vec![MenuItem::Label("Columns".into())];
+    for (column, on) in ["duration", "owner", "started"].iter().zip(shown) {
+        items.push(MenuItem::action(*column).check(on));
+    }
+    items.extend([
+        MenuItem::Separator,
+        MenuItem::Label("Order".into()),
+        MenuItem::action("Newest first").checked(!oldest),
+        MenuItem::action("Oldest first").checked(oldest),
+        MenuItem::Separator,
+        MenuItem::action("Reset the view to the columns every listing starts with"),
+    ]);
+    let trigger = ui.add(
+        Button::new("View")
+            .variant(ButtonVariant::Outline)
+            .size(sokkel_egui::ButtonSize::Sm),
+    );
+    match DropdownMenu::new(&items).default_open(true).show(&trigger) {
+        Some(index @ 1..=3) => shown[index - 1] = !shown[index - 1],
+        Some(6) => oldest = false,
+        Some(7) => oldest = true,
+        Some(9) => (shown, oldest) = ([true, true, false], false),
+        _ => {}
+    }
+    ui.data_mut(|d| d.insert_temp(held, (shown, oldest)));
 }
 
 /// A menu's entries in its depth-first order, a submenu's row before its items.

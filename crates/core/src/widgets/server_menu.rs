@@ -547,7 +547,7 @@ impl<'a> ServerMenu<'a> {
                         // the icon turns while the server is asked: drawn here, turning
                         item = item.tint(Color32::TRANSPARENT);
                     }
-                    let (row, clicked) = action_row(ui, &t, popup.with("check"), &item, false);
+                    let (row, clicked) = action_row(ui, &t, popup.with("check"), &item, false, false);
                     if checking {
                         let time = ui.input(|i| i.time) as f32;
                         let center = pos2(row.rect.left() + 6.0 + 8.0, row.rect.center().y);

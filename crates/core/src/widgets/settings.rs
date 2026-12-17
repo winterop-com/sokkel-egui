@@ -343,7 +343,8 @@ impl<'a> SettingsDialog<'a> {
                 // the head: the title and the close button; on a phone in a section, Back before the
                 // title, the head padding 8 at its start
                 painter.hline(head.x_range(), head.bottom() - 0.5, rule);
-                let control = super::finger_tall(ctx, &t, 28.0);
+                // the close (and Back) at `density.control-sm`, 28 and 24 compact, a finger on a phone
+                let control = super::finger_tall(ctx, &t, t.density("control-sm"));
                 let mut title_x = head.left() + 16.0;
                 if phone && in_section {
                     let back = Rect::from_min_size(

@@ -682,8 +682,10 @@ fn toasts_by_keyboard() {
     assert!(harness.query_by_label("Running import-orders").is_none());
     let next = harness.get_by_role_and_label(Role::Dialog, "Service slow");
     assert!(next.accesskit_node().is_focused());
-    // the failed import came forward, said at once
+    // the failed import came forward, said at once; with the focus in the toasts it is not said
+    // again through the hidden alert
     harness.get_by_role_and_label(Role::AlertDialog, "import-orders failed");
+    assert_eq!(harness.query_all_by_role(Role::Alert).count(), 0);
 }
 
 /// Tooltips in a group: the first waits its delay, the next shows at once; Escape hides it.
