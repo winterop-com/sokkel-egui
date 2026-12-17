@@ -607,6 +607,23 @@ them. The slider's handles are drawn as grips 8 wide on the card, edged in the m
 foreground while held, not ECharts' handle icon. The contract could say a native renderer's drag
 belongs to the chart.
 
+## (f, continued) The stat panel's link, menu and target
+
+From closing sokkel-ui's `StatPanel` (against sokkel-design 5f6e6e0): the tile as one link or button,
+its menu, a title on two lines, the sparkline at a quarter with a target, and the filled tile's ground.
+
+### (f80) A tile's press and its menu are answered through the app's own values
+
+`stat-panel.json` takes `href`, `onSelect` and a `menu` of items with their own handlers. egui
+answers in the frame it draws, so `StatPanel::href` opens the address with the context's
+`open_url` (in the same tab, as a link), `StatPanel::selected` sets the app's `&mut bool` when the
+tile is pressed, and `StatPanel::menu` takes the items and an `&mut Option<usize>` the chosen item's
+place is written to, as `retry` already answers through an `&mut bool`; `show` still returns nothing
+so a tile stays one line in a board. The whole tile is the one stop for the focus, named
+"title: figure" as a link or a button, and the menu's button its own stop after it, opened by a
+press or Arrow down. The contract could say that a renderer may answer a part's events through the
+app's values rather than handlers.
+
 ## (f, continued) Following on a map
 
 From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
