@@ -94,6 +94,13 @@ impl TipRow {
     }
 }
 
+impl From<(Color32, String, String)> for TipRow {
+    /// A row from its swatch, name and figure; a transparent swatch is none.
+    fn from((color, label, value): (Color32, String, String)) -> Self {
+        Self::new((color != Color32::TRANSPARENT).then_some(color), label, value)
+    }
+}
+
 /// The hovered place's figures at the pointer, on every popup's look as sokkel-ui's
 /// `tooltipMarkup` draws them: the popover's ground inside a 1px `border-strong` edge, rounded by
 /// `radius-surface` over `elevation-pop`, padded 10 across and 6 down, at least 144 wide, in
@@ -171,9 +178,10 @@ pub(crate) fn tooltip(response: &Response, t: &Arc<Tokens>, title: &str, rows: V
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChartStep {
     pub value: Option<f64>,
-    /// A color token; the muted ink where it names none.
+    /// A color token; the muted ink where it names none (a bullet's bands without one are shades of
+    /// it, darkest first).
     pub color: Option<String>,
-    /// What the step means, such as Poor.
+    /// What the step means, such as Poor, shown in a bullet's legend.
     pub label: Option<String>,
 }
 

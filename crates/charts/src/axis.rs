@@ -1,0 +1,575 @@
+//! The axes the kinds drawn along categories share, as ECharts lays out a category axis and a
+//! value axis in sokkel-ui's chart theme: the grid 4 in at the start and the foot and 10 at the
+//! end and the top, grown to hold the axis labels; the category axis' line in the border; the
+//! value axis' lines across in the grid color; labels in the muted ink at the chart's text size.
+//! Upright (categories along, values up) or sideways (categories down, values across), with the
+//! categories in bands (bars) or on the axis' ends (lines), and a second value axis on the right
+//! for a two-axis chart.
+
+use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use sokkel_egui::Tokens;
+
+use crate::kinds::{axis_font, grid_color, label_every, small_font};
+
+/// A value axis' range and step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Scale {
+    pub low: f64,
+    pub high: f64,
+    pub step: f64,
+}
+
+impl Scale {
+    /// About `steps` round steps over `low` to `high`, reaching zero unless `fit`, its ends where
+    /// `min` and `max` fix them, as ECharts' value axis.
+    pub fn new(low: f64, high: f64, fit: bool, steps: usize, min: Option<f64>, max: Option<f64>) -> Self {
+        let (low, high) = (min.unwrap_or(low), max.unwrap_or(high));
+        let (start, end, step) = crate::kinds::value_ticks_in(low, high, fit, steps);
+        match (min, max) {
+            (Some(min), Some(max)) if max > min => Self {
+                low: min,
+                high: max,
+                step: crate::nice_step(max - min, steps),
+            },
+            _ => Self {
+                low: min.unwrap_or(start),
+                high: max.filter(|max| *max > min.unwrap_or(start)).unwrap_or(end),
+                step,
+            },
+        }
+    }
+
+    /// A scale of `count` steps from `low`, each a round step reaching `high`: a second axis'
+    /// ticks lined up with the first's, as ECharts' `alignTicks`.
+    pub fn aligned(low: f64, high: f64, count: usize) -> Self {
+        let low = low.min(0.0);
+        let span = (high.max(0.0) - low).max(f64::MIN_POSITIVE);
+        let count = count.max(1);
+        let mut step = crate::nice_step(span, count);
+        while step * (count as f64) < span - 1e-9 {
+            step = crate::nice_step(step * 1.5 * count as f64, count);
+        }
+        let start = (low / step + 1e-9).floor() * step;
+        Self {
+            low: start,
+            high: start + step * count as f64,
+            step,
+        }
+    }
+
+    /// The ticks a step apart from the start, and the end where a fixed range stops between two.
+    pub fn ticks(&self) -> Vec<f64> {
+        let count = ((self.high - self.low) / self.step + 1e-9).floor().max(0.0) as usize;
+        let mut ticks: Vec<f64> = (0..=count).map(|i| self.low + self.step * i as f64).collect();
+        if ticks.last().is_some_and(|last| self.high - last > self.step * 1e-6) {
+            ticks.push(self.high);
+        }
+        ticks
+    }
+
+    /// Where `value` stands from the start (0) to the end (1).
+    pub fn share(&self, value: f64) -> f32 {
+        let span = self.high - self.low;
+        if span <= 0.0 {
+            0.0
+        } else {
+            ((value - self.low) / span) as f32
+        }
+    }
+}
+
+/// What an axis frame is drawn with.
+pub(crate) struct Layout<'a> {
+    pub categories: &'a [String],
+    /// Categories down the side (the first at the top) and values across.
+    pub sideways: bool,
+    /// Categories on the axis' ends, as a line's points, rather than in the middle of each band.
+    pub edge: bool,
+    pub scale: Scale,
+    pub tick: &'a dyn Fn(f64) -> String,
+    /// A second value axis on the right, its ticks written its own way; no lines across.
+    pub right: Option<(Scale, &'a dyn Fn(f64) -> String)>,
+    /// The value axis' lines across; a bullet draws none.
+    pub grid: bool,
+    /// The value axes' names, written over them.
+    pub names: (Option<&'a str>, Option<&'a str>),
+    /// The room over the grid, 10 by default, more for a marked category's label.
+    pub top: f32,
+    /// Every nth category labeled; as many as fit when `None`.
+    pub every: Option<usize>,
+}
+
+impl<'a> Layout<'a> {
+    pub fn new(categories: &'a [String], scale: Scale, tick: &'a dyn Fn(f64) -> String) -> Self {
+        Self {
+            categories,
+            sideways: false,
+            edge: false,
+            scale,
+            tick,
+            right: None,
+            grid: true,
+            names: (None, None),
+            top: 10.0,
+            every: None,
+        }
+    }
+}
+
+/// The plot an axis frame leaves for the marks, and where categories and values fall in it.
+pub(crate) struct Plot {
+    pub rect: Rect,
+    pub sideways: bool,
+    pub edge: bool,
+    pub count: usize,
+    pub scale: Scale,
+    pub right: Option<Scale>,
+}
+
+impl Plot {
+    /// The length of the category axis.
+    fn along(&self) -> f32 {
+        if self.sideways {
+            self.rect.height()
+        } else {
+            self.rect.width()
+        }
+    }
+
+    /// One category's band along the category axis.
+    pub fn band(&self) -> f32 {
+        if self.edge {
+            self.along() / self.count.saturating_sub(1).max(1) as f32
+        } else {
+            self.along() / self.count.max(1) as f32
+        }
+    }
+
+    /// Where category `i` stands along the category axis: x upright, y sideways.
+    pub fn at(&self, i: usize) -> f32 {
+        let offset = if self.edge {
+            self.band() * i as f32
+        } else {
+            self.band() * (i as f32 + 0.5)
+        };
+        if self.sideways {
+            self.rect.top() + offset
+        } else {
+            self.rect.left() + offset
+        }
+    }
+
+    /// Where `value` stands on a value axis: y upright, x sideways.
+    fn on(&self, scale: &Scale, value: f64) -> f32 {
+        let share = scale.share(value);
+        if self.sideways {
+            self.rect.left() + share * self.rect.width()
+        } else {
+            self.rect.bottom() - share * self.rect.height()
+        }
+    }
+
+    pub fn value(&self, value: f64) -> f32 {
+        self.on(&self.scale, value)
+    }
+
+    /// Where `value` stands on the right axis, or the left one without it.
+    pub fn right_value(&self, value: f64) -> f32 {
+        self.on(self.right.as_ref().unwrap_or(&self.scale), value)
+    }
+
+    /// The point of category `i` at `value`.
+    pub fn point(&self, i: usize, value: f64) -> Pos2 {
+        if self.sideways {
+            pos2(self.value(value), self.at(i))
+        } else {
+            pos2(self.at(i), self.value(value))
+        }
+    }
+
+    /// A rect across category `i`'s band, `thick` of it centered (or offset by `shift` from its
+    /// middle), from `from` to `to` on the value axis.
+    pub fn bar(&self, i: usize, shift: f32, thick: f32, from: f32, to: f32) -> Rect {
+        let middle = self.at(i) + shift;
+        let (a, b) = (from.min(to), from.max(to));
+        if self.sideways {
+            Rect::from_min_max(pos2(a, middle - thick / 2.0), pos2(b, middle + thick / 2.0))
+        } else {
+            Rect::from_min_max(pos2(middle - thick / 2.0, a), pos2(middle + thick / 2.0, b))
+        }
+    }
+
+    /// The category under the pointer, if it is over the plot: the nearest on the ends, the band's
+    /// own in bands.
+    pub fn hovered(&self, pointer: Option<Pos2>) -> Option<usize> {
+        let pointer = pointer?;
+        let room = if self.sideways { vec2(8.0, 0.0) } else { vec2(0.0, 8.0) };
+        if self.count == 0 || !self.rect.expand2(room).contains(pointer) {
+            return None;
+        }
+        let along = if self.sideways {
+            pointer.y - self.rect.top()
+        } else {
+            pointer.x - self.rect.left()
+        };
+        let at = if self.edge {
+            (along / self.band()).round()
+        } else {
+            (along / self.band()).floor()
+        };
+        Some((at.max(0.0) as usize).min(self.count - 1))
+    }
+
+    /// The axis pointer behind the bars of category `i`: a shade of the muted ink at 14 percent
+    /// across its band.
+    pub fn shade(&self, painter: &Painter, t: &Tokens, i: usize) {
+        let band = self.band();
+        let rect = if self.sideways {
+            Rect::from_min_max(
+                pos2(self.rect.left(), self.at(i) - band / 2.0),
+                pos2(self.rect.right(), self.at(i) + band / 2.0),
+            )
+        } else {
+            Rect::from_min_max(
+                pos2(self.at(i) - band / 2.0, self.rect.top()),
+                pos2(self.at(i) + band / 2.0, self.rect.bottom()),
+            )
+        };
+        painter.rect_filled(rect, 0.0, t.color_at("muted-foreground", 0.14));
+    }
+
+    /// The axis pointer at category `i` of a line: a dashed line 1 wide in the muted ink.
+    pub fn guide(&self, painter: &Painter, t: &Tokens, i: usize) {
+        let x = self.at(i);
+        painter.extend(Shape::dashed_line(
+            &[pos2(x, self.rect.top()), pos2(x, self.rect.bottom())],
+            Stroke::new(1.0, t.color("muted-foreground")),
+            4.0,
+            4.0,
+        ));
+    }
+}
+
+/// Draws the axes in `rect` and returns the plot left for the marks.
+pub(crate) fn draw(painter: &Painter, rect: Rect, t: &Tokens, layout: &Layout<'_>) -> Plot {
+    let font = axis_font(t);
+    let small = small_font(t);
+    let ink = t.color("muted-foreground");
+    let width_of = |text: &str| painter.layout_no_wrap(text.to_owned(), font.clone(), ink).size().x;
+    let size = font.size;
+    let line = painter.layout_no_wrap("0".into(), font.clone(), ink).size().y;
+    let ticks = layout.scale.ticks();
+    let tick_words: Vec<String> = ticks.iter().map(|v| (layout.tick)(*v)).collect();
+    let right_words: Vec<(f64, String)> = layout.right.as_ref().map_or_else(Vec::new, |(scale, tick)| {
+        scale.ticks().into_iter().map(|v| (v, tick(v))).collect()
+    });
+    let named = layout.names.0.is_some() || layout.names.1.is_some();
+    let top = if named { layout.top.max(26.0) } else { layout.top };
+    let plot = if layout.sideways {
+        let names = layout.categories.iter().map(|c| width_of(c)).fold(0.0, f32::max);
+        let last = tick_words.last().map_or(0.0, |w| width_of(w));
+        Rect::from_min_max(
+            pos2(rect.left() + 4.0 + names + 8.0, rect.top() + top),
+            pos2(rect.right() - 10.0 - last / 2.0, rect.bottom() - 4.0 - 8.0 - size),
+        )
+    } else {
+        let widest = tick_words.iter().map(|w| width_of(w)).fold(0.0, f32::max);
+        let right = right_words.iter().map(|(_, w)| width_of(w)).fold(0.0, f32::max);
+        let end = if layout.right.is_some() {
+            10.0 + right + 8.0
+        } else {
+            10.0
+        };
+        Rect::from_min_max(
+            pos2(rect.left() + 4.0 + widest + 8.0, rect.top() + top + size / 2.0),
+            pos2(rect.right() - end, rect.bottom() - 4.0 - 8.0 - size),
+        )
+    };
+    let frame = Plot {
+        rect: plot,
+        sideways: layout.sideways,
+        edge: layout.edge,
+        count: layout.categories.len(),
+        scale: layout.scale,
+        right: layout.right.as_ref().map(|(scale, _)| *scale),
+    };
+    let grid = Stroke::new(1.0, grid_color(t));
+    // the value axis: its lines across and its labels, hiding a label over the one before it
+    let mut last_end = f32::NEG_INFINITY;
+    for (value, words) in ticks.iter().zip(&tick_words) {
+        let at = frame.value(*value);
+        if layout.sideways {
+            if layout.grid {
+                painter.vline(at, plot.y_range(), grid);
+            }
+            let wide = width_of(words);
+            if at - wide / 2.0 > last_end + 4.0 {
+                painter.text(
+                    pos2(at, plot.bottom() + 8.0),
+                    Align2::CENTER_TOP,
+                    words,
+                    font.clone(),
+                    ink,
+                );
+                last_end = at + wide / 2.0;
+            }
+        } else {
+            if layout.grid {
+                painter.hline(plot.x_range(), at, grid);
+            }
+            // a label over the one under it is hidden, as `hideOverlap`
+            if last_end == f32::NEG_INFINITY || last_end - at >= line {
+                painter.text(
+                    pos2(plot.left() - 8.0, at),
+                    Align2::RIGHT_CENTER,
+                    words,
+                    font.clone(),
+                    ink,
+                );
+                last_end = at;
+            }
+        }
+    }
+    let mut last_right = f32::NEG_INFINITY;
+    for (value, words) in &right_words {
+        let at = frame.right_value(*value);
+        if last_right != f32::NEG_INFINITY && last_right - at < line {
+            continue;
+        }
+        last_right = at;
+        painter.text(
+            pos2(plot.right() + 8.0, at),
+            Align2::LEFT_CENTER,
+            words,
+            font.clone(),
+            ink,
+        );
+    }
+    if let Some(name) = layout.names.0 {
+        painter.text(
+            pos2(plot.left(), plot.top() - size / 2.0 - 8.0),
+            Align2::LEFT_BOTTOM,
+            name,
+            small.clone(),
+            ink,
+        );
+    }
+    if let Some(name) = layout.names.1 {
+        painter.text(
+            pos2(plot.right(), plot.top() - size / 2.0 - 8.0),
+            Align2::RIGHT_BOTTOM,
+            name,
+            small,
+            ink,
+        );
+    }
+    // the category axis' line, at zero where the value axis reaches it, as ECharts' `onZero`
+    let zero = if layout.scale.low <= 0.0 && layout.scale.high >= 0.0 {
+        0.0
+    } else {
+        layout.scale.low
+    };
+    let base = frame.value(zero);
+    let rule = Stroke::new(1.0, t.color("border"));
+    if layout.sideways {
+        painter.vline(base, plot.y_range(), rule);
+    } else {
+        painter.hline(plot.x_range(), base, rule);
+    }
+    category_labels(painter, t, &frame, layout, line);
+    frame
+}
+
+/// The category axis' labels: every nth as asked, or as many as fit as ECharts' auto interval
+/// picks them; on a line's axis the first and last always, aligned inward, a label too close to
+/// them giving way.
+fn category_labels(painter: &Painter, t: &Tokens, frame: &Plot, layout: &Layout<'_>, line: f32) {
+    let font = axis_font(t);
+    let ink = t.color("muted-foreground");
+    let categories = layout.categories;
+    if categories.is_empty() {
+        return;
+    }
+    let plot = frame.rect;
+    if layout.sideways {
+        let every = layout.every.unwrap_or_else(|| label_every(line, frame.band())).max(1);
+        for (i, name) in categories.iter().enumerate().step_by(every) {
+            painter.text(
+                pos2(plot.left() - 8.0, frame.at(i)),
+                Align2::RIGHT_CENTER,
+                name,
+                font.clone(),
+                ink,
+            );
+        }
+        return;
+    }
+    let under = plot.bottom() + 8.0 + (font.size - line) / 2.0;
+    let width = |i: usize| {
+        painter
+            .layout_no_wrap(categories[i].clone(), font.clone(), ink)
+            .size()
+            .x
+    };
+    let widest = (0..categories.len()).map(width).fold(0.0, f32::max);
+    let every = layout.every.unwrap_or_else(|| label_every(widest, frame.band())).max(1);
+    let picked: Vec<usize> = (0..categories.len()).filter(|i| i % every == 0).collect();
+    if layout.every.is_none() && layout.edge && categories.len() > 1 {
+        let last = categories.len() - 1;
+        let place = |i: usize| {
+            let (x, w) = (frame.at(i), width(i));
+            match i {
+                0 => (x, x + w),
+                i if i == last => (x - w, x),
+                _ => (x - w / 2.0, x + w / 2.0),
+            }
+        };
+        let clear = |(a, b): (f32, f32), (c, d): (f32, f32)| b + 4.0 <= c || d + 4.0 <= a;
+        let mut labels = vec![0];
+        labels.extend(picked.iter().copied().filter(|i| *i != 0 && *i != last));
+        labels.push(last);
+        if labels.len() > 2 && !clear(place(labels[1]), place(0)) {
+            labels.remove(1);
+        }
+        if labels.len() > 2 && !clear(place(labels[labels.len() - 2]), place(last)) {
+            labels.remove(labels.len() - 2);
+        }
+        let mut shown: Vec<usize> = Vec::new();
+        for i in labels {
+            if shown.last().is_none_or(|kept| clear(place(*kept), place(i))) {
+                shown.push(i);
+            }
+        }
+        for i in shown {
+            let align = match i {
+                0 => Align2::LEFT_TOP,
+                i if i == last => Align2::RIGHT_TOP,
+                _ => Align2::CENTER_TOP,
+            };
+            painter.text(pos2(frame.at(i), under), align, &categories[i], font.clone(), ink);
+        }
+        return;
+    }
+    for i in picked {
+        painter.text(
+            pos2(frame.at(i), under),
+            Align2::CENTER_TOP,
+            &categories[i],
+            font.clone(),
+            ink,
+        );
+    }
+}
+
+/// A run of points smoothed through each one, as a curve a renderer draws with `smooth`: a
+/// cubic through the points, held flat at a turn so it never overshoots a figure.
+pub(crate) fn smooth(points: &[Pos2]) -> Vec<Pos2> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let n = points.len();
+    // the slope at each point, as a monotone cubic picks it: zero at a turn, the mean between
+    let secant = |i: usize| {
+        let dx = points[i + 1].x - points[i].x;
+        if dx.abs() < f32::EPSILON {
+            0.0
+        } else {
+            (points[i + 1].y - points[i].y) / dx
+        }
+    };
+    let slopes: Vec<f32> = (0..n)
+        .map(|i| {
+            if i == 0 {
+                secant(0)
+            } else if i == n - 1 {
+                secant(n - 2)
+            } else {
+                let (a, b) = (secant(i - 1), secant(i));
+                if a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) }
+            }
+        })
+        .collect();
+    let mut out = vec![points[0]];
+    for i in 0..n - 1 {
+        let (p, q) = (points[i], points[i + 1]);
+        let h = q.x - p.x;
+        let steps = 8;
+        for k in 1..=steps {
+            let s = k as f32 / steps as f32;
+            let (s2, s3) = (s * s, s * s * s);
+            let y = (2.0 * s3 - 3.0 * s2 + 1.0) * p.y
+                + (s3 - 2.0 * s2 + s) * h * slopes[i]
+                + (-2.0 * s3 + 3.0 * s2) * q.y
+                + (s3 - s2) * h * slopes[i + 1];
+            out.push(pos2(p.x + h * s, y));
+        }
+    }
+    out
+}
+
+/// A band between two runs of points along the same xs, filled a slice at a time (a band is
+/// concave in general).
+pub(crate) fn fill_between(painter: &Painter, upper: &[Pos2], lower: &[Pos2], color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    for i in 0..upper.len().min(lower.len()) {
+        mesh.colored_vertex(upper[i], color);
+        mesh.colored_vertex(lower[i], color);
+    }
+    for i in 0..upper.len().min(lower.len()).saturating_sub(1) as u32 {
+        let k = i * 2;
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// The step nearest to `raw` of 1, 2, 2.5, 5 and 10 times a power of ten, as the web's
+/// `niceStep`, nearest by ratio.
+pub(crate) fn nice_step(raw: f64) -> f64 {
+    if raw.is_nan() || raw <= 0.0 || !raw.is_finite() {
+        return 1.0;
+    }
+    let power = 10f64.powf(raw.log10().floor());
+    let distance = |factor: f64| (raw / power / factor).ln().abs();
+    let best = [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().fold(1.0, |best, factor| {
+        if distance(factor) < distance(best) {
+            factor
+        } else {
+            best
+        }
+    });
+    best * power
+}
+
+/// `value` rounded up to a whole number of nice steps, as the web's `niceCeil`.
+pub(crate) fn nice_ceil(value: f64) -> f64 {
+    if value.is_nan() || value <= 0.0 || !value.is_finite() {
+        return 1.0;
+    }
+    let step = nice_step(value / 5.0);
+    (value / step - 1e-9).ceil() * step
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nice_steps_round_by_ratio() {
+        assert_eq!(nice_step(1.4), 1.0);
+        assert_eq!(nice_step(1.5), 2.0);
+        assert_eq!(nice_step(23.0), 25.0);
+        assert_eq!(nice_ceil(87.0), 100.0);
+        assert_eq!(nice_ceil(72.0), 80.0);
+        assert_eq!(nice_ceil(0.0), 1.0);
+    }
+
+    #[test]
+    fn a_second_axis_lines_up_with_the_first() {
+        let scale = Scale::aligned(0.0, 7.3, 4);
+        assert_eq!(scale.ticks().len(), 5);
+        assert!(scale.high >= 7.3);
+        let fixed = Scale::new(0.0, 50.0, false, 5, Some(0.0), Some(120.0));
+        assert_eq!((fixed.low, fixed.high), (0.0, 120.0));
+    }
+}
