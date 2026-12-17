@@ -23,6 +23,7 @@ mod fhir;
 mod field_options;
 mod files;
 mod filters;
+mod flow_kinds;
 mod foundations;
 mod frame;
 mod icon_list;
@@ -1597,6 +1598,26 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Rings",
         doc: "A ring per figure from the outermost in, each filling toward its share of the scale: each project's success rate from 80, and one ring alone with its figure at the chart's figure size.",
         show: radial_kinds::rings,
+    },
+    Story {
+        path: "Charts/Nested rows",
+        doc: "The rows grouped field by field: runs by project and job as a treemap, by project, job and state as a sunburst with failures in their own color, runs counted by who started them, and a treemap with one project hidden. Press a slice of the sunburst to open it as the middle, the middle to go back.",
+        show: flow_kinds::nested,
+    },
+    Story {
+        path: "Charts/Sankey",
+        doc: "The rows flowing from stage to stage: runs from project to job to state, weighed by runs and colored by state at the end; and runs counted from who started them to their project. Hover a node or a band for its figure.",
+        show: flow_kinds::flows,
+    },
+    Story {
+        path: "Charts/Calendar",
+        doc: "Each day shaded by its figure: November as a wall calendar, Monday first with each day's date; and three months of autumn with the weeks running across, each month named and edged.",
+        show: flow_kinds::calendar,
+    },
+    Story {
+        path: "Charts/Parallel",
+        doc: "An upright axis per field and a line per row through its values: runs, duration and rows moved; and runs, job, duration and state by project, the labels on axes of their own, curved between them.",
+        show: flow_kinds::parallel,
     },
     Story {
         path: "Maps/Map",
