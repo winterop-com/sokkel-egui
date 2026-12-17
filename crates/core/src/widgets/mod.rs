@@ -555,6 +555,15 @@ pub(crate) fn ink(tokens: &Tokens, key: &str, or: &str) -> Color32 {
 
 /// The paint keys egui's parts read, for the paint check.
 pub const PAINTS_READ: &[&str] = &[
+    "stat-panel.base.rest.tile",
+    "stat-panel.base.hover.tile",
+    "stat-panel.base.good.delta",
+    "stat-panel.base.bad.delta",
+    "stat-panel.base.hover.tool",
+    "stat-panel.base.rest.track",
+    "stat-panel.base.filled.track",
+    "stat-panel.base.rest.tick",
+    "stat-panel.base.filled.tick",
     "call-stage.base.rest.container",
     "call-stage.base.focus.container",
     "call-bar.base.rest.frame",
