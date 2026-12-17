@@ -1156,6 +1156,11 @@ pub const STORIES: &[Story] = &[
         show: frame::side_panel_heads,
     },
     Story {
+        path: "Patterns/Side panel/Left",
+        doc: "A panel an app sets beside its page with side: left at the page's start, its edge and resize edge at its end; right and held still with resizable off; and a width the app holds between min_size and max_size.",
+        show: frame::side_panel_placed,
+    },
+    Story {
         path: "Patterns/Status line",
         doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
@@ -1174,6 +1179,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Shell/Stated trail",
         doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
         show: frame::shell_stated_trail,
+    },
+    Story {
+        path: "Patterns/Shell/Keyboard shortcuts",
+        doc: "The shell's shortcuts dialog, opened on ?: every key bound with a label, grouped, a sequence's two presses with then between, then the keys the app answers itself.",
+        show: frame::shell_shortcuts,
     },
     Story {
         path: "Patterns/Shell/Screen panel",
