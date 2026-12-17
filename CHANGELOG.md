@@ -1,0 +1,90 @@
+# Changelog
+
+sokkel-egui follows semantic versioning before 1.0 as Cargo reads it, on one release train with
+sokkel-design: its minor is the contract's, and a breaking change moves the whole train to the next
+minor; anything else raises the patch. Each release's tag names the sokkel-design commit it draws.
+Consumers take a release by its tag:
+
+```toml
+sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.43.0" }
+```
+
+## Unreleased
+
+The first release: everything built so far.
+
+### Foundations
+
+- The tokens, paints and elevations sokkel-design resolves, copied in by `make tokens` and held to
+  the contract by `make tokens-check`.
+- Themes, both schemes, the densities' control sizes and the text size, all from the tokens.
+- Text roles on the variable face's weight axis; the code face fills the symbols the sans lacks.
+- Words as fields with English defaults under the catalog's message ids; en-US dates.
+- Every widget named for a screen reader; the one size scale and the contract's callback names.
+
+### Frame
+
+- The shell: rail (collapsible, as a strip, resizable, groups in the reader's order, unread dots,
+  flyouts), top bar, status line, page, page header, page state, section and banner.
+- Below 768: the rail in a drawer, dialogs as sheets, controls a finger tall.
+- Side panel, shell panel, detail pane, board item panel and pane tabs.
+- The command palette on Mod+K: groups, tones, hints, key caps, ranks and an app's search.
+- The settings dialog with the shared appearance rows and its search; the account menu.
+- The keys and shortcuts dialog, the sign-in page and the kiosk frame.
+
+### Fields and forms
+
+- Text, secret, multi-line, number, slider, vector, color, date, time, date and time, period, money,
+  money choice, one-time code, tags, repeat, computed, rating, yes-no, file and reference fields.
+- Select, tree select, choice list, segmented, switch and checkbox.
+- Field with its label, hint, required mark and issues; form bar; inline edit.
+- Property rows and component sections for an inspector.
+- Schema form: a form drawn from a JSON Schema.
+- Search field, filter chips, filter bar and saved views.
+
+### Overlays
+
+- Dialog, confirm dialog, series scope dialog and their phone sheets.
+- Tooltip with its arrow, sides and delay group; dropdown menu with submenus, checks and radios.
+- Toast and toaster; emoji picker and color picker popovers.
+
+### Data
+
+- Data table: sorting, resizing, selection and Shift ranges, editing in place, trees, stacked rows
+  and cards when narrow, row actions, pinned columns, sideways scrolling, loading and failed states.
+- Tree with several choices, rename, lazy levels, search and moves; JSON tree.
+- Description list, meta line, timeline, run timeline, agenda and week grid.
+- Board with drag, lanes, limits and locks; task and item cards; asset and sortable grids.
+- Stat, KPI row, meter, badge, chip, countdown, code readout, phone number, line items and log view.
+- Markdown view: links, tags, mentions, callouts, tables, footnotes, images and tasks.
+- Code editor: eight languages, schema checks and completion, find and folding.
+
+### Messaging, media and walls
+
+- Composer and message composer with mentions and attachments; letter; notification inbox; reaction
+  bar; call tile, stage and bar.
+- Clip and playback timelines, transport, waveform, lyrics, track list and media bar.
+- Camera wall, camera control, video follow, picture zones, detection overlay, timeline and gallery.
+- Status wall, alert ticker, departure board, line badge, service notice and freshness.
+
+### Add-ons
+
+- `sokkel-egui-charts`: one chart engine on the painter (lines, areas, bars, pie, heatmap,
+  histogram, box plot, waterfall, funnel, gauge, radar, treemap, sankey, candlestick and more,
+  linked and zoomed together) and the dashboard, stat and time series panels.
+- `sokkel-egui-maps`: a vector street map in the tokens' colors, markers, legends, popups, basemaps,
+  track, zone, link and coverage layers, follow, go-to, compass, coordinates and ruler.
+- `sokkel-egui-graph`: ranked graphs, a force-laid network graph and an editable pipeline graph.
+- `sokkel-egui-dock`: panes of tabs docked around documents, with drop edges and keyboard moves.
+- `sokkel-egui-media`: artwork drawn from a seed and media cards.
+- `sokkel-egui-scene`: a 3D viewport on wgpu with handles, the axis gizmo and transform tools.
+- `sokkel-egui-presentation`: a 16:9 stage, slide layouts, kicker, lower third, chapter badge, deck
+  and deck player.
+- Two expression-language crates for the code editor's health-data languages.
+
+### Examples
+
+- The storybook: every part in every theme, held by snapshots.
+- sokkel-ui's example apps ported one to one on simulated backends and checked by `make parity`.
+- Three apps of egui's own: logs, planner and storage.
+- `make apps` bundles each example app for macOS.
