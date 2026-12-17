@@ -11,6 +11,8 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+## 0.43.0 (2026-12-17)
+
 The first release: everything built so far.
 
 ### Foundations
