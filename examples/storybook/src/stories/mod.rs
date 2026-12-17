@@ -1451,6 +1451,11 @@ pub const STORIES: &[Story] = &[
         show: parts::stat_panel_change,
     },
     Story {
+        path: "Charts/Dashboard panels/Targets and links",
+        doc: "Stat tiles toward a target, each meter under its value and the trend behind a quarter of the tile, one filled by its band; a tile that is one link, one that is one button with a menu of its own, and long titles on two lines, the rest cut short and said whole on hover.",
+        show: parts::stat_panel_targets,
+    },
+    Story {
         path: "Charts/Dashboard panels/States",
         doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
         show: parts::panel_states,
