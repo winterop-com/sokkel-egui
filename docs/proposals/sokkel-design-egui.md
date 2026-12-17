@@ -761,3 +761,19 @@ twice as wide as it is tall, so egui draws it smaller there to keep within the s
 `dial`, `small`, `levels`, `round`, `rims`, `fill`, `dashed`, `steps` and `hidden` are `ChartSpec`
 fields with builders of the same names (`rim` adds one). The contract could say that a half dial
 fits its box.
+
+### (f83) The nesting and flowing kinds are painted too, with three differences
+
+sokkel-ui's `treemap`, `sunburst`, `sankey`, `calendar` and `parallel` kinds, as `ChartKind`s in
+`crates/charts/src/flows.rs`, are painted from the numbers ECharts uses. The treemap kind lays out
+and paints its boxes as `TreemapPanel` does (one painter, `paint_treemap`), a group `colors` names
+taking that color at any depth. A sunburst's opened group is kept in egui's memory under the chart's
+id, as the web keeps its root in state. A sankey lays its nodes out as ECharts does, in 32 rounds of
+moving each toward the nodes it joins. Three differences:
+1. A sunburst writes a slice's name along its ring only where it fits the slice (ECharts writes any
+   slice of 18 degrees and lets a long name run over its edges).
+2. A sankey's bands overlap their neighbours by half a point: egui fills a mesh without smoothing
+   its edges, and bands that meet would leave hairlines of the card between them.
+3. A calendar's cells stretch to the room rather than staying square.
+`path` and `smooth` are `ChartSpec` fields with builders of the same names. The contract could say
+that a sunburst's labels may be left out where they do not fit.

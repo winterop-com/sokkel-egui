@@ -73,12 +73,23 @@ pub enum ChartKind {
     Gauge,
     /// A ring per figure, from the outermost in, each filling toward its share of the scale.
     Rings,
+    /// Boxes nested field by field along `path`, each as large as its figure.
+    Treemap,
+    /// Rings nested field by field along `path` from the middle out, each slice its share.
+    Sunburst,
+    /// The rows flowing from stage to stage along `path`, each band as wide as its weight.
+    Sankey,
+    /// The days of the months the rows fall in, each shaded by its figure.
+    Calendar,
+    /// An upright axis per `y` field and a line per row through its values.
+    Parallel,
 }
 
 impl ChartKind {
     /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`,
     /// `scatter`, `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`, `fan`,
-    /// `stream`, `dual`, `linked`, `candlestick`, `radar`, `rose`, `gauge`, `rings`.
+    /// `stream`, `dual`, `linked`, `candlestick`, `radar`, `rose`, `gauge`, `rings`, `treemap`,
+    /// `sunburst`, `sankey`, `calendar`, `parallel`.
     pub fn from_id(id: &str) -> Option<ChartKind> {
         Some(match id {
             "bar" => ChartKind::Bar,
@@ -104,6 +115,11 @@ impl ChartKind {
             "rose" => ChartKind::Rose,
             "gauge" => ChartKind::Gauge,
             "rings" => ChartKind::Rings,
+            "treemap" => ChartKind::Treemap,
+            "sunburst" => ChartKind::Sunburst,
+            "sankey" => ChartKind::Sankey,
+            "calendar" => ChartKind::Calendar,
+            "parallel" => ChartKind::Parallel,
             _ => return None,
         })
     }
@@ -133,6 +149,11 @@ impl ChartKind {
             ChartKind::Rose => "rose",
             ChartKind::Gauge => "gauge",
             ChartKind::Rings => "rings",
+            ChartKind::Treemap => "treemap",
+            ChartKind::Sunburst => "sunburst",
+            ChartKind::Sankey => "sankey",
+            ChartKind::Calendar => "calendar",
+            ChartKind::Parallel => "parallel",
         }
     }
 }
@@ -402,6 +423,8 @@ pub struct ChartSpec {
     pub round: bool,
     /// A radar's spokes that end elsewhere than `max`, by category.
     pub rims: Vec<(String, f64)>,
+    /// The fields a treemap, a sunburst or a sankey nests or flows along, outermost or first first.
+    pub path: Vec<String>,
     pub words: ChartWords,
     /// How a histogram cuts its numbers; about one more bin than the base-2 log of how many there
     /// are, from 5 to 30, by default.
@@ -410,7 +433,7 @@ pub struct ChartSpec {
     /// none leaving them outlines.
     pub fill: Option<Fill>,
     /// A range's, a fan's or a two-axis chart's lines drawn smooth rather than straight between
-    /// points.
+    /// points; a parallel chart's lines curved between its axes.
     pub smooth: bool,
     /// A fan's bands from the outermost in.
     pub bands: Vec<ChartBand>,
@@ -730,6 +753,11 @@ impl ChartSpec {
         self
     }
 
+    pub fn path(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.path = fields.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// How a linked chart draws the panel of series `name`.
     pub fn panel(mut self, name: impl Into<String>, panel: crate::LinkedPanel) -> Self {
         self.panels.push((name.into(), panel));
@@ -964,8 +992,9 @@ pub struct LegendItem {
 
 /// The legend a chart of `kind` lists for `spec`, as the web's `chartLegend`: a series per entry
 /// for bars, lines, areas and radars, and for a rose of several; the slices of a pie or a ring; the
-/// groups of a scatter; the rings of a rings chart with their figures; and nothing for a heatmap,
-/// whose scale says what its shades mean, or a gauge.
+/// groups of a scatter or a parallel chart; the rings of a rings chart with their figures; the top
+/// branches of a treemap or a sunburst and the first stage of a sankey, each with its figure; and
+/// nothing for a heatmap or a calendar, whose shades say what they mean, or a gauge.
 pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<LegendItem> {
     match kind {
         ChartKind::Bar
@@ -1021,7 +1050,7 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                 label: name,
             })
             .collect(),
-        ChartKind::Heatmap | ChartKind::Boxplot | ChartKind::Gauge => Vec::new(),
+        ChartKind::Heatmap | ChartKind::Boxplot | ChartKind::Gauge | ChartKind::Calendar => Vec::new(),
         ChartKind::Histogram => spread_kinds::histogram_legend(t, spec),
         ChartKind::Waterfall => spread_kinds::waterfall_legend(t, spec),
         ChartKind::Funnel => spread_kinds::funnel_legend(t, spec),
@@ -1058,6 +1087,37 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                 color: spec.color_of(t, &figure.name, index),
                 values: vec![figure.value],
                 label: figure.name,
+            })
+            .collect(),
+        ChartKind::Treemap | ChartKind::Sunburst | ChartKind::Sankey => {
+            let Some(first) = spec.path.first() else {
+                return Vec::new();
+            };
+            let (nodes, _) = crate::flows::flows(
+                &spec.rows,
+                std::slice::from_ref(first),
+                spec.y.first().map(String::as_str),
+                spec.order.as_deref(),
+            );
+            crate::flows::top_of(spec, first)
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| LegendItem {
+                    key: name.clone(),
+                    color: spec.color_of(t, &name, index),
+                    values: vec![nodes.iter().find(|node| node.name == name).map(|node| node.value)],
+                    label: name,
+                })
+                .collect()
+        }
+        ChartKind::Parallel => scatter_groups(spec)
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| LegendItem {
+                key: name.clone(),
+                color: spec.color_of(t, &name, index),
+                values: Vec::new(),
+                label: name,
             })
             .collect(),
     }
@@ -1234,6 +1294,11 @@ impl Widget for Chart<'_> {
             ChartKind::Rose => crate::radial::rose_chart(ui, &t, spec, height),
             ChartKind::Gauge => crate::radial::gauge_chart(ui, &t, spec, height),
             ChartKind::Rings => crate::radial::rings_chart(ui, &t, spec, height),
+            ChartKind::Treemap => crate::flows::treemap_chart(ui, &t, spec, height),
+            ChartKind::Sunburst => crate::flows::sunburst_chart(ui, &t, spec, height),
+            ChartKind::Sankey => crate::flows::sankey_chart(ui, &t, spec, height),
+            ChartKind::Calendar => crate::flows::calendar_chart(ui, &t, spec, height),
+            ChartKind::Parallel => crate::flows::parallel_chart(ui, &t, spec, height),
         }
     }
 }
@@ -1983,6 +2048,11 @@ mod tests {
             ChartKind::Rose,
             ChartKind::Gauge,
             ChartKind::Rings,
+            ChartKind::Treemap,
+            ChartKind::Sunburst,
+            ChartKind::Sankey,
+            ChartKind::Calendar,
+            ChartKind::Parallel,
         ] {
             assert_eq!(ChartKind::from_id(kind.id()), Some(kind));
         }

@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 mod axis;
 pub mod data;
+mod flows;
 mod kinds;
 mod line_kinds;
 mod look;
@@ -22,6 +23,7 @@ mod radial;
 mod spread_kinds;
 mod stacked;
 mod treemap;
+pub use flows::{FlowLink, FlowNode, by_day, flows};
 pub use kinds::{
     AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartWords, GaugeDial,
     HistogramBins, LayerMark, LegendItem, Stack, chart_legend, mix_oklab, token_color,
