@@ -742,6 +742,26 @@ context (`ChartWords::resolved`): a box plot's figures, a waterfall's Rise, Fall
 funnel's "of first", a bullet's Target, a fan's Median and Observed and a range's "to". The contract
 could say a word the app gives always stands over the catalog's.
 
+## (f, continued) Chart kinds drawn round a middle
+
+From building sokkel-ui's `radar`, `rose`, `gauge` and `rings` kinds (against sokkel-design 5f6e6e0)
+as `ChartKind`s in the charts add-on, drawn with the painter in `crates/charts/src/radial.rs`.
+
+### (f82) The round kinds are painted as ECharts lays them out, and a half dial keeps within its box
+
+The web draws these kinds with ECharts, which egui does not have, so each is painted from the same
+numbers: a radar's spokes from the top counterclockwise at 68% of the room's half round a middle 52%
+down, a rose's wedges from the top clockwise from 6% to 80% with 8% of each turn between them,
+a gauge's five dials by the web's `GEOMETRY` and `PLACES`, rings 12 thick and 2 apart. Under the
+pointer a radar emphasizes the polygon the pointer is inside (the topmost), a rose shades the
+category's wedge, rings say the ring the pointer is on; the tooltip is the chart kinds' own. A rose's
+category names that would lie over one already written are left out, as `hideOverlap` does. One
+difference: the half dial's radius is 160% of the room's half, which overruns a box less than about
+twice as wide as it is tall, so egui draws it smaller there to keep within the sides. The spec's
+`dial`, `small`, `levels`, `round`, `rims`, `fill`, `dashed`, `steps` and `hidden` are `ChartSpec`
+fields with builders of the same names (`rim` adds one). The contract could say that a half dial
+fits its box.
+
 ## (f, continued) The composer's dictation, drops, media and touch
 
 From closing the composer's gaps (against sokkel-design 5f6e6e0).
