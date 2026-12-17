@@ -805,7 +805,7 @@ pub(crate) fn calendar_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
     };
     let end = day_number(&next_month).map_or(last.0, |d| d - 1);
     let months = (ly - fy) * 12 + lm - fm + 1;
-    let across = spec.horizontal || months > 1;
+    let across = spec.horizontal.unwrap_or(months > 1);
     let low = numbered.iter().map(|d| d.1).fold(f64::INFINITY, f64::min);
     let high = numbered.iter().map(|d| d.1).fold(f64::NEG_INFINITY, f64::max);
     let card = t.color("card");
