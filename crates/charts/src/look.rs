@@ -146,7 +146,14 @@ pub(crate) fn tooltip(response: &Response, t: &Arc<Tokens>, title: &str, rows: V
         }
         let count = laid.len() + usize::from(head.is_some());
         let tall = count as f32 * line + count.saturating_sub(1) as f32 * 4.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, tall), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, tall), Sense::hover());
+        // a reader hears the tip as it is written: the title, then each row's name and figure
+        let said = std::iter::once(title.clone())
+            .filter(|title| !title.is_empty())
+            .chain(rows.iter().map(|row| format!("{} {}", row.label, row.value)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
         let painter = ui.painter();
         let mut y = rect.top();
         if let Some(head) = head {

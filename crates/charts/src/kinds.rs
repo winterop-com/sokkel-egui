@@ -65,12 +65,20 @@ pub enum ChartKind {
     /// A candle per category of `x` from the fields `ohlc` names, with moving averages and a
     /// panel of volume.
     Candlestick,
+    /// A polygon per series over a spoke per category, as [`crate::radial`] draws it.
+    Radar,
+    /// A wedge per category round a circle, as long as its figure, the series stacked outward.
+    Rose,
+    /// One figure on a dial, in the shape `dial` names, colored by its step.
+    Gauge,
+    /// A ring per figure, from the outermost in, each filling toward its share of the scale.
+    Rings,
 }
 
 impl ChartKind {
     /// The kind by the web's name for it: `bar`, `line`, `area`, `pie`, `donut`, `heatmap`,
     /// `scatter`, `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`, `fan`,
-    /// `stream`, `dual`, `linked`, `candlestick`.
+    /// `stream`, `dual`, `linked`, `candlestick`, `radar`, `rose`, `gauge`, `rings`.
     pub fn from_id(id: &str) -> Option<ChartKind> {
         Some(match id {
             "bar" => ChartKind::Bar,
@@ -92,6 +100,10 @@ impl ChartKind {
             "dual" => ChartKind::Dual,
             "linked" => ChartKind::Linked,
             "candlestick" => ChartKind::Candlestick,
+            "radar" => ChartKind::Radar,
+            "rose" => ChartKind::Rose,
+            "gauge" => ChartKind::Gauge,
+            "rings" => ChartKind::Rings,
             _ => return None,
         })
     }
@@ -117,6 +129,10 @@ impl ChartKind {
             ChartKind::Dual => "dual",
             ChartKind::Linked => "linked",
             ChartKind::Candlestick => "candlestick",
+            ChartKind::Radar => "radar",
+            ChartKind::Rose => "rose",
+            ChartKind::Gauge => "gauge",
+            ChartKind::Rings => "rings",
         }
     }
 }
@@ -376,11 +392,22 @@ pub struct ChartSpec {
     /// Where a heatmap's scale starts and ends; the smallest and largest figure by default.
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// A gauge's dial.
+    pub dial: GaugeDial,
+    /// A gauge's figure at the small figure size.
+    pub small: bool,
+    /// A radar's rings, 4 by default.
+    pub levels: Option<usize>,
+    /// A radar's rings as circles, not polygons.
+    pub round: bool,
+    /// A radar's spokes that end elsewhere than `max`, by category.
+    pub rims: Vec<(String, f64)>,
     pub words: ChartWords,
     /// How a histogram cuts its numbers; about one more bin than the base-2 log of how many there
     /// are, from 5 to 30, by default.
     pub bins: Option<HistogramBins>,
-    /// A step chart's area: none by default, or filled evenly or fading.
+    /// A step chart's area: none by default, or filled evenly or fading; a radar's polygons' fill,
+    /// none leaving them outlines.
     pub fill: Option<Fill>,
     /// A range's, a fan's or a two-axis chart's lines drawn smooth rather than straight between
     /// points.
@@ -405,14 +432,16 @@ pub struct ChartSpec {
     /// `neutral` or a run state's). A name in `colors` keeps its own token.
     pub statuses: Option<Vec<(String, String)>>,
     /// A threshold scale: the steps after the first drawn as dashed lines across, each with its
-    /// figure at its end; a bullet's bands.
+    /// figure at its end; a bullet's bands, and a gauge's band and the step its figure takes its
+    /// color from.
     pub steps: Vec<ChartStep>,
     /// Dashed lines down at categories of `x`, each labeled at its top.
     pub marks: Vec<ChartMark>,
     /// Dashed lines across at values, each with its label and figure at its end; the value axis
     /// reaches each.
     pub targets: Vec<ChartTarget>,
-    /// Series drawn as a thin dashed line with no area or points: a reference.
+    /// Series drawn as a thin dashed line with no area or points: a reference (a radar's outline
+    /// alone).
     pub dashed: Vec<String>,
     /// The series (or a pie's slices, or a scatter's groups) left out, as a legend hides them.
     pub hidden: Vec<String>,
@@ -430,6 +459,22 @@ pub struct ChartSpec {
     pub ohlc: Option<crate::Ohlc>,
     /// Moving averages a candlestick chart draws over its closes, each over this many categories.
     pub averages: Vec<usize>,
+}
+
+/// The shape of a gauge's dial, as the web's `GaugeDial`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GaugeDial {
+    /// A thick arc from 215 degrees round to -35, filled to the figure.
+    #[default]
+    Arc,
+    /// A whole ring from the top, filled clockwise.
+    Ring,
+    /// A half circle across the room's foot.
+    Half,
+    /// The steps' colors as the arc, a pointer at the figure.
+    Bands,
+    /// A needle over ticks and round figures.
+    Needle,
 }
 
 impl ChartSpec {
@@ -555,7 +600,7 @@ impl ChartSpec {
         self
     }
 
-    /// A step chart's area under its line.
+    /// A step chart's area under its line, or a radar's polygons' fill.
     pub fn fill(mut self, fill: Fill) -> Self {
         self.fill = Some(fill);
         self
@@ -608,6 +653,31 @@ impl ChartSpec {
         self.words.resolved(&Catalog::of(ctx))
     }
 
+    pub fn dial(mut self, dial: GaugeDial) -> Self {
+        self.dial = dial;
+        self
+    }
+
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
+        self
+    }
+
+    pub fn levels(mut self, levels: usize) -> Self {
+        self.levels = Some(levels);
+        self
+    }
+
+    pub fn round(mut self, round: bool) -> Self {
+        self.round = round;
+        self
+    }
+
+    pub fn rim(mut self, category: impl Into<String>, end: f64) -> Self {
+        self.rims.push((category.into(), end));
+        self
+    }
+
     /// Every series or category named for a run state in its status color, as the web's
     /// `statuses: true`.
     pub fn statuses(mut self, on: bool) -> Self {
@@ -624,7 +694,7 @@ impl ChartSpec {
         self
     }
 
-    /// A threshold scale, its steps from the axis' start up; a bullet's bands.
+    /// A threshold scale, its steps from the axis' start up; a bullet's bands or a gauge's band.
     pub fn steps(mut self, steps: impl IntoIterator<Item = ChartStep>) -> Self {
         self.steps = steps.into_iter().collect();
         self
@@ -893,8 +963,9 @@ pub struct LegendItem {
 }
 
 /// The legend a chart of `kind` lists for `spec`, as the web's `chartLegend`: a series per entry
-/// for bars, lines and areas; the slices of a pie or a ring; the groups of a scatter; and nothing
-/// for a heatmap, whose scale says what its shades mean.
+/// for bars, lines, areas and radars, and for a rose of several; the slices of a pie or a ring; the
+/// groups of a scatter; the rings of a rings chart with their figures; and nothing for a heatmap,
+/// whose scale says what its shades mean, or a gauge.
 pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<LegendItem> {
     match kind {
         ChartKind::Bar
@@ -950,7 +1021,7 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
                 label: name,
             })
             .collect(),
-        ChartKind::Heatmap | ChartKind::Boxplot => Vec::new(),
+        ChartKind::Heatmap | ChartKind::Boxplot | ChartKind::Gauge => Vec::new(),
         ChartKind::Histogram => spread_kinds::histogram_legend(t, spec),
         ChartKind::Waterfall => spread_kinds::waterfall_legend(t, spec),
         ChartKind::Funnel => spread_kinds::funnel_legend(t, spec),
@@ -958,6 +1029,37 @@ pub fn chart_legend(t: &Tokens, kind: ChartKind, spec: &ChartSpec) -> Vec<Legend
         ChartKind::Range => line_kinds::range_legend(t, spec),
         ChartKind::Fan => line_kinds::fan_legend(t, spec),
         ChartKind::Candlestick => candlestick_legend(t, spec),
+        ChartKind::Radar | ChartKind::Rose => {
+            let plain = ChartSpec {
+                stack: None,
+                ..spec.clone()
+            };
+            let series = plain.pivot().map(|data| data.series).unwrap_or_default();
+            // a rose of one series colors its categories, and lists none
+            if kind == ChartKind::Rose && series.len() <= 1 {
+                return Vec::new();
+            }
+            series
+                .into_iter()
+                .enumerate()
+                .map(|(index, entry)| LegendItem {
+                    key: entry.name.clone(),
+                    color: spec.color_of(t, &entry.name, index),
+                    label: entry.name,
+                    values: entry.values,
+                })
+                .collect()
+        }
+        ChartKind::Rings => crate::radial::ring_figures(spec)
+            .into_iter()
+            .enumerate()
+            .map(|(index, figure)| LegendItem {
+                key: figure.name.clone(),
+                color: spec.color_of(t, &figure.name, index),
+                values: vec![figure.value],
+                label: figure.name,
+            })
+            .collect(),
     }
 }
 
@@ -1128,6 +1230,10 @@ impl Widget for Chart<'_> {
             ChartKind::Dual => line_kinds::dual(ui, &t, spec, height),
             ChartKind::Linked => crate::stacked::linked_chart(ui, &t, spec, height),
             ChartKind::Candlestick => crate::stacked::candlestick_chart(ui, &t, spec, height),
+            ChartKind::Radar => crate::radial::radar_chart(ui, &t, spec, height),
+            ChartKind::Rose => crate::radial::rose_chart(ui, &t, spec, height),
+            ChartKind::Gauge => crate::radial::gauge_chart(ui, &t, spec, height),
+            ChartKind::Rings => crate::radial::rings_chart(ui, &t, spec, height),
         }
     }
 }
@@ -1873,6 +1979,10 @@ mod tests {
             ChartKind::Dual,
             ChartKind::Linked,
             ChartKind::Candlestick,
+            ChartKind::Radar,
+            ChartKind::Rose,
+            ChartKind::Gauge,
+            ChartKind::Rings,
         ] {
             assert_eq!(ChartKind::from_id(kind.id()), Some(kind));
         }
