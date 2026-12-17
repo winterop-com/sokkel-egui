@@ -413,6 +413,8 @@ impl Toaster {
         let mut swiped: Option<(u64, Vec2)> = None;
         let mut let_go: Option<(u64, Vec2)> = None;
         let dragged = shown.dragged;
+        // the focus was outside the toasts last frame
+        let focus_outside = shown.inside.is_none();
         let area = egui::Area::new(store().with("area"))
             .order(Order::Tooltip)
             .fixed_pos(window.min)
@@ -470,10 +472,22 @@ impl Toaster {
                         if let Some(description) = &toast.description {
                             node.set_description(description.clone());
                         }
-                        if toast.priority == ToastPriority::High {
-                            node.set_live(egui::accesskit::Live::Assertive);
-                        }
                     });
+                    // a high priority toast is also said at once through a hidden alert while the
+                    // focus is outside the toasts, as the web's: its title, then its description
+                    if toast.priority == ToastPriority::High && focus_outside {
+                        let said = match &toast.description {
+                            Some(description) => format!("{}. {description}", toast.title),
+                            None => toast.title.clone(),
+                        };
+                        let _ = super::announce(
+                            ui,
+                            body(*id).with("alert"),
+                            Rect::from_min_size(rect.min, Vec2::ZERO),
+                            true,
+                            &said,
+                        );
+                    }
                     widgets.push((*id, hold.id));
                     if hold.has_focus() {
                         super::focus_ring(ui.painter(), &t, *rect, t.radius("surface"), &hold);

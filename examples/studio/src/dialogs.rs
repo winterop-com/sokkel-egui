@@ -141,7 +141,7 @@ impl StudioApp {
                         done = true;
                     }
                     Some(ShellAnswer::Cancel) => done = true,
-                    Some(ShellAnswer::Back) | None => {}
+                    Some(ShellAnswer::Back | ShellAnswer::Action(_) | ShellAnswer::StopWaiting) | None => {}
                 }
             }
             Asking::Delete { id } => {

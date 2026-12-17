@@ -319,39 +319,42 @@ fn tooltip_framed(
         .align_alternatives(&fallbacks)
         .show(add);
     let showing = shown.is_some();
-    // the arrow, 10 wide, from the tooltip's side that faces the trigger toward it
+    // the arrow: a 10 square turned 45 degrees in the box's ground, its center 2 inside the side
+    // that faces the trigger (`translate-y-[calc(-50%-2px)]`), so about half of it stands out
+    // past the edge toward the trigger
     if let Some(shown) = shown {
         let tip = shown.response.rect;
         ctx.data_mut(|d| d.insert_temp(size_id, tip.size()));
         let painter = ctx.layer_painter(shown.response.layer_id);
+        let half = 5.0 * std::f32::consts::SQRT_2;
         // beside the trigger, the arrow from the side that faces it
         let beside = tip.right() <= response.rect.left() || tip.left() >= response.rect.right();
-        let arrow = if beside {
+        let center = if beside {
             let y = response.rect.center().y.clamp(tip.top() + 10.0, tip.bottom() - 10.0);
-            let (edge, toward) = if tip.center().x > response.rect.center().x {
-                (tip.left(), -1.0)
+            if tip.center().x > response.rect.center().x {
+                pos2(tip.left() + 2.0, y)
             } else {
-                (tip.right(), 1.0)
-            };
-            vec![
-                pos2(edge - toward, y - 5.0),
-                pos2(edge - toward, y + 5.0),
-                pos2(edge + toward * 5.0, y),
-            ]
+                pos2(tip.right() - 2.0, y)
+            }
         } else {
             let x = response.rect.center().x.clamp(tip.left() + 10.0, tip.right() - 10.0);
-            let (edge, toward) = if tip.center().y > response.rect.center().y {
-                (tip.top(), -1.0)
+            if tip.center().y > response.rect.center().y {
+                pos2(x, tip.top() + 2.0)
             } else {
-                (tip.bottom(), 1.0)
-            };
-            vec![
-                pos2(x - 5.0, edge - toward),
-                pos2(x + 5.0, edge - toward),
-                pos2(x, edge + toward * 5.0),
-            ]
+                pos2(x, tip.bottom() - 2.0)
+            }
         };
-        painter.add(egui::Shape::convex_polygon(arrow, t.color("foreground"), Stroke::NONE));
+        let arrow = vec![
+            center + vec2(0.0, -half),
+            center + vec2(half, 0.0),
+            center + vec2(0.0, half),
+            center + vec2(-half, 0.0),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            arrow,
+            super::ground(&t, "tooltip.base.rest.arrow", "foreground"),
+            Stroke::NONE,
+        ));
     }
     showing
 }
@@ -1549,6 +1552,9 @@ pub struct Dialog<'a> {
     outside_press: bool,
     /// The app's footer focuses its own verb on opening, in place of the first control.
     pub(crate) focus_verb: bool,
+    /// Where the focus goes once the dialog closes itself: what opened it unless given, nowhere
+    /// when `Some(None)`.
+    final_focus: Option<Option<Id>>,
 }
 
 /// The dialog's focus when it opened, and the frame it was last drawn in.
@@ -1584,7 +1590,16 @@ impl<'a> Dialog<'a> {
             dismissible: true,
             outside_press: true,
             focus_verb: false,
+            final_focus: None,
         }
+    }
+
+    /// Where the focus goes once the dialog closes (Escape, the shade, the corner close), as the
+    /// web's `finalFocus`: `Some(id)` the widget given, `None` nowhere. By default it goes back to
+    /// what had it when the dialog opened.
+    pub fn final_focus(mut self, to: Option<Id>) -> Self {
+        self.final_focus = Some(to);
+        self
     }
 
     /// The corner close, named `label` ("Close"): a ghost square at `sm`, 8 from the top and the
@@ -1686,11 +1701,17 @@ impl<'a> Dialog<'a> {
                 m.move_focus(egui::FocusDirection::Next);
             });
         }
+        // how many lines a DialogShell's verbs took last frame, as the web's `flex-wrap-reverse`
+        let verb_lines: usize = ctx
+            .data(|d| d.get_temp(self.id.with("verb-lines")))
+            .unwrap_or(1_usize)
+            .max(1);
         // the footer is drawn while it holds something: verbs, a note or a count
         let footed_id = self.id.with("footed");
         let footed = self.note.is_some() || self.count.is_some() || ctx.data(|d| d.get_temp(footed_id)).unwrap_or(true);
         let closing = std::cell::Cell::new(false);
         let mut header = self.header;
+        let counted = self.count.is_some();
         let mut count = self.count;
         // below 768 a sheet over the whole window, with no corners, edge or shadow
         let sheet = self.sheet && super::is_phone(ctx);
@@ -1715,8 +1736,17 @@ impl<'a> Dialog<'a> {
                 };
                 // a sheet's body scrolls in all the window leaves; a box's in the window less 64
                 let room_down = if sheet { 0.0 } else { 64.0 };
-                // the footer: 16 over and under a control (a finger tall on a phone), and its rule
-                let band_height = 1.0 + 16.0 + super::finger_tall(ctx, &t, t.density("control")) + 16.0;
+                // the footer: 16 over and under a control (a finger tall on a phone), and its rule;
+                // a DialogShell's verbs a line each, 8 apart, once they do not fit one row, under a
+                // row of their own for the note and the count
+                let control = super::finger_tall(ctx, &t, t.density("control"));
+                let top_row = verb_lines > 1 && (self.note.is_some() || counted);
+                let band_height = 1.0
+                    + 16.0
+                    + control * verb_lines as f32
+                    + 8.0 * (verb_lines - 1) as f32
+                    + if top_row { control + 8.0 } else { 0.0 }
+                    + 16.0;
                 let band_height = if footed { band_height } else { 0.0 };
                 let top = ui.cursor().top();
                 let box_top = ui.max_rect().top();
@@ -1807,6 +1837,51 @@ impl<'a> Dialog<'a> {
                 ui.painter()
                     .hline(band.x_range(), band.top() + 0.5, Stroke::new(1.0, t.color("border")));
                 let inner = Rect::from_min_max(band.min + vec2(16.0, 0.0), band.max - vec2(16.0, 0.0));
+                if verb_lines > 1 {
+                    // the note and the count on a row of their own, the verbs a line each under it
+                    let mut y = band.top() + 1.0 + 16.0;
+                    let mut row_left = inner.right();
+                    if top_row {
+                        let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), control));
+                        if let Some(count) = count.take() {
+                            let drawn = ui.scope_builder(
+                                egui::UiBuilder::new()
+                                    .max_rect(row)
+                                    .layout(Layout::right_to_left(Align::Center)),
+                                |ui| {
+                                    count(ui);
+                                    ui.min_rect()
+                                },
+                            );
+                            row_left = drawn.inner.left();
+                        }
+                        if let Some(note) = &self.note {
+                            let galley = egui::WidgetText::from(TextRole::Help.rich(&t, note)).into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Truncate),
+                                (row_left - 8.0 - inner.left()).max(1.0),
+                                TextRole::Help.font(&t),
+                            );
+                            ui.painter().galley(
+                                pos2(inner.left(), row.center().y - galley.size().y / 2.0),
+                                galley,
+                                t.color("muted-foreground"),
+                            );
+                        }
+                        y += control + 8.0;
+                    }
+                    let lines = Rect::from_min_max(pos2(inner.left(), y), pos2(inner.right(), band.bottom() - 16.0));
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(lines)
+                            .layout(Layout::top_down(Align::Min)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                            footer(ui);
+                        },
+                    );
+                    return;
+                }
                 let verbs = ui.scope_builder(
                     egui::UiBuilder::new()
                         .max_rect(inner)
@@ -1841,12 +1916,25 @@ impl<'a> Dialog<'a> {
                     ctx.request_discard("a dialog's footer was empty");
                 }
             });
+        // another dialog open over this one (a question it asks), the nested shade over its box,
+        // as the web's `data-nested-dialog-open:after:bg-shade/40`: egui knows the top dialog from
+        // the last frame, so the shade comes a frame late on the frame the other opens
+        if !response.is_top_modal {
+            let radius = if sheet { CornerRadius::ZERO } else { t.radius("surface") };
+            ctx.layer_painter(response.response.layer_id).rect_filled(
+                response.response.rect,
+                radius,
+                t.paint("dialog.base.nested.nestedShade")
+                    .and_then(|p| p.ground)
+                    .unwrap_or_else(|| t.color_at("shade", 0.4)),
+            );
+        }
         // held, it never asks to close; a press on the backdrop asks only where it may
         let escape = response.should_close() && !response.backdrop_response.clicked();
         let outside = response.backdrop_response.clicked() && self.outside_press;
         let asked = self.dismissible && (escape || outside || closing.get());
-        if asked && let Some(opener) = opener {
-            ctx.memory_mut(|m| m.request_focus(opener));
+        if asked && let Some(to) = self.final_focus.unwrap_or(opener) {
+            ctx.memory_mut(|m| m.request_focus(to));
         }
         asked
     }
@@ -1873,17 +1961,80 @@ pub struct DialogShell<'a> {
     why: Option<String>,
     destructive: bool,
     other: Option<String>,
+    actions: Vec<String>,
     back: Option<String>,
+    busy: Option<String>,
+    busy_release: Option<f32>,
+    stop_waiting: String,
 }
 
-/// How a dialog shell was answered: its confirm, its other action, Back, or Cancel (Escape, the
-/// shade).
+/// How a dialog shell was answered: its confirm, its other action, one of its actions by its place,
+/// Back, Cancel (Escape, the shade), or Stop waiting once a busy confirm has been let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAnswer {
     Confirm,
     Other,
+    /// One of [`DialogShell::action`]'s verbs, by the order they were given.
+    Action(usize),
     Back,
     Cancel,
+    /// Stop waiting, or Escape, once a busy confirm has run `busy-release`: the dialog lets the
+    /// work go, and the app stops it if it can and says how it ended elsewhere.
+    StopWaiting,
+}
+
+/// One of a dialog shell's verbs, in the footer's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShellVerb {
+    Cancel,
+    Back,
+    Other,
+    Action(usize),
+    Confirm,
+}
+
+/// Whether a busy answer has held its dialog for `busy-release` (or `ms`), on the context's clock,
+/// started over each time it becomes busy; asks for the frame it lets go on.
+fn busy_released(ctx: &Context, id: Id, busy: bool, ms: Option<f32>) -> bool {
+    let since = id.with("busy-since");
+    if !busy {
+        ctx.data_mut(|d| d.remove_temp::<f64>(since));
+        return false;
+    }
+    let now = ctx.input(|i| i.time);
+    let started = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(since, || now));
+    let wait = f64::from(
+        ms.or_else(|| crate::tokens(ctx).duration("busy-release"))
+            .unwrap_or(5000.0),
+    ) / 1000.0;
+    let left = started + wait - now;
+    if left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
+/// How a row of verbs `widths` wide wraps in `room`, as the web's `flex-wrap`: the count on each
+/// line, each line taking what it can in order; one line while they all fit.
+fn verb_lines(widths: &[f32], room: f32, gap: f32) -> Vec<usize> {
+    let mut lines = Vec::new();
+    let mut count = 0;
+    let mut used = 0.0;
+    for width in widths {
+        let next = if count == 0 { *width } else { used + gap + width };
+        if count > 0 && next > room {
+            lines.push(count);
+            count = 1;
+            used = *width;
+        } else {
+            count += 1;
+            used = next;
+        }
+    }
+    if count > 0 {
+        lines.push(count);
+    }
+    lines
 }
 
 impl<'a> DialogShell<'a> {
@@ -1895,8 +2046,42 @@ impl<'a> DialogShell<'a> {
             why: None,
             destructive: false,
             other: None,
+            actions: Vec::new(),
             back: None,
+            busy: None,
+            busy_release: None,
+            stop_waiting: "Stop waiting".into(),
         }
+    }
+
+    /// Another verb between Back and the confirm, an outline button named `label`, as one of the
+    /// web's `actions`: a second way to finish. Each one given is answered as
+    /// [`ShellAnswer::Action`] with its place among them.
+    pub fn action(mut self, label: impl Into<String>) -> Self {
+        self.actions.push(label.into());
+        self
+    }
+
+    /// The confirm busy while `Some`, saying the label given with the spinner, as the web's
+    /// `confirm.busy` and `busyLabel`: the dialog holds (Cancel,
+    /// Back, Escape and the shade do nothing) until it has been busy for `busy-release`, when
+    /// Escape and Cancel, saying Stop waiting, let it go ([`ShellAnswer::StopWaiting`]), the
+    /// confirm busy until the work settles. `None` while nothing runs.
+    pub fn busy(mut self, label: Option<String>) -> Self {
+        self.busy = label;
+        self
+    }
+
+    /// How long, in milliseconds, a busy confirm holds the dialog; `busy-release` by default.
+    pub fn busy_release(mut self, ms: f32) -> Self {
+        self.busy_release = Some(ms);
+        self
+    }
+
+    /// The word Cancel says once a busy confirm has run `busy-release`.
+    pub fn stop_waiting(mut self, words: impl Into<String>) -> Self {
+        self.stop_waiting = words.into();
+        self
     }
 
     /// Back before the confirm, an outline button named `label` ("Back"), for a dialog of steps,
@@ -1989,57 +2174,130 @@ impl<'a> DialogShell<'a> {
         self.answer(ctx, body).map(|a| a == ShellAnswer::Confirm)
     }
 
-    /// Show it, with its other action among the answers.
-    pub fn answer(self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<ShellAnswer> {
+    /// Show it, with its other action, its actions and Back among the answers.
+    ///
+    /// The verbs stand in one row at the end while they fit it (Cancel, Back, the actions, the
+    /// confirm), and once they do not they wrap, each line taking the whole width with its verbs
+    /// sharing it and the confirm's line on top, as the web's `flex-wrap-reverse` with `*:grow`.
+    pub fn answer(mut self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<ShellAnswer> {
         let mut answer = None;
-        let (confirm, cancel, why, destructive, other, back) = (
-            self.confirm,
-            self.cancel,
-            self.why,
-            self.destructive,
-            self.other,
-            self.back,
-        );
-        let held = !self.dialog.dismissible;
-        let settling = self.dialog.focus_verb && dialog_settling(ctx, self.dialog.id);
+        let id = self.dialog.id;
+        let busy = self.busy.is_some();
+        let released = busy_released(ctx, id, busy, self.busy_release);
+        let dismissible = self.dialog.dismissible;
+        // a busy confirm holds the dialog until released, and the shade never lets it go
+        if busy {
+            self.dialog.dismissible = dismissible && released;
+            self.dialog.outside_press = false;
+        }
+        let settling = self.dialog.focus_verb && dialog_settling(ctx, id);
+        let lines_id = id.with("verb-lines");
+        let drawn_lines: usize = ctx.data(|d| d.get_temp(lines_id)).unwrap_or(1_usize).max(1);
+        let mut verbs = Vec::new();
+        if dismissible {
+            verbs.push(ShellVerb::Cancel);
+        }
+        if self.back.is_some() {
+            verbs.push(ShellVerb::Back);
+        }
+        if self.other.is_some() {
+            verbs.push(ShellVerb::Other);
+        }
+        verbs.extend((0..self.actions.len()).map(ShellVerb::Action));
+        verbs.push(ShellVerb::Confirm);
+        let button = |verb: ShellVerb| -> super::Button {
+            match verb {
+                ShellVerb::Cancel => {
+                    let words = if released { &self.stop_waiting } else { &self.cancel };
+                    super::Button::new(words)
+                        .variant(super::ButtonVariant::Ghost)
+                        .enabled(!busy || released)
+                }
+                ShellVerb::Back => super::Button::new(self.back.as_deref().unwrap_or_default())
+                    .variant(super::ButtonVariant::Outline)
+                    .enabled(!busy),
+                ShellVerb::Other => {
+                    super::Button::new(self.other.as_deref().unwrap_or_default()).variant(super::ButtonVariant::Outline)
+                }
+                ShellVerb::Action(at) => super::Button::new(&self.actions[at]).variant(super::ButtonVariant::Outline),
+                ShellVerb::Confirm => {
+                    let mut go = super::Button::new(self.busy.as_deref().unwrap_or(&self.confirm)).busy(busy);
+                    if self.destructive {
+                        go = go.variant(super::ButtonVariant::Destructive);
+                    }
+                    if let Some(why) = &self.why {
+                        go = go.reason(why);
+                    }
+                    go
+                }
+            }
+        };
+        let why = self.why.is_some();
+        let mut heard = |verb: ShellVerb, response: Response| {
+            if verb == ShellVerb::Confirm && settling {
+                response.request_focus();
+            }
+            if !response.clicked() {
+                return;
+            }
+            answer = match verb {
+                ShellVerb::Confirm if why || busy => answer,
+                ShellVerb::Confirm => Some(ShellAnswer::Confirm),
+                ShellVerb::Other => Some(ShellAnswer::Other),
+                ShellVerb::Action(at) => Some(ShellAnswer::Action(at)),
+                ShellVerb::Back => Some(ShellAnswer::Back),
+                ShellVerb::Cancel if released => Some(ShellAnswer::StopWaiting),
+                ShellVerb::Cancel => Some(ShellAnswer::Cancel),
+            };
+        };
         let closed = self.dialog.show(ctx, body, |ui: &mut Ui| {
-            let mut go = super::Button::new(&confirm);
-            if destructive {
-                go = go.variant(super::ButtonVariant::Destructive);
+            // the verbs' widths, measured out of sight, decide how they wrap in the footer's room
+            let room = ui.max_rect().width();
+            let mut probe = ui.new_child(egui::UiBuilder::new().id_salt("verb-probe").invisible());
+            let widths: Vec<f32> = verbs.iter().map(|verb| probe.add(button(*verb)).rect.width()).collect();
+            let lines = verb_lines(&widths, room, 8.0);
+            if lines.len() != drawn_lines {
+                ctx.data_mut(|d| d.insert_temp(lines_id, lines.len()));
+                ctx.request_discard("a dialog's verbs wrapped differently");
             }
-            if let Some(why) = &why {
-                go = go.reason(why);
+            if drawn_lines == 1 {
+                // one row from the end: the confirm last, so first here
+                for verb in verbs.iter().rev() {
+                    let response = ui.add(button(*verb));
+                    heard(*verb, response);
+                }
+                return;
             }
-            let go = ui.add(go);
-            if settling {
-                go.request_focus();
+            // a line each, the confirm's on top, each line's verbs growing by an even share of
+            // what the line leaves, as the web's `*:grow`
+            let mut start = verbs.len();
+            let mut placed = Vec::new();
+            for count in lines.iter().rev() {
+                start -= count;
+                placed.push(start..start + count);
             }
-            if go.clicked() && why.is_none() {
-                answer = Some(ShellAnswer::Confirm);
-            }
-            if let Some(other) = &other
-                && ui
-                    .add(super::Button::new(other).variant(super::ButtonVariant::Outline))
-                    .clicked()
-            {
-                answer = Some(ShellAnswer::Other);
-            }
-            if let Some(back) = &back
-                && ui
-                    .add(super::Button::new(back).variant(super::ButtonVariant::Outline))
-                    .clicked()
-            {
-                answer = Some(ShellAnswer::Back);
-            }
-            if !held
-                && ui
-                    .add(super::Button::new(&cancel).variant(super::ButtonVariant::Ghost))
-                    .clicked()
-            {
-                answer = Some(ShellAnswer::Cancel);
+            for line in placed {
+                let natural: f32 = widths[line.clone()].iter().sum();
+                let gaps = 8.0 * (line.len() - 1) as f32;
+                let share = ((room - gaps - natural) / line.len() as f32).max(0.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for at in line {
+                        let response = ui.add(button(verbs[at]).min_width(widths[at] + share));
+                        heard(verbs[at], response);
+                    }
+                });
             }
         });
-        answer.or(closed.then_some(ShellAnswer::Cancel))
+        if closed {
+            // Escape once a busy confirm is released lets it go; otherwise Escape and the shade cancel
+            answer = answer.or(Some(if busy {
+                ShellAnswer::StopWaiting
+            } else {
+                ShellAnswer::Cancel
+            }));
+        }
+        answer
     }
 }
 
@@ -2125,25 +2383,8 @@ impl ConfirmDialog {
     fn ask(self, ctx: &Context, body: Option<impl FnOnce(&mut Ui)>) -> Option<ConfirmAnswer> {
         let mut answer = None;
         let busy = self.busy.is_some();
-        // how long the answer has been busy, on the context's clock, to release the dialog after a wait
-        let since = self.id.with("busy-since");
-        let now = ctx.input(|i| i.time);
-        let released = if busy {
-            let started = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(since, || now));
-            let wait = f64::from(
-                self.busy_release
-                    .or_else(|| crate::tokens(ctx).duration("busy-release"))
-                    .unwrap_or(5000.0),
-            ) / 1000.0;
-            let left = started + wait - now;
-            if left > 0.0 {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
-            }
-            left <= 0.0
-        } else {
-            ctx.data_mut(|d| d.remove_temp::<f64>(since));
-            false
-        };
+        // how long the answer has been busy, to release the dialog after a wait
+        let released = busy_released(ctx, self.id, busy, self.busy_release);
         // sokkel-ui's ConfirmDialog is `sm`, and a box on a phone too
         let mut dialog = Dialog::new(self.id, self.question.clone()).width(384.0);
         dialog.sheet = false;

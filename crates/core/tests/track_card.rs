@@ -40,7 +40,8 @@ impl Default for Setup {
 }
 
 fn harness(setup: Setup) -> Harness<'static, Seen> {
-    let mut harness = Harness::builder().with_size([420.0, 200.0]).build_ui_state(
+    // tall enough for the affiliation menu's five rows, which past the room below would scroll
+    let mut harness = Harness::builder().with_size([420.0, 360.0]).build_ui_state(
         move |ui, seen: &mut Seen| {
             install(ui.ctx(), &Default::default());
             ui.add_space(8.0);

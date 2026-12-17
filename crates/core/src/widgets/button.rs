@@ -3,7 +3,7 @@ use egui::{
     Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 
-use super::{dim, focus_ring};
+use super::{dim, focus_ring, focus_visible};
 use crate::{Icon, TextRole, icons, tokens};
 
 /// A dot before a button's words, as the web's small `Dot`.
@@ -85,6 +85,7 @@ pub enum ButtonSize {
 /// A button. `busy` shows a spinner and takes no press; `reason` disables it and says why on hover;
 /// `href` makes it a link drawn as a button ([`Button::href`]).
 #[must_use = "add it with `ui.add(...)`"]
+#[derive(Clone)]
 pub struct Button {
     label: String,
     variant: ButtonVariant,
@@ -123,6 +124,14 @@ pub struct Button {
     grouped: Option<GroupPlace>,
     /// Pressed is said to a screen reader and not drawn as the muted ground.
     quiet_press: bool,
+    /// The critical tint under the pointer whatever the variant.
+    destructive_hover: bool,
+    /// It opens a menu, and whether the menu is open.
+    opens_menu: Option<bool>,
+    /// Marked invalid by a form.
+    invalid: bool,
+    /// At least this wide, its words centered.
+    min_width: f32,
 }
 
 impl Button {
@@ -152,7 +161,41 @@ impl Button {
             dot: None,
             grouped: None,
             quiet_press: false,
+            destructive_hover: false,
+            opens_menu: None,
+            invalid: false,
+            min_width: 0.0,
         }
+    }
+
+    /// At least `width` wide, its words centered, as a dialog's verb takes its share of a line
+    /// once the verbs wrap (`*:grow`).
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = width;
+        self
+    }
+
+    /// Under the pointer the critical tint (`critical/10`, its words in `critical-ink`) whatever
+    /// the variant, as the web's `destructiveHover`, for a button that destroys but should not
+    /// shout until pointed at.
+    pub fn destructive_hover(mut self, on: bool) -> Self {
+        self.destructive_hover = on;
+        self
+    }
+
+    /// The button opens a menu, as the web's `opensMenu` (`aria-haspopup`): it does not sink when
+    /// pressed, and while `open` it draws the open state (`aria-expanded`): the hover ground and
+    /// the foreground ink on an outline or ghost button. A screen reader hears it expanded or not.
+    pub fn opens_menu(mut self, open: bool) -> Self {
+        self.opens_menu = Some(open);
+        self
+    }
+
+    /// Marked invalid by a form, as a control in a refused group (`aria-invalid`): the issue edge
+    /// (`critical/80`) at rest, and with keyboard focus a 3 wide critical ring outside it too.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
     }
 
     /// One of a joined group of buttons, as the web's `ButtonGroup`: its corners at the group's
@@ -328,7 +371,15 @@ impl Widget for Button {
         // a trailing icon draws the padding in, as the web's `has-data-[icon=inline-end]`; a
         // leading one keeps it, as the web's plain icon before the words (no `data-icon`); the
         // padding stands inside the border every variant has, transparent where it is not drawn
-        let pad = if tail > 0.0 { pad - 2.0 } else { pad } + BORDER;
+        let pad = if tail > 0.0 {
+            // `pr-1.5` at the small sizes, `pr-2` at the others
+            match self.size {
+                ButtonSize::Xs | ButtonSize::Sm => 6.0,
+                ButtonSize::Md | ButtonSize::Lg => 8.0,
+            }
+        } else {
+            pad
+        } + BORDER;
         let radius = match self.grouped {
             // in a group every size keeps the control's corner, and only the group's outer ones
             Some(place) => place.corners(control.floor() as u8),
@@ -346,7 +397,7 @@ impl Widget for Button {
         let size = if square {
             vec2(height, height)
         } else {
-            vec2(galley.size().x + lead + tail + pad * 2.0, height)
+            vec2((galley.size().x + lead + tail + pad * 2.0).max(self.min_width), height)
         } - vec2(if joined { BORDER } else { 0.0 }, 0.0);
         // a link while it can be followed: shut, busy or still, it is the shut button
         let link = self.href.as_deref().filter(|_| enabled && !self.busy && !self.still);
@@ -368,7 +419,23 @@ impl Widget for Button {
         } else {
             Sense::hover()
         };
-        let (rect, mut response) = ui.allocate_exact_size(size, sense);
+        // the extra small size keeps its drawn size on a phone and takes a finger-square hit area
+        // centered on it, as the web's `FINGER_HIT`
+        let finger = self.size == ButtonSize::Xs && super::is_phone(ui.ctx()) && !self.still;
+        let (rect, mut response) = ui.allocate_exact_size(size, if finger { Sense::hover() } else { sense });
+        if finger {
+            let side = t.length("spacing-finger");
+            let hit = egui::Rect::from_center_size(rect.center(), vec2(side, side)).union(rect);
+            response = ui.interact(hit, response.id.with("finger"), sense);
+            response.rect = rect;
+        }
+        if let Some(open) = self.opens_menu {
+            // a screen reader hears that it opens a menu and whether the menu is open
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_has_popup(egui::accesskit::HasPopup::Menu);
+                node.set_expanded(open);
+            });
+        }
         response.widget_info(|| match (link, self.pressed) {
             (Some(_), _) => WidgetInfo::labeled(Role::Link, true, &self.label),
             (None, Some(pressed)) => WidgetInfo::selected(Role::Button, enabled, pressed, &self.label),
@@ -432,18 +499,33 @@ impl Widget for Button {
                     t.color_at("destructive", over),
                 )
             }
-            ButtonVariant::Link => (none, none, t.color("primary"), none),
+            ButtonVariant::Link => (none, none, t.color("primary-ink"), none),
         };
-        // a pressed button sinks a pixel, as `active:translate-y-px` moves it
-        let rect = if hot && response.is_pointer_button_down_on() {
+        // a pressed button sinks a pixel, as `active:translate-y-px` moves it, unless it opens a
+        // menu (`not-aria-[haspopup]`)
+        let rect = if hot && response.is_pointer_button_down_on() && self.opens_menu.is_none() {
             rect.translate(vec2(0.0, 1.0))
         } else {
             rect
         };
         // under the pointer the hover ground takes the place of the rest ground, as `hover:bg-*` does
         let ground = if hot && hover != none { hover } else { fill };
+        let open = self.opens_menu == Some(true);
+        // the open state, as `aria-expanded`: the hover ground on an outline or ghost button
+        let ground = if open && !hot && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost) {
+            t.color("hover")
+        } else {
+            ground
+        };
+        let keyed = focus_visible(ui.ctx(), &response);
         // sokkel-design's resolved paint for the variant in this state, where the tokens carry it
-        let state = if hot { "hover" } else { "rest" };
+        let state = if hot {
+            "hover"
+        } else if open {
+            "open"
+        } else {
+            "rest"
+        };
         let (ground, border, ink) = match t.paint(&format!("button.{}.{state}.container", self.variant.key())) {
             Some(paint) => (
                 paint.ground.unwrap_or(ground),
@@ -451,6 +533,31 @@ impl Widget for Button {
                 paint.ink.unwrap_or(ink),
             ),
             None => (ground, border, ink),
+        };
+        // marked invalid, the issue edge (`critical/80`), and the critical ring with keyboard focus
+        let invalid = self.invalid.then(|| {
+            let state = if keyed { "invalid+focus" } else { "invalid" };
+            let paint = t.paint(&format!("button.{}.{state}.container", self.variant.key()));
+            let edge = paint
+                .and_then(|p| p.edge)
+                .unwrap_or_else(|| t.color_at("critical", 0.8));
+            let ring = paint
+                .and_then(|p| p.ring)
+                .unwrap_or((t.color_at("critical", if t.dark { 0.4 } else { 0.2 }), 3.0));
+            (edge, keyed.then_some(ring))
+        });
+        let border = invalid.map_or(border, |(edge, _)| edge);
+        // under the pointer the critical tint, whatever the variant, as `destructiveHover`
+        let (ground, ink) = if hot && self.destructive_hover {
+            let paint = t.paint("button.destructive-hover.hover.container");
+            (
+                paint
+                    .and_then(|p| p.ground)
+                    .unwrap_or_else(|| t.color_at("critical", 0.1)),
+                paint.and_then(|p| p.ink).unwrap_or_else(|| t.color("critical-ink")),
+            )
+        } else {
+            (ground, ink)
         };
         let ground = if self.pressed == Some(true) && !self.quiet_press {
             t.color("muted")
@@ -479,14 +586,20 @@ impl Widget for Button {
             Stroke::new(BORDER, dim(border, enabled)),
             StrokeKind::Inside,
         );
-        focus_ring(painter, &t, rect, radius, &response);
+        if let Some((_, Some((color, width)))) = invalid {
+            painter.rect_stroke(rect, radius, Stroke::new(width, color), StrokeKind::Outside);
+        }
+        // the ring with keyboard focus alone, as `focus-visible`
+        if keyed {
+            focus_ring(painter, &t, rect, radius, &response);
+        }
 
         let ink = dim(
             if let Some(own) = self.ink {
                 own
             } else if self.on_picture {
                 t.color("terminal-foreground")
-            } else if self.muted && !hot {
+            } else if self.muted && !hot && !open {
                 t.color("muted-foreground")
             } else {
                 ink
@@ -577,6 +690,8 @@ pub struct IconButton {
     reason: Option<String>,
     /// The icon's ink at rest in place of the quiet ink.
     ink: Option<Color32>,
+    /// A longer sentence its tooltip says in place of its label.
+    sentence: Option<String>,
 }
 
 /// What draws a button's glyph in place of its icon: the painter, its center, its size and its ink.
@@ -602,7 +717,15 @@ impl IconButton {
             shortcut: None,
             reason: None,
             ink: None,
+            sentence: None,
         }
+    }
+
+    /// A longer sentence its tooltip says in place of its label, as the web's `tooltip`; the
+    /// label stays its name.
+    pub fn tooltip(mut self, sentence: impl Into<String>) -> Self {
+        self.sentence = Some(sentence.into());
+        self
     }
 
     /// The icon in `ink` at rest rather than the quiet ink, as a ghost button given the ink of the
@@ -829,8 +952,11 @@ impl egui::Widget for IconButton {
             Some(paint) => paint(ui.painter(), rect.center(), glyph, ink),
             None => crate::icons::paint(ui.painter(), rect.center(), self.icon, glyph, ink),
         }
-        super::focus_ring(ui.painter(), &t, rect, radius, &response);
-        let label = self.label;
+        // the ring with keyboard focus alone, as `focus-visible`
+        if focus_visible(ui.ctx(), &response) {
+            super::focus_ring(ui.painter(), &t, rect, radius, &response);
+        }
+        let label = self.sentence.unwrap_or(self.label);
         if let Some(reason) = self.reason {
             return super::tooltip(response, reason);
         }

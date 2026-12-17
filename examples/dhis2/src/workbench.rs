@@ -376,7 +376,7 @@ impl WorkbenchApp {
                 VERSION_SETTING.0,
                 VERSIONS
                     .iter()
-                    .map(|one| MenuItem::action(*one).checked(*one == version))
+                    .map(|one| MenuItem::action(*one).checked(*one == version).close_on_click(true))
                     .collect(),
             )
             .icon(Icon::ListChecks),

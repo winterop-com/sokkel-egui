@@ -392,6 +392,63 @@ Skin tones and the flags made of two letters still wait on egui shaping emoji se
 spec's note records. The contract could say where a native renderer keeps what the web keeps in
 storage.
 
+## (f, continued) Menus, buttons and dialogs: where egui draws what fits
+
+From closing the dropdown menu, the button, the tooltip, the dialog, the settings dialog and the
+toast (against sokkel-design 5f6e6e0).
+
+### (f45) A dropdown menu's keys ride egui's own menu focus
+
+`dropdown-menu.json` highlights a row by the arrows, Home, End and typing, and Base UI moves the
+focus to the highlighted row. egui's menus already move the focus among a menu's rows with the
+arrows, into a submenu with ArrowRight and back with ArrowLeft, so `DropdownMenu` keeps that and
+adds the rest: ArrowDown, ArrowUp, Enter or Space on the trigger open it with the first row (the
+last on ArrowUp) focused, the arrows stop at the first and the last row where egui would go round,
+Home and End reach them, typing moves to the next row whose label starts with what was typed, and
+Escape and a row chosen by the keys give the focus back to the trigger. The pointer lights the row
+under it without taking the focus, so a row the keys reached and one the pointer rests on are both
+lit until the pointer moves. Nothing for the contract to change.
+
+### (f46) A menu's trigger takes its finger hit area itself
+
+`dropdown-menu.json` gives the trigger a `spacing-finger` hit area below 768 (`sizes.trigger`).
+As with the tooltip (f2), egui's menu is shown for a trigger already laid out and sensed, so it
+cannot widen it. The library's triggers take a finger themselves: a button grows to
+`spacing-finger`, and `Button` and `IconButton` at `xs` keep their size with a finger-square hit
+area. The contract could name the hit area as the trigger's (parts/button) rather than the menu's.
+
+### (f47) A button's focus ring follows the last press, as egui has no focus-visible
+
+`button.json` draws the ring on keyboard focus only (`on: keyboard`, the web's `:focus-visible`).
+egui gives a widget the focus on a press too and does not say how the focus came. The library
+remembers whether the last press was a key's or the pointer's and draws a button's ring only after
+a key, so a button pressed by the pointer wears no ring while Tab onto it shows one; a focus the
+app gives before anything is pressed shows, as a browser does. Nothing for the contract to change.
+
+### (f48) The nested shade comes a frame after the question opens
+
+`dialog.json` lays `shade/40` over a dialog while a dialog it opened stands over it
+(`data-nested-dialog-open`). egui knows which modal is on top from the last frame, so a `Dialog`
+draws the nested shade from the frame after the question over it opens; no frame shows the question
+without it once it has settled. The contract could note that a renderer may draw the shade a frame
+late.
+
+### (f49) Settings open as the app's state, not as a route
+
+`settings-dialog.json` opens on its own route (`#/settings`) over the page, closing back through
+the history. A native app has no address bar or browser history: `SettingsDialog` is open while the
+app says so, and going back is the app's own back stack. The contract could move the route to
+`rendererSpecific.sokkel-ui` and say a renderer without routes holds settings as open state.
+
+### (f50) egui's stories keep their names in words
+
+The specimens pair stories by sokkel-ui's paths (`Primitives/Menus/DropdownMenu`,
+`Patterns/Dialogs`, `Apps/Settings`). egui's storybook names its stories in words, grouped as the
+library's parts are (`Primitives/Menus/Dropdown menu`, `Primitives/Overlays/Dialog`,
+`Patterns/Settings dialog`), and its snapshots are named after them. The contract could let a
+renderer give its own path beside each specimen, as `sources` names a renderer's files, rather than
+ask its stories to take sokkel-ui's names.
+
 ## (f, continued) The presentation parts
 
 From building sokkel-ui's presentation package (against sokkel-design 0cc1f14): the stage, the slide
