@@ -195,10 +195,11 @@ pub use carry::{CarryAt, carried, carried_from, carry_cancel, carry_pick_up, car
 pub use chat::{
     AnswerColumn, AnswerColumnResponse, AnswerColumnWords, AnswerState, AssistantReply, AssistantReplyResponse,
     AssistantReplyWords, AssistantState, AttachmentKind, Bubble, BubbleVariant, Composer, ComposerAttachment,
-    ComposerContext, ComposerLayout, ComposerResponse, ComposerWords, Conversation, ConversationEntry,
-    ConversationGroup, ConversationHistory, ConversationHistoryResponse, ConversationHistoryWords, ReactionChips,
-    ReactionChipsWords, ReplyFeedback, UsageFigures, UsageLine, UsageLineWords, conversation_group, conversation_time,
-    usage_count, usage_speed, usage_time, word_count,
+    ComposerContext, ComposerDictationWords, ComposerLayout, ComposerResponse, ComposerWords, Conversation,
+    ConversationEntry, ConversationGroup, ConversationHistory, ConversationHistoryResponse, ConversationHistoryWords,
+    Dictation, DictationAsk, DictationProblem, MentionWords, ReactionChips, ReactionChipsWords, ReplyFeedback,
+    UsageFigures, UsageLine, UsageLineWords, conversation_group, conversation_time, insert_transcript, usage_count,
+    usage_speed, usage_time, word_count,
 };
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};

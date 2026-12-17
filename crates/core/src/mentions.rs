@@ -9,6 +9,8 @@ pub struct MentionPerson {
     pub name: String,
     /// What follows the `@` in the text: letters, digits, `.`, `_` and `-`; the id without one.
     pub handle: Option<String>,
+    /// A second line in the suggestions, such as their role.
+    pub detail: Option<String>,
 }
 
 impl MentionPerson {
@@ -17,7 +19,14 @@ impl MentionPerson {
             id: id.into(),
             name: name.into(),
             handle: None,
+            detail: None,
         }
+    }
+
+    /// A second line in the suggestions, such as their role.
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 
     pub fn handle(mut self, handle: impl Into<String>) -> Self {
@@ -107,6 +116,84 @@ pub fn mentions_in(text: &str, people: &[MentionPerson]) -> Vec<String> {
     ids
 }
 
+/// The longest handle a query reads before it gives up on the `@`.
+const LONGEST: usize = 48;
+
+/// The mention being typed at `caret` (in characters), if any: where its `@` is and what follows it
+/// up to the caret. An `@` inside a word (an address) starts none.
+pub fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let caret = caret.min(chars.len());
+    let mut index = caret;
+    while index > 0 && caret - (index - 1) <= LONGEST + 1 {
+        let c = chars[index - 1];
+        if c == '@' {
+            let at = index - 1;
+            return opens(at.checked_sub(1).map(|i| chars[i])).then(|| (at, chars[at + 1..caret].iter().collect()));
+        }
+        if !handle_char(c) {
+            return None;
+        }
+        index -= 1;
+    }
+    None
+}
+
+/// The text with the mention typed from `start` to `caret` made into `@handle` and a space after it
+/// (unless one follows already), and the caret after that space, in characters. A handle the caret
+/// stands inside is replaced whole.
+pub fn insert_mention(text: &str, start: usize, caret: usize, handle: &str) -> (String, usize) {
+    let chars: Vec<char> = text.chars().collect();
+    let start = start.min(chars.len());
+    let mut end = caret.clamp(start, chars.len());
+    while end < chars.len() && handle_char(chars[end]) {
+        end += 1;
+    }
+    let after: String = chars[end..].iter().collect();
+    let token = format!("@{handle}");
+    let space = if after.starts_with(char::is_whitespace) {
+        ""
+    } else {
+        " "
+    };
+    let before: String = chars[..start].iter().collect();
+    let caret = start + token.chars().count() + 1;
+    (format!("{before}{token}{space}{after}"), caret)
+}
+
+/// The people whose handle or name `query` matches, at most `limit`: a start of the handle or the
+/// name first, then a later word's start, then a part; everyone, up to the limit, for no query.
+pub fn match_people(people: &[MentionPerson], query: &str, limit: usize) -> Vec<MentionPerson> {
+    let wanted = query.trim().to_lowercase();
+    let rank = |person: &MentionPerson| -> Option<usize> {
+        let handle = person.handle_of().to_lowercase();
+        let name = person.name.to_lowercase();
+        if handle.starts_with(&wanted) || name.starts_with(&wanted) {
+            Some(0)
+        } else if name
+            .split(|c: char| c.is_whitespace() || "._-".contains(c))
+            .any(|word| word.starts_with(&wanted))
+        {
+            Some(1)
+        } else if handle.contains(&wanted) || name.contains(&wanted) {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut ranked: Vec<(usize, usize, &MentionPerson)> = people
+        .iter()
+        .enumerate()
+        .filter_map(|(index, person)| rank(person).map(|r| (r, index, person)))
+        .collect();
+    ranked.sort_by_key(|(rank, index, _)| (*rank, *index));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, person)| person.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +219,18 @@ mod tests {
             .collect();
         assert_eq!(words, ["@Ada", "@grace.l", "@ada"]);
         assert_eq!(mentions_in(text, &people()), ["ada", "u-7"]);
+    }
+
+    #[test]
+    fn a_query_insert_and_match_read_as_the_web_reads_them() {
+        assert_eq!(mention_query("hi @ad", 6), Some((3, "ad".into())));
+        assert_eq!(mention_query("mail@ad", 7), None);
+        assert_eq!(mention_query("hi @ad x", 8), None);
+        assert_eq!(insert_mention("hi @ad", 3, 6, "ada"), ("hi @ada ".into(), 8));
+        // a handle the caret stands inside is replaced whole, and a space after is kept
+        assert_eq!(insert_mention("@gr ok", 0, 2, "grace.l"), ("@grace.l ok".into(), 9));
+        let found: Vec<String> = match_people(&people(), "l", 8).into_iter().map(|p| p.id).collect();
+        assert_eq!(found, ["u-7"]);
+        assert_eq!(match_people(&people(), "", 1).len(), 1);
     }
 }

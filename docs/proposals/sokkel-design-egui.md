@@ -834,3 +834,51 @@ moving each toward the nodes it joins. Three differences:
 3. A calendar's cells stretch to the room rather than staying square.
 `path` and `smooth` are `ChartSpec` fields with builders of the same names. The contract could say
 that a sunburst's labels may be left out where they do not fit.
+
+## (f, continued) The composer's dictation, drops, media and touch
+
+From closing the composer's gaps (against sokkel-design 5f6e6e0).
+
+### (f71) Dictation is the app's, drawn from its state
+
+`composer.json`'s `dictation` hands the composer a transcriber and the browser's own recognition,
+which the web's `useDictation` runs: it asks for the microphone, records, meters the voice and turns
+it into text. egui has no microphone, recorder or speech recognition, so `Composer::dictation`
+draws a `Dictation` the app holds (`Idle`, `Recording` with the seconds, the words heard or the
+voice's levels, `Transcribing`, `Failed` with `Refused`, `Missing` or `Failed`) and answers what is
+asked of it in `ComposerResponse::dictation` (`Start` from the microphone, `Finish` from its check,
+`Cancel` from the cancel in attach's place or Escape); the text the app's transcriber gives comes
+back through `Composer::heard` and goes in at the caret as the web's `insertTranscript` puts it.
+The level is the app's levels drawn as 32 bars in `primary`, as the web's bar visualizer draws the
+stream. sokkel-tui reads it the same way (C37). The contract could describe dictation as state in
+and asks out, leaving the recording to the app.
+
+### (f72) Files are dropped on the window, and a paste carries none
+
+`use-file-drop` washes the composer while files are dragged over its own element. egui hears files
+over the window (`hovered_files`), without where the pointer is while a system drag is held, and a
+drop is the window's (`dropped_files`). A composer with `attach` takes them while the pointer was
+last within its box, or nowhere known: its edge `primary`, the 2 wide `primary/30` ring and
+`words.drop` on `background/80`, and on the drop the files `accept` takes in
+`ComposerResponse::dropped`, the rest in `refused` (`onAttach`, `onRefuse`). egui's clipboard holds
+text alone, so a paste brings no files. The contract could say a native renderer takes a drop over
+the window, and that a paste of files is the web's.
+
+### (f73) A recording's sound and a video's frames are the app's
+
+The web plays a recording in its chip through `AudioPlayer`'s own `<audio>`, and a video in a
+dialog through `VideoPlayer`. egui plays neither: a recording's chip draws the player line (play,
+the scrubber over its waveform, the times) from the `playing` and `position` the app gives
+(`ComposerAttachment`), answering `play` and `seek`; a video's square shows its first frame from
+`poster` (egui cannot read a video's frame) and opens the dialog at `lg` titled by the file with
+Close, its body the app's (`Composer::video`). An image's square loads its `url` through egui's
+image loaders. The contract could let a renderer take a player's state from the app.
+
+### (f74) A touch screen is known by its first touch
+
+On a touch screen Enter breaks the line and only Send sends, and the files' remove buttons always
+show; the web reads `(pointer: coarse) and (hover: none)` once. egui has no such query: the composer
+takes the screen for a touch screen once a touch has been seen, and keeps it for the app's run, so
+before the first touch Enter still sends. The mention list draws each person's initials, since
+egui's `MentionPerson` carries no picture. The contract could say a renderer may learn touch from
+the first touch.
