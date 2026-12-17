@@ -1,0 +1,37 @@
+name: release
+
+# A release is a tag vX.Y.Z on a commit main holds, made by `make release`, which runs the gates
+# locally first, the screens included. It is checked here and given a GitHub Release with its
+# CHANGELOG section; nothing is built or published to a registry (the crates are publish = false).
+# Consumers take it by its tag.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is the workspace's version, on main
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          actual="$(awk '/^\[workspace.package\]$/ { on = 1; next } /^\[/ { on = 0 } on && $1 == "version" { gsub(/"/, "", $3); print $3 }' Cargo.toml)"
+          [ "$actual" = "$version" ] || { echo "Cargo.toml is $actual, not $version"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: The GitHub Release, its notes the version's CHANGELOG section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$0 ~ "^## " { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
