@@ -13,7 +13,7 @@ egui.workspace = true
 # egui_wgpu::wgpu, so the scene adds no engine of its own.
 egui-wgpu.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
-glam = "0.30"
+glam = "0.34"
 
 [dev-dependencies]
 eframe.workspace = true

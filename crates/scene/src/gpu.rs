@@ -661,8 +661,8 @@ mod tests {
     /// A box through a sphere, under a camera looking down at both: the depth buffer decides which
     /// covers which, so the picture shows the sphere's cap above the box and the box's corners past it.
     fn proof_picture(aspect: f32) -> Picture {
-        let view = Mat4::look_at_rh(Vec3::new(2.5, 2.0, 3.0), Vec3::ZERO, Vec3::Y);
-        let projection = Mat4::perspective_rh(42f32.to_radians(), aspect, 0.1, 1000.0);
+        let view = glam::camera::rh::view::look_at_mat4(Vec3::new(2.5, 2.0, 3.0), Vec3::ZERO, Vec3::Y);
+        let projection = glam::camera::rh::proj::directx::perspective(42f32.to_radians(), aspect, 0.1, 1000.0);
         let srgb = |c: egui::Color32| {
             let rgba = egui::Rgba::from(c);
             [rgba.r(), rgba.g(), rgba.b(), 1.0]
