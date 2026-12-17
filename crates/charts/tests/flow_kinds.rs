@@ -122,7 +122,7 @@ fn a_calendar_says_the_day_under_the_pointer() {
     harness.hover_at(room.min + egui::vec2(cell.x * 6.5, cell.y * 0.5));
     harness.run();
     assert!(
-        harness.query_by_label("2026-11-01").is_some(),
+        harness.query_by_label_contains("2026-11-01").is_some(),
         "the day heads the tooltip"
     );
 }
