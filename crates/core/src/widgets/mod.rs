@@ -114,6 +114,7 @@ mod server_menu;
 mod service_notice;
 mod settings;
 mod sheet;
+mod shortcuts;
 mod show_more;
 mod sign_in;
 mod sign_in_art;
@@ -355,8 +356,9 @@ pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, P
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
 pub use panel_state::{PanelStateWords, loading_bar, long_wait};
 pub use panes::{
-    Inspector, InspectorWords, SidePanel, SidePanelResponse, SoleTab, SubNav, group_label, group_label_galley,
-    group_label_text, inspector_section, panel_section, panel_section_actions, panel_section_last,
+    Inspector, InspectorWords, SidePanel, SidePanelResponse, SidePanelSide, SidePanelWords, SoleTab, SubNav,
+    group_label, group_label_galley, group_label_text, inspector_section, panel_section, panel_section_actions,
+    panel_section_last,
 };
 pub use period_picker::{PeriodPicker, PeriodPickerResponse, PeriodPickerWords};
 pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAvatar, initials, kind_of};
@@ -408,6 +410,10 @@ pub use settings::{
     setting_row, setting_row_below, setting_row_found_by, theme_settings, theme_settings_listed, theme_settings_of,
 };
 pub use sheet::{DetailSheet, DetailSheetWords};
+pub use shortcuts::{
+    KeyBinding, PressPlace, SEQUENCE_TIMEOUT, Shortcut, ShortcutGroup, ShortcutsDialog, ShortcutsDialogWords,
+    key_labels, shortcut_groups, shortcut_pressed,
+};
 pub use show_more::{ShowMore, ShowMoreWords};
 pub use sign_in::{SignIn, SignInFact, SignInValues, SignInWords};
 pub use sign_in_art::{FlowEdge, FlowLines, FlowNode, FlowNodes, LevelBars, flow_graph, level_heights, seeded};
