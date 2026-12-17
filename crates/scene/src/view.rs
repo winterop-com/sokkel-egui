@@ -217,11 +217,11 @@ impl From<SceneCamera> for Camera {
 
 impl Camera {
     pub fn view(&self) -> Mat4 {
-        Mat4::look_at_rh(self.position, self.target, Vec3::Y)
+        glam::camera::rh::view::look_at_mat4(self.position, self.target, Vec3::Y)
     }
 
     pub fn projection(&self, aspect: f32) -> Mat4 {
-        Mat4::perspective_rh(self.fov.to_radians(), aspect.max(1e-3), NEAR, FAR)
+        glam::camera::rh::proj::directx::perspective(self.fov.to_radians(), aspect.max(1e-3), NEAR, FAR)
     }
 
     /// The camera's turn in the world, as three.js's `camera.quaternion`.

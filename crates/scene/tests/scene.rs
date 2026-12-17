@@ -156,8 +156,9 @@ fn click_at(harness: &mut Harness<'_, App>, at: Pos2) {
 fn screen(point: [f32; 3]) -> Pos2 {
     let camera = camera();
     let eye = glam::Vec3::from(camera.position);
-    let view = glam::Mat4::look_at_rh(eye, glam::Vec3::from(camera.target), glam::Vec3::Y);
-    let projection = glam::Mat4::perspective_rh(camera.fov.to_radians(), SIZE[0] / SIZE[1], 0.1, 1000.0);
+    let view = glam::camera::rh::view::look_at_mat4(eye, glam::Vec3::from(camera.target), glam::Vec3::Y);
+    let projection =
+        glam::camera::rh::proj::directx::perspective(camera.fov.to_radians(), SIZE[0] / SIZE[1], 0.1, 1000.0);
     let ndc = (projection * view).project_point3(glam::Vec3::from(point));
     pos2((ndc.x + 1.0) / 2.0 * SIZE[0], (1.0 - ndc.y) / 2.0 * SIZE[1])
 }
