@@ -12,15 +12,19 @@ use egui::{
 };
 use std::sync::Arc;
 
+mod axis;
 pub mod data;
 mod kinds;
+mod line_kinds;
 mod look;
 mod panel;
 mod radial;
+mod spread_kinds;
+mod stacked;
 mod treemap;
 pub use kinds::{
-    Chart, ChartKind, ChartPanel, ChartSpec, ChartWords, GaugeDial, LegendItem, Stack, chart_legend, mix_oklab,
-    token_color,
+    AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartWords, GaugeDial,
+    HistogramBins, LayerMark, LegendItem, Stack, chart_legend, mix_oklab, token_color,
 };
 pub use look::{
     ChartLegend, ChartMark, ChartStep, ChartTarget, LegendResponse, LegendState, PAINTS_READ, RUN_STATUSES,
@@ -31,6 +35,7 @@ pub use panel::{
     PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
 pub use radial::{RingFigure, dial_splits, gauge_figure, ring_figures};
+pub use stacked::{Candle, LinkedPanel, Ohlc, PanelMark, Scales, Zoom, candles_of, moving_average};
 pub use treemap::{TreeGroup, TreemapPanel, squarify, tree_of};
 
 use sokkel_egui::{TextRole, Tokens, tokens};
@@ -628,6 +633,13 @@ impl LineChart {
         self
     }
 
+    /// Each figure held flat until the next category, then a step up or down to the next figure
+    /// (ECharts' `step: 'end'`), its area filled under the flats.
+    pub fn step(mut self, step: bool) -> Self {
+        self.step = step;
+        self
+    }
+
     /// The value axis fitted to the values, from a round value under the lowest, rather than
     /// starting at zero, as the web's `fit` (ECharts' `scale`).
     pub fn fit(mut self, fit: bool) -> Self {
@@ -639,13 +651,6 @@ impl LineChart {
     /// line kind draws shares of a whole; the pointer still reads each series' own value.
     pub fn stacked(mut self, stacked: bool) -> Self {
         self.stacked = stacked;
-        self
-    }
-
-    /// Each figure held flat until the next category, then a step to the next, as ECharts'
-    /// `step: 'end'` draws the web's `step` kind: lines and their areas.
-    pub fn step(mut self, step: bool) -> Self {
-        self.step = step;
         self
     }
 

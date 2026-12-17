@@ -185,9 +185,10 @@ pub(crate) fn tooltip(response: &Response, t: &Arc<Tokens>, title: &str, rows: V
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChartStep {
     pub value: Option<f64>,
-    /// A color token; the muted ink where it names none.
+    /// A color token; the muted ink where it names none (a bullet's bands without one are shades of
+    /// it, darkest first).
     pub color: Option<String>,
-    /// What the step means, such as Poor.
+    /// What the step means, such as Poor, shown in a bullet's legend.
     pub label: Option<String>,
 }
 

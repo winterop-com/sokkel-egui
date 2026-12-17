@@ -3,7 +3,7 @@ use sokkel_egui::{
     Badge, BoardChecklist, BoardItemPanel, Button, ButtonSize, ButtonVariant, ChecklistStep, Chip, ChipTone,
     DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, MenuItem, Rail, RailEntry, RailGroup,
     Shell, ShellPart, SidePanel, SoleTab, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar,
-    panel_section, tokens,
+    panel_section, panel_section_last, tokens,
 };
 
 use super::{State, section};
@@ -193,6 +193,104 @@ pub fn side_panel_heads(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// A panel an app sets beside its page: at the page's start with `side` left, its edge and resize
+/// edge at its end; at the end held still with `resizable` off; and one held between 240 and 320.
+pub fn side_panel_placed(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::SidePanelSide;
+    let t = tokens(ui.ctx());
+    let page = |ui: &mut Ui, draw: &mut dyn FnMut(&mut Ui)| {
+        let (rect, _) = ui.allocate_exact_size(vec2(720.0, 180.0), Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, t.color("background"));
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, t.color("border-strong")),
+            eframe::egui::StrokeKind::Inside,
+        );
+        let mut inner = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink(1.0))
+                .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+        );
+        inner.set_clip_rect(rect.shrink(1.0));
+        draw(&mut inner);
+    };
+    let body = |ui: &mut Ui| {
+        panel_section_last(ui, "Schedule", |ui| {
+            ui.label(
+                TextRole::Body
+                    .rich(&t, "nightly-export runs at 02:00 UTC")
+                    .color(t.color("foreground")),
+            );
+        });
+    };
+    section(
+        ui,
+        "Left: the edge and the resize edge at its end, 8 kept at the head's end",
+    );
+    page(ui, &mut |ui| {
+        let mut active = 0;
+        SidePanel::new("story-placed-left", &["Jobs", "Schedules"], &mut active)
+            .side(SidePanelSide::Left)
+            .show(ui, |_, ui| body(ui));
+    });
+    section(ui, "Right and held still: the edge, no resize edge");
+    page(ui, &mut |ui| {
+        let mut active = 0;
+        SidePanel::new("story-placed-fixed", &["Details"], &mut active)
+            .side(SidePanelSide::Right)
+            .resizable(false)
+            .default_size(300.0)
+            .show(ui, |_, ui| body(ui));
+    });
+    section(ui, "Held between 240 and 320, the app keeping its width");
+    page(ui, &mut |ui| {
+        let key = Id::unique("story-placed-size");
+        let mut size: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(260.0);
+        let mut active = 0;
+        SidePanel::new("story-placed-held", &["Details", "Log"], &mut active)
+            .side(SidePanelSide::Right)
+            .min_size(240.0)
+            .max_size(320.0)
+            .size(&mut size)
+            .show(ui, |_, ui| body(ui));
+        ui.data_mut(|d| d.insert_temp(key, size));
+    });
+}
+
+/// The shortcuts dialog over the page: the keys bound with a label grouped, a sequence's two
+/// presses with "then" between, the shell's own `?`, then the keys the app answers itself.
+pub fn shell_shortcuts(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{KeyBinding, Shortcut, ShortcutGroup, ShortcutsDialog};
+    section(ui, "Opened on ?: every key with a label, grouped");
+    let bindings = [
+        KeyBinding::new("go-runs", "g")
+            .then("r")
+            .label("Go to runs")
+            .group("Navigation"),
+        KeyBinding::new("go-jobs", "g")
+            .then("j")
+            .label("Go to jobs")
+            .group("Navigation"),
+        KeyBinding::new("search", "/").label("Search runs"),
+        KeyBinding::new("new-run", "n").label("Start a run"),
+        KeyBinding::new("shortcuts", "?").label("Show the keyboard shortcuts"),
+    ];
+    let groups = [ShortcutGroup::new(
+        "Runs",
+        [
+            Shortcut::new("next", "Next run", &["J"]),
+            Shortcut::new("previous", "Previous run", &["K"]),
+            Shortcut::new("rerun", "Run again", &["Shift", "R"]),
+        ],
+    )];
+    let mut open = true;
+    ShortcutsDialog::new(&mut open)
+        .bindings(&bindings)
+        .groups(&groups)
+        .show(ui.ctx());
+}
+
 pub fn status_line_story(_: &mut State, ui: &mut Ui) {
     let line = |ui: &mut Ui, width: f32| {
         let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
@@ -214,6 +312,42 @@ pub fn status_line_story(_: &mut State, ui: &mut Ui) {
     line(ui, 560.0);
     section(ui, "Too narrow for one: the first fact alone, its value cut short");
     line(ui, 140.0);
+}
+
+/// The server among the facts: up and being asked, a dot alone; not answering, or in a state of the
+/// app's own, its words after the name in the state's ink.
+pub fn status_line_server(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::{ServerOwnState, ServerState, StatusServer};
+    let states = [ServerOwnState {
+        name: "degraded",
+        words: "Slow to answer",
+        color: "warning",
+    }];
+    let line = |ui: &mut Ui, width: f32, server: StatusServer| {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+        inner.add(StatusLine::new("All changes saved").item("going", 2).server(server));
+    };
+    section(ui, "Connected: the dot alone");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Up));
+    section(ui, "Being asked: the dot pulses");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Checking));
+    section(ui, "Not answering: its words after the name");
+    line(ui, 720.0, StatusServer::new("Tidevann records", ServerState::Down));
+    section(ui, "A state of the app's own, the name as code");
+    line(
+        ui,
+        720.0,
+        StatusServer::new("tidevann-api", ServerState::Own("degraded"))
+            .states(&states)
+            .code(true),
+    );
+    section(ui, "Alone and too wide: the name cut short, the dot and the words kept");
+    let (rect, _) = ui.allocate_exact_size(vec2(260.0, 28.0), Sense::hover());
+    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+    inner.add(
+        StatusLine::new("All changes saved").server(StatusServer::new("Tidevann records, harbor", ServerState::Down)),
+    );
 }
 
 pub fn shell(state: &mut State, ui: &mut Ui) {

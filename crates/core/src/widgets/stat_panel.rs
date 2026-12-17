@@ -4,7 +4,8 @@
 use egui::{Color32, Mesh, Sense, Shape, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
 use super::dashboard::{cell_height, report_natural_height};
-use crate::{ChangeDirection, Icon, TextRole, icons, tokens};
+use super::{DropdownMenu, MenuItem};
+use crate::{Catalog, ChangeDirection, Icon, TextRole, icons, tokens};
 
 /// One step of a threshold scale, as sokkel-ui's `Threshold`: from `value` up, a reading takes the
 /// color token `color`. The first step's `value` is ignored, so it covers everything below the second.
@@ -119,6 +120,10 @@ pub struct StatWords {
     pub stale: String,
     /// The loading bar's name for a screen reader.
     pub loading: String,
+    /// The label of the button that opens the tile's menu.
+    pub menu: String,
+    /// Written before the target's value under the meter.
+    pub target: String,
 }
 
 impl Default for StatWords {
@@ -131,6 +136,27 @@ impl Default for StatWords {
             retry: panel.retry,
             stale: panel.stale,
             loading: panel.loading,
+            menu: "Panel actions".into(),
+            target: "Target".into(),
+        }
+    }
+}
+
+impl StatWords {
+    /// The words from the catalog installed on `ctx` (`statPanel.*`, and `panelState.*` for the
+    /// states it shares with the dashboard panel), English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            no_data: catalog.word("statPanel.noData", &english.no_data),
+            info: catalog.word("statPanel.info", &english.info),
+            failed: catalog.word("panelState.failed", &english.failed),
+            retry: catalog.word("panelState.retry", &english.retry),
+            stale: catalog.word("panelState.stale", &english.stale),
+            loading: catalog.word("statPanel.loading", &english.loading),
+            menu: catalog.word("statPanel.menu", &english.menu),
+            target: catalog.word("statPanel.target", &english.target),
         }
     }
 }
@@ -169,7 +195,10 @@ pub struct StatPanel<'a> {
     target: Option<(f64, Option<(f64, f64)>)>,
     info: Option<String>,
     note: Option<String>,
-    words: StatWords,
+    words: Option<StatWords>,
+    href: Option<String>,
+    selected: Option<&'a mut bool>,
+    menu: Option<(&'a [MenuItem], &'a mut Option<usize>)>,
     loading: bool,
     failure: Option<Option<String>>,
     retry: Option<&'a mut bool>,
@@ -195,7 +224,10 @@ impl<'a> StatPanel<'a> {
             target: None,
             info: None,
             note: None,
-            words: StatWords::default(),
+            words: None,
+            href: None,
+            selected: None,
+            menu: None,
             loading: false,
             failure: None,
             retry: None,
@@ -329,8 +361,30 @@ impl<'a> StatPanel<'a> {
         self
     }
 
+    /// The tile's words over the catalog's (`statPanel.*`).
     pub fn words(mut self, words: StatWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
+        self
+    }
+
+    /// Where the tile goes, such as the records its figure counts: the whole tile is one link,
+    /// named by its title and value, its info and menu still their own; a press opens the address.
+    pub fn href(mut self, href: impl Into<String>) -> Self {
+        self.href = Some(href.into());
+        self
+    }
+
+    /// The whole tile one button in place of a link, as the web's `onSelect`: a press (or Enter or
+    /// Space on it) sets `selected`.
+    pub fn selected(mut self, selected: &'a mut bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    /// The tile menu's `items` behind a button at the end of its head (an ellipsis, named
+    /// `words.menu`), as the web's `menu`; the item pressed is put in `chosen`.
+    pub fn menu(mut self, items: &'a [MenuItem], chosen: &'a mut Option<usize>) -> Self {
+        self.menu = Some((items, chosen));
         self
     }
 
@@ -338,6 +392,8 @@ impl<'a> StatPanel<'a> {
         let t = tokens(ui.ctx());
         let cell = ui.scope_id();
         let width = ui.available_width();
+        let words = self.words.clone().unwrap_or_else(|| StatWords::from_catalog(ui.ctx()));
+        let interactive = self.href.is_some() || self.selected.is_some();
         // taller with a target's meter, as the web's `min-h-36`
         let natural = if self.target.is_some() && self.value.is_some() {
             144.0
@@ -351,6 +407,9 @@ impl<'a> StatPanel<'a> {
         let head_width = width - 20.0;
         let mut room = head_width - if tools_width > 1.0 { tools_width + 4.0 } else { 0.0 };
         if self.info.is_some() {
+            room -= 24.0;
+        }
+        if self.menu.is_some() {
             room -= 24.0;
         }
         let medium = t.weight(crate::Weight::Medium);
@@ -379,22 +438,42 @@ impl<'a> StatPanel<'a> {
         let title_whole = lay(ui, &self.title, Some(medium), TextWrapMode::Extend, f32::INFINITY);
         // half a point of give, as the fit of rows allows, for widths egui measures in fractions
         let under = change.is_some() && title_whole.size().x + 4.0 + change_width > room + 0.5;
+        // the title on at most two lines, the second cut short, as the web's `line-clamp-2`
         let title = if under || change.is_none() {
-            lay(ui, &self.title, Some(medium), TextWrapMode::Truncate, room.max(1.0))
+            let mut job = egui::text::LayoutJob::default();
+            TextRole::Help
+                .rich(&t, &self.title)
+                .variation("wght", medium)
+                .append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
+            job.wrap.max_width = room.max(1.0);
+            // lines break between words, as the web's do: a word wider than the room keeps the
+            // title on one line, cut short, rather than breaking inside it
+            let whole_words = self.title.split_whitespace().all(|word| {
+                lay(ui, word, Some(medium), TextWrapMode::Extend, f32::INFINITY)
+                    .size()
+                    .x
+                    <= room + 0.5
+            });
+            job.wrap.max_rows = if whole_words { 2 } else { 1 };
+            ui.fonts_mut(|f| f.layout_job(job))
         } else {
             title_whole
         };
+        let clamped = title.elided;
+        // the title centered on the head's first 24, or from its top where it takes two lines
+        let title_offset = ((24.0 - title.size().y) / 2.0).max(0.0);
+        let title_height = title.size().y;
         // the change's own line, 2 under the title's
         let change_height = change.as_ref().map_or(0.0, |(_, written, _)| written.size().y);
-        let grown = if under {
-            (2.0 + change_height - (24.0 - title.size().y) / 2.0).max(0.0)
-        } else {
-            0.0
-        };
+        let head_foot = title_offset + title_height + if under { 2.0 + change_height } else { 0.0 };
+        let grown = (head_foot - 24.0).max(0.0);
         let natural = natural + grown;
         let height = cell_height(ui).unwrap_or(0.0).max(natural);
         report_natural_height(ui, cell, natural);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        // a tile with an address or a press is one control, its cover, under the head's tools
+        let sense = if interactive { Sense::click() } else { Sense::hover() };
+        let (rect, cover) = ui.allocate_exact_size(vec2(width, height), sense);
+        let hot = interactive && cover.hovered();
         let radius = t.radius("surface");
         let tone = self
             .value
@@ -411,23 +490,29 @@ impl<'a> StatPanel<'a> {
             t.color("muted-foreground")
         };
         let painter = ui.painter().clone();
+        let state = if hot { "hover" } else { "rest" };
         match tone.filter(|_| filled) {
-            Some(tone) => fill_toward(&painter, &t, rect, radius, t.color(tone)),
+            Some(tone) => fill_toward(&painter, &t, rect, radius, tone),
             None => {
-                painter.rect_filled(rect, radius, t.color("card"));
+                let ground = super::ground(&t, &format!("stat-panel.base.{state}.tile"), "card");
+                painter.rect_filled(rect, radius, ground);
             }
         }
-        // the trend behind the value, the lower 45%, fading toward the foot
+        // the trend behind the value across the foot: 45% of the tile, a quarter with a target
         if self.value.is_some() && self.sparkline.len() >= 2 {
             let color = ink.unwrap_or(muted);
-            let area = egui::Rect::from_min_max(pos2(rect.left(), rect.bottom() - rect.height() * 0.45), rect.max);
+            let share = if self.target.is_some() { 0.25 } else { 0.45 };
+            let area = egui::Rect::from_min_max(pos2(rect.left(), rect.bottom() - rect.height() * share), rect.max);
             spark_area(&painter.with_clip_rect(rect.shrink(1.0)), area, self.sparkline, color);
         }
         if !filled {
             painter.rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, t.color("border")),
+                Stroke::new(
+                    1.0,
+                    super::edge(&t, &format!("stat-panel.base.{state}.tile"), "border-strong"),
+                ),
                 egui::StrokeKind::Inside,
             );
         }
@@ -446,19 +531,51 @@ impl<'a> StatPanel<'a> {
             ui.ctx().request_discard("a stat panel's tools changed width");
         }
         let mut end = head.right() - if drawn_tools > 1.0 { drawn_tools + 4.0 } else { 0.0 };
-        if let Some(info) = &self.info {
-            super::info_tip(ui, pos2(end - 10.0, head.center().y), info, &self.words.info);
+        if let Some((items, chosen)) = self.menu {
+            let place = egui::Rect::from_center_size(pos2(end - 10.0, head.center().y), vec2(20.0, 20.0));
+            let button = ui.interact(place, cell.with("stat-panel-menu"), Sense::click());
+            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.menu));
+            let popup = button.id.with("menu");
+            if button.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
+                egui::Popup::open_id(ui.ctx(), popup);
+            }
+            let open = egui::Popup::is_id_open(ui.ctx(), popup);
+            let ink = match (button.hovered() || open, filled) {
+                (true, true) => t.color("on-fill"),
+                (true, false) => super::ink(&t, "stat-panel.base.hover.tool", "foreground"),
+                (false, _) => muted,
+            };
+            icons::paint(&painter, place.center(), Icon::Ellipsis, 14.0, ink);
+            super::focus_ring(&painter, &t, place, t.radius("md"), &button);
+            let button = if open {
+                button
+            } else {
+                super::tooltip(button, &words.menu)
+            };
+            if let Some(index) = DropdownMenu::new(items).end(true).width(176.0).show(&button) {
+                *chosen = Some(index);
+            }
             end -= 24.0;
         }
-        let title_top = head.center().y - title.size().y / 2.0;
+        if let Some(info) = &self.info {
+            super::info_tip(ui, pos2(end - 10.0, head.center().y), info, &words.info);
+            end -= 24.0;
+        }
+        let title_top = head.top() + title_offset;
         let title_bottom = title_top + title.size().y;
-        painter.galley(pos2(head.left(), title_top), title, muted);
+        let title_rect = egui::Rect::from_min_size(pos2(head.left(), title_top), title.size());
+        painter.galley(title_rect.min, title, muted);
+        // a title cut short gives its whole text on hover
+        if clamped {
+            let hit = ui.interact(title_rect, cell.with("stat-panel-title"), Sense::hover());
+            super::tooltip(hit, &self.title);
+        }
         if let Some((delta, written, compared)) = change {
             let color = match self.good {
                 _ if filled => muted,
                 None => muted,
-                Some(true) => t.color("good"),
-                Some(false) => t.color("critical"),
+                Some(true) => super::ink(&t, "stat-panel.base.good.delta", "good-ink"),
+                Some(false) => super::ink(&t, "stat-panel.base.bad.delta", "critical-ink"),
             };
             let (x, middle) = if under {
                 (head.left(), title_bottom + 2.0 + change_height / 2.0)
@@ -483,6 +600,35 @@ impl<'a> StatPanel<'a> {
             }
         }
         let head = head.with_max_y(head.bottom() + grown);
+        // the cover: named by the title and the value, it follows its address or answers its press
+        if interactive {
+            let written = match self.value {
+                None => words.no_data.clone(),
+                Some(value) => match self.format {
+                    Some(format) => format(value),
+                    None => format_value(value, self.decimals),
+                },
+            };
+            let name = format!("{}: {written}", self.title);
+            let role = if self.href.is_some() {
+                egui::Role::Link
+            } else {
+                egui::Role::Button
+            };
+            cover.widget_info(|| egui::WidgetInfo::labeled(role, true, &name));
+            if hot {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if cover.clicked() {
+                if let Some(href) = &self.href {
+                    ui.ctx().open_url(egui::OpenUrl::same_tab(href));
+                }
+                if let Some(selected) = self.selected {
+                    *selected = true;
+                }
+            }
+            super::focus_ring_inset(&painter, &t, rect, radius, &cover);
+        }
         // still reading after 300 ms: what is under the head at half strength, the bar over it
         let long = super::panel_state::long_wait(ui, cell, self.loading);
         let painter = if long {
@@ -494,7 +640,7 @@ impl<'a> StatPanel<'a> {
         };
         if long {
             let under = egui::Rect::from_min_max(pos2(rect.left(), head.bottom()), rect.max);
-            super::panel_state::loading_bar(ui, cell, under, &self.words.loading);
+            super::panel_state::loading_bar(ui, cell, under, &words.loading);
         }
         // a failed read in the value's place: what failed, then Retry
         if let Some(error) = &self.failure {
@@ -502,7 +648,7 @@ impl<'a> StatPanel<'a> {
                 pos2(rect.left() + 10.0, head.bottom()),
                 pos2(rect.right() - 10.0, rect.bottom() - 12.0),
             );
-            let said = error.clone().unwrap_or_else(|| self.words.failed.clone());
+            let said = error.clone().unwrap_or_else(|| words.failed.clone());
             let ink = if filled {
                 t.color("on-fill").gamma_multiply(0.9)
             } else {
@@ -518,26 +664,26 @@ impl<'a> StatPanel<'a> {
             );
             job.wrap.max_width = area.width().max(1.0);
             job.halign = egui::Align::Center;
-            let words = ui.fonts_mut(|f| f.layout_job(job));
+            let lines = ui.fonts_mut(|f| f.layout_job(job));
             let label = self.retry.as_ref().map(|_| {
-                WidgetText::from(TextRole::Help.rich(&t, &self.words.retry)).into_galley(
+                WidgetText::from(TextRole::Help.rich(&t, &words.retry)).into_galley(
                     ui,
                     Some(TextWrapMode::Extend),
                     f32::INFINITY,
                     TextRole::Help.font(&t),
                 )
             });
-            let total = words.size().y + label.as_ref().map_or(0.0, |_| 6.0 + 20.0);
+            let total = lines.size().y + label.as_ref().map_or(0.0, |_| 6.0 + 20.0);
             let top = area.center().y - total / 2.0;
-            let words_height = words.size().y;
-            painter.galley(pos2(area.center().x, top), words, ink);
+            let words_height = lines.size().y;
+            painter.galley(pos2(area.center().x, top), lines, ink);
             if let (Some(retry), Some(label)) = (self.retry, label) {
                 // the head's tool, as wide as its words: a 12 arrow, 4, the words, 6 in each side
                 let size = vec2(6.0 + 12.0 + 4.0 + label.size().x + 6.0, 20.0);
                 let place =
                     egui::Rect::from_min_size(pos2(area.center().x - size.x / 2.0, top + words_height + 6.0), size);
                 let pressed = ui.interact(place, cell.with("stat-retry"), Sense::click());
-                pressed.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.retry));
+                pressed.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.retry));
                 let ink = if pressed.hovered() {
                     painter.rect_filled(place, t.radius("md"), t.color("hover"));
                     t.color("foreground")
@@ -565,7 +711,7 @@ impl<'a> StatPanel<'a> {
         }
         // the value kept from an earlier read: a clock and since when under it
         let stale = self.stale.as_ref().map(|since| {
-            let said = since.clone().unwrap_or_else(|| self.words.stale.clone());
+            let said = since.clone().unwrap_or_else(|| words.stale.clone());
             super::panel_state::StaleMark::lay(ui, &t, &said, rect.width() - 20.0)
         });
         let stale_height = stale.as_ref().map_or(0.0, |m| m.size().y);
@@ -576,7 +722,7 @@ impl<'a> StatPanel<'a> {
         );
         match self.value {
             None => {
-                let galley = WidgetText::from(TextRole::DetailTitle.rich(&t, &self.words.no_data)).into_galley(
+                let galley = WidgetText::from(TextRole::DetailTitle.rich(&t, &words.no_data)).into_galley(
                     ui,
                     Some(TextWrapMode::Truncate),
                     body.width(),
@@ -634,7 +780,7 @@ impl<'a> StatPanel<'a> {
                     };
                     let written = format!("{written}{}", self.unit.clone().unwrap_or_default());
                     (
-                        WidgetText::from(TextRole::Help.rich(&t, "Target")).into_galley(
+                        WidgetText::from(TextRole::Help.rich(&t, &words.target)).into_galley(
                             ui,
                             Some(TextWrapMode::Extend),
                             f32::INFINITY,
@@ -683,7 +829,12 @@ impl<'a> StatPanel<'a> {
                     let (low, high) = range.unwrap_or((0.0, value.max(target)));
                     let at = |v: f64| (((v - low) / (high - low).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0)) as f32;
                     let corner = t.radius("mini");
-                    painter.rect_filled(track, corner, reading.gamma_multiply(0.15));
+                    let track_ground = if filled {
+                        super::ground(&t, "stat-panel.base.filled.track", "on-fill")
+                    } else {
+                        super::ground(&t, "stat-panel.base.rest.track", "muted")
+                    };
+                    painter.rect_filled(track, corner, track_ground);
                     let reach = egui::Rect::from_min_size(track.min, vec2(width * at(value), 6.0));
                     painter.rect_filled(reach, corner, reading);
                     let mark = track.left() + width * at(target);
@@ -692,9 +843,9 @@ impl<'a> StatPanel<'a> {
                         pos2(mark + 1.0, track.bottom() + 4.0),
                     );
                     let tick_ink = if filled {
-                        t.color("on-fill")
+                        super::ground(&t, "stat-panel.base.filled.tick", "on-fill")
                     } else {
-                        t.color("foreground")
+                        super::ground(&t, "stat-panel.base.rest.tick", "foreground")
                     };
                     painter.rect_filled(tick, corner, tick_ink);
                     let line_top = track.bottom() + 4.0;
@@ -720,28 +871,18 @@ impl<'a> StatPanel<'a> {
     }
 }
 
-/// A tile filled with its tone, as the web's background mode: a 135 degree gradient from the tone
-/// mixed 8% toward `on-fill` to the tone itself by 70% of the way; in the dark scheme from 80% to
-/// 62% of the tone over the background.
-fn fill_toward(
-    painter: &egui::Painter,
-    t: &crate::Tokens,
-    rect: egui::Rect,
-    radius: egui::CornerRadius,
-    tone: Color32,
-) {
-    let mix = |a: Color32, b: Color32, share: f32| {
-        let c = |x: u8, y: u8| (f32::from(x) * share + f32::from(y) * (1.0 - share)).round() as u8;
-        Color32::from_rgb(c(a.r(), b.r()), c(a.g(), b.g()), c(a.b(), b.b()))
-    };
-    let (from, to, stop) = if t.dark {
-        (
-            mix(tone, t.color("background"), 0.8),
-            mix(tone, t.color("background"), 0.62),
-            1.0,
-        )
+/// A tile filled with its tone, as the web's background mode after the contrast round: a 135 degree
+/// gradient from the tone's ink (the tone where it has none) to that ink mixed 80% with the
+/// foreground by 70% of the way; in the dark scheme from the tone mixed 45% into the background to
+/// 34%. Every mix is in oklab, as the web's `color-mix(in oklab, ...)`.
+fn fill_toward(painter: &egui::Painter, t: &crate::Tokens, rect: egui::Rect, radius: egui::CornerRadius, tone: &str) {
+    let mix = super::sound_visualizer::mix_oklab;
+    let (from, to) = if t.dark {
+        let ground = t.color("background");
+        (mix(ground, t.color(tone), 0.45), mix(ground, t.color(tone), 0.34))
     } else {
-        (mix(tone, t.color("on-fill"), 0.92), tone, 0.7)
+        let ink = t.color_or(&format!("{tone}-ink"), t.color(tone));
+        (ink, mix(t.color("foreground"), ink, 0.8))
     };
     // the rounded tile tessellated, each vertex colored by where it falls along the diagonal
     let mut mesh = Mesh::default();
@@ -755,8 +896,8 @@ fn fill_toward(
     let span = rect.width() + rect.height();
     for vertex in &mut mesh.vertices {
         let along = ((vertex.pos.x - rect.left()) + (vertex.pos.y - rect.top())) / span;
-        let share = (along / stop).clamp(0.0, 1.0);
-        let color = mix(to, from, share);
+        let share = (along / 0.7).clamp(0.0, 1.0);
+        let color = mix(from, to, share);
         let alpha = vertex.color.a();
         vertex.color = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
     }

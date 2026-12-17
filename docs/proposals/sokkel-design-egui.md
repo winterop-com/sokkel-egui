@@ -596,6 +596,34 @@ files, so sokkel-egui's panels have no Export menu: an app that exports asks egu
 panel in its window through `PanelMenu::expandable`; whether that window takes the screen is the
 app's viewport's. The contract could mark `file` and `fullscreen` as the web's.
 
+### (f78) A drag across linked panels zooms them, by touch too
+
+`chart.json`'s `linked` and `candlestick` kinds zoom by dragging across a panel, by a pinch or Ctrl
+and the wheel, and by the slider under the last panel; on the web a finger dragged across the chart
+still scrolls the page (`preventDefaultMouseMove: false`). egui gives a drag to one widget, so a
+drag that starts on the panels moves the part in view, by mouse or finger, and the page does not
+scroll under it; a pinch and Ctrl with the wheel zoom about the pointer, as `zoom_delta` reports
+them. The slider's handles are drawn as grips 8 wide on the card, edged in the muted ink and the
+foreground while held, not ECharts' handle icon. The contract could say a native renderer's drag
+belongs to the chart.
+
+## (f, continued) The stat panel's link, menu and target
+
+From closing sokkel-ui's `StatPanel` (against sokkel-design 5f6e6e0): the tile as one link or button,
+its menu, a title on two lines, the sparkline at a quarter with a target, and the filled tile's ground.
+
+### (f80) A tile's press and its menu are answered through the app's own values
+
+`stat-panel.json` takes `href`, `onSelect` and a `menu` of items with their own handlers. egui
+answers in the frame it draws, so `StatPanel::href` opens the address with the context's
+`open_url` (in the same tab, as a link), `StatPanel::selected` sets the app's `&mut bool` when the
+tile is pressed, and `StatPanel::menu` takes the items and an `&mut Option<usize>` the chosen item's
+place is written to, as `retry` already answers through an `&mut bool`; `show` still returns nothing
+so a tile stays one line in a board. The whole tile is the one stop for the focus, named
+"title: figure" as a link or a button, and the menu's button its own stop after it, opened by a
+press or Arrow down. The contract could say that a renderer may answer a part's events through the
+app's values rather than handlers.
+
 ## (f, continued) Following on a map
 
 From closing sokkel-ui's `MapFollow` drift (against sokkel-design 5f6e6e0): the first move waits
@@ -611,6 +639,108 @@ the areas'. A follow ends when the banner's button lets it go or when the app st
 moved it since the follow began; the follow's own camera moves do not count. The first move waits
 until the map has been laid out once, so it lands on a frame of the map's real size. The contract
 could say what a renderer eases back to where its layers report no extent.
+## (f, continued) The board
+
+From closing the board's cards, columns, lanes, locks and moves (against
+sokkel-design 5f6e6e0).
+
+### (f68) A finger drags a card at once
+
+`board.json` (`rendererSpecific.sokkel-ui`) has a finger hold still a moment before a card lifts,
+so a swipe across the board still scrolls it. egui hears a touch as a pointer and has no hold of
+its own before a drag, so on a touch screen a card lifts as soon as the finger moves on it, and the
+board scrolls by its scroll bars or from an empty part of a column. The contract could keep the hold
+as sokkel-ui's, and say that a renderer whose drag starts at once lets the board scroll from
+outside its cards.
+
+### (f69) A move is said by the parts' names, not by a live region
+
+The web's drag engine says each step of a drag to a screen reader through its live region (picked
+up, over a place, dropped, put back). egui's AccessKit tree has no live region a part can speak
+into, so the board names what a screen reader can reach instead: each card's control by its code or
+title, its grip `Move {card}`, a column's grip `Move {column}` and a lane's fold button by
+`collapse` or `expand`; the place a carried card would land is drawn, not said. The contract could
+mark the spoken steps of a drag as sokkel-ui's.
+
+### (f70) A card carried from the keyboard steps by places, not by the pointer's geometry
+
+On the web the arrows move a carried card's copy by a step and the engine finds the nearest place
+under it. egui's board steps the place itself: Up and Down along the zone's places (before each
+card, then its end), past its first or last to the open zone above or below, and Left and Right to
+the nearest zone that way at the place level with the line; a locked zone is passed by, and a place
+`can_drop` refuses shows no line and lets go back where it was. No copy follows the keyboard, the
+card fading in its place and the line showing where it lands. The contract could describe the
+keyboard's carry by the places it reaches rather than by the engine's step.
+
+## (f, continued) The app's chrome: where egui draws what fits
+
+From closing the shell's keys and panel strip and the side panel's options (against sokkel-design
+5f6e6e0).
+
+### (f53) The shell hears its keys after the page has drawn
+
+`patterns/shell.json` binds `?` and the G sequences through a registry that screens add to while
+they are mounted (`useShortcuts`), answered by one listener on the window. egui has no mounting and
+no listener: the app hands `Shell::keys` its bindings each frame, the shell hears them once the
+page has drawn (so a control that took a key for itself, a field or a list's arrows, has it first),
+and the ids of those that ran come back in a list the app answers in the same frame. `?` and `/` are
+heard as the character typed (egui's text event) and a letter by its key, so both work on a
+Norwegian keyboard; "under an overlay" is egui's modal layer (a dialog, the palette), an open popup,
+or the shell's own sheet and drawer. The contract could describe the bindings as data handed in
+with ids answered back, leaving how they are dispatched to the renderer.
+
+### (f54) The panel strip learns its tabs from the panel drawn unseen
+
+`patterns/shell.json`'s `panelStrip` stands a `SidePanel`'s tabs at the foot below 768; the web's
+panel, mounted all along, hands the shell its tabs. egui draws a panel only where the shell has room
+for it, so while the sheet is down the shell draws it unseen where the sheet would stand, and the
+strip reads the tabs it handed over. The strip first stands the frame after; that frame is laid out
+again, so none shows the toggle first. A tab chosen in the strip reaches the panel's `active` on its
+next pass. Every tab of the strip is a Tab stop, since egui has no roving tab index; the arrows,
+Home and End move between them as the web's do. The contract could say the strip's tabs come from
+the panel's tab data, as `side-panel.json` models them.
+
+### (f55) A side panel's sizing reaches the shell's column a pass late
+
+`side-panel.json` puts `minSize`, `maxSize`, `resizable`, `defaultSize` and `size` on the panel, but
+egui's shell lays its column out before the panel in it is drawn. The panel hands its options to
+the shell on each pass, the shell lays out with the last pass's, and a change has the frame laid
+out again (as f4 and f14 do); a width the app holds, changed by the edge, reaches the app on the
+next pass. Outside the shell, `SidePanel::side` places the panel in the room it is given at its own
+width, its edge and resize edge on its inner side. Nothing for the contract to change, unless it
+wants to say a renderer may read a panel's sizing before drawing it.
+
+## (f, continued) The chart kinds along categories
+
+From drawing sokkel-ui's `histogram`, `boxplot`, `waterfall`, `funnel`, `bullet`, `step`, `range`,
+`fan`, `stream` and `dual` kinds with the painter (against sokkel-design 5f6e6e0), on shared axes in
+the chart's look (`axis.rs`): the grid 4 in at the start and the foot and 10 at the end and the top,
+the category axis' line in the border at zero, the lines across in the border 65% into the card.
+
+### (f85) A stream's dates are placed by time, and written as the rows write them
+
+`chart.json`'s stream is ECharts' theme river on a single axis, a time axis when every category is a
+date: ECharts then picks its own ticks and writes them by level (a day's number, a month's name at
+a month's start). egui places each date by its day along the axis, so uneven days keep their gaps,
+and writes the labels as the rows give them, as many as fit 8 apart, a split line at each; the
+river's edges are drawn smooth through each category by a monotone cubic rather than ECharts'
+polygon smoothing. The spec could say a renderer may write a time axis' labels as its categories.
+
+### (f86) `smooth` is a monotone cubic
+
+`chart.json`'s `smooth` hands a range's, a fan's and a two-axis chart's lines to ECharts' own
+smoothing, which can overshoot a figure between two points. egui draws a monotone cubic through each
+run of points (flat at a turn), so a smoothed line never passes above or below the figures it joins;
+a band's edges are smoothed alike. Asked for: the spec to name the curve, or to allow either.
+
+### (f87) A chart's own words come from the catalog where the app left them in English
+
+`chart.json` reads its words from `words` over the English defaults (`chart.*` in the messages).
+egui's `ChartSpec::words` is a `ChartWords` with the English defaults, so each kind reads the words
+the app set itself and, for every word still at its English default, the catalog installed on the
+context (`ChartWords::resolved`): a box plot's figures, a waterfall's Rise, Fall, Change and Total, a
+funnel's "of first", a bullet's Target, a fan's Median and Observed and a range's "to". The contract
+could say a word the app gives always stands over the catalog's.
 
 ## (f, continued) Chart kinds drawn round a middle
 

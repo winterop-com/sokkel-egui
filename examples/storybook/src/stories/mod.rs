@@ -9,7 +9,9 @@ use sokkel_egui::{TextRole, tokens};
 
 mod answers;
 mod assets;
+mod board;
 mod call;
+mod chart_axis_kinds;
 mod chart_kinds;
 mod charts;
 mod chat;
@@ -45,6 +47,7 @@ mod runner;
 mod scene;
 pub mod settings;
 mod spec;
+mod stacked_charts;
 mod table;
 mod themes;
 mod time_series;
@@ -801,6 +804,26 @@ pub const STORIES: &[Story] = &[
         show: parts::bar_list,
     },
     Story {
+        path: "Patterns/Board",
+        doc: "A board's cards from the barest to the fullest: a title alone; a code, labels and a comment count; one overdue with its checklist and menu; one due today; one finished, whose date is never overdue; and the chosen one, edged and ringed in primary.",
+        show: board::board_cards,
+    },
+    Story {
+        path: "Patterns/Board/Columns",
+        doc: "Three columns: Backlog empty, its words in a dashed box; Ready; and In progress past its limit of two, its count a warning. A card drags by the pointer or from the keyboard by its grip (Space or Enter picks it up, the arrows carry it between cards and columns, Space or Enter lets it go, Escape puts it back); a column drags by its head or by its grip. Add item stands under each column's cards.",
+        show: board::board_columns,
+    },
+    Story {
+        path: "Patterns/Board/Lanes",
+        doc: "A board in lanes, one per project: the columns' heads in a row over them, staying in view as the board scrolls down; each lane's head with its fold button, its title and its count, then a cell per column; larkspur folded.",
+        show: board::board_lanes,
+    },
+    Story {
+        path: "Patterns/Board/Locked and chosen",
+        doc: "Done locked, so no card leaves or lands in it and its cards draw no grip; a card locked in place in In progress; and the chosen card, its item open, edged and ringed in primary.",
+        show: board::board_locked,
+    },
+    Story {
         path: "Patterns/Board item panel",
         doc: "HRB-142 in full: the head with its column and labels, the description, fields, checklist and activity; each box ticks its step.",
         show: frame::board_item_panel_story,
@@ -1111,9 +1134,19 @@ pub const STORIES: &[Story] = &[
         show: frame::side_panel_heads,
     },
     Story {
+        path: "Patterns/Side panel/Left",
+        doc: "A panel an app sets beside its page with side: left at the page's start, its edge and resize edge at its end; right and held still with resizable off; and a width the app holds between min_size and max_size.",
+        show: frame::side_panel_placed,
+    },
+    Story {
         path: "Patterns/Status line",
         doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
+    },
+    Story {
+        path: "Patterns/Status line/Server",
+        doc: "The server the app talks to as one fact at the end: a dot in its state's color, pulsing while the app asks, and its name; while it is neither well nor being asked, the state's words after the name in its ink, the server menu's words and colors.",
+        show: frame::status_line_server,
     },
     Story {
         path: "Patterns/Shell",
@@ -1124,6 +1157,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Shell/Stated trail",
         doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
         show: frame::shell_stated_trail,
+    },
+    Story {
+        path: "Patterns/Shell/Keyboard shortcuts",
+        doc: "The shell's shortcuts dialog, opened on ?: every key bound with a label, grouped, a sequence's two presses with then between, then the keys the app answers itself.",
+        show: frame::shell_shortcuts,
     },
     Story {
         path: "Patterns/Shell/Screen panel",
@@ -1391,6 +1429,11 @@ pub const STORIES: &[Story] = &[
         show: parts::stat_panel_change,
     },
     Story {
+        path: "Charts/Dashboard panels/Targets and links",
+        doc: "Stat tiles toward a target, each meter under its value and the trend behind a quarter of the tile, one filled by its band; a tile that is one link, one that is one button with a menu of its own, and long titles on two lines, the rest cut short and said whole on hover.",
+        show: parts::stat_panel_targets,
+    },
+    Story {
         path: "Charts/Dashboard panels/States",
         doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
         show: parts::panel_states,
@@ -1449,6 +1492,66 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Legend",
         doc: "The legend beside each chart is made of buttons: a press, Enter or Space hides or shows a series, struck through and hollow while hidden, and hover or focus emphasizes it, the others blurred. A series, a slice or a scatter's group.",
         show: chart_kinds::legend,
+    },
+    Story {
+        path: "Charts/Linked",
+        doc: "Panels stacked on one shared axis of days, one per field: runs as bars, the slowest run as an area twice as tall, and failures hanging from their top. Moving over one points at the same day in all of them; a drag across them, a pinch or Ctrl and the wheel zoom them together, as does the slider under the last, which opens on the last three weeks.",
+        show: stacked_charts::linked,
+    },
+    Story {
+        path: "Charts/Candlestick",
+        doc: "A candle per day of the queue's depth read every six hours: its body from where the day opened to where it closed, its wick from its low to its high, rises in the good tone and falls in the critical one, a moving average over five days, and a panel of the runs it took in, each in its candle's tone. It opens on the last seventy percent, with a slider under it. Then as bars, a tick left at the open and right at the close.",
+        show: stacked_charts::candlestick,
+    },
+    Story {
+        path: "Charts/Histogram",
+        doc: "How long runs take, cut into bins on round edges: one series, projects laid over each other see-through, stacked in 25 s bins, and as shares of each bin. Hover a bin for its counts.",
+        show: chart_axis_kinds::histogram,
+    },
+    Story {
+        path: "Charts/Box plot",
+        doc: "Each job's spread of durations: the quartiles' box, the median across it, whiskers to the furthest values within one and a half box heights and the outliers beyond; lying down by project in a color of its own. Hover a box for its figures.",
+        show: chart_axis_kinds::boxplot,
+    },
+    Story {
+        path: "Charts/Waterfall",
+        doc: "A running total: each day's change rising or falling from where the one before ended, joined by a dotted line, then the total; rises, falls and the total in colors of their own.",
+        show: chart_axis_kinds::waterfall,
+    },
+    Story {
+        path: "Charts/Funnel",
+        doc: "Runs through the pipeline, each stage as wide as its figure, with its share of the first written on it; the last stage in a color of its own.",
+        show: chart_axis_kinds::funnel,
+    },
+    Story {
+        path: "Charts/Bullet",
+        doc: "Each job's success rate as a narrow bar across the bands it falls in, its target a tick: lying down in shades of the muted ink, and standing up with bands in tones.",
+        show: chart_axis_kinds::bullet,
+    },
+    Story {
+        path: "Charts/Step",
+        doc: "Workers per pool, held flat until the hour they change, then a step; stacked with the area fading under the steps.",
+        show: chart_axis_kinds::step,
+    },
+    Story {
+        path: "Charts/Range",
+        doc: "A band from the 10th to the 90th percentile of each day's durations with the median through it; two jobs smooth, a band each. Hover a day for the middle and its range.",
+        show: chart_axis_kinds::range,
+    },
+    Story {
+        path: "Charts/Fan",
+        doc: "A forecast of runs a day: the history as a solid line, the median bridged from it through nested bands deepening inward, and the truth as dots; one named band with the median on its own.",
+        show: chart_axis_kinds::fan,
+    },
+    Story {
+        path: "Charts/Stream",
+        doc: "Each project's time spent a band flowing through the fortnight, stacked about a middle line, placed by their dates; the jobs' average durations along the days. Hover a band to bring it forward.",
+        show: chart_axis_kinds::stream,
+    },
+    Story {
+        path: "Charts/Dual",
+        doc: "Runs a day in bars on the left and the share that failed in a line on the right, the right axis' ticks lined up with the left's; the axes named, the right one fixed to 0 to 10%, with a dashed goal.",
+        show: chart_axis_kinds::dual,
     },
     Story {
         path: "Charts/Radar",
