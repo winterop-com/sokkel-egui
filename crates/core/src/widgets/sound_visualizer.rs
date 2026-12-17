@@ -640,7 +640,7 @@ pub fn ramp_steps(stops: &[Color32], count: usize) -> Vec<Color32> {
 }
 
 /// `share` of the way from `from` to `to`, mixed in oklab as `color-mix(in oklab, ...)`.
-fn mix_oklab(from: Color32, to: Color32, share: f32) -> Color32 {
+pub(crate) fn mix_oklab(from: Color32, to: Color32, share: f32) -> Color32 {
     if share <= 0.0 {
         return from;
     }

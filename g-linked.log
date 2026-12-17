@@ -1,0 +1,1167 @@
+cargo fmt --all -- --check
+FMT 0
+cargo clippy --workspace --all-targets -- -D warnings
+    Checking sokkel-egui v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/core)
+    Checking sokkel-egui-charts v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/charts)
+    Checking tidevann-shared v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/shared)
+    Checking sokkel-egui-maps v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/maps)
+    Checking sokkel-egui-graph v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/graph)
+    Checking sokkel-egui-media v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/media)
+    Checking sokkel-egui-dock v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/dock)
+    Checking cameras v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/cameras)
+    Checking sokkel-egui-scene v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/scene)
+    Checking sokkel-egui-dhis2 v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/dhis2)
+    Checking metrics v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/metrics)
+    Checking sokkel-egui-fhir v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/fhir)
+    Checking tasks v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/tasks)
+    Checking sokkel-egui-presentation v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/presentation)
+    Checking scene-editor v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/scene-editor)
+    Checking runs v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/runs)
+    Checking studio v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/studio)
+    Checking status v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/status)
+    Checking analytics v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/analytics)
+    Checking records v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/records)
+    Checking dashboard v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dashboard)
+    Checking dataviz v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dataviz)
+    Checking fhir v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/fhir)
+    Checking cut v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/cut)
+    Checking dhis2 v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dhis2)
+    Checking models v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/models)
+    Checking podcast v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/podcast)
+    Checking video v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/video)
+    Checking music v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/music)
+    Checking notes v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/notes)
+    Checking storybook v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/storybook)
+    Checking logs v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/logs)
+    Checking storage v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/storage)
+    Checking planner v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/planner)
+    Finished `dev` profile [unoptimized] target(s) in 1m 12s
+CHECK 0
+bun scripts/design.ts --check
+the resolved tokens are sokkel-design's at origin/main (765e43e)
+TOK 0
+   Compiling sokkel-egui v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/core)
+   Compiling sokkel-egui-charts v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/charts)
+   Compiling tidevann-shared v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/shared)
+   Compiling sokkel-egui-maps v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/maps)
+   Compiling sokkel-egui-graph v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/graph)
+   Compiling sokkel-egui-media v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/media)
+   Compiling sokkel-egui-dock v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/dock)
+   Compiling sokkel-egui-scene v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/scene)
+   Compiling sokkel-egui-fhir v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/fhir)
+   Compiling sokkel-egui-dhis2 v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/dhis2)
+   Compiling status v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/status)
+   Compiling cameras v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/cameras)
+   Compiling metrics v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/metrics)
+   Compiling analytics v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/analytics)
+   Compiling sokkel-egui-presentation v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/crates/presentation)
+   Compiling tasks v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/tasks)
+   Compiling scene-editor v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/scene-editor)
+   Compiling dashboard v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dashboard)
+   Compiling records v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/records)
+   Compiling studio v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/studio)
+   Compiling runs v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/runs)
+   Compiling dhis2 v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dhis2)
+   Compiling dataviz v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/dataviz)
+   Compiling fhir v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/fhir)
+   Compiling cut v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/cut)
+   Compiling video v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/video)
+   Compiling podcast v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/podcast)
+   Compiling music v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/music)
+   Compiling notes v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/notes)
+   Compiling models v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/models)
+   Compiling storybook v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/storybook)
+   Compiling planner v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/planner)
+   Compiling logs v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/logs)
+   Compiling storage v0.1.0 (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/w-linked/examples/storage)
+    Finished `test` profile [unoptimized] target(s) in 22m 38s
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/59479d63429beb13/out/analytics-59479d63429beb13)
+
+running 3 tests
+test stream::tests::ids_read_as_javascript_writes_them ... ok
+test days::tests::days_read_as_the_web_reads_them ... ok
+test csv::tests::a_file_is_named_as_the_web_names_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/8cfc1ba2708dc83d/out/analytics-8cfc1ba2708dc83d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/figures.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/e4e7a5665e60a6fa/out/figures-e4e7a5665e60a6fa)
+
+running 3 tests
+test the_figures_are_the_webs ... ok
+test the_world_is_the_webs ... ok
+test every_figure_is_the_webs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/goals.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/15ed23cc2dc34ec6/out/goals-15ed23cc2dc34ec6)
+
+running 1 test
+test a_goal_set_in_the_dialog_joins_the_others ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+     Running tests/invoices.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/385fb979a51faa9e/out/invoices-385fb979a51faa9e)
+
+running 1 test
+test a_saved_view_sets_the_listing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+
+     Running tests/palette.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/850ba4a7c305a1a6/out/palette-850ba4a7c305a1a6)
+
+running 2 tests
+test the_palette_lists_the_web_commands ... ok
+test a_team_is_found_by_name_and_opened ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.39s
+
+     Running tests/reports.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/6c65018f4eae358c/out/reports-6c65018f4eae358c)
+
+running 2 tests
+test an_unchanged_report_is_left_at_once ... ok
+test a_changed_report_asks_before_the_page_is_left ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.12s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/eafd4dafd1cb7fb4/out/screens-eafd4dafd1cb7fb4)
+
+running 1 test
+test every_screen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.33s
+
+     Running tests/settings.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/7ff9f653e2d061c7/out/settings-7ff9f653e2d061c7)
+
+running 2 tests
+test the_live_section_says_how_many_changes_are_held ... ok
+test the_demo_data_go_back_after_asking ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.98s
+
+     Running tests/stream.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/analytics/6eaf938077160ff3/out/stream-6eaf938077160ff3)
+
+running 1 test
+test the_first_events_are_the_webs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.50s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/e27ce1943d3c63b2/out/cameras-e27ce1943d3c63b2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/1a0e0acd0e80f744/out/cameras-1a0e0acd0e80f744)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/alerts.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/0c460ca4f1509958/out/alerts-0c460ca4f1509958)
+
+running 6 tests
+test narrowed_by_what_is_typed ... ok
+test a_rows_review_reads_it_and_goes_there ... ok
+test a_row_opened_is_taken_and_reviewed ... ok
+test alerts_from_the_rail ... ok
+test take_all ... ok
+test the_alerts ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.06s
+
+     Running tests/camera.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/f689c3d278f73eaa/out/camera-f689c3d278f73eaa)
+
+running 5 tests
+test a_zone_drawn_changed_and_removed ... ok
+test offline_reconnected_and_recording ... ok
+test turning_while_held ... ok
+test the_buttons_its_state_allows ... ok
+test the_quay ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.82s
+
+     Running tests/palette.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/c135bbe66045bf14/out/palette-c135bbe66045bf14)
+
+running 5 tests
+test every_open_alert_taken ... ok
+test the_demo_data_put_back ... ok
+test a_review_from_the_palette ... ok
+test a_place_and_a_camera_from_the_palette ... ok
+test the_palette ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.06s
+
+     Running tests/pictures.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/8cc1469c25237a41/out/pictures-8cc1469c25237a41)
+
+running 1 test
+test every_scene_by_day_and_by_night ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/review.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/aa6aecee8fe15bd3/out/review-aa6aecee8fe15bd3)
+
+running 5 tests
+test review_from_the_camera_and_live_back ... ok
+test leaving_stops_it ... ok
+test a_camera_not_recording ... ok
+test played_stepped_and_gone_to ... ok
+test the_quays_review ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.51s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/9beb2d405dd4f0d3/out/screens-9beb2d405dd4f0d3)
+
+running 6 tests
+test a_camera_from_the_rail ... ok
+test a_battery_camera_woken_rests_again ... ok
+test the_inbox_marks_what_is_opened_read_and_goes_to_its_moment ... ok
+test the_tour ... ok
+test the_wall ... ok
+test an_address_not_known_leads_nowhere ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.28s
+
+     Running tests/settings.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/2a184f8b94f491fd/out/settings-2a184f8b94f491fd)
+
+running 5 tests
+test the_tour_again ... ok
+test what_is_kept ... ok
+test a_setting_changed_and_put_back ... ok
+test the_account_menu_opens_appearance ... ok
+test the_settings ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.65s
+
+     Running tests/sightings.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/14c72ef12f5bbcc1/out/sightings-14c72ef12f5bbcc1)
+
+running 4 tests
+test sightings_from_the_rail ... ok
+test narrowed_to_vessels ... ok
+test tagged_reviewed_and_closed ... ok
+test the_sightings ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.10s
+
+     Running tests/watch.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/7de609673430399f/out/watch-7de609673430399f)
+
+running 3 tests
+test recording_turned_off_and_on ... ok
+test a_reconnect_records_again_three_seconds_on ... ok
+test opening_raises_what_the_zones_saw_in_the_half_hour_before ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/119f97c0b7e3b123/out/web-119f97c0b7e3b123)
+
+running 7 tests
+test views_and_daylight ... ok
+test the_facts ... ok
+test the_seeded_rows ... ok
+test how_times_are_written ... ok
+test what_is_in_sight ... ok
+test what_the_finder_sees_and_counts ... ok
+test what_the_zones_see ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/zones.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cameras/2b376aa6336392d5/out/zones-2b376aa6336392d5)
+
+running 5 tests
+test a_rows_edit_goes_to_its_camera ... ok
+test a_zone_removed ... ok
+test a_row_opened_is_edited_on_its_camera ... ok
+test the_zones ... ok
+test zones_from_the_rail ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.22s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cut/7c113cd0cde43786/out/cut-7c113cd0cde43786)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cut/0bc6805fb9b1017e/out/cut-0bc6805fb9b1017e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cut/ba080921e4601732/out/screens-ba080921e4601732)
+
+running 4 tests
+test a_project_made_opens_in_the_editor_and_one_deleted_leaves_it ... ok
+test an_edit_is_saved_a_moment_after_it_changes_and_undone ... ok
+test every_screen ... ok
+test the_dialogs_a_chosen_clip_and_the_palette ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.83s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/cut/b7cbed8e8bdf38df/out/web-b7cbed8e8bdf38df)
+
+running 8 tests
+test export_frames_and_progress ... ok
+test playback_and_its_sound ... ok
+test seed_bin_and_settings ... ok
+test backend_actions ... ok
+test edits_with_undo_and_redo ... ok
+test words_and_lookups ... ok
+test clip_peaks_and_mixdown ... ok
+test sound_samples_and_peaks ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.97s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dashboard/0d57c49baa672ca4/out/dashboard-0d57c49baa672ca4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dashboard/5de2644cb5ca728d/out/dashboard-5de2644cb5ca728d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/behavior.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dashboard/cfa9816aba4cc248/out/behavior-cfa9816aba4cc248)
+
+running 7 tests
+test a_name_in_use_is_refused ... ok
+test a_dashboard_made_from_a_copy_duplicated_and_deleted ... ok
+test cancel_asks_before_throwing_edits_away ... ok
+test a_widget_configured_and_kept ... ok
+test settings_change_the_clock ... ok
+test the_palette_opened_from_search_follows_live_data_and_goes_to_a_dashboard ... ok
+test the_list_of_every_dashboard ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.59s
+
+     Running tests/live.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dashboard/e0beb669ebf592b2/out/live-e0beb669ebf592b2)
+
+running 4 tests
+test it_opens_the_same_way_every_time ... ok
+test the_presets ... ok
+test the_rotation_and_the_schedules ... ok
+test ticks_keep_their_bounds_and_move_runs_on ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dashboard/875e36899386fd9e/out/screens-875e36899386fd9e)
+
+running 4 tests
+test a_site_pressed_opens_its_card ... ok
+test operations_in_dark ... ok
+test the_team ... ok
+test the_overview ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.42s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dataviz/b349ff18234b9783/out/dataviz-b349ff18234b9783)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dataviz/1f77390f20f7eb85/out/dataviz-1f77390f20f7eb85)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dataviz/3c254d96e27ff6a9/out/screens-3c254d96e27ff6a9)
+
+running 5 tests
+test a_board_filter_changes_a_panels_figure ... ok
+test a_chart_added_to_a_board_stands_on_it ... ok
+test a_chart_saved_from_the_builder_is_listed_under_charts ... ok
+test rows_pasted_in_make_a_dataset ... ok
+test every_screen ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.45s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dataviz/5da7e906c0ef391e/out/web-5da7e906c0ef391e)
+
+running 8 tests
+test model_is_the_webs ... ok
+test parse_is_the_webs ... ok
+test seed_is_the_webs ... ok
+test sharing_is_the_webs ... ok
+test typed_rows_bins_and_figures_are_the_webs ... ok
+test filtered_charts_fields_and_starts_are_the_webs ... ok
+test every_view_is_shaped_as_the_webs ... ok
+test every_step_is_the_webs ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.07s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dhis2/28334995fa28c1c2/out/dhis2-28334995fa28c1c2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dhis2/fd1ff9b83992d40d/out/dhis2-fd1ff9b83992d40d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dhis2/b730bc25f0201f9d/out/screens-b730bc25f0201f9d)
+
+running 4 tests
+test an_older_server_flags_a_function_it_lacks ... ok
+test an_edited_numerator_changes_the_value_and_a_bad_one_is_a_problem ... ok
+test a_new_validation_rule_is_listed ... ok
+test every_screen ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.45s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/dhis2/fbe0c859a5aef59b/out/web-fbe0c859a5aef59b)
+
+running 11 tests
+test metadata_is_the_webs ... ok
+test patterns_and_item_names_are_the_webs ... ok
+test editor_words_are_the_webs ... ok
+test program_is_the_webs ... ok
+test themes_are_the_webs ... ok
+test ui_is_the_webs ... ok
+test analytics_are_the_webs ... ok
+test versions_are_the_webs ... ok
+test values_are_the_webs ... ok
+test expressions_are_the_webs ... ok
+test steps_are_the_webs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.02s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/fhir/727cf5e99988b1b3/out/fhir-727cf5e99988b1b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/fhir/1d7dd27db10738d8/out/fhir-1d7dd27db10738d8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/fhir/907dcb1511271fad/out/screens-907dcb1511271fad)
+
+running 6 tests
+test a_fhirpath_expression_selects_the_official_name ... ok
+test a_library_saved_is_a_new_version_the_diff_shows ... ok
+test a_search_finds_the_resources_that_match ... ok
+test an_edited_patient_saved_is_version_two_in_its_history ... ok
+test an_invalid_edit_is_a_problem_and_is_refused ... ok
+test every_screen ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.34s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/fhir/0c85aaa35e426125/out/web-0c85aaa35e426125)
+
+running 11 tests
+test model_is_the_webs ... ok
+test diffs_are_the_webs ... ok
+test server_is_the_webs ... ok
+test seed_is_the_webs ... ok
+test themes_are_the_webs ... ok
+test types_are_the_webs ... ok
+test ui_is_the_webs ... ok
+test search_is_the_webs ... ok
+test fhirpath_is_the_webs ... ok
+test steps_are_the_webs ... ok
+test validation_is_the_webs has been running for over 60 seconds
+test validation_is_the_webs ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 68.82s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/logs/6e8f6f2b66102120/out/logs-6e8f6f2b66102120)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/logs/6304d68dc4d58629/out/logs-6304d68dc4d58629)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/logs/23e8300fefb8da9a/out/screens-23e8300fefb8da9a)
+
+running 5 tests
+test a_reading_adds_lines_newest_first ... ok
+test a_level_and_words_narrow_the_lines ... ok
+test a_service_chosen_in_the_rail_narrows_the_stream ... ok
+test the_stream ... ok
+test the_stream_in_dark_with_a_line_open ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.31s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/b319dfb3a20ddb7b/out/metrics-b319dfb3a20ddb7b)
+
+running 7 tests
+test model::tests::the_three_dashboards_are_the_web_s ... ok
+test panels::tests::written_as_the_web_writes_them ... ok
+test query::tests::a_quarter_hour_reads_ninety_steps_of_ten_seconds ... ok
+test source::tests::the_values_are_the_web_s ... ok
+test source::tests::the_logs_are_the_web_s ... ok
+test query::tests::requests_by_service_are_the_web_s ... ok
+test alerting::tests::the_rules_read_as_the_web_s ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/0dbb05559f89e0d9/out/metrics-0dbb05559f89e0d9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/alerts.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/14b6cd588c4fd39c/out/alerts-14b6cd588c4fd39c)
+
+running 4 tests
+test evaluating_off_pauses_every_rule ... ok
+test the_resolved_alerts_are_cleared ... ok
+test the_rules_read_as_the_web_s ... ok
+test a_rule_is_made_turned_off_and_deleted ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.15s
+
+     Running tests/board.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/6ccc992571c48959/out/board-6ccc992571c48959)
+
+running 3 tests
+test deleting_a_dashboard_asks_first ... ok
+test the_details_change_and_a_copy_is_made ... ok
+test arranging_holds_a_draft_until_done ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.88s
+
+     Running tests/dashboards.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/2ed397320cb68f98/out/dashboards-2ed397320cb68f98)
+
+running 3 tests
+test a_dashboard_is_deleted_from_the_list ... ok
+test a_new_dashboard_starts_as_a_copy ... ok
+test the_dashboards_are_listed ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.89s
+
+     Running tests/editor.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/1bb6592087a835a4/out/editor-1bb6592087a835a4)
+
+running 4 tests
+test an_empty_dashboard_offers_a_panel ... ok
+test leaving_with_changes_asks_first ... ok
+test a_panel_is_edited_from_its_menu ... ok
+test a_new_panel_is_added_to_the_dashboard ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.85s
+
+     Running tests/kept.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/641e8d64547545b2/out/kept-641e8d64547545b2)
+
+running 4 tests
+test a_name_the_app_no_longer_knows_falls_back ... ok
+test ids_count_on_from_the_last_run ... ok
+test a_place_since_deleted_opens_the_first_dashboard ... ok
+test what_was_changed_comes_back ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.14s
+
+     Running tests/palette.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/08083355ef26b082/out/palette-08083355ef26b082)
+
+running 2 tests
+test the_palette_goes_to_a_page ... ok
+test the_palette_goes_to_a_panel ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.42s
+
+     Running tests/panels.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/934923f16f7c4c55/out/panels-934923f16f7c4c55)
+
+running 4 tests
+test a_panel_opens_in_its_window ... ok
+test a_table_s_column_is_hidden ... ok
+test a_panel_is_duplicated_and_deleted ... ok
+test a_panel_s_data_is_inspected ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.54s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/1124ee0c2089bcf4/out/screens-1124ee0c2089bcf4)
+
+running 1 test
+test every_screen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.90s
+
+     Running tests/settings.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/659d7d776bfb39a8/out/settings-659d7d776bfb39a8)
+
+running 3 tests
+test settings_open_over_the_page ... ok
+test a_default_reaches_a_board_that_has_not_picked_its_own ... ok
+test the_demo_data_goes_back ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.09s
+
+     Running tests/variables.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/metrics/9a5405aebef5e272/out/variables-9a5405aebef5e272)
+
+running 3 tests
+test choosing_a_service_lets_go_of_a_host_of_another ... ok
+test the_range_and_the_refresh_are_chosen ... ok
+test a_custom_span_of_days_is_applied ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.09s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/models/151fbef6c3b21fca/out/models-151fbef6c3b21fca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/models/54f84dedcd3542ac/out/models-54f84dedcd3542ac)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/models/43e04f23840c41b9/out/screens-43e04f23840c41b9)
+
+running 5 tests
+test a_message_sent_is_answered_token_by_token ... ok
+test stopping_the_runner_unloads_its_models ... ok
+test a_comparison_runs_three_models ... ok
+test every_screen ... ok
+test a_pull_runs_and_lands_in_the_library ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.04s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/models/1b9061d6ac10be6f/out/web-1b9061d6ac10be6f)
+
+running 6 tests
+test model_and_themes_are_the_webs ... ok
+test format_and_disk_are_the_webs ... ok
+test seed_is_the_webs ... ok
+test catalog_is_the_webs ... ok
+test generate_is_the_webs ... ok
+test steps_are_the_webs ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.78s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/music/f57befa366af3ff9/out/music-f57befa366af3ff9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/music/281ace5ba6c077b3/out/music-281ace5ba6c077b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/music/b2b05132efd55a7f/out/screens-b2b05132efd55a7f)
+
+running 4 tests
+test a_playlist_made_holds_the_song_added_to_it ... ok
+test a_song_starred_shows_in_the_favorites ... ok
+test a_song_played_moves_along_with_the_clock_and_the_next_follows ... ok
+test every_screen ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.08s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/music/965e983e59b18147/out/web-965e983e59b18147)
+
+running 8 tests
+test defaults_are_the_webs ... ok
+test looks_are_the_webs ... ok
+test queues_are_the_webs ... ok
+test catalog_is_the_webs ... ok
+test lyrics_are_the_webs ... ok
+test steps_are_the_webs ... ok
+test search_is_the_webs ... ok
+test synth_is_the_webs ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.81s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/notes/dde39b3fc0ba721a/out/notes-dde39b3fc0ba721a)
+
+running 9 tests
+test model::tests::days_read_as_the_web_reads_them ... ok
+test search::tests::words_and_ranges_read_as_the_web_reads_them ... ok
+test model::tests::names_read_as_the_web_reads_them ... ok
+test vault::tests::links_rename_and_lines_cut_as_the_web_does ... ok
+test wiki_links::tests::links_read_as_the_web_reads_them ... ok
+test vault::tests::headings_read_as_the_web_reads_them ... ok
+test wiki_links::tests::mentions_and_queries_read_as_the_web_reads_them ... ok
+test wiki_links::tests::tags_read_as_the_web_reads_them ... ok
+test model::tests::names_sort_as_the_web_sorts_them ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/notes/babd851163a8d7ee/out/notes-babd851163a8d7ee)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pages.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/notes/a8a7cbf20d458bc6/out/pages-a8a7cbf20d458bc6)
+
+running 6 tests
+test a_note_dragged_into_a_folder ... ok
+test a_name_already_taken ... ok
+test the_top_search ... ok
+test the_palettes ... ok
+test every_dialog ... ok
+test every_screen ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.17s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/notes/f5d4498a1f11d2c8/out/web-f5d4498a1f11d2c8)
+
+running 2 tests
+test changes_land_as_the_web_lands_them ... ok
+test the_seeded_vault_reads_as_the_web_reads_it ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/planner/edab71227a68f86b/out/planner-edab71227a68f86b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/planner/73493025b806637c/out/planner-73493025b806637c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/planner/f7b666bc25dd4855/out/screens-f7b666bc25dd4855)
+
+running 6 tests
+test runs_before_now_have_gone_and_the_rest_are_scheduled ... ok
+test a_job_unticked_leaves_the_week ... ok
+test a_run_ahead_can_be_skipped ... ok
+test the_week_in_dark_with_a_run_open ... ok
+test the_week ... ok
+test the_week_moves_back_and_on ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/podcast/da071ddfdab9d73f/out/podcast-da071ddfdab9d73f)
+
+running 2 tests
+test app::tests::words_go_into_an_address_and_come_back ... ok
+test script::tests::syllables_as_the_web_reads_them ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/podcast/b1c8e2af36319b7f/out/podcast-b1c8e2af36319b7f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/podcast/aa6e2a08fba76650/out/screens-aa6e2a08fba76650)
+
+running 4 tests
+test an_episode_queued_plays_after_the_rest ... ok
+test an_episode_starred_shows_under_starred ... ok
+test the_episode_playing_moves_along_with_the_clock_and_the_next_follows ... ok
+test every_screen ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.81s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/podcast/8b0de11b8381b4b8/out/web-8b0de11b8381b4b8)
+
+running 8 tests
+test catalog_is_the_webs ... ok
+test media_parts_are_the_webs ... ok
+test search_is_the_webs ... ok
+test seeds_are_the_webs ... ok
+test words_are_the_webs ... ok
+test scripts_are_the_webs ... ok
+test steps_are_the_webs ... ok
+test sound_is_the_webs ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/records/ccc4fb3417abfb56/out/records-ccc4fb3417abfb56)
+
+running 6 tests
+test backend::ids::receipt_ids_are_the_webs ... ok
+test days::tests::days_read_as_the_web_reads_them ... ok
+test forms::tests::the_monthly_grid_has_eight_cells_in_two_bands ... ok
+test geo::tests::the_hierarchy_reads_as_the_web_reads_it ... ok
+test backend::tests::the_seed_reads_as_the_web_seeds_it ... ok
+test health::tests::as_the_web_finds ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/records/342cb82e4ca51dfc/out/records-342cb82e4ca51dfc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/responses.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/records/b9756aefe5b156a5/out/responses-b9756aefe5b156a5)
+
+running 1 test
+test a_response_opens_in_the_sheet_and_is_sent_on ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.60s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/records/0c82f35150eb4aff/out/screens-0c82f35150eb4aff)
+
+running 1 test
+test every_screen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.90s
+
+     Running tests/shell.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/records/97d3a6c974708e59/out/shell-97d3a6c974708e59)
+
+running 1 test
+test settings_palette_and_banner ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.41s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/runs/8d41e0c115c1176b/out/runs-8d41e0c115c1176b)
+
+running 18 tests
+test logs::tests::a_manual_run_says_what_the_web_says ... ok
+test logs::tests::a_cancelled_run_says_what_the_web_says ... ok
+test logs::tests::a_failed_run_says_what_the_web_says ... ok
+test backend::tests::moves_along_as_the_webs ... ok
+test logs::tests::a_run_seen_midway_says_what_the_web_says ... ok
+test model::tests::durations_read_as_the_web_says_them ... ok
+test model::tests::counts_and_starters_read_as_the_web_says_them ... ok
+test model::tests::days_read_as_the_web_says_them ... ok
+test model::tests::moments_read_as_the_web_says_them ... ok
+test model::tests::rounds_and_writes_numbers_as_javascript ... ok
+test logs::tests::a_skipped_run_says_what_the_web_says ... ok
+test schedule::tests::fires_as_the_web ... ok
+test schedule::tests::shifts_as_the_web ... ok
+test schedule::tests::says_each_schedule_as_the_web ... ok
+test seed::tests::generates_as_the_web ... ok
+test seed::tests::names_and_gives_as_the_web ... ok
+test seed::tests::history_cancels_as_the_web ... ok
+test seed::tests::history_is_the_webs ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/runs/66f7ffe2f4582b60/out/runs-66f7ffe2f4582b60)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/frame.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/runs/d3b81dee4cd6bce5/out/frame-d3b81dee4cd6bce5)
+
+running 3 tests
+test a_desktop_window_leaves_room_for_its_buttons ... ok
+test a_collapsed_rail_keeps_its_head_under_the_buttons ... ok
+test the_rail_collapses_and_expands ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
+
+     Running tests/pages.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/runs/8b88594bf07f6248/out/pages-8b88594bf07f6248)
+
+running 1 test
+test every_screen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.17s
+
+     Running tests/sign_in.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/runs/fc4c519acc72691d/out/sign_in-fc4c519acc72691d)
+
+running 2 tests
+test a_wrong_password_is_said ... ok
+test ada_signs_in_with_tide ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/scene-editor/39dceb4cfc948849/out/scene_editor-39dceb4cfc948849)
+
+running 5 tests
+test lua_language::tests::keywords_strings_numbers_and_comments_are_told_apart ... ok
+test lua::tests::a_local_number_is_read_and_set ... ok
+test lua::tests::a_problem_says_its_line ... ok
+test lua::tests::concatenation_and_numbers_print_as_the_web_writes_them ... ok
+test model::tests::a_stem_drops_only_a_spaced_number ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/scene-editor/c5edac2a57793448/out/scene_editor-c5edac2a57793448)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/behaviour.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/scene-editor/e73ffb6913f1c2d7/out/behaviour-e73ffb6913f1c2d7)
+
+running 4 tests
+test the_scene_is_saved_a_moment_after_its_last_change ... ok
+test a_scripts_edit_is_a_step_of_the_same_history ... ok
+test duplicate_delete_rename_and_hide_undo_and_redo ... ok
+test play_pause_step_and_stop_put_the_scene_back ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/screens.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/scene-editor/9a38753da70ab97e/out/screens-9a38753da70ab97e)
+
+running 1 test
+test every_screen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.18s
+
+     Running tests/web.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/scene-editor/7db4b554fe18b4e2/out/web-7db4b554fe18b4e2)
+
+running 7 tests
+test the_console_stamps ... ok
+test new_objects_and_copies ... ok
+test lua_reads_and_runs_as_the_web ... ok
+test the_seed_and_the_model ... ok
+test the_scene_plays_as_the_web ... ok
+test the_assistant_answers_as_the_web ... ok
+test the_history_of_objects_and_scripts ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running unittests src/lib.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/634514d82d0bc251/out/sokkel_egui-634514d82d0bc251)
+
+running 156 tests
+test captions::tests::a_bad_field_falls_back_alone ... ok
+test captions::tests::the_chosen_track_or_its_language_or_the_default ... ok
+test dates::tests::a_day_is_written_and_read_in_its_format ... ok
+test dates::tests::a_time_reads_as_it_is_typed ... ok
+test detections::tests::a_box_glides_holds_and_goes ... ok
+test detections::tests::a_crop_is_square_and_inside ... ok
+test day::tests::days_round_trip_and_name_themselves ... ok
+test dates::tests::an_instant_falls_on_its_day_in_the_zone ... ok
+test detections::tests::a_trail_ends_where_it_is ... ok
+test detections::tests::spans_break_at_long_gaps ... ok
+test emoji::tests::the_named_come_first_then_shorter_names ... ok
+test money::tests::a_field_reads_and_writes_the_number_alone ... ok
+test mentions::tests::mentions_are_read_as_sokkel_ui_reads_them ... ok
+test money::tests::a_sum_names_its_currency_and_signs_as_asked ... ok
+test money::tests::sums_are_written_as_intl_writes_them ... ok
+test numbers::tests::counts_are_written_as_en_us_writes_them ... ok
+test periods::tests::periods_read_as_sokkel_ui_reads_them ... ok
+test periods::tests::the_words_say_what_the_english_says ... ok
+test reactions::tests::a_reaction_is_given_and_taken_back ... ok
+test emoji::tests::the_list_reads_and_keeps_one_glyph_emoji ... ok
+test tokens::tests::hex_keeps_its_alpha_unmultiplied ... ok
+test tokens::tests::densities_list_the_default_first ... ok
+test tokens::tests::a_box_shadow_reads_as_layers ... ok
+test widgets::asset_grid::tests::the_keys_step_a_tile_or_a_row_and_stay_at_the_edges ... ok
+test widgets::board::tests::a_column_moves_past_no_locked_column ... ok
+test tokens::tests::the_text_size_answers_from_md_up ... ok
+test widgets::chat::tests::usage_figures_are_written_as_the_web_writes_them ... ok
+test widgets::chat::tests::conversations_are_grouped_and_timed_against_now ... ok
+test widgets::chat::tests::words_are_counted_as_the_web_counts_them ... ok
+test widgets::code_editor::document::tests::broken_json_says_where ... ok
+test widgets::code_editor::document::tests::a_document_reads_by_its_version ... ok
+test widgets::code_editor::document::tests::broken_yaml_says_where ... ok
+test widgets::code_editor::document::tests::json_reads_with_spans ... ok
+test widgets::code_editor::document::tests::plain_scalars_read_as_yaml_1_1_reads_them_when_asked ... ok
+test widgets::code_editor::document::tests::yaml_lists_at_the_key_s_indent_anchors_and_streams ... ok
+test tokens::tests::every_theme_resolves_in_both_schemes ... ok
+test widgets::code_editor::edit::tests::enter_keeps_the_indent_and_opens_a_bracket ... ok
+test widgets::code_editor::document::tests::yaml_reads_mappings_lists_and_scalars ... ok
+test widgets::code_editor::edit::tests::json_and_yaml_blocks_fold ... ok
+test widgets::code_editor::edit::tests::offsets_turn_bytes_into_characters_and_back ... ok
+test widgets::code_editor::edit::tests::search_by_case_word_and_regexp ... ok
+test widgets::code_editor::edit::tests::tab_indents_each_line_of_the_selection ... ok
+test widgets::code_editor::edit::tests::the_matching_bracket_skips_strings ... ok
+test widgets::code_editor::edit::tests::wiki_links_outside_code ... ok
+test widgets::code_editor::highlight::tests::jinja_tags_keywords_and_comments ... ok
+test widgets::code_editor::highlight::tests::jq_fields_calls_strings_and_keywords ... ok
+test widgets::code_editor::highlight::tests::json_keys_strings_numbers_and_constants ... ok
+test widgets::code_editor::highlight::tests::markdown_headings_links_tags_code_and_marks ... ok
+test widgets::code_editor::highlight::tests::shell_keywords_strings_flags_and_comments ... ok
+test widgets::code_editor::highlight::tests::sql_keywords_types_strings_and_comments ... ok
+test widgets::code_editor::highlight::tests::text_has_no_tokens ... ok
+test widgets::code_editor::highlight::tests::yaml_keys_strings_comments_anchors_and_dashes ... ok
+test widgets::code_editor::regex::tests::find_all_gives_byte_ranges ... ok
+test widgets::code_editor::regex::tests::the_studio_s_patterns_read_as_javascript_reads_them ... ok
+test widgets::code_editor::schema::tests::a_choice_reports_the_branch_that_fits ... ok
+test widgets::code_editor::schema::tests::a_document_names_its_schema ... ok
+test widgets::code_editor::schema::tests::a_required_object_goes_in_as_a_snippet ... ok
+test widgets::code_editor::schema::tests::a_valid_document_has_no_problems ... ok
+test widgets::code_editor::schema::tests::broken_text_is_one_syntax_problem ... ok
+test widgets::code_editor::schema::tests::hover_says_a_key_s_type_and_description ... ok
+test widgets::code_editor::schema::tests::json_problems_sit_on_their_values_and_keys ... ok
+test widgets::code_editor::schema::tests::keys_complete_with_required_first_and_snippets ... ok
+test widgets::code_editor::schema::tests::yaml_problems_name_what_is_missing_and_wrong ... ok
+test widgets::code_readout::tests::a_code_is_grouped_and_spoken_a_character_at_a_time ... ok
+test widgets::code_editor::schema::tests::yaml_values_complete_from_the_enum ... ok
+test widgets::color_field::tests::colors_are_read_as_the_web_reads_them ... ok
+test widgets::color_field::tests::colors_with_alpha_are_read_as_the_web_reads_them ... ok
+test widgets::color_field::tests::hsv_goes_there_and_back ... ok
+test widgets::countdown::tests::the_time_left_is_written_as_a_clock_writes_it ... ok
+test widgets::chip::tests::a_chosen_hue_chip_draws_its_resolved_paint ... ok
+test widgets::diff_view::tests::a_diff_folds_the_far_unchanged_lines ... ok
+test widgets::file_field::tests::files_are_checked_as_the_web_checks_them ... ok
+test widgets::file_field::tests::the_types_are_named_from_accept ... ok
+test widgets::filters::tests::rows_are_matched_as_the_web_matches_them ... ok
+test widgets::log_view::tests::the_query_is_found_in_any_case_and_never_overlapping ... ok
+test widgets::markdown::inline::tests::a_link_to_a_script_is_its_words ... ok
+test widgets::markdown::inline::tests::a_tag_reads_letters_with_their_combining_marks ... ok
+test widgets::markdown::inline::tests::footnote_references_and_images_are_read ... ok
+test widgets::markdown::inline::tests::links_notes_and_tags_are_read ... ok
+test widgets::markdown::inline::tests::marks_are_found_in_any_case ... ok
+test widgets::markdown::inline::tests::runs_are_read ... ok
+test widgets::markdown::parse::tests::a_line_finds_the_innermost_block_or_the_next ... ok
+test widgets::markdown::parse::tests::a_vaults_notes_read_as_the_web_reads_them ... ok
+test widgets::markdown::parse::tests::an_indented_line_goes_on_with_its_item ... ok
+test widgets::markdown::parse::tests::blocks_are_read ... ok
+test widgets::markdown::parse::tests::each_block_knows_its_lines ... ok
+test widgets::markdown::parse::tests::footnote_definitions_are_read_apart ... ok
+test widgets::markdown::parse::tests::heading_ids_are_made_once ... ok
+test widgets::markdown::parse::tests::tables_read_their_columns_alignments_and_rows ... ok
+test widgets::markdown::parse::tests::tasks_nested_lists_quotes_code_and_rules_are_read ... ok
+test widgets::menu::score_tests::scores_as_cmdk_does ... ok
+test widgets::menu::score_tests::scores_as_sokkel_ui_does_to_the_digit ... ok
+test widgets::menu::score_tests::terms_score_as_sokkel_ui_scores_them ... ok
+test widgets::message_composer::tests::an_at_opens_a_mention_after_a_space_only ... ok
+test widgets::message_composer::tests::every_group_fits_a_wide_toolbar_and_the_last_go_behind_more ... ok
+test widgets::meta_line::tests::an_empty_fact_is_left_out ... ok
+test widgets::number_field::tests::numbers_are_read_and_written_plainly ... ok
+test widgets::one_time_code_field::tests::places_are_grouped_as_given_when_the_groups_add_up ... ok
+test widgets::person::tests::kinds_match_sokkel_ui ... ok
+test widgets::phone_number::tests::a_number_is_called_at_its_digits ... ok
+test widgets::playback_timeline::tests::a_scrub_near_the_live_edge_is_live ... ok
+test widgets::playback_timeline::tests::a_step_is_held_to_the_axis_and_live_past_it ... ok
+test widgets::playback_timeline::tests::the_readout_says_the_day_and_the_time ... ok
+test widgets::range_select::tests::a_plain_press_chooses_alone_and_cmd_adds_or_takes_away ... ok
+test widgets::range_select::tests::shift_chooses_the_run_from_the_anchor_which_stays ... ok
+test widgets::run_timeline::tests::shifts_read_as_the_web_writes_them ... ok
+test widgets::schema_form::draw::tests::a_place_moves_with_its_item ... ok
+test widgets::schema_form::issues::tests::a_choice_of_scalar_types_passes_what_it_reads ... ok
+test widgets::schema_form::issues::tests::an_empty_item_of_a_list_is_said_to_be_missing ... ok
+test widgets::schema_form::issues::tests::lists_and_maps_of_booleans_pass_the_schema ... ok
+test widgets::schema_form::issues::tests::issues_are_said_as_the_web_says_them ... ok
+test widgets::schema_form::issues::tests::values_left_unchecked_drop_their_issues_and_keep_the_rest ... ok
+test widgets::schema_form::map::tests::a_key_an_object_already_has_is_a_key_of_the_map_like_any_other ... ok
+test widgets::schema_form::map::tests::the_first_of_a_repeated_key_is_kept_and_a_row_without_a_key_left_out ... ok
+test widgets::schema_form::read::tests::a_choice_of_scalar_types_is_told_from_other_choices ... ok
+test widgets::schema_form::read::tests::a_key_an_object_already_has_is_a_key_like_any_other ... ok
+test widgets::schema_form::read::tests::a_required_boolean_without_a_default_starts_as_false ... ok
+test widgets::schema_form::read::tests::a_field_left_at_its_default_is_left_out_unless_it_is_required ... ok
+test widgets::schema_form::read::tests::a_select_offers_a_choice_back_to_its_default_while_it_is_optional ... ok
+test widgets::schema_form::read::tests::a_value_is_set_and_unset_at_its_path ... ok
+test widgets::schema_form::read::tests::an_empty_row_in_a_list_of_text_holds_an_empty_string ... ok
+test widgets::schema_form::read::tests::typed_text_reads_as_the_narrowest_type_it_parses_as ... ok
+test widgets::scrub::tests::a_scrub_lands_on_the_step_grid_within_the_bounds ... ok
+test widgets::schema_form::read::tests::fields_take_the_kind_of_control_the_web_gives_them ... ok
+test widgets::shortcuts::tests::a_symbol_is_the_character_typed_and_a_letter_its_key ... ok
+test widgets::shortcuts::tests::groups_list_bound_keys_then_the_apps ... ok
+test widgets::shortcuts::tests::heard_is_quiet_in_a_field_and_under_a_layer ... ok
+test widgets::shortcuts::tests::labels_as_each_device_writes_them ... ok
+test widgets::sign_in_art::tests::ease_ends_where_it_starts_and_stops ... ok
+test widgets::sign_in_art::tests::level_heights_peak_at_one ... ok
+test widgets::sign_in_art::tests::flow_graph_is_the_webs ... ok
+test widgets::sign_in_art::tests::seeded_is_the_webs ... ok
+test widgets::sound_visualizer::tests::counts_bands_by_the_room ... ok
+test widgets::sound_visualizer::tests::folds_bins_into_bands ... ok
+test widgets::sound_visualizer::tests::lays_bars_across_the_width ... ok
+test widgets::sound_visualizer::tests::mixes_a_ramp_between_its_stops ... ok
+test widgets::sound_visualizer::tests::names_the_named_ramps_from_tokens_only ... ok
+test widgets::sound_visualizer::tests::resamples_by_reading_between_neighbors ... ok
+test widgets::sound_visualizer::tests::settles_fast_up_and_slow_down ... ok
+test widgets::sound_visualizer::tests::shapes_silence_as_nothing_and_full_scale_as_at_most_full_height ... ok
+test widgets::sound_visualizer::tests::triggers_at_the_first_rise_through_zero ... ok
+test widgets::speak_button::tests::a_press_does_what_the_state_says ... ok
+test widgets::table_edit::tests::a_number_cell_reads_its_draft ... ok
+test widgets::threshold_legend::tests::each_band_says_the_range_it_covers ... ok
+test widgets::time::tests::times_read_as_the_web_says_them ... ok
+test widgets::threshold_legend::tests::a_catalogs_quoted_braces_are_the_ones_the_legend_fills ... ok
+test widgets::time_axis::tests::six_hours_over_six_hundred_take_hourly_ticks ... ok
+test widgets::time_axis::tests::ticks_name_the_day_at_midnight_and_the_time_between ... ok
+test widgets::track_glyph::tests::every_outline_is_cut_into_its_triangles ... ok
+test widgets::tree::cutting_and_keys::a_key_moves_a_node_a_place_in_and_out ... ok
+test widgets::tree::moving::a_branch_takes_its_middle_half_as_inside_and_a_leaf_splits_at_its_middle ... ok
+test widgets::tree::cutting_and_keys::a_middle_cut_keeps_the_part_after_the_last_separator_or_the_last_words ... ok
+test widgets::tree::moving::a_node_moves_into_another_branch_and_within_its_own ... ok
+test words::tests::a_catalog_says_its_messages_and_english_where_it_lacks_one ... ok
+test words::tests::a_plural_message_gives_its_two_forms ... ok
+test widgets::speak_button::tests::the_labeled_form_takes_a_press_while_loading_to_cancel_it ... ok
+
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+
+     Running tests/agenda.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/a246e49588aad2d9/out/agenda-a246e49588aad2d9)
+
+running 8 tests
+test a_day_lists_all_day_events_first_then_by_start ... ok
+test it_says_once_that_nothing_is_scheduled ... ok
+test it_lists_the_days_with_something_on_them_saying_today_and_tomorrow ... ok
+test it_lists_the_empty_days_too_when_asked ... ok
+test a_press_opens_the_details_without_a_focus_ring_and_a_press_away_shuts_them ... ok
+test the_line_at_now_stands_between_the_past_and_the_rest ... ok
+test without_details_a_press_is_reported_alone ... ok
+test tab_reaches_each_event_and_enter_opens_its_details ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+
+     Running tests/alert_ticker.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/47da6528ea05425a/out/alert_ticker-47da6528ea05425a)
+
+running 9 tests
+test no_alerts_says_so_in_its_words ... ok
+test a_screen_reader_meets_a_region_named_by_its_label ... ok
+test it_moves_on_each_interval_and_starts_over_after_the_last ... ok
+test the_shown_alert_stays_in_range_and_the_next_wraps ... ok
+test the_place_groups_its_thousands ... ok
+test tab_reaches_the_alert_shown_and_enter_and_space_press_it ... ok
+test the_strip_is_40_tall_with_when_and_the_place_at_its_end ... ok
+test with_motion_off_it_still_moves_on_each_interval_swapping_in_place ... ok
+test it_holds_while_paused_under_the_pointer_and_with_one_alert ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+     Running tests/arrange.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/a558f5287c6f4730/out/arrange-a558f5287c6f4730)
+
+running 7 tests
+test a_guarded_cancel_with_edits_only_asks ... ok
+test cancel_throws_the_edits_away_and_done_keeps_them ... ok
+test a_widget_pressed_is_added_at_the_end ... ok
+test where_a_thing_lands ... ok
+test a_panel_dragged_by_its_grip_lands_where_it_is_let_go ... ok
+test the_arrow_keys_move_a_panel_from_its_grip ... ok
+test the_size_menu_and_remove_change_the_layout ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.71s
+
+     Running tests/asset_grid.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/6a70b4d079dcf931/out/asset_grid-6a70b4d079dcf931)
+
+running 3 tests
+test a_press_chooses_alone_cmd_adds_and_shift_takes_the_run ... ok
+test the_arrows_move_shift_extends_and_enter_opens ... ok
+test the_switch_lays_them_out_as_a_list ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests/board_item_panel.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/b2287b1992e89a6e/out/board_item_panel-b2287b1992e89a6e)
+
+running 6 tests
+test the_bar_is_named_and_says_its_share ... ok
+test a_press_on_a_step_ticks_it_without_a_focus_ring ... ok
+test without_on_checklist_change_the_steps_are_read_only ... ok
+test only_the_sections_given_are_drawn ... ok
+test tab_reaches_each_box_and_space_or_enter_ticks_it ... ok
+test the_checklist_alone_says_its_own_words ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+     Running tests/board_keys.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/07718664f9432c65/out/board_keys-07718664f9432c65)
+
+running 6 tests
+test a_lane_folds_by_its_button ... ok
+test a_card_carried_to_the_next_column_lands_before_its_first_card ... ok
+test a_card_opens_on_enter ... ok
+test a_locked_column_takes_no_card_and_its_cards_draw_no_grip ... ok
+test a_column_carried_right_moves_one_place_past_no_locked_column ... ok
+test down_past_the_last_card_lands_at_the_zone_end_and_escape_puts_it_back ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests/busy_confirm.rs (/private/tmp/claude-502/s/078364451836/scratchpad/egui8/target-linked/debug/build/sokkel-egui/50c4faf8cef59bc8/out/busy_confirm-50c4faf8cef59bc8)
