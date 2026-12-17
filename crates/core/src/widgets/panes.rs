@@ -300,24 +300,183 @@ pub struct SidePanelResponse {
     pub remove: Option<usize>,
 }
 
-fn panel_sheet_id() -> egui::Id {
-    egui::Id::unique("sokkel-side-panel-sheet")
+/// Where a side panel is drawn: placed by the app, the shell's column, or the shell's sheet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PanelPlace {
+    #[default]
+    Page,
+    Column,
+    Sheet,
 }
 
-/// Whether a side panel is drawn in the shell's sheet: its head then names the shown tab and keeps
-/// 8 at its end, the shell drawing neither its start edge nor its resize edge.
-pub(crate) fn set_panel_sheet(ctx: &egui::Context, sheet: bool) {
+fn panel_place_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-place")
+}
+
+/// Where the side panel drawn next stands: in the shell's column, its sheet (its head then names
+/// the shown tab and keeps 8 at its end, the shell drawing neither its start edge nor its resize
+/// edge), or placed by the app.
+pub(crate) fn set_panel_place(ctx: &egui::Context, place: PanelPlace) {
     ctx.data_mut(|d| {
-        if sheet {
-            d.insert_temp(panel_sheet_id(), true);
+        if place == PanelPlace::Page {
+            d.remove::<PanelPlace>(panel_place_id());
         } else {
-            d.remove::<bool>(panel_sheet_id());
+            d.insert_temp(panel_place_id(), place);
         }
     });
 }
 
-fn panel_sheet(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(panel_sheet_id())).unwrap_or(false)
+fn panel_place(ctx: &egui::Context) -> PanelPlace {
+    ctx.data(|d| d.get_temp::<PanelPlace>(panel_place_id()))
+        .unwrap_or_default()
+}
+
+/// The side of the window a side panel stands on, as sokkel-ui's `side`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidePanelSide {
+    /// At the window's end, its edge and resize edge at its start.
+    #[default]
+    Right,
+    /// At the window's start, its edge and resize edge at its end, no room kept for a toggle.
+    Left,
+}
+
+/// How a side panel in the shell sizes, handed to the shell for its column on each pass, as the
+/// web's `SidePanel` holds `minSize`, `maxSize`, `resizable`, `defaultSize` and `size`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PanelSizing {
+    pub(crate) min: f32,
+    pub(crate) max: f32,
+    pub(crate) resizable: bool,
+    /// The width it starts at and a double press puts back, when the panel names one.
+    pub(crate) rest: Option<f32>,
+    /// The width the app holds, when it does.
+    pub(crate) held: Option<f32>,
+    pub(crate) pass: u64,
+}
+
+impl PanelSizing {
+    /// The same options, whatever pass they were handed on.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Self { pass: 0, ..*self } == Self { pass: 0, ..*other }
+    }
+}
+
+fn panel_sizing_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-sizing")
+}
+
+/// The sizing the shell's panel handed it on this pass or the one before.
+pub(crate) fn panel_sizing(ctx: &egui::Context) -> Option<PanelSizing> {
+    let sizing: PanelSizing = ctx.data(|d| d.get_temp(panel_sizing_id()))?;
+    (ctx.cumulative_pass_nr().saturating_sub(sizing.pass) <= 1).then_some(sizing)
+}
+
+fn panel_size_answer_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-size-answer")
+}
+
+/// The shell's edge resized a panel whose width the app holds: the panel tells the app.
+pub(crate) fn answer_panel_size(ctx: &egui::Context, width: f32) {
+    ctx.data_mut(|d| d.insert_temp(panel_size_answer_id(), width));
+}
+
+/// A side panel's tabs, handed to the shell for its strip at the foot below 768.
+#[derive(Clone, Debug)]
+pub(crate) struct StripTabs {
+    pub(crate) labels: Vec<String>,
+    pub(crate) icons: Vec<Option<Icon>>,
+    pub(crate) active: usize,
+    pub(crate) pass: u64,
+}
+
+fn strip_tabs_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-strip-tabs")
+}
+
+fn strip_choice_id() -> egui::Id {
+    egui::Id::unique("sokkel-side-panel-strip-choice")
+}
+
+/// The tabs the shell's panel handed it on this pass or the one before.
+pub(crate) fn strip_tabs(ctx: &egui::Context) -> Option<StripTabs> {
+    let tabs: StripTabs = ctx.data(|d| d.get_temp(strip_tabs_id()))?;
+    (ctx.cumulative_pass_nr().saturating_sub(tabs.pass) <= 1).then_some(tabs)
+}
+
+/// A tab chosen in the shell's strip: the panel shows it on its next pass.
+pub(crate) fn choose_strip_tab(ctx: &egui::Context, index: usize) {
+    ctx.data_mut(|d| d.insert_temp(strip_choice_id(), index));
+}
+
+/// A panel's resize edge, as sokkel-ui's `ResizeHandle`: an 8 wide hit area centered on `x` down
+/// `y`, named `label`; a drag moves it, the arrows by 16 (`grows` says which way widens: 1 for a
+/// left panel's end edge, -1 for a right panel's start edge), Home and End to `min` and `max`, and
+/// Enter or a double press puts back the width. A 2 wide `primary` line shows inside the panel's
+/// edge while it is hovered, focused or dragged. Answers with the width asked for, `None` inside
+/// for the width put back.
+#[allow(clippy::too_many_arguments, reason = "an edge's place, size and range")]
+pub(crate) fn panel_resize_edge(
+    ui: &mut Ui,
+    id: egui::Id,
+    x: f32,
+    y: egui::Rangef,
+    width: f32,
+    (min, max): (f32, f32),
+    grows: f32,
+    label: &str,
+) -> Option<Option<f32>> {
+    let t = tokens(ui.ctx());
+    let edge = Rect::from_x_y_ranges(x - 4.0..=x + 4.0, y);
+    let grip = ui.interact(edge, id, Sense::click_and_drag());
+    grip.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, label);
+        info.value = Some(f64::from(width));
+        info
+    });
+    if grip.hovered() || grip.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    let mut next: Option<Option<f32>> = None;
+    if grip.dragged() {
+        next = Some(Some((width + grows * grip.drag_delta().x).clamp(min, max)));
+    }
+    if grip.double_clicked() {
+        next = Some(None);
+    }
+    if grip.has_focus() {
+        let (wider, narrower) = if grows > 0.0 {
+            (egui::Key::ArrowRight, egui::Key::ArrowLeft)
+        } else {
+            (egui::Key::ArrowLeft, egui::Key::ArrowRight)
+        };
+        ui.input_mut(|i| {
+            if i.key_pressed(wider) {
+                next = Some(Some((width + 16.0).clamp(min, max)));
+            } else if i.key_pressed(narrower) {
+                next = Some(Some((width - 16.0).clamp(min, max)));
+            } else if super::take_key(i, egui::Key::Home) {
+                next = Some(Some(min));
+            } else if super::take_key(i, egui::Key::End) {
+                next = Some(Some(max));
+            } else if i.key_pressed(egui::Key::Enter) {
+                next = Some(None);
+            }
+        });
+    }
+    if grip.hovered() || grip.dragged() || grip.has_focus() {
+        // the line stands inside the panel: right of a right panel's start, left of a left one's end
+        let line_x = if grows > 0.0 { x - 1.0 } else { x + 1.0 };
+        ui.painter().rect_filled(
+            Rect::from_center_size(pos2(line_x, y.center()), vec2(2.0, y.span())),
+            0.0,
+            t.color("primary"),
+        );
+    }
+    if next.is_some() {
+        ui.ctx().request_repaint();
+    }
+    next
 }
 
 /// A side panel's content, after sokkel-ui's `SidePanel`, filling the shell's panel column: its
@@ -336,6 +495,38 @@ pub struct SidePanel<'a> {
     menu: Option<&'a [crate::MenuItem]>,
     closable: bool,
     end_room: Option<f32>,
+    side: Option<SidePanelSide>,
+    resizable: bool,
+    min_size: f32,
+    max_size: f32,
+    default_size: Option<f32>,
+    size: Option<&'a mut f32>,
+    words: Option<SidePanelWords>,
+}
+
+/// The words a side panel says, as sokkel-ui's `SidePanelWords`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SidePanelWords {
+    /// The resize edge's name (`sidePanel.resize`).
+    pub resize: String,
+}
+
+impl Default for SidePanelWords {
+    fn default() -> Self {
+        Self {
+            resize: "Resize the side panel".into(),
+        }
+    }
+}
+
+impl SidePanelWords {
+    /// The words under their message ids in `catalog`, English where it lacks them.
+    pub fn from_catalog(catalog: &crate::Catalog) -> Self {
+        let english = Self::default();
+        Self {
+            resize: catalog.word("sidePanel.resize", &english.resize),
+        }
+    }
 }
 
 impl<'a> SidePanel<'a> {
@@ -350,7 +541,61 @@ impl<'a> SidePanel<'a> {
             menu: None,
             closable: false,
             end_room: None,
+            side: None,
+            resizable: true,
+            min_size: 280.0,
+            max_size: 640.0,
+            default_size: None,
+            size: None,
+            words: None,
         }
+    }
+
+    /// Places the panel itself at the start (`Left`) or the end (`Right`) of the room it is given,
+    /// as the web's `side`, for a panel an app sets beside its page rather than in the shell's
+    /// column: on the sidebar's ground at its own width, with a 1px `border-strong` edge on its inner
+    /// side and the resize edge there, its head keeping 8 at its end. The shell's column and sheet
+    /// stand at the window's end whatever is given.
+    pub fn side(mut self, side: SidePanelSide) -> Self {
+        self.side = Some(side);
+        self
+    }
+
+    /// Whether the inner edge drags to resize it, as the web's `resizable` (on by default); off, the
+    /// edge is drawn and holds still.
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+
+    /// The narrowest the edge makes it, as the web's `minSize`: 280 by default.
+    pub fn min_size(mut self, min: f32) -> Self {
+        self.min_size = min;
+        self
+    }
+
+    /// The widest the edge makes it, as the web's `maxSize`: 640 by default.
+    pub fn max_size(mut self, max: f32) -> Self {
+        self.max_size = max;
+        self
+    }
+
+    /// The width it starts at and a double press or Enter on the edge puts back, as the web's
+    /// `defaultSize`: 352, or the shell's `panel_width`, when not given.
+    pub fn default_size(mut self, size: f32) -> Self {
+        self.default_size = Some(size);
+        self
+    }
+
+    /// The width, held by the app, as the web's `size` with `onSizeChange`: the edge sets it.
+    pub fn size(mut self, size: &'a mut f32) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    pub fn words(mut self, words: SidePanelWords) -> Self {
+        self.words = Some(words);
+        self
     }
 
     /// Each tab's icon, in the tabs' order: the tabs stand as these when their labels do not fit.
@@ -395,13 +640,133 @@ impl<'a> SidePanel<'a> {
     }
 
     /// Draws the panel, `content` asked for the chosen tab by its index.
-    pub fn show(self, ui: &mut Ui, content: impl FnOnce(usize, &mut Ui)) -> SidePanelResponse {
+    pub fn show(mut self, ui: &mut Ui, content: impl FnOnce(usize, &mut Ui)) -> SidePanelResponse {
+        let ctx = ui.ctx().clone();
+        let place = panel_place(&ctx);
+        let pass = ctx.cumulative_pass_nr();
+        if place == PanelPlace::Page {
+            if let Some(side) = self.side {
+                return self.show_placed(ui, side, content);
+            }
+            return self.draw(ui, place, content);
+        }
+        // in the shell: a tab chosen in its strip, a width its edge set, then the options and the
+        // tabs handed to it for this pass
+        if let Some(chosen) = ctx.data_mut(|d| d.remove_temp::<usize>(strip_choice_id()))
+            && chosen < self.tabs.len()
+        {
+            *self.active = chosen;
+        }
+        if let Some(width) = ctx.data_mut(|d| d.remove_temp::<f32>(panel_size_answer_id()))
+            && let Some(size) = self.size.as_deref_mut()
+        {
+            *size = width;
+        }
+        let sizing = PanelSizing {
+            min: self.min_size,
+            max: self.max_size.max(self.min_size),
+            resizable: self.resizable,
+            rest: self.default_size,
+            held: self.size.as_deref().copied(),
+            pass,
+        };
+        let strip = StripTabs {
+            labels: self.tabs.iter().map(|l| (*l).to_owned()).collect(),
+            icons: (0..self.tabs.len()).map(|i| self.icons.get(i).copied()).collect(),
+            active: (*self.active).min(self.tabs.len().saturating_sub(1)),
+            pass,
+        };
+        ctx.data_mut(|d| {
+            d.insert_temp(panel_sizing_id(), sizing);
+            d.insert_temp(strip_tabs_id(), strip);
+        });
+        self.draw(ui, place, content)
+    }
+
+    /// A panel the app placed beside its page at `side`: its own width, ground, edge and resize
+    /// edge, the panel drawn inside.
+    fn show_placed(
+        mut self,
+        ui: &mut Ui,
+        side: SidePanelSide,
+        content: impl FnOnce(usize, &mut Ui),
+    ) -> SidePanelResponse {
+        let t = tokens(ui.ctx());
+        let room = ui.available_rect_before_wrap();
+        let left = side == SidePanelSide::Left;
+        let (min, max) = (self.min_size, self.max_size.max(self.min_size));
+        let size_id = self.id.with("size");
+        let rest = self.default_size.unwrap_or(352.0);
+        let held = self
+            .size
+            .as_deref()
+            .copied()
+            .or_else(|| ui.ctx().data(|d| d.get_temp::<f32>(size_id)))
+            .unwrap_or(rest);
+        // never wider than its room; a left panel leaves room for the half of its edge past its end
+        let width = held
+            .clamp(min, max)
+            .min(room.width() - if left { 4.0 } else { 0.0 })
+            .max(0.0);
+        let area = if left {
+            Rect::from_min_size(room.min, vec2(width, room.height()))
+        } else {
+            Rect::from_min_max(pos2(room.right() - width, room.top()), room.max)
+        };
+        ui.painter()
+            .rect_filled(area, egui::CornerRadius::ZERO, t.color("sidebar"));
+        if self.end_room.is_none() {
+            self.end_room = Some(8.0);
+        }
+        let resizable = self.resizable;
+        let label = self
+            .words
+            .clone()
+            .unwrap_or_else(|| SidePanelWords::from_catalog(&crate::Catalog::of(ui.ctx())))
+            .resize;
+        let id = self.id;
+        let size = self.size.take();
+        let answer = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+                |ui| {
+                    ui.set_clip_rect(area.intersect(ui.clip_rect()));
+                    self.draw(ui, PanelPlace::Page, content)
+                },
+            )
+            .inner;
+        ui.allocate_rect(area, Sense::hover());
+        // the edge on its inner side, and the resize edge over it
+        let edge_x = if left { area.right() - 0.5 } else { area.left() + 0.5 };
+        ui.painter()
+            .vline(edge_x, area.y_range(), Stroke::new(1.0, t.color("border-strong")));
+        if resizable {
+            let x = if left { area.right() } else { area.left() };
+            let grows = if left { 1.0 } else { -1.0 };
+            if let Some(next) =
+                panel_resize_edge(ui, id.with("edge"), x, area.y_range(), width, (min, max), grows, &label)
+            {
+                let next = next.unwrap_or(rest).clamp(min, max);
+                match size {
+                    Some(size) => *size = next,
+                    None => {
+                        ui.ctx().data_mut(|d| d.insert_temp(size_id, next));
+                    }
+                }
+            }
+        }
+        answer
+    }
+
+    fn draw(self, ui: &mut Ui, place: PanelPlace, content: impl FnOnce(usize, &mut Ui)) -> SidePanelResponse {
         let t = tokens(ui.ctx());
         let mut answer = SidePanelResponse::default();
         let room = ui.available_rect_before_wrap();
         let top = t.length("spacing-shell-top");
         let head = Rect::from_min_size(room.min, vec2(room.width(), top));
-        let sheet = panel_sheet(ui.ctx());
+        let sheet = place == PanelPlace::Sheet;
         // the content stands right under the head's rule
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.allocate_rect(head, Sense::hover());

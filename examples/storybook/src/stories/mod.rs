@@ -9,6 +9,7 @@ use sokkel_egui::{TextRole, tokens};
 
 mod answers;
 mod assets;
+mod board;
 mod call;
 mod chart_axis_kinds;
 mod chart_kinds;
@@ -802,6 +803,26 @@ pub const STORIES: &[Story] = &[
         show: parts::bar_list,
     },
     Story {
+        path: "Patterns/Board",
+        doc: "A board's cards from the barest to the fullest: a title alone; a code, labels and a comment count; one overdue with its checklist and menu; one due today; one finished, whose date is never overdue; and the chosen one, edged and ringed in primary.",
+        show: board::board_cards,
+    },
+    Story {
+        path: "Patterns/Board/Columns",
+        doc: "Three columns: Backlog empty, its words in a dashed box; Ready; and In progress past its limit of two, its count a warning. A card drags by the pointer or from the keyboard by its grip (Space or Enter picks it up, the arrows carry it between cards and columns, Space or Enter lets it go, Escape puts it back); a column drags by its head or by its grip. Add item stands under each column's cards.",
+        show: board::board_columns,
+    },
+    Story {
+        path: "Patterns/Board/Lanes",
+        doc: "A board in lanes, one per project: the columns' heads in a row over them, staying in view as the board scrolls down; each lane's head with its fold button, its title and its count, then a cell per column; larkspur folded.",
+        show: board::board_lanes,
+    },
+    Story {
+        path: "Patterns/Board/Locked and chosen",
+        doc: "Done locked, so no card leaves or lands in it and its cards draw no grip; a card locked in place in In progress; and the chosen card, its item open, edged and ringed in primary.",
+        show: board::board_locked,
+    },
+    Story {
         path: "Patterns/Board item panel",
         doc: "HRB-142 in full: the head with its column and labels, the description, fields, checklist and activity; each box ticks its step.",
         show: frame::board_item_panel_story,
@@ -1112,6 +1133,11 @@ pub const STORIES: &[Story] = &[
         show: frame::side_panel_heads,
     },
     Story {
+        path: "Patterns/Side panel/Left",
+        doc: "A panel an app sets beside its page with side: left at the page's start, its edge and resize edge at its end; right and held still with resizable off; and a width the app holds between min_size and max_size.",
+        show: frame::side_panel_placed,
+    },
+    Story {
         path: "Patterns/Status line",
         doc: "The foot strip: a note at the start and facts at the end in at most 70 percent of the line, each fact whole; one with no room left drops out of sight whole, from the end, and a fact alone in a strip too narrow for it has its value cut short.",
         show: frame::status_line_story,
@@ -1130,6 +1156,11 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Shell/Stated trail",
         doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
         show: frame::shell_stated_trail,
+    },
+    Story {
+        path: "Patterns/Shell/Keyboard shortcuts",
+        doc: "The shell's shortcuts dialog, opened on ?: every key bound with a label, grouped, a sequence's two presses with then between, then the keys the app answers itself.",
+        show: frame::shell_shortcuts,
     },
     Story {
         path: "Patterns/Shell/Screen panel",
