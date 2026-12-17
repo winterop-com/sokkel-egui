@@ -41,6 +41,7 @@ mod players;
 mod portraits;
 mod presentation;
 mod primitives;
+mod radial_kinds;
 mod reactions;
 mod runner;
 mod scene;
@@ -1576,6 +1577,26 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dual",
         doc: "Runs a day in bars on the left and the share that failed in a line on the right, the right axis' ticks lined up with the left's; the axes named, the right one fixed to 0 to 10%, with a dashed goal.",
         show: chart_axis_kinds::dual,
+    },
+    Story {
+        path: "Charts/Radar",
+        doc: "A spoke per category and a polygon per series: runs by job for each project, and harbor against a dashed target on five round rings with the other projects hidden. Hover a polygon for its figures.",
+        show: radial_kinds::radar,
+    },
+    Story {
+        path: "Charts/Rose",
+        doc: "A wedge per category round a circle, as long as its figure: runs by weekday as one series with the weekend in a color of its own, and stacked outward by state. Hover a wedge for its figures.",
+        show: radial_kinds::rose,
+    },
+    Story {
+        path: "Charts/Gauge",
+        doc: "One figure on a dial, colored by the step it reaches: a success rate as an arc, a ring, a half circle and bands from 80, the longest run on a needle over round figures, and a small figure with no label.",
+        show: radial_kinds::gauge,
+    },
+    Story {
+        path: "Charts/Rings",
+        doc: "A ring per figure from the outermost in, each filling toward its share of the scale: each project's success rate from 80, and one ring alone with its figure at the chart's figure size.",
+        show: radial_kinds::rings,
     },
     Story {
         path: "Maps/Map",

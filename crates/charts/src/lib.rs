@@ -18,12 +18,13 @@ mod kinds;
 mod line_kinds;
 mod look;
 mod panel;
+mod radial;
 mod spread_kinds;
 mod stacked;
 mod treemap;
 pub use kinds::{
-    AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartWords, HistogramBins,
-    LayerMark, LegendItem, Stack, chart_legend, mix_oklab, token_color,
+    AxisSide, Chart, ChartAxis, ChartBand, ChartKind, ChartLayer, ChartPanel, ChartSpec, ChartWords, GaugeDial,
+    HistogramBins, LayerMark, LegendItem, Stack, chart_legend, mix_oklab, token_color,
 };
 pub use look::{
     ChartLegend, ChartMark, ChartStep, ChartTarget, LegendResponse, LegendState, PAINTS_READ, RUN_STATUSES,
@@ -33,6 +34,7 @@ pub use panel::{
     BarGauge, BarPanel, BoxPlotPanel, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel, LegendStat, LegendWords,
     PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
+pub use radial::{RingFigure, dial_splits, gauge_figure, ring_figures};
 pub use stacked::{Candle, LinkedPanel, Ohlc, PanelMark, Scales, Zoom, candles_of, moving_average};
 pub use treemap::{TreeGroup, TreemapPanel, squarify, tree_of};
 
