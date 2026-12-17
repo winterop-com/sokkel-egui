@@ -16,7 +16,7 @@ serde.workspace = true
 serde_json.workspace = true
 miniz_oxide = "0.9"
 # The system's file dialog, which egui has none of, for the import's Choose a file.
-rfd = "0.15"
+rfd = "0.18"
 
 [dev-dependencies]
 egui_kittest.workspace = true
