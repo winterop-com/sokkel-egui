@@ -840,3 +840,134 @@ fn the_chat_sidebars_menus_do_what_they_say() {
             == Some(true)
     );
 }
+
+/// The presenter's own window, opened as eframe opens a second native window: this test stands in
+/// for eframe, running the window's pass with its own input and drawing it on the harness's GPU.
+/// The deck in the app shows the slide alone while the window shows the presenter's view; a key in
+/// the window moves the deck in both, F there asks that window (not the app) for full screen, and
+/// closing the window goes back to the audience's view, the window then left undrawn.
+#[test]
+fn the_presenter_window_opens_beside_the_deck() {
+    use eframe::egui::{
+        Event, Key, Modifiers, RawInput, Rect, ViewportCommand, ViewportEvent, ViewportIdMap, ViewportInfo, vec2,
+    };
+    use egui_kittest::TestRenderer;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let path = "Presentation/Deck/Presenter window";
+    if !chosen(path) {
+        return;
+    }
+    let size = vec2(1120.0, 720.0);
+    let mut results = SnapshotResults::new();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let appearance = Appearance {
+            theme: "tidevann".into(),
+            scheme,
+            ..Default::default()
+        };
+        let mut book = Storybook::with(appearance);
+        assert!(book.select(path));
+        let render_state = create_render_state(default_wgpu_setup(), egui_wgpu::RendererOptions::PREDICTABLE);
+        sokkel_egui_scene::install(&render_state);
+        // the window draws on the harness's renderer, so it has the fonts the app's frames sent it
+        let renderer = RefCell::new(WgpuTestRenderer::from_render_state(render_state.clone()));
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .renderer(WgpuTestRenderer::from_render_state(render_state))
+            .build_ui_state(|ui, book: &mut Storybook| book.show_story(ui), book);
+        harness.ctx.set_embed_viewports(false);
+        // what the window is given on its next pass, and what it drew and asked for
+        let events: Rc<RefCell<(Vec<Event>, bool)>> = Rc::default();
+        let drawn = Rc::new(RefCell::new((0usize, None, None)));
+        {
+            let events = events.clone();
+            let drawn = drawn.clone();
+            eframe::egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
+                let (given, close) = std::mem::take(&mut *events.borrow_mut());
+                let mut info = ViewportInfo {
+                    parent: Some(viewport.ids.parent),
+                    title: viewport.builder.title.clone(),
+                    fullscreen: Some(false),
+                    focused: Some(true),
+                    ..Default::default()
+                };
+                if close {
+                    info.events.push(ViewportEvent::Close);
+                }
+                let mut viewports = ViewportIdMap::default();
+                viewports.insert(viewport.ids.this, info);
+                let input = RawInput {
+                    viewport_id: viewport.ids.this,
+                    viewports,
+                    screen_rect: Some(Rect::from_min_size(Default::default(), size)),
+                    events: given,
+                    focused: true,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+                let mut renderer = renderer.borrow_mut();
+                renderer.handle_delta(&mut output.textures_delta);
+                let image = renderer.render(ctx, &output).expect("the window drawn");
+                let mut drawn = drawn.borrow_mut();
+                drawn.0 += 1;
+                drawn.1 = Some(image);
+                drawn.2 = viewport.builder.title.clone();
+            });
+        }
+        harness.run_steps(3);
+        let dark = if scheme == Scheme::Dark { "_dark" } else { "" };
+        let slug = slug(path);
+        assert!(drawn.borrow().0 > 0, "the presenter's window was not opened");
+        assert_eq!(drawn.borrow().2.as_deref(), Some("Presenter view"));
+        results.add(harness.try_snapshot(format!("{slug}_audience{dark}")));
+        if let Some(image) = drawn.borrow().1.as_ref() {
+            results.add(egui_kittest::try_image_snapshot(image, format!("{slug}_window{dark}")));
+        }
+        if scheme == Scheme::Dark {
+            continue;
+        }
+        // a key in the window moves the deck: the next slide's title in both windows
+        let key = |key: Key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        events.borrow_mut().0.push(key(Key::ArrowRight));
+        harness.run_steps(2);
+        use egui_kittest::kittest::Queryable;
+        assert!(
+            harness.query_all_by_label_contains("Step 2 of 2").next().is_some(),
+            "a key in the presenter's window moved the deck"
+        );
+        // F there asks for that window's full screen, not the app's: the command is the window's,
+        // handed to the app's frame as eframe takes it
+        events.borrow_mut().0.push(key(Key::F));
+        harness.step();
+        let window_full = harness.output().viewport_output.iter().any(|(id, out)| {
+            *id != eframe::egui::ViewportId::ROOT
+                && out
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, ViewportCommand::Fullscreen(true)))
+        });
+        assert!(window_full, "F in the presenter's window put it in full screen");
+        harness.run_steps(1);
+        // closing the window goes back to the audience's view, and the window is not drawn again
+        events.borrow_mut().1 = true;
+        harness.run_steps(2);
+        let before = drawn.borrow().0;
+        harness.run_steps(2);
+        assert_eq!(
+            drawn.borrow().0,
+            before,
+            "the presenter's window stayed open after it was closed"
+        );
+        assert!(harness.query_by_label("Presenter view").is_some());
+    }
+    // the renderer is the thread's: leave none for the next test on it
+    eframe::egui::Context::set_immediate_viewport_renderer(|_, _| {});
+}
