@@ -113,3 +113,21 @@ fn data_shows_the_rows_in_the_charts_place() {
     harness.run();
     harness.get_by_role_and_label(Role::Image, "Run duration");
 }
+
+#[test]
+fn a_view_the_app_holds_is_asked_for_and_kept() {
+    let asked = Arc::new(Mutex::new(None));
+    let kept = asked.clone();
+    let mut harness = Harness::builder().with_size([520.0, 420.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        let said = panel().view(false).show_response(ui, None::<fn(&mut egui::Ui)>);
+        if said.view.is_some() {
+            *kept.lock().unwrap() = said.view;
+        }
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Data").click();
+    harness.run();
+    assert_eq!(*asked.lock().unwrap(), Some(true), "Data asks for the rows");
+    harness.get_by_role_and_label(Role::Image, "Run duration");
+}

@@ -157,7 +157,9 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
   figure at each time as a table in the chart's place under `words.category`, `words.series` and
   `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
-  `ChartPanelResponse` whose `retry` says Retry was pressed. A legend table's names are buttons, as the list's entries are: a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. `view` holds the data view from the
+  app, as the frame's `view` with `onViewChange`: the answer's `view` says what Data or Chart asked
+  for. A legend table's names are buttons, as the list's entries are: a
   press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
   hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
   `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
