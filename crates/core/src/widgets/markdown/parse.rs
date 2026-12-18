@@ -69,9 +69,7 @@ fn kept_line(line: &str) -> String {
     let bare = line.trim_end_matches([' ', '\t']);
     let slashes = bare.len() - bare.trim_end_matches('\\').len();
     let trimmed = line.trim();
-    if slashes % 2 == 1 {
-        format!("{trimmed}{BREAK}")
-    } else if line.ends_with("  ") && !trimmed.is_empty() {
+    if slashes % 2 == 1 || (line.ends_with("  ") && !trimmed.is_empty()) {
         format!("{trimmed}{BREAK}")
     } else {
         trimmed.to_owned()
