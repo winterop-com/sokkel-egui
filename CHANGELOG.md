@@ -13,6 +13,25 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ### Frame
 
+- A frame with no foot, as sokkel-design's shell has it: `Shell::foot(false)` says the app gives
+  no status line, so there is no strip and no foot row; the rail's foot cell (the account) stands
+  at the rail's own foot, the page (or the bottom strip) reaches the window's bottom edge, and
+  `ShellPart::Foot` is not asked for. Each part is drawn under an id of its own, so the page keeps
+  its place as the foot comes and goes.
+- `Shell::rail_mode` takes the web's `railMode`: `RailMode::Hidden` leaves the rail out of the
+  frame at every width, a menu button at the top bar's start opening it as the drawer, and
+  `RailMode::Collapsed` narrows it to its icons until its mark widens it for the reader, again
+  narrowed once the mode comes back; `RailMode::None` is `Shell::rail(false)`.
+- `Shell::phone_nav(PhoneNav::Tabs)` stands the rail's first places that have an icon
+  (`Shell::phone_tabs`, four by default) as a tab bar along a phone's foot, under the status line
+  and the panel's strip: each its icon in a 48 by 28 tile over its label, the place shown on
+  `sidebar-accent`, a count or the unread dot at the icon's corner, the bar named by
+  `ShellWords::places` ("Places"). The rail drawn in `ShellPart::Rail` hands the shell its places,
+  so the app names them once, and takes the tab pressed: its place, or a press handed to
+  `Rail::presses`. The whole rail, the account with it, stays in the drawer.
+- A rail's places taller than the window scroll under its head, as the web's list does: the head
+  stays, a strip's foot stays under them, and over a body they take at most half the rail.
+
 - The rail lists an app's own things, as sokkel-design's parts/rail gives its four options: a
   group's `RailTitleStyle::Sentence` sets its title as written at the label's size, 20 from the
   rail's start; a parent's `RailEntry::open_icon` stands in its icon's place while it is unfolded,
