@@ -765,3 +765,78 @@ fn the_place_search_lists_the_places_found() {
         results.add(harness.try_snapshot(format!("{}_listed{suffix}", slug(path))));
     }
 }
+
+/// The chat sidebar in the dark, and its menus doing what they say: a conversation pinned from its
+/// more button moves under Pinned, one renamed through the prompt takes its new name, and a
+/// project's right-click menu deletes it with its conversations.
+#[test]
+fn the_chat_sidebars_menus_do_what_they_say() {
+    const PATH: &str = "Patterns/Rail/Chat sidebar";
+    if !chosen(PATH) {
+        return;
+    }
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Dark, PATH);
+    results.add(harness.try_snapshot("patterns_rail_chat_sidebar_dark"));
+    let mut harness = render("tidevann", Scheme::Light, PATH);
+    // the pointer over a recent conversation shows its more button; its menu pins it
+    let over = harness
+        .get_by_role_and_label(Role::Button, "Scheduler clock drift")
+        .rect()
+        .center();
+    harness.hover_at(over);
+    harness.run_steps(2);
+    harness.get_by_label("Actions for Scheduler clock drift").click();
+    harness.run_steps(3);
+    results.add(harness.try_snapshot("patterns_rail_chat_sidebar_menu"));
+    harness.get_by_label("Pin").click();
+    harness.run_steps(3);
+    let at = |harness: &Harness<'static, Storybook>, label: &str| {
+        harness.get_by_role_and_label(Role::Button, label).rect().center().y
+    };
+    let moved = at(&harness, "Scheduler clock drift");
+    assert!(
+        at(&harness, "Release steps for the worker") < moved && moved < at(&harness, "harbor"),
+        "pinned, it stands last under Pinned, before the projects"
+    );
+    // renamed through the prompt
+    harness
+        .get_by_role_and_label(Role::Button, "Rate limits on the api")
+        .click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Rename").click();
+    harness.run_steps(3);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Name");
+    field.focus();
+    harness.key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::A);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .type_text("Limits on the api");
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Rate limits on the api").is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Limits on the api")
+            .is_some()
+    );
+    // a project deleted from its right-click menu, its conversations with it
+    harness
+        .get_by_role_and_label(Role::Button, "larkspur")
+        .click_secondary();
+    harness.run_steps(3);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_role_and_label(Role::Button, "larkspur").is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "harbor")
+            .accesskit_node()
+            .data()
+            .is_expanded()
+            == Some(true)
+    );
+}
