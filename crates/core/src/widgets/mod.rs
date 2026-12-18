@@ -909,8 +909,9 @@ pub(crate) fn dim(color: Color32, enabled: bool) -> Color32 {
     if enabled { color } else { color.gamma_multiply(DISABLED) }
 }
 
-/// The busy spinner: three quarters of a ring turning, in `color`; asks for the next frame.
-pub(crate) fn spinner(ui: &Ui, painter: &Painter, center: egui::Pos2, radius: f32, color: Color32) {
+/// The busy spinner: three quarters of a ring turning, in `color`; asks for the next frame. An
+/// add-on draws its own busy state with it.
+pub fn spinner(ui: &Ui, painter: &Painter, center: egui::Pos2, radius: f32, color: Color32) {
     let start = ui.input(|i| i.time) as f32 * 6.0;
     let points: Vec<_> = (0..=24)
         .map(|i| {

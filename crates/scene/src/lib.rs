@@ -18,7 +18,7 @@ mod tools;
 mod view;
 mod world;
 
-pub use canvas::{CLICK_SLOP, SceneCanvas, SceneCanvasResponse, SceneCanvasWords};
+pub use canvas::{CLICK_SLOP, SceneCanvas, SceneCanvasResponse, SceneCanvasWords, SceneStatus};
 pub use context::{OverlayContext, SceneContext};
 pub use gizmo::{AxisGizmo, AxisGizmoResponse, AxisGizmoWords, GizmoSize};
 pub use handles::{SceneSnap, TransformSpaceValue};

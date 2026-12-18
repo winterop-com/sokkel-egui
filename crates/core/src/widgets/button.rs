@@ -692,6 +692,8 @@ pub struct IconButton {
     ink: Option<Color32>,
     /// A longer sentence its tooltip says in place of its label.
     sentence: Option<String>,
+    /// A stop of the Tab order (by default), or the pointer's alone.
+    focusable: bool,
 }
 
 /// What draws a button's glyph in place of its icon: the painter, its center, its size and its ink.
@@ -718,7 +720,15 @@ impl IconButton {
             reason: None,
             ink: None,
             sentence: None,
+            focusable: true,
         }
+    }
+
+    /// Out of the Tab order, as the web's `tabIndex={-1}`: pressed by the pointer alone, where
+    /// the keyboard reaches what it does another way (a camera pad's directions, its arrows).
+    pub fn focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
+        self
     }
 
     /// A longer sentence its tooltip says in place of its label, as the web's `tooltip`; the
@@ -852,7 +862,9 @@ impl egui::Widget for IconButton {
             egui::CornerRadius::same(r.nw.min(12))
         };
         let enabled = self.enabled && self.reason.is_none();
-        let sense = if enabled {
+        let sense = if enabled && !self.focusable {
+            egui::Sense::CLICK
+        } else if enabled {
             egui::Sense::click()
         } else if self.reason.is_some() {
             egui::Sense::focusable_noninteractive()

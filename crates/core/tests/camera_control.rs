@@ -3,7 +3,8 @@
 //! takes nothing.
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{Appearance, CameraControl, CameraMove, CameraPreset, install};
 
 #[derive(Default)]
@@ -144,4 +145,91 @@ fn off_it_takes_nothing() {
     let (held, _) = hold(&mut harness, "Tilt up");
     assert_eq!(held, None);
     harness.snapshot("camera_control_off");
+}
+
+/// A key pressed (`true`) or let go on the focused widget.
+fn key(harness: &mut Harness<'static, Camera>, key: egui::Key, pressed: bool) {
+    harness.event(egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Default::default(),
+    });
+    harness.run_steps(2);
+}
+
+#[test]
+fn two_arrows_held_together_turn_it_on_the_diagonal() {
+    let mut harness = control(true);
+    harness.get_by_label("Pan and tilt").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::ArrowUp, true);
+    assert_eq!(harness.state().moving, Some(CameraMove { pan: 0, tilt: -1 }));
+    key(&mut harness, egui::Key::ArrowLeft, true);
+    assert_eq!(harness.state().moving, Some(CameraMove { pan: -1, tilt: -1 }));
+    // the opposite arrow cancels its way
+    key(&mut harness, egui::Key::ArrowRight, true);
+    assert_eq!(harness.state().moving, Some(CameraMove { pan: 0, tilt: -1 }));
+    key(&mut harness, egui::Key::ArrowRight, false);
+    key(&mut harness, egui::Key::ArrowUp, false);
+    assert_eq!(harness.state().moving, Some(CameraMove { pan: -1, tilt: 0 }));
+    key(&mut harness, egui::Key::ArrowLeft, false);
+    assert_eq!(harness.state().moving, None);
+}
+
+#[test]
+fn home_on_the_pad_sends_it_home() {
+    let mut harness = control(true);
+    harness.get_by_label("Pan and tilt").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::Home, true);
+    key(&mut harness, egui::Key::Home, false);
+    assert_eq!(harness.state().homes, 1);
+}
+
+#[test]
+fn enter_or_space_held_on_a_zoom_button_zooms() {
+    let mut harness = control(true);
+    harness.get_by_role_and_label(Role::Button, "Zoom in").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::Space, true);
+    assert_eq!(harness.state().zoom, 1);
+    key(&mut harness, egui::Key::Space, false);
+    assert_eq!(harness.state().zoom, 0);
+    harness.get_by_role_and_label(Role::Button, "Zoom out").focus();
+    harness.run_steps(2);
+    key(&mut harness, egui::Key::Enter, true);
+    assert_eq!(harness.state().zoom, -1);
+    key(&mut harness, egui::Key::Enter, false);
+    assert_eq!(harness.state().zoom, 0);
+}
+
+#[test]
+fn tab_reaches_the_pad_then_home_not_each_direction() {
+    let mut harness = control(true);
+    harness.get_by_label("Pan and tilt").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Home")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+#[test]
+fn the_presets_are_a_group_the_current_one_pressed() {
+    let harness = control(true);
+    assert!(harness.query_by_role_and_label(Role::Group, "Presets").is_some());
+    let pressed = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(pressed("Gate"), Some(egui::accesskit::Toggled::True));
+    assert_eq!(pressed("Quay"), Some(egui::accesskit::Toggled::False));
 }

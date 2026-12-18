@@ -2,13 +2,13 @@
 //! the app, and how it looks.
 
 use egui::{Key, Modifiers, PointerButton, Pos2, Ui, pos2, vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, SnapshotResults};
 use sokkel_egui::{Appearance, Scheme};
 use sokkel_egui_scene::{
-    AxisGizmo, SceneCamera, SceneCanvas, SceneObject, SceneShape, SceneTool, SceneTransform, SceneView, ShapeKind,
-    TransformSpace, TransformTools, ViewportOverlay, ViewportPlacement, install,
+    AxisGizmo, SceneCamera, SceneCanvas, SceneObject, SceneShape, SceneStatus, SceneTool, SceneTransform, SceneView,
+    ShapeKind, TransformSpace, TransformTools, ViewportOverlay, ViewportPlacement, install,
 };
 
 const SIZE: [f32; 2] = [900.0, 520.0];
@@ -23,6 +23,9 @@ struct App {
     changes: Vec<SceneTransform>,
     commits: Vec<(String, SceneTransform)>,
     frames: Vec<f32>,
+    inspected: Vec<String>,
+    status: SceneStatus,
+    retries: usize,
     playing: bool,
     dark: bool,
 }
@@ -85,6 +88,7 @@ fn held(ui: &mut Ui, app: &mut App) {
     let mut canvas = SceneCanvas::new("viewport", &objects)
         .default_camera(camera())
         .selected(app.selected.as_deref())
+        .status(app.status)
         .playing(app.playing);
     if let Some(tool) = app.tool {
         canvas = canvas.tool(tool);
@@ -122,6 +126,12 @@ fn held(ui: &mut Ui, app: &mut App) {
     }
     if let Some(seconds) = out.frame {
         app.frames.push(seconds);
+    }
+    if let Some(id) = out.inspect {
+        app.inspected.push(id);
+    }
+    if out.retry {
+        app.retries += 1;
     }
 }
 
@@ -248,6 +258,97 @@ fn keys_pick_tools_and_escape_drops_the_selection() {
     assert_eq!(harness.state().selected, None);
 }
 
+/// What the canvas's live region says now.
+fn said(harness: &Harness<'_, App>) -> String {
+    harness
+        .get_all_by_role(egui::accesskit::Role::Label)
+        .find(|node| node.accesskit_node().live() == egui::accesskit::Live::Polite)
+        .and_then(|node| node.accesskit_node().value())
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_arrows_pick_the_objects_in_turn_and_enter_inspects() {
+    let app = App {
+        objects: objects(),
+        ..Default::default()
+    };
+    let mut harness = harness(app, held);
+    harness.get_by_label("3D viewport").focus();
+    harness.run();
+    // nothing selected: the first on, the last back
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("buoy"));
+    assert_eq!(said(&harness), "Buoy");
+    // wrapping from the last to the first
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("crate"));
+    assert_eq!(said(&harness), "Crate");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().inspected, ["crate"]);
+}
+
+#[test]
+fn loading_spins_over_the_scene_and_failed_offers_to_try_again() {
+    let mut results = SnapshotResults::new();
+    let app = App {
+        objects: objects(),
+        status: SceneStatus::Loading,
+        ..Default::default()
+    };
+    let mut harness = harness(app, held);
+    harness.get_by_role_and_label(egui::accesskit::Role::Status, "Loading the 3D view");
+    harness.step();
+    results.add(harness.try_snapshot("canvas_loading"));
+
+    harness.state_mut().status = SceneStatus::Failed;
+    harness.run_steps(2);
+    harness.get_by_label("The 3D engine could not be loaded.");
+    assert!(
+        harness
+            .query_by_role_and_label(egui::accesskit::Role::RadioButton, "Move")
+            .is_none(),
+        "no bars over a failed scene"
+    );
+    results.add(harness.try_snapshot("canvas_failed"));
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Try again")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().retries, 1);
+}
+
+#[test]
+fn the_tools_are_one_tab_stop() {
+    let app = App {
+        objects: objects(),
+        ..Default::default()
+    };
+    let mut harness = harness(app, held);
+    let focused = |harness: &Harness<'_, App>, tool: &str| {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::RadioButton, tool)
+            .accesskit_node()
+            .is_focused()
+    };
+    harness.get_by_label("3D viewport").focus();
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(focused(&harness, "Move"), "Tab reaches the pressed tool");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(focused(&harness, "Rotate"));
+    harness.key_press(Key::Tab);
+    harness.run();
+    for tool in ["Select", "Move", "Rotate", "Scale", "Rect"] {
+        assert!(!focused(&harness, tool), "Tab leaves the bar, not for {tool}");
+    }
+}
+
 #[test]
 fn the_bars_follow_and_set_the_canvas() {
     let app = App {
@@ -295,4 +396,14 @@ fn pictures() {
         harness.run_steps(2);
         results.add(harness.try_snapshot(if dark { "canvas_dark" } else { "canvas" }));
     }
+    // the rotate tool's rings, the view ring about the line of sight around the axes'
+    let app = App {
+        objects: objects(),
+        selected: Some("crate".into()),
+        tool: Some(SceneTool::Rotate),
+        ..Default::default()
+    };
+    let mut harness = harness(app, held);
+    harness.run_steps(2);
+    results.add(harness.try_snapshot("canvas_rotate"));
 }

@@ -3,7 +3,8 @@
 //! its start, a lane anywhere to that moment.
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::detections::{DetectionTiming, detection_spans};
 use sokkel_egui::{Appearance, Detection, DetectionSample, DetectionTimeline, TimelineSpan, TrackAffiliation, install};
 
@@ -80,4 +81,42 @@ fn a_span_seeks_to_its_start_and_a_lane_to_its_moment() {
         .click();
     harness.run_steps(2);
     assert_eq!(harness.state().time, 1.25);
+}
+
+#[test]
+fn the_playhead_is_a_slider_the_keys_move() {
+    let mut harness = timeline(true);
+    let head = harness.get_by_role_and_label(Role::Slider, "Time shown");
+    assert_eq!(head.accesskit_node().numeric_value(), Some(4.0));
+    assert_eq!(head.accesskit_node().max_numeric_value(), Some(12.0));
+    assert_eq!(head.accesskit_node().value().as_deref(), Some("0:04"));
+    head.focus();
+    harness.run_steps(2);
+    let press = |harness: &mut Harness<'static, Watch>, modifiers, key| {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run_steps(2);
+        harness.state().time
+    };
+    use egui::{Key, Modifiers};
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::ArrowRight), 5.0);
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::ArrowDown), 4.0);
+    // with Shift a tick of the axis, two seconds on twelve
+    assert_eq!(press(&mut harness, Modifiers::SHIFT, Key::ArrowUp), 6.0);
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::PageUp), 12.0);
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::Home), 0.0);
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::End), 12.0);
+    assert_eq!(press(&mut harness, Modifiers::NONE, Key::PageDown), 2.0);
+}
+
+#[test]
+fn tab_reaches_the_playhead_before_the_spans() {
+    let mut harness = timeline(true);
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Slider, "Time shown")
+            .accesskit_node()
+            .is_focused()
+    );
 }
