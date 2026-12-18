@@ -1376,6 +1376,11 @@ pub const STORIES: &[Story] = &[
         show: parts::sections,
     },
     Story {
+        path: "Patterns/Sections/Critical",
+        doc: "A failed run, as sokkel-ui's story of the same path: the critical box says what went wrong, a rule across its top and a warning mark before its title, with Retry; under it the run on the graph's dot grid.",
+        show: parts::sections_critical,
+    },
+    Story {
         path: "Patterns/Section/Tones",
         doc: "A section marked critical (its mark and its rule) and one whose body is a graph's dot grid, boxed and flat.",
         show: parts::section_tones,
