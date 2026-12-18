@@ -1,9 +1,10 @@
 //! A slide deck, after sokkel-ui's `Deck`: one set of slides for a talk someone gives and for an
 //! explainer that plays to a narration. Its stops, cues and captions are the web's `Deck.shared.ts`.
 
+use egui::accesskit::Live;
 use egui::{
-    Align, Color32, CornerRadius, Event, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, ScrollArea, Sense,
-    Shape, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Align, Color32, CornerRadius, Event, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, ScrollArea,
+    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use sokkel_egui::captions::{CaptionStyle, caption_text_size, paint_cue};
 use sokkel_egui::words::say;
@@ -531,6 +532,16 @@ impl<'a> Deck<'a> {
         let foot_height: f32 = ui.data(|d| d.get_temp(id.with("foot"))).unwrap_or(0.0);
         let width = ui.available_width();
         let room = ui.available_rect_before_wrap();
+        // a screen reader hears where the deck stands as it moves, whatever moved it (a key, a
+        // button, a cue): a polite live region saying it, as the web's, drawn for no eye
+        let live = ui.interact(
+            Rect::from_min_size(room.min, Vec2::ZERO),
+            id.with("spoken"),
+            Sense::hover(),
+        );
+        live.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+        ui.ctx()
+            .accesskit_node_builder(live.id, |node| node.set_live(Live::Polite));
         if self.fullscreen {
             let ground = if full_audience {
                 ink(&t, "deck.base.rest.stage", Piece::Ground, "terminal")
