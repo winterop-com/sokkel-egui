@@ -3,7 +3,8 @@
 //! thing, a playhead at the moment shown and the time along the foot.
 
 use egui::{
-    Color32, CursorIcon, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, pos2, vec2,
+    Color32, CursorIcon, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText,
+    pos2, vec2,
 };
 
 use super::media_controls::format_time;
@@ -44,6 +45,8 @@ pub struct DetectionTimelineWords {
     pub alerts: String,
     /// A span as a button that seeks to its start.
     pub seek: String,
+    /// The playhead's name, as a slider.
+    pub position: String,
 }
 
 impl Default for DetectionTimelineWords {
@@ -52,9 +55,13 @@ impl Default for DetectionTimelineWords {
             timeline: "Detections over time".into(),
             alerts: "Alerts".into(),
             seek: "Go to {name} at {time}".into(),
+            position: "Time shown".into(),
         }
     }
 }
+
+/// How many steps Page Up and Page Down move the playhead.
+const PAGE: f64 = 10.0;
 
 /// The steps the axis counts in, in seconds: about six ticks on one a reader counts in.
 const STEPS: [f64; 13] = [
@@ -65,13 +72,16 @@ const STEPS: [f64; 13] = [
 /// when any does, then a lane per label (each span in its affiliation's track color, `primary`
 /// without one), a playhead at `time`, and the time along the foot. With `seekable` a press on a
 /// span goes to its start and a press elsewhere on a lane to that moment, so the timeline drives
-/// the player above it. `labels` picks which kinds get lanes, and in what order.
+/// the player above it, and the playhead is a slider the keys move, as the playback timeline's is:
+/// the arrows a `step`, with Shift a tick of the axis, Page Up and Page Down ten steps, Home and End
+/// to the ends. `labels` picks which kinds get lanes, and in what order.
 pub struct DetectionTimeline<'a> {
     id_salt: Id,
     spans: &'a [TimelineSpan],
     duration: f64,
     time: Option<f64>,
     seekable: bool,
+    step: f64,
     labels: Option<&'a [&'a str]>,
     words: DetectionTimelineWords,
 }
@@ -90,6 +100,7 @@ impl<'a> DetectionTimeline<'a> {
             duration,
             time: None,
             seekable: false,
+            step: 1.0,
             labels: None,
             words: DetectionTimelineWords::default(),
         }
@@ -104,6 +115,12 @@ impl<'a> DetectionTimeline<'a> {
     /// Makes spans buttons that seek to their start, and a press on a lane seek to that moment.
     pub fn seekable(mut self, seekable: bool) -> Self {
         self.seekable = seekable;
+        self
+    }
+
+    /// How far an arrow key moves the playhead, in seconds: 1 by default.
+    pub fn step(mut self, seconds: f64) -> Self {
+        self.step = seconds;
         self
     }
 
@@ -199,8 +216,68 @@ impl<'a> DetectionTimeline<'a> {
         let track_left = area.left() + widest + gap;
         let track_width = (area.right() - track_left).max(1.0);
         let x_at = |seconds: f64| track_left + share(seconds) * track_width;
+        // the axis's tick: about six on a step a reader counts in
+        let tick = STEPS
+            .iter()
+            .copied()
+            .find(|step| length / step <= 6.0)
+            .unwrap_or(3600.0);
 
         let mut seek = None;
+        // the playhead as one slider across every lane, first in the Tab order before the spans
+        let head_id = id.with("head");
+        let mut ringed = None;
+        let shown = self.time.unwrap_or(0.0).clamp(0.0, length);
+        if self.seekable && !lanes.is_empty() {
+            let lanes_height = lanes.len() as f32 * (lane_height + 4.0) - 4.0;
+            let head = Rect::from_center_size(
+                pos2(x_at(shown), area.top() + lanes_height / 2.0),
+                vec2(12.0, lanes_height + 4.0),
+            );
+            let response = ui.interact(head, head_id, Sense::FOCUSABLE);
+            response.widget_info(|| WidgetInfo::slider(true, shown, &self.words.position));
+            ui.ctx().accesskit_node_builder(head_id, |node| {
+                node.set_min_numeric_value(0.0);
+                node.set_max_numeric_value(length);
+                node.set_value(format_time(shown));
+            });
+            if response.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        head_id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+                let to = ui.input_mut(|i| {
+                    // Shift first: a key with Shift held also matches a plain binding
+                    for (modifiers, by) in [(Modifiers::SHIFT, tick), (Modifiers::NONE, self.step)] {
+                        for (key, to) in [
+                            (Key::ArrowLeft, shown - by),
+                            (Key::ArrowDown, shown - by),
+                            (Key::ArrowRight, shown + by),
+                            (Key::ArrowUp, shown + by),
+                            (Key::PageDown, shown - by * PAGE),
+                            (Key::PageUp, shown + by * PAGE),
+                            (Key::Home, 0.0),
+                            (Key::End, length),
+                        ] {
+                            if i.consume_key(modifiers, key) {
+                                return Some(to);
+                            }
+                        }
+                    }
+                    None
+                });
+                if let Some(to) = to {
+                    seek = Some(to.clamp(0.0, length));
+                }
+                ringed = Some(head);
+            }
+        }
         for (index, (lane, name)) in lanes.iter().zip(names).enumerate() {
             let top = area.top() + index as f32 * (lane_height + 4.0);
             let track = Rect::from_min_size(pos2(track_left, top), vec2(track_width, lane_height));
@@ -224,6 +301,8 @@ impl<'a> DetectionTimeline<'a> {
                     && let Some(at) = press.interact_pointer_pos()
                 {
                     seek = Some(f64::from((at.x - track.left()) / track.width()).clamp(0.0, 1.0) * length);
+                    // the playhead takes the focus, so the keys go on from where the press left it
+                    ui.memory_mut(|m| m.request_focus(head_id));
                 }
             }
             painter.rect_filled(track, t.radius("mini"), t.color_at("muted", 0.6));
@@ -281,12 +360,18 @@ impl<'a> DetectionTimeline<'a> {
             }
         }
 
+        // the focused playhead's ring, over the lanes
+        if let Some(head) = ringed {
+            painter.rect_stroke(
+                head,
+                t.radius("mini"),
+                Stroke::new(t.length("focus-ring-width"), t.color("ring")),
+                StrokeKind::Outside,
+            );
+        }
+
         // the axis: about six ticks, the first at the start and the last held inside the end
-        let step = STEPS
-            .iter()
-            .copied()
-            .find(|step| length / step <= 6.0)
-            .unwrap_or(3600.0);
+        let step = tick;
         let top = area.top() + lanes.len() as f32 * (lane_height + 4.0);
         let tiny = t.text("2xs");
         let count = (length / step).floor() as usize;

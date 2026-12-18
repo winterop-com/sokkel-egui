@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Align2, Context, Id, Modifiers, Pos2, Response, Sense, Ui, UiBuilder};
 use glam::Vec3;
-use sokkel_egui::{Catalog, TextRole, tokens};
+use sokkel_egui::{Button, ButtonSize, ButtonVariant, Catalog, TextRole, tokens};
 
 use crate::context::{Shared, with_scene};
 use crate::gpu::SceneCallback;
@@ -28,11 +28,13 @@ pub(crate) static INSTALLED: AtomicBool = AtomicBool::new(false);
 pub struct SceneCanvasWords {
     /// What the viewport is called: `3D viewport`.
     pub label: String,
-    /// Said while the engine loads; nothing loads here, so it is kept for the catalog only.
+    /// Names the spinner while the scene loads (`SceneStatus::Loading`).
     pub loading: String,
     /// Said in place of the scene where it cannot be drawn: without wgpu, or before `install`.
     pub unavailable: String,
+    /// Said in place of the scene where it did not load (`SceneStatus::Failed`).
     pub failed: String,
+    /// The button that asks the app to load it again.
     pub retry: String,
 }
 
@@ -41,7 +43,7 @@ impl Default for SceneCanvasWords {
         Self {
             label: "3D viewport".into(),
             loading: "Loading the 3D view".into(),
-            unavailable: "This window cannot draw the scene, because wgpu is not available.".into(),
+            unavailable: "This view cannot draw the scene.".into(),
             failed: "The 3D engine could not be loaded.".into(),
             retry: "Try again".into(),
         }
@@ -59,6 +61,21 @@ impl SceneCanvasWords {
             retry: catalog.word("sceneCanvas.retry", &english.retry),
         }
     }
+}
+
+/// Where the scene the app draws stands, as the app knows it: the web's engine loads inside the
+/// canvas, while here the engine is compiled in and what loads is the app's (its meshes, its
+/// scene from a file or a server), so the app says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SceneStatus {
+    /// The scene is drawn.
+    #[default]
+    Ready,
+    /// Loading: the scene as it stands, a spinner centered over it named by the loading word.
+    Loading,
+    /// It did not load: the failed word and a Try again button in place of the scene, the bars
+    /// over it not drawn; the button says `retry`.
+    Failed,
 }
 
 /// What a canvas told the app this frame, as the web's callbacks: each `Some` once, the frame it
@@ -82,6 +99,10 @@ pub struct SceneCanvasResponse {
     pub transform_commit: Option<(String, SceneTransform)>,
     /// While playing, the seconds since the frame before: `onFrame`.
     pub frame: Option<f32>,
+    /// Enter on the selected object, its id, for the app's inspector to take: `onInspect`.
+    pub inspect: Option<String>,
+    /// Try again was pressed on a canvas whose scene failed to load (`SceneStatus::Failed`).
+    pub retry: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +138,8 @@ struct State {
     /// The canvas took the focus from a press, so draws no focus ring.
     pressed_focus: bool,
     frame_asked: bool,
+    /// The name of the object an arrow key picked, said politely.
+    said: String,
     meshes: Meshes,
 }
 
@@ -130,7 +153,9 @@ struct State {
 /// handles, in world or local space, snapping with `snap`; a drag says `transform_change` on every
 /// frame and `transform_commit` once at its end. Dragging the ground turns the camera, a right drag
 /// pans and the wheel (or a pinch) zooms; the camera holds still while a handle is dragged. With
-/// focus, Q, W, E and R pick the tool, F frames the selection and Esc drops it.
+/// focus, Q, W, E and R pick the tool, F frames the selection and Esc drops it; the arrows pick the
+/// objects in turn, each name said in a polite live region, and Enter hands the selected one to the
+/// app's inspector (`inspect`). The app says where its scene stands with `status`.
 ///
 /// It draws only when something changes (egui's own repaints aside, the GPU picture is drawn again
 /// only when it differs), and every frame while `playing`. The bars over it, drawn by `show_with`,
@@ -155,6 +180,7 @@ pub struct SceneCanvas<'a> {
     snap_steps: SceneSnap,
     playing: bool,
     grid: bool,
+    status: SceneStatus,
     words: Option<SceneCanvasWords>,
 }
 
@@ -177,6 +203,7 @@ impl<'a> SceneCanvas<'a> {
             snap_steps: SceneSnap::default(),
             playing: false,
             grid: true,
+            status: SceneStatus::Ready,
             words: None,
         }
     }
@@ -259,6 +286,13 @@ impl<'a> SceneCanvas<'a> {
         self
     }
 
+    /// Where the app's scene stands: ready by default, loading (a spinner over the scene) or
+    /// failed (the failed word and Try again in place of it).
+    pub fn status(mut self, status: SceneStatus) -> Self {
+        self.status = status;
+        self
+    }
+
     pub fn words(mut self, words: SceneCanvasWords) -> Self {
         self.words = Some(words);
         self
@@ -300,18 +334,17 @@ impl<'a> SceneCanvas<'a> {
             transform_change: None,
             transform_commit: None,
             frame: None,
+            inspect: None,
+            retry: false,
         };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, t.color("canvas"));
         if !INSTALLED.load(Ordering::Relaxed) {
-            let galley = painter.layout(
-                words.unavailable.clone(),
-                TextRole::Body.font(&t),
-                t.color("muted-foreground"),
-                (rect.width() - 48.0).max(0.0),
-            );
-            let at = Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min;
-            painter.galley(at, galley, t.color("muted-foreground"));
+            message(ui, self.id, rect, &words.unavailable, None);
+            return out;
+        }
+        if self.status == SceneStatus::Failed {
+            out.retry = message(ui, self.id, rect, &words.failed, Some(&words.retry));
             return out;
         }
 
@@ -339,6 +372,7 @@ impl<'a> SceneCanvas<'a> {
                     last_frame: None,
                     pressed_focus: false,
                     frame_asked: false,
+                    said: String::new(),
                     meshes: Meshes::default(),
                 }
             });
@@ -510,10 +544,38 @@ impl<'a> SceneCanvas<'a> {
                     response.id,
                     egui::EventFilter {
                         escape: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
                         ..Default::default()
                     },
                 )
             });
+            // the arrows pick the objects in turn, as a click does, wrapping; the name is said
+            let (on, back, inspect) = ctx.input_mut(|i| {
+                let on = i.consume_key(Modifiers::NONE, egui::Key::ArrowRight)
+                    | i.consume_key(Modifiers::NONE, egui::Key::ArrowDown);
+                let back = i.consume_key(Modifiers::NONE, egui::Key::ArrowLeft)
+                    | i.consume_key(Modifiers::NONE, egui::Key::ArrowUp);
+                (on, back, i.consume_key(Modifiers::NONE, egui::Key::Enter))
+            });
+            let count = objects.len();
+            if (on || back) && count > 0 {
+                let next = match (index, on) {
+                    (None, true) => 0,
+                    (None, false) => count - 1,
+                    (Some(i), true) => (i + 1) % count,
+                    (Some(i), false) => (i + count - 1) % count,
+                };
+                let picked = &objects[next];
+                if selected.as_deref() != Some(picked.id.as_str()) {
+                    out.selected_change = Some(Some(picked.id.clone()));
+                }
+                state.said = picked.name.clone();
+            }
+            // Enter hands the selected object to the app's inspector
+            if inspect && let Some(id) = &selected {
+                out.inspect = Some(id.clone());
+            }
             let plain = |m: Modifiers| !(m.command || m.ctrl || m.alt || m.mac_cmd);
             if plain(modifiers) {
                 let key = ctx.input_mut(|i| {
@@ -629,6 +691,23 @@ impl<'a> SceneCanvas<'a> {
             );
         }
 
+        // loading: the spinner centered over the scene, named by the loading word
+        if self.status == SceneStatus::Loading {
+            let spin = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(16.0));
+            sokkel_egui::spinner(ui, &painter, spin.center(), 6.0, t.color("muted-foreground"));
+            let status = ui.interact(spin, self.id.with("loading"), Sense::hover());
+            status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, &words.loading));
+        }
+
+        // a polite live region, unseen: the name of the object an arrow key picked
+        let live = ui.interact(
+            egui::Rect::from_min_size(rect.min, egui::Vec2::ZERO),
+            self.id.with("said"),
+            Sense::hover(),
+        );
+        live.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &state.said));
+        ctx.accesskit_node_builder(live.id, |node| node.set_live(egui::accesskit::Live::Polite));
+
         // the bars over it, sharing its tool, space, view and camera
         let shared = Shared {
             tool: out.tool_change.unwrap_or(tool),
@@ -699,4 +778,42 @@ fn framed(world: &World, selected: Option<usize>, camera: &Camera) -> Option<Cam
         target,
         fov: camera.fov,
     })
+}
+
+/// The words in place of the scene, centered in muted-foreground, with Try again 12 under them when
+/// `retry` names it: whether it was pressed.
+fn message(ui: &mut Ui, id: Id, rect: egui::Rect, words: &str, retry: Option<&str>) -> bool {
+    let t = tokens(ui.ctx());
+    let galley = ui.painter().layout(
+        words.to_owned(),
+        TextRole::Body.font(&t),
+        t.color("muted-foreground"),
+        (rect.width() - 48.0).max(0.0),
+    );
+    let button = retry.map(|retry| Button::new(retry).variant(ButtonVariant::Outline).size(ButtonSize::Sm));
+    let gap = 12.0;
+    let button_height = if button.is_some() {
+        t.density("control-sm") + gap
+    } else {
+        0.0
+    };
+    let top = rect.center().y - (galley.size().y + button_height) / 2.0;
+    let at = Align2::CENTER_TOP
+        .anchor_size(egui::pos2(rect.center().x, top), galley.size())
+        .min;
+    let said = egui::Rect::from_min_size(at, galley.size());
+    ui.painter_at(rect).galley(at, galley, t.color("muted-foreground"));
+    let label = ui.interact(said, id.with("message"), Sense::hover());
+    label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    let Some(button) = button else {
+        return false;
+    };
+    let room = egui::Rect::from_min_max(egui::pos2(rect.left(), said.bottom() + gap), rect.max);
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .id_salt(id.with("retry"))
+            .max_rect(room)
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    child.add(button).clicked()
 }

@@ -105,6 +105,8 @@ pub(crate) struct Uniforms {
     pub ground: [f32; 4],
     pub fog_color: [f32; 4],
     pub fog: [f32; 4],
+    /// Where the camera stands, for the sun's highlight.
+    pub eye: [f32; 4],
 }
 
 /// Everything one canvas draws in a frame.
@@ -677,6 +679,7 @@ mod tests {
                 ground: srgb(egui::Color32::from_rgb(0x44, 0x55, 0x66)),
                 fog_color: ground,
                 fog: [40.0, 90.0, 0.0, 0.0],
+                eye: [2.5, 2.0, 3.0, 1.0],
             },
             clear: ground,
             meshes: vec![

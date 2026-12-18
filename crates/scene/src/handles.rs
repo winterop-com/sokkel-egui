@@ -48,14 +48,24 @@ impl Default for SceneSnap {
 }
 
 /// One handle: an axis's arrow (or a scale handle's box), a plane between two axes (named by the
-/// third), a ring about an axis, or the scale handle's middle.
+/// third), a ring about an axis, the ring about the line of sight, the rotate tool's middle that
+/// turns freely (three's trackball, `XYZE`), or the scale handle's middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Handle {
     Axis(usize),
     Plane(usize),
     Ring(usize),
+    View,
+    Free,
     Uniform,
 }
+
+/// The view ring's radius, in the handles' unit: wider than the axes' rings, as three's `E`.
+const VIEW_RING: f32 = 0.75;
+
+/// The free turn's reach, in the handles' unit: a press within it turns the object freely, as
+/// three's `XYZE` picker sphere.
+const FREE_REACH: f32 = 0.25;
 
 /// The handles of a tool on an object, as they stand this frame.
 pub(crate) struct Handles {
@@ -67,6 +77,8 @@ pub(crate) struct Handles {
     /// Points per world unit at the object's distance.
     scale: f32,
     eye: Vec3,
+    /// How far the camera stands from the pivot.
+    distance: f32,
 }
 
 const AXIS_KEYS: [&str; 3] = ["axis-x", "axis-y", "axis-z"];
@@ -101,6 +113,7 @@ impl Handles {
             unit,
             scale,
             eye: (camera.position - pivot).normalize_or(Vec3::Z),
+            distance,
         })
     }
 
@@ -127,6 +140,23 @@ impl Handles {
                 let offset = (u * a.cos() + v * a.sin()) * 0.5;
                 let front = offset.dot(self.eye) >= -1e-4;
                 self.at(camera, rect, offset).map(|p| (p, front))
+            })
+            .collect()
+    }
+
+    /// The ring about the line of sight, facing the viewer, as points on the screen.
+    fn view_ring(&self, camera: &Camera, rect: Rect) -> Vec<Pos2> {
+        self.facing(camera, rect, VIEW_RING)
+    }
+
+    /// A circle `radius` across facing the viewer, as points on the screen.
+    fn facing(&self, camera: &Camera, rect: Rect, radius: f32) -> Vec<Pos2> {
+        let u = self.eye.any_orthonormal_vector();
+        let v = self.eye.cross(u);
+        (0..=64)
+            .filter_map(|i| {
+                let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                self.at(camera, rect, (u * a.cos() + v * a.sin()) * radius)
             })
             .collect()
     }
@@ -177,6 +207,17 @@ impl Handles {
                         .map(|pair| segment_distance(pointer, pair[0].0, pair[1].0))
                         .fold(f32::INFINITY, f32::min);
                     offer(distance, Handle::Ring(axis));
+                }
+                let distance = self
+                    .view_ring(camera, rect)
+                    .windows(2)
+                    .map(|pair| segment_distance(pointer, pair[0], pair[1]))
+                    .fold(f32::INFINITY, f32::min);
+                offer(distance, Handle::View);
+                // inside the rings, nearest the middle, the object turns freely; a ring within
+                // reach is taken first
+                if (pointer - center).length() <= FREE_REACH * self.unit * self.scale {
+                    offer(reach, Handle::Free);
                 }
             }
             _ => {}
@@ -264,6 +305,14 @@ impl Handles {
                 painter.rect_filled(Rect::from_center_size(center, vec2(half, half) * 2.0), 0.0, ink);
             }
             SceneTool::Rotate => {
+                // the sphere's outline the rings lie on, as three's gray `XYZE` circle: in the
+                // muted ink, the active one while the object turns freely
+                let ink = if hot == Some(Handle::Free) {
+                    active
+                } else {
+                    tokens.color("muted-foreground")
+                };
+                painter.add(Shape::line(self.facing(camera, rect, 0.5), Stroke::new(1.0, ink)));
                 for axis in 0..3 {
                     let ink = color(Handle::Ring(axis), axis);
                     let ring = self.ring(camera, rect, axis);
@@ -277,6 +326,14 @@ impl Handles {
                         painter.line_segment([pair[0].0, pair[1].0], Stroke::new(w, ink));
                     }
                 }
+                // the ring about the line of sight, faint as three's yellow `E` until it is hot;
+                // the spec names no paint of its own for it, so it takes the active one's
+                let ink = if hot == Some(Handle::View) {
+                    active
+                } else {
+                    active.gamma_multiply(0.25)
+                };
+                painter.add(Shape::line(self.view_ring(camera, rect), Stroke::new(width, ink)));
             }
             _ => {}
         }
@@ -298,6 +355,8 @@ impl Handles {
             pivot: self.pivot,
             axes: self.axes,
             pointer,
+            eye: self.eye,
+            distance: self.distance,
             from: Vec3::ZERO,
             along: 0.0,
             angle: 0.0,
@@ -307,6 +366,9 @@ impl Handles {
             Handle::Axis(axis) => drag.along = along(self.pivot, self.axes[axis], origin, direction).unwrap_or(0.0),
             Handle::Plane(normal) | Handle::Ring(normal) => {
                 drag.from = meet(self.pivot, self.axes[normal], origin, direction).unwrap_or(self.pivot);
+            }
+            Handle::View | Handle::Free => {
+                drag.from = meet(self.pivot, self.eye, origin, direction).unwrap_or(self.pivot);
             }
             Handle::Uniform => {}
         }
@@ -322,6 +384,10 @@ pub(crate) struct Drag {
     pivot: Vec3,
     axes: [Vec3; 3],
     pointer: Pos2,
+    /// Toward the viewer from the pivot as the drag began: the view ring's axis.
+    eye: Vec3,
+    /// How far the camera stood from the pivot: the free turn's speed.
+    distance: f32,
     /// Where the press met the handle's plane (a plane, a ring).
     from: Vec3,
     /// How far along the axis the press was (an arrow, a scale box).
@@ -401,6 +467,39 @@ impl Drag {
                     None => self.angle,
                 };
                 rotation = Quat::from_axis_angle(normal, angle) * rotation;
+            }
+            (SceneTool::Rotate, Handle::View) => {
+                // about the line of sight as it stood at the press, the plane facing the viewer
+                if let Some(now) = meet(self.pivot, self.eye, origin, direction) {
+                    let (v0, v1) = (self.from - self.pivot, now - self.pivot);
+                    if v0.length_squared() > 1e-8 && v1.length_squared() > 1e-8 {
+                        self.angle += self.eye.dot(v0.cross(v1)).atan2(v0.dot(v1));
+                    }
+                    self.from = now;
+                }
+                self.pointer = pointer;
+                let angle = match snap {
+                    Some(snap) => round_to(self.angle, snap.rotate_by.to_radians()),
+                    None => self.angle,
+                };
+                rotation = Quat::from_axis_angle(self.eye, angle) * rotation;
+            }
+            (SceneTool::Rotate, Handle::Free) => {
+                // as three's trackball: about the axis across the pointer's travel, on the plane
+                // facing the viewer, by how far it went, faster nearer the camera
+                let Some(now) = meet(self.pivot, self.eye, origin, direction) else {
+                    return self.start;
+                };
+                let offset = now - self.from;
+                let axis = offset.cross(self.eye).normalize_or_zero();
+                if axis == Vec3::ZERO {
+                    return self.start;
+                }
+                let mut angle = offset.dot(axis.cross(self.eye)) * 20.0 / self.distance.max(1e-3);
+                if let Some(snap) = snap {
+                    angle = round_to(angle, snap.rotate_by.to_radians());
+                }
+                rotation = Quat::from_axis_angle(axis, angle) * rotation;
             }
             (SceneTool::Scale, Handle::Axis(axis)) => {
                 let Some(now) = along(self.pivot, self.axes[axis], origin, direction) else {
@@ -489,6 +588,63 @@ mod tests {
             meet(Vec3::ZERO, Vec3::Y, Vec3::new(1.0, 3.0, 2.0), Vec3::NEG_Y),
             Some(Vec3::new(1.0, 0.0, 2.0))
         );
+    }
+
+    #[test]
+    fn the_view_ring_turns_the_object_about_the_line_of_sight() {
+        use crate::view::SceneCamera;
+        // looking straight down the Z axis at the origin: the line of sight is Z
+        let camera = Camera::from(SceneCamera::new([0.0, 0.0, 10.0], [0.0, 0.0, 0.0]));
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let start = SceneTransform::default();
+        let handles = Handles::new(SceneTool::Rotate, TransformSpaceValue::World, &start, &camera, rect).unwrap();
+        let ring = handles.view_ring(&camera, rect);
+        let center = camera.project(rect, Vec3::ZERO).unwrap();
+        // the ring stands wider than the axes' rings, and a press on it takes it
+        let radius = (ring[0] - center).length();
+        assert!(radius > 0.7 * handles.unit * handles.scale, "{radius}");
+        let on = center + vec2(radius, 0.0);
+        assert_eq!(handles.hit(&camera, rect, on), Some(Handle::View));
+        // a quarter turn of the pointer about the center, counterclockwise as the viewer sees it
+        let mut drag = handles.begin(Handle::View, &camera, rect, on, start);
+        let turned = drag.update(
+            SceneTool::Rotate,
+            TransformSpaceValue::World,
+            None,
+            &camera,
+            rect,
+            center + vec2(0.0, -radius),
+        );
+        assert!((turned.rotation[2] - 90.0).abs() < 0.5, "{turned:?}");
+        assert!(
+            turned.rotation[0].abs() < 0.5 && turned.rotation[1].abs() < 0.5,
+            "{turned:?}"
+        );
+    }
+
+    #[test]
+    fn the_middle_turns_the_object_freely_across_the_pointers_travel() {
+        use crate::view::SceneCamera;
+        // seen from off every axis, so no ring stands edge on through the middle
+        let camera = Camera::from(SceneCamera::new([4.0, 3.0, 10.0], [0.0, 0.0, 0.0]));
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let start = SceneTransform::default();
+        let handles = Handles::new(SceneTool::Rotate, TransformSpaceValue::World, &start, &camera, rect).unwrap();
+        let center = camera.project(rect, Vec3::ZERO).unwrap();
+        assert_eq!(handles.hit(&camera, rect, center), Some(Handle::Free));
+        // a drag across the screen turns the object about an axis across it, facing the viewer
+        let mut drag = handles.begin(Handle::Free, &camera, rect, center, start);
+        let turned = drag.update(
+            SceneTool::Rotate,
+            TransformSpaceValue::World,
+            None,
+            &camera,
+            rect,
+            center + vec2(20.0, 0.0),
+        );
+        let (axis, angle) = turned.quat().to_axis_angle();
+        assert!(angle > 0.05, "{turned:?}");
+        assert!(axis.dot(handles.eye).abs() < 0.01, "{axis:?}");
     }
 
     #[test]

@@ -33,7 +33,34 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 - A tree row's words fading under its menu's button are drawn again: the faded glyphs kept their
   places in the font atlas in texels, where a mesh takes them over the atlas's size.
 
+### Messaging, media and walls
+
+- `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera
+  diagonally, the pad being one stop with its direction buttons out of the Tab order; Home on the
+  pad sends the camera home; Enter or Space held on a zoom button zooms until released. The presets
+  are a group named by `words.presets`, each pressed one marked.
+- `DetectionTimeline`'s playhead is a slider, the first stop, named `words.position` ("Time shown"),
+  its value the time: the arrows move it by `step` (a second by default), Shift by a tick, PageUp and
+  PageDown by ten steps, Home and End to the ends.
+- `PictureZones`: the zones' names are a list of one Tab stop, the arrows, Home and End moving along
+  it and Enter or Space picking; while drawing, the arrows move a cursor ringed in the picture (Shift
+  by five times as far), Enter places a point at it, or finishes on the last point, and Escape
+  cancels, the cursor and each point said in a polite live region (`words.cursor`, `words.placed`).
+- `IconButton::focusable(false)`: a button the pointer presses that the Tab order passes by.
+  `spinner` is public, for an add-on's busy state.
+
 ### Add-ons
+
+- `sokkel-egui-scene`: `SceneCanvas` picks the objects in turn with the arrows, each name said in a
+  polite live region, and hands the selected one to the app's inspector on Enter
+  (`SceneCanvasResponse::inspect`); `status(SceneStatus::Loading)` draws a spinner over the scene
+  named by the loading word, and `SceneStatus::Failed` the failed word with Try again in place of it
+  (`SceneCanvasResponse::retry`). The unavailable word is the catalog's ("This view cannot draw the
+  scene."). The rotate tool draws three.js's view ring, turning the object about the line of sight,
+  and its gray outline, a press inside it turning the object freely as three's trackball does.
+  Surfaces take a specular light as three's standard material does (roughness 0.8), so the pictures
+  are a little brighter where the sun meets them. `TransformTools` is one Tab stop, the focused or
+  the pressed tool.
 
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
   markup reads them, inside the stage's group: each layout's kicker and lines, its headline as a

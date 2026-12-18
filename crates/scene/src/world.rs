@@ -322,6 +322,7 @@ pub(crate) fn picture(world: &World, camera: &Camera, aspect: f32, tokens: &Toke
             ground: slate,
             fog_color: ground,
             fog: [40.0, 90.0, 0.0, 0.0],
+            eye: camera.position.extend(1.0).to_array(),
         },
         clear: ground,
         meshes: world

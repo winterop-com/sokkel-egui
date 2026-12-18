@@ -882,3 +882,30 @@ takes the screen for a touch screen once a touch has been seen, and keeps it for
 before the first touch Enter still sends. The mention list draws each person's initials, since
 egui's `MentionPerson` carries no picture. The contract could say a renderer may learn touch from
 the first touch.
+
+## (f, continued) The scene canvas's states and the rotate tool's rings
+
+From closing the scene canvas's and the transform tools' gaps (against sokkel-design e0418b3).
+
+### (f88) A scene that loads or fails is the app's to say
+
+`scene-canvas.json`'s loading and failed states come from the web's engine: three.js is loaded by a
+dynamic import, the spinner stands while it loads and the failed word with Try again where it did
+not. egui's engine is compiled in and draws through egui-wgpu, so nothing loads inside the canvas
+and nothing can fail to load. What can still load is the app's: its meshes, its scene from a file or
+a server. `SceneCanvas::status` takes `SceneStatus::Loading` (the spinner over the scene, named by
+the loading word) or `Failed` (the failed word and Try again in place of the scene, the bars not
+drawn, the press answered as `SceneCanvasResponse::retry`), as sokkel-tui's canvas is told its
+status. The contract could say the loading and the failed state are where the scene stands, the
+engine's or the app's, and the failed word could name the scene rather than the engine ("The 3D
+view could not be loaded.").
+
+### (f89) The rotate tool's view ring and outline have no paint
+
+`scene-canvas.json` paints the handles in the axis colors and the hot one in `warning`, which covers
+the arrows, the planes, the boxes and the three rings. three.js's rotate gizmo draws two more: the
+ring about the line of sight (`E`, yellow at a quarter) and the gray outline of the sphere the rings
+lie on (`XYZE`, where a press turns the object freely). egui draws them now, the view ring in
+`warning` at a quarter and the outline in `muted-foreground`, each in `warning` while hot, since no
+token names them. The contract could name the two in `paints` (for instance `handles.view` and
+`handles.outline`) so every renderer draws them alike.

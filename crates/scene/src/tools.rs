@@ -261,6 +261,14 @@ impl TransformTools {
         let mut picked = None;
         let mut focused = None;
         let ids: Vec<Id> = self.tools.iter().map(|tool| self.id.with(tool.name())).collect();
+        // one Tab stop, as the web's toggle group's roving focus: the tool with the focus, else the
+        // pressed one (the first when the pressed one is not offered); Tab from it leaves the bar
+        let has_focus = |id: &Id| ctx.memory(|m| m.has_focus(*id));
+        let stop = ids
+            .iter()
+            .position(has_focus)
+            .or_else(|| self.tools.iter().position(|&tool| tool == shown))
+            .unwrap_or(0);
         for (at, &tool) in self.tools.iter().enumerate() {
             let offset = at as f32 * (height + gap);
             let cell = Rect::from_min_size(
@@ -268,7 +276,8 @@ impl TransformTools {
                 vec2(height, height),
             );
             let pressed = tool == shown;
-            let response = ui.interact(cell, ids[at], Sense::click());
+            let sense = if at == stop { Sense::click() } else { Sense::CLICK };
+            let response = ui.interact(cell, ids[at], sense);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, pressed, words.of(tool)));
             paint_toggle(ui, &t, cell, radius, &response, pressed, true);
             let ink = if pressed {

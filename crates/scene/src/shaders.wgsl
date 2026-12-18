@@ -1,6 +1,7 @@
-// The scene's shaders: flat-shaded meshes lit as three.js's standard material lights them under a
-// hemisphere light and a sun (the diffuse part), lines for the grid and the outline, both under the
-// ground's fog; and the blit that shows the finished picture in egui's pass.
+// The scene's shaders: flat-shaded meshes lit as three.js's standard material (roughness 0.8, no
+// metal) lights them under a hemisphere light and a sun, its diffuse part and the sun's GGX
+// highlight, lines for the grid and the outline, both under the ground's fog; and the blit that
+// shows the finished picture in egui's pass.
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -13,6 +14,8 @@ struct Frame {
     // the fog's color (linear), and where it starts and ends (view distance)
     fog_color: vec4<f32>,
     fog: vec4<f32>,
+    // where the camera stands, in the world
+    eye: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -35,6 +38,7 @@ struct MeshOut {
     @location(0) normal: vec3<f32>,
     @location(1) color: vec4<f32>,
     @location(2) depth: f32,
+    @location(3) world: vec3<f32>,
 };
 
 @vertex
@@ -47,6 +51,7 @@ fn mesh_vs(in: MeshIn) -> MeshOut {
     out.normal = normalize(normals * in.normal);
     out.color = in.color;
     out.depth = -(frame.view * world).z;
+    out.world = world.xyz;
     return out;
 }
 
@@ -57,13 +62,38 @@ fn fogged(color: vec3<f32>, depth: f32) -> vec3<f32> {
     return mix(color, frame.fog_color.rgb, k);
 }
 
+// The standard material's roughness, and the reflectance of a surface that is no metal.
+const ROUGHNESS: f32 = 0.8;
+const F0: f32 = 0.04;
+
+// three.js's BRDF_GGX: Schlick's Fresnel, the height-correlated Smith visibility and the GGX
+// distribution, for a light from `l` seen from `v` on a surface facing `n`.
+fn ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>) -> f32 {
+    let alpha = ROUGHNESS * ROUGHNESS;
+    let a2 = alpha * alpha;
+    let h = normalize(l + v);
+    let nl = clamp(dot(n, l), 0.0, 1.0);
+    let nv = clamp(dot(n, v), 0.0, 1.0);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let vh = clamp(dot(v, h), 0.0, 1.0);
+    let fresnel = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+    let gv = nl * sqrt(a2 + (1.0 - a2) * nv * nv);
+    let gl = nv * sqrt(a2 + (1.0 - a2) * nl * nl);
+    let visibility = 0.5 / max(gv + gl, 1e-6);
+    let denominator = nh * nh * (a2 - 1.0) + 1.0;
+    let distribution = RECIPROCAL_PI * a2 / (denominator * denominator);
+    return fresnel * visibility * distribution;
+}
+
 @fragment
 fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
+    let v = normalize(frame.eye.xyz - in.world);
     let hemi = mix(frame.ground.rgb, frame.sky.rgb, 0.5 * n.y + 0.5) * frame.sky.w;
     let direct = max(dot(n, frame.sun.xyz), 0.0) * frame.sun.w;
-    let lit = in.color.rgb * RECIPROCAL_PI * (hemi + vec3<f32>(direct));
-    return vec4<f32>(fogged(lit, in.depth), 1.0);
+    let diffuse = in.color.rgb * RECIPROCAL_PI * (hemi + vec3<f32>(direct));
+    let specular = direct * ggx(frame.sun.xyz, v, n);
+    return vec4<f32>(fogged(diffuse + vec3<f32>(specular), in.depth), 1.0);
 }
 
 struct LineIn {
