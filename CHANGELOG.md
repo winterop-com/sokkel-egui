@@ -65,6 +65,15 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   are a little brighter where the sun meets them. `TransformTools` is one Tab stop, the focused or
   the pressed tool.
 
+- `sokkel-egui-dock`: `DockLayout` draws where a dragged tab lands itself, as it does for the
+  keyboard, and egui_dock draws no place of its own: a tab over the documents lights nothing and
+  goes back where it was when let go, a tab over another tab lands before it at the insert line, and
+  over a pane at its end. A pane's tabs stand as their icons (16, the title in a tooltip and as the
+  tab's name) when their titles do not fit its strip and every panel there has one, as pane-tabs'
+  do. A finger picks a tab or a strip's button up once it has held still on it for 300 ms (within
+  8); a swipe sooner drags nothing. A layout remembered under a name asks every other window of the
+  app that draws it to draw again when it changes, so it follows there. The drop edge's word is in
+  `muted-foreground`, not `faint`.
 - `sokkel-egui-presentation`: `StepsSlide` centers its list in the rest of the slide under the
   header, as sokkel-ui's does now (its list is `flex-1 justify-center`), where it stood 32 under it.
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's

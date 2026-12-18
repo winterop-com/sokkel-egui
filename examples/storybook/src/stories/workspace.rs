@@ -567,6 +567,15 @@ pub fn dock_actions(state: &mut super::State, ui: &mut Ui) {
     dock_with(state, ui, "actions", DockBottomSpan::Documents, panels, simple_layout);
 }
 
+/// A left pane 160 wide: its titles do not fit beside its buttons, so its tabs stand as their
+/// icons, each title in a tooltip.
+pub fn dock_narrow(state: &mut super::State, ui: &mut Ui) {
+    dock(state, ui, "narrow", || DockLayoutInput {
+        left: Some(DockPaneInput::with(["hierarchy", "tweaks"]).size(160.0)),
+        ..simple_layout()
+    });
+}
+
 /// The dock holding its layout itself, remembered under the name scene-editor in the storybook's
 /// storage, so a change outlasts a restart.
 pub fn dock_remembered(state: &mut super::State, ui: &mut Ui) {
