@@ -1281,6 +1281,26 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown_at_line,
     },
     Story {
+        path: "Patterns/Markdown streaming and parts",
+        doc: "The app's own parts drawn where the text marks them, one on its own line and one in a sentence drawn under it; a streaming answer with its caret after the last words.",
+        show: parts::markdown_streaming,
+    },
+    Story {
+        path: "Patterns/Markdown raw HTML",
+        doc: "Raw HTML shown as typed, and with allowHtml read and sanitized: the marks markdown has drawn as its own, a script dropped, other elements their words.",
+        show: parts::markdown_html,
+    },
+    Story {
+        path: "Patterns/Docs/Untrusted text",
+        doc: "Text held to the app's rules: images as text, only listed schemes live, headings moved down, code on a wash.",
+        show: parts::markdown_untrusted,
+    },
+    Story {
+        path: "Patterns/Docs/From a tree",
+        doc: "A note drawn from its tree, as a server reads it once: a callout, a link between notes, a tag, a highlight and words that stay words.",
+        show: parts::markdown_tree,
+    },
+    Story {
         path: "Patterns/Windowed pane",
         doc: "A pane whose content opens near full screen in a window, a reference beside it there; the pane keeps its own copy.",
         show: parts::windowed_pane,

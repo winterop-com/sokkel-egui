@@ -52,6 +52,30 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   focused grip picks the item up to carry with the arrows and puts it down, Escape putting it back
   where it was picked up.
 
+### Data
+
+- `Markdown` holds a text to what the app allows, as sokkel-design's parts/markdown-view gives its
+  options: `link_schemes` lists the schemes a link may have to be live (`relative` for a path, a
+  query or a fragment), any other link drawn as its words, and `javascript:`, `vbscript:` and
+  `data:` never; `resolve_url` rewrites each link's and image's address first (`MarkdownUrlUse`), an
+  image taking a `blob:` or `data:image/` address only from it; `heading_offset` moves every heading
+  down, to h6 at most, an h5 or h6 set in the body's text; `inline_code` draws code in a sentence on
+  a chip (the default), as the face alone, or on a `secondary` wash, bare in a table's cell.
+- `Markdown::parts` draws the app's own parts by ID where the text has `<!-- part:ID -->`
+  (`part_marker` for another word): a marker on a line of its own between blank lines is a block of
+  its own, 12 above and below at the full width; one in a sentence is drawn under its block
+  (proposal f92); a marker whose ID the app lacks draws nothing.
+- `Markdown::streaming` and `caret`: while streaming, a 6 by 16 caret in the foreground 2 after the
+  last words of the last paragraph, list item, table cell or code line, pulsing unless motion is off.
+- `Markdown::allow_html` reads raw HTML outside code: a script's or style's content is dropped, the
+  elements markdown has a look for drawn as it draws them and every other element as its words
+  (proposal f93); off, HTML is shown as typed, as before.
+- `Markdown::tree` draws a text already read into sokkel-design's markdown tree, in place of the
+  text: its callouts, links between notes, embeds, tags, highlights and parts as the app allows, a
+  text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
+  `line` opens at.
+- A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+
 ### Messaging, media and walls
 
 - `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera

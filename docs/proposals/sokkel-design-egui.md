@@ -936,3 +936,41 @@ has held still for 300 ms within 8 (a swipe sooner drags nothing), as the web's 
 button lifts as the hold ends; a docked tab is egui_dock's, which starts its drag only as the
 pointer moves, so a held tab lifts with the finger's first move after the hold rather than under a
 finger still at rest. The contract could allow a held tab to lift with its first move.
+
+## (f, continued) The markdown view's diagrams, parts and raw HTML
+
+### (f91) A diagram is its source, as a code block
+
+`markdown-view.json` draws a mermaid fence as the diagram, in the theme's colors, in a frame with a
+toggle between diagram and source, a copy and an expand into a window. Mermaid lays a diagram out
+with a browser's text measuring and SVG, and draws some twenty kinds of chart; egui has neither the
+layout nor an engine that reads mermaid, and carrying one is far past what a renderer of the
+contract should hold, as with TeX (f62). sokkel-egui's `Markdown` draws a mermaid fence as it draws
+every fence: its source, a code block with its copy button. With nothing to toggle to, the toggle
+and the expand are left out, as a fence that does not parse shows its source on the web. The
+contract could let a renderer without a diagram engine draw a diagram as its source in a code block
+with its copy, and say so under `rendererSpecific`, as it says the web's Mermaid.
+
+### (f92) A part in a sentence is drawn under its block
+
+`markdown-view.json`'s `part` draws `<!-- part:ID -->` inside a sentence inline, on the sentence's
+line. An egui galley holds glyphs only, as with an image inside a sentence (f63): a widget cannot
+stand among its words. sokkel-egui's `Markdown::parts` draws a part whose marker stands on a line of
+its own between blank lines in a block of its own, 12 above and below at the full width, as the
+spec says, and a part whose marker stands in a sentence under the block that sentence is in (a
+paragraph, a list item, a table), 12 below it, the sentence's words closing over the marker. The
+contract could say that a renderer which cannot set a part in a line of text draws it under its
+block.
+
+### (f93) Allowed HTML draws as markdown's looks, the rest as its words
+
+`markdown-view.json`'s `allowHtml` reads raw HTML and sanitizes it (GitHub's schema), so the web
+draws every element the sanitizer keeps: a table, a details element, a definition list, a
+superscript. egui has no layout of HTML's own. sokkel-egui's `Markdown::allow_html` reads the tags
+outside code and drops a script's or a style's content; the elements markdown has a look for draw
+in it (`b` and `strong` bold, `i` and `em` italic, `del`, `s` and `strike` struck, `code`, `kbd`,
+`samp` and `tt` as code, `a` with an `href` a link held to `linkSchemes`, `img` with a `src` an
+image, `h1` to `h6` and `hr` at a line's start a heading and a rule, `li` in `ul` or `ol` a list
+item, `br` a space), and every other element is its words alone; a line of tags alone parts the
+blocks around it. Off, HTML is shown as typed, and a comment is never drawn, as the spec says. The
+contract could let a renderer with no HTML layout draw allowed HTML so.
