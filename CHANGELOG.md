@@ -11,6 +11,8 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+## 0.44.0 (2026-12-18)
+
 ### Breaking
 
 What an app must change to build against this release, each from a change listed below:
