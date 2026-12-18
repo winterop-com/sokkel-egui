@@ -79,9 +79,6 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   engine does, with the catalog's `dragDrop.*` words (`BoardDragWords`, `Board::drag_words`): picked
   up, over another column or cell (named by its column's title, or `BoardZone::label`), at a place
   among its own column's cards or among the columns, dropped there, put back, cancelled.
-
-### Data
-
 - `Markdown` holds a text to what the app allows, as sokkel-design's parts/markdown-view gives its
   options: `link_schemes` lists the schemes a link may have to be live (`relative` for a path, a
   query or a fragment), any other link drawn as its words, and `javascript:`, `vbscript:` and
