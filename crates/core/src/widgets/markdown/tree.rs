@@ -202,11 +202,10 @@ impl Writer<'_> {
                     field(node, "lang").unwrap_or("").to_owned(),
                     field(node, "value").unwrap_or("").to_owned(),
                 )),
-                // math is its source, as the view draws a text's (proposal f62)
-                "math" => Some(Block::Paragraph(format!(
-                    "$$ {} $$",
-                    escape(field(node, "value").unwrap_or(""))
-                ))),
+                "math" => {
+                    let value = field(node, "value").unwrap_or("");
+                    Some(Block::Math(value.to_owned(), format!("$$ {} $$", escape(value))))
+                }
                 "html" => {
                     let value = field(node, "value").unwrap_or("");
                     if self.reading.html {
@@ -301,7 +300,7 @@ impl Writer<'_> {
             "delete" => format!("~~{}~~", inner()),
             "highlight" => format!("=={}==", inner()),
             "inlineCode" => code(field(node, "value").unwrap_or("")),
-            "inlineMath" => format!("${}$", escape(field(node, "value").unwrap_or(""))),
+            "inlineMath" => format!("\\({}\\)", field(node, "value").unwrap_or("")),
             "break" => " ".into(),
             "link" => format!("[{}]({})", inner(), address(field(node, "url").unwrap_or(""))),
             "image" => format!(

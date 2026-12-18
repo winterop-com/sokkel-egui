@@ -119,6 +119,14 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
   `line` opens at.
 - A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+- `Markdown::frontmatter_mode` takes the web's three: `MarkdownFrontmatter::Hide` (the default),
+  `Show` (as `frontmatter(true)`) and `Markdown`, which reads the block as CommonMark does, a rule
+  and a heading.
+- `Markdown` reads math as the contract's allowance for a renderer without TeX has it (proposal
+  f62): `$...$` as Pandoc reads a `$` (so prices stay prices), `$$...$$` and `\(...\)` in a
+  sentence drawn as their source in the code face, and `$$` or `\[` blocks and `math` fences on
+  lines of their own as a code block without a copy; `Markdown::math(false)` makes every `$` a
+  dollar. A link's address closes past balanced parentheses.
 
 ### Tables and lists
 
