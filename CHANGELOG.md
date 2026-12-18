@@ -13,6 +13,25 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ### Frame
 
+- A frame with no foot, as sokkel-design's shell has it: `Shell::foot(false)` says the app gives
+  no status line, so there is no strip and no foot row; the rail's foot cell (the account) stands
+  at the rail's own foot, the page (or the bottom strip) reaches the window's bottom edge, and
+  `ShellPart::Foot` is not asked for. Each part is drawn under an id of its own, so the page keeps
+  its place as the foot comes and goes.
+- `Shell::rail_mode` takes the web's `railMode`: `RailMode::Hidden` leaves the rail out of the
+  frame at every width, a menu button at the top bar's start opening it as the drawer, and
+  `RailMode::Collapsed` narrows it to its icons until its mark widens it for the reader, again
+  narrowed once the mode comes back; `RailMode::None` is `Shell::rail(false)`.
+- `Shell::phone_nav(PhoneNav::Tabs)` stands the rail's first places that have an icon
+  (`Shell::phone_tabs`, four by default) as a tab bar along a phone's foot, under the status line
+  and the panel's strip: each its icon in a 48 by 28 tile over its label, the place shown on
+  `sidebar-accent`, a count or the unread dot at the icon's corner, the bar named by
+  `ShellWords::places` ("Places"). The rail drawn in `ShellPart::Rail` hands the shell its places,
+  so the app names them once, and takes the tab pressed: its place, or a press handed to
+  `Rail::presses`. The whole rail, the account with it, stays in the drawer.
+- A rail's places taller than the window scroll under its head, as the web's list does: the head
+  stays, a strip's foot stays under them, and over a body they take at most half the rail.
+
 - The rail lists an app's own things, as sokkel-design's parts/rail gives its four options: a
   group's `RailTitleStyle::Sentence` sets its title as written at the label's size, 20 from the
   rail's start; a parent's `RailEntry::open_icon` stands in its icon's place while it is unfolded,
@@ -100,6 +119,14 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
   `line` opens at.
 - A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+- `Markdown::frontmatter_mode` takes the web's three: `MarkdownFrontmatter::Hide` (the default),
+  `Show` (as `frontmatter(true)`) and `Markdown`, which reads the block as CommonMark does, a rule
+  and a heading.
+- `Markdown` reads math as the contract's allowance for a renderer without TeX has it (proposal
+  f62): `$...$` as Pandoc reads a `$` (so prices stay prices), `$$...$$` and `\(...\)` in a
+  sentence drawn as their source in the code face, and `$$` or `\[` blocks and `math` fences on
+  lines of their own as a code block without a copy; `Markdown::math(false)` makes every `$` a
+  dollar. A link's address closes past balanced parentheses.
 
 ### Tables and lists
 
@@ -170,7 +197,9 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
   figure at each time as a table in the chart's place under `words.category`, `words.series` and
   `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
-  `ChartPanelResponse` whose `retry` says Retry was pressed. A legend table's names are buttons, as the list's entries are: a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. `view` holds the data view from the
+  app, as the frame's `view` with `onViewChange`: the answer's `view` says what Data or Chart asked
+  for. A legend table's names are buttons, as the list's entries are: a
   press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
   hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
   `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
