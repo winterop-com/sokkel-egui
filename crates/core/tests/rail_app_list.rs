@@ -263,3 +263,36 @@ fn the_list_in_both_schemes() {
         results.extend_harness(&mut harness);
     }
 }
+
+#[test]
+fn the_arrows_fold_a_parent_from_its_row_and_from_its_entries() {
+    let mut harness = rail(Scheme::Light, false);
+    // juniper folded: ArrowRight on its row unfolds it, ArrowLeft folds it again
+    harness
+        .get_all_by_role_and_label(Role::Button, "juniper")
+        .find(|node| node.accesskit_node().data().is_expanded().is_none())
+        .expect("the row")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(expanded(&harness, Role::Button, "juniper"), Some(true));
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(expanded(&harness, Role::Button, "juniper"), Some(false));
+    // from one of harbor's conversations, ArrowLeft folds harbor and its row takes the focus
+    harness
+        .get_by_role_and_label(Role::Button, "rebuild-index timings")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(expanded(&harness, Role::Button, "harbor"), Some(false));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "harbor")
+            .accesskit_node()
+            .is_focused()
+    );
+    assert_eq!(harness.state().place, "harbor/sync", "the keys chose no place");
+}

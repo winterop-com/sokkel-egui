@@ -28,6 +28,9 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 - `RailEntry::page(false)` makes a parent a folder alone, folded by a press anywhere on its row, as
   the web's parent without an `href`; `RailEntry::text` an entry with no mark, its label at the
   row's start, collapsed its initial in the icon's place.
+- In the expanded rail ArrowRight unfolds the focused parent and ArrowLeft folds it, from its row,
+  its chevron or fold button, or its more button; from one of its entries ArrowLeft folds it and
+  gives its row the focus, as the web's `RailParent`. egui moves the focus by neither arrow there.
 - Storybook: Patterns/Rail's Sentence titles, Open icons, Entry menus, Active wash, and a chat
   app's sidebar putting the four together.
 - A tree row's words fading under its menu's button are drawn again: the faded glyphs kept their

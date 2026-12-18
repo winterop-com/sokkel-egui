@@ -1267,7 +1267,52 @@ impl Widget for Rail<'_> {
                 if moved_in {
                     ui.data_mut(|d| d.insert_temp(open_id, true));
                 }
-                let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
+                let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
+                if !narrow {
+                    // the keys, as the web's `RailParent`: ArrowRight on the parent's row (or its
+                    // chevron or fold button) unfolds it, ArrowLeft folds it, and from one of its
+                    // entries folds it and gives its row the focus
+                    let row_id = response.id.with(&entry.id);
+                    let fold_id = response.id.with(("fold", &entry.id));
+                    let more_id = response.id.with(("actions", &entry.id));
+                    // the left and right arrows are the parent's, not egui's to move the focus by
+                    let arrows = egui::EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    };
+                    ui.memory_mut(|m| {
+                        for id in [row_id, fold_id, more_id] {
+                            m.set_focus_lock_filter(id, arrows);
+                        }
+                        if open {
+                            for child in &entry.entries {
+                                m.set_focus_lock_filter(response.id.with(&child.id), arrows);
+                            }
+                        }
+                    });
+                    let on_parent = ui.memory(|m| m.has_focus(row_id) || m.has_focus(fold_id) || m.has_focus(more_id));
+                    let on_child = open
+                        && entry
+                            .entries
+                            .iter()
+                            .any(|child| ui.memory(|m| m.has_focus(response.id.with(&child.id))));
+                    let fold_to = if on_parent && !open {
+                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                            .then_some(true)
+                    } else if (on_parent && open) || on_child {
+                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                            .then_some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(to) = fold_to {
+                        open = to;
+                        ui.data_mut(|d| d.insert_temp(open_id, to));
+                        if on_child {
+                            ui.memory_mut(|m| m.request_focus(row_id));
+                        }
+                    }
+                }
                 drawn.push((entry, Nested::Parent { open, holds }));
                 if open && !narrow {
                     let marked = entry.marked || entry.dot.is_some();
