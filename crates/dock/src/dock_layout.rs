@@ -10,7 +10,7 @@ use egui_dock::{
 };
 use sokkel_egui::{
     DropdownMenu, Icon, IconButton, MenuItem, PaneAction, PaneTab, PaneTabs, PaneTabsSize, PaneTabsWords, TextRole,
-    Tokens, Weight, tokens,
+    Tokens, Weight, icons, tokens, tooltip_aside,
 };
 
 use crate::layout::{
@@ -247,13 +247,94 @@ struct Place {
     edge: bool,
 }
 
-/// The smallest place under the pointer, of the edges alone when egui_dock carries the tab.
-fn hit(places: &[Place], at: Pos2, edges_only: bool) -> Option<Target> {
+/// The smallest place under the pointer: a tab, a pane, a strip or a drop edge, never the documents.
+fn hit(places: &[Place], at: Pos2) -> Option<Target> {
     places
         .iter()
-        .filter(|p| (p.edge || !edges_only) && p.hit.contains(at))
+        .filter(|p| p.hit.contains(at))
         .min_by(|a, b| a.hit.area().total_cmp(&b.hit.area()))
         .map(|p| p.target)
+}
+
+/// How long a finger holds still on a tab or a strip's button before it picks it up, in seconds,
+/// and how far it may stray meanwhile, as the web's hold.
+const HOLD: f64 = 0.3;
+const HOLD_TOLERANCE: f32 = 8.0;
+
+/// Whether the press held now may drag a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    /// Nothing is pressed, or a mouse or a pen is: it drags as it moves.
+    Pointer,
+    /// A finger, not yet held still long enough.
+    Waiting,
+    /// A finger held still long enough: it picks the tab up.
+    Held,
+    /// A finger that moved before it had held still: a swipe, which drags nothing.
+    Swiped,
+}
+
+impl Press {
+    fn drags(self) -> bool {
+        matches!(self, Press::Pointer | Press::Held)
+    }
+}
+
+/// A press as it stands, kept from one frame to the next: when it started, whether a finger made
+/// it, and whether that finger swiped before it had held still.
+#[derive(Clone, Copy, Debug)]
+struct PressKept {
+    start: f64,
+    touch: bool,
+    swiped: bool,
+}
+
+/// How the press held now may drag: egui hears a finger as a pointer too, so a finger is known by
+/// its touch, and it picks a tab up only once it has held still for a moment, so a swipe drags
+/// nothing (the web's hold: 300 ms, 8 of room).
+fn press(ui: &Ui, key: Id) -> Press {
+    let (down, start, origin, at, now, touch) = ui.input(|i| {
+        (
+            i.pointer.any_down(),
+            i.pointer.press_start_time(),
+            i.pointer.press_origin(),
+            i.pointer.latest_pos(),
+            i.time,
+            i.any_touches(),
+        )
+    });
+    let (Some(start), Some(origin), true) = (start, origin, down) else {
+        ui.data_mut(|d| d.remove::<PressKept>(key));
+        return Press::Pointer;
+    };
+    let mut held = ui
+        .data(|d| d.get_temp::<PressKept>(key))
+        .filter(|h| h.start == start)
+        .unwrap_or(PressKept {
+            start,
+            touch,
+            swiped: false,
+        });
+    let press = if !held.touch {
+        Press::Pointer
+    } else {
+        let waited = now - start;
+        let strayed = at.is_some_and(|at| at.distance(origin) > HOLD_TOLERANCE);
+        if waited < HOLD && strayed {
+            held.swiped = true;
+        }
+        if held.swiped {
+            Press::Swiped
+        } else if waited >= HOLD {
+            Press::Held
+        } else {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(HOLD - waited));
+            Press::Waiting
+        }
+    };
+    ui.data_mut(|d| d.insert_temp(key, held));
+    press
 }
 
 /// The nearest place from `from` the way of `toward`.
@@ -392,6 +473,26 @@ impl<'a> DockLayout<'a> {
                 }
             }),
         }
+        // a layout remembered under a name follows a change made in another window of the app, as
+        // the web's follows another tab: each window drawing it reads it again when it is next
+        // drawn, and a change asks every other window that draws it to draw again
+        if matches!(self.held, Held::Inside)
+            && let Some(key) = stored_id
+        {
+            let here = ui.ctx().viewport_id();
+            let windows = ui.data_mut(|d| {
+                let windows = d.get_temp_mut_or_default::<Vec<egui::ViewportId>>(key.with("windows"));
+                if !windows.contains(&here) {
+                    windows.push(here);
+                }
+                windows.clone()
+            });
+            if changed {
+                for window in windows.into_iter().filter(|w| *w != here) {
+                    ui.ctx().request_repaint_of(window);
+                }
+            }
+        }
         DockLayoutResponse {
             value_change: changed.then_some(next),
             action,
@@ -419,6 +520,10 @@ impl<'a> DockLayout<'a> {
         let mut carry: Option<Carry> = ui.data(|d| d.get_temp::<Option<Carry>>(carry_key)).flatten();
         let refocus: Option<String> = ui.data(|d| d.get_temp::<Option<String>>(refocus_key)).flatten();
         let carrying_keys = carry.as_ref().is_some_and(|c| c.by == By::Keys);
+        // a tab egui_dock carried lands where the part says, never where egui_dock moved it
+        let carried_by_tab = carry.as_ref().is_some_and(|c| c.by == By::Tab);
+        let carried_by_strip = carry.as_ref().is_some_and(|c| c.by == By::Strip);
+        let pressed_now = press(ui, self.id.with("press"));
         let dragging = carry.is_some();
         let mut overlay = if phone {
             ui.data(|d| d.get_temp::<Option<DockSide>>(overlay_key)).flatten()
@@ -572,8 +677,51 @@ impl<'a> DockLayout<'a> {
             top: 0,
             bottom: 0,
         };
+        // each docked pane's tabs stand as their icons when their titles do not fit its strip and
+        // every panel there has one, as pane-tabs does
+        let open_width = |side: DockSide| if look(side) == Look::Open { held(side) } else { 0.0 };
+        let icons = DOCK_SIDES.map(|side| {
+            if look(side) != Look::Open {
+                return false;
+            }
+            let pane_width = match side {
+                _ if before.maximized == Some(side) => width,
+                DockSide::Bottom if full => width,
+                DockSide::Bottom => width - open_width(DockSide::Left) - open_width(DockSide::Right),
+                _ => held(side),
+            };
+            let room =
+                pane_width - f32::from(style.tab_bar.inner_margin.left) - f32::from(style.tab_bar.inner_margin.right);
+            let shown: Vec<&DockPanel> = before
+                .pane(side)
+                .panels
+                .iter()
+                .filter_map(|id| self.panels.iter().find(|p| &p.id == id))
+                .collect();
+            if shown.is_empty() || shown.iter().any(|p| p.icon.is_none()) {
+                return false;
+            }
+            let labeled: f32 = shown
+                .iter()
+                .map(|p| {
+                    title(&t, &p.title)
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Button,
+                        )
+                        .size()
+                        .x
+                        + 2.0 * TAB_PAD
+                })
+                .sum::<f32>()
+                + style.tab.spacing * (shown.len() - 1) as f32;
+            labeled > room + 0.5
+        });
         let mut tabs = Tabs {
             viewer: &mut *viewer,
+            icons,
             panels: self.panels,
             value: before,
             tokens: &t,
@@ -593,7 +741,7 @@ impl<'a> DockLayout<'a> {
             .show_add_buttons(false)
             .show_close_buttons(false)
             .tab_context_menus(false)
-            .draggable_tabs(true)
+            .draggable_tabs(pressed_now.drags())
             .hidable_tab_bars(true)
             .allowed_splits(AllowedSplits::None)
             .show_leaf_collapse_buttons(false)
@@ -689,7 +837,7 @@ impl<'a> DockLayout<'a> {
                 _ => {}
             }
         }
-        if whole && placed(&read) == placed(before) {
+        if whole && !carried_by_tab && placed(&read) == placed(before) {
             for side in &docked_sides {
                 let pane = read.pane(*side).clone();
                 let target = next.pane_mut(*side);
@@ -772,15 +920,26 @@ impl<'a> DockLayout<'a> {
                 .find(|panel| strip_drag_id(self.id, panel) == dragged)
                 .cloned()
         });
+        // a finger picks a tab or a strip's button up once it has held still on it
         let now = tab_dragged
+            .filter(|_| pressed_now.drags())
             .map(|panel| (panel, By::Tab))
-            .or_else(|| strip_dragged.filter(|_| decided).map(|panel| (panel, By::Strip)));
+            .or_else(|| {
+                strip_dragged
+                    .filter(|_| (decided && pressed_now.drags()) || pressed_now == Press::Held)
+                    .map(|panel| (panel, By::Strip))
+            });
         if let Some((panel, by)) = now {
-            let target = pointer.and_then(|at| hit(&places, at, by == By::Tab));
+            let target = pointer.and_then(|at| hit(&places, at));
             carry = Some(Carry { panel, by, target });
         } else if let Some(c) = carry.clone().filter(|c| c.by != By::Keys) {
-            if released && let Some(target) = pointer.and_then(|at| hit(&places, at, c.by == By::Tab)) {
-                actions.push(land(&c, target));
+            if released && let Some(target) = pointer.and_then(|at| hit(&places, at)) {
+                // let go on its own strip, a strip's panel stays where it was
+                let home = places.iter().any(|p| p.edge && p.target == target)
+                    && matches!(target, Target::End(side) if before.place(&c.panel).is_some_and(|(s, _)| s == side));
+                if !home {
+                    actions.push(land(&c, target));
+                }
             }
             carry = None;
         }
@@ -888,6 +1047,10 @@ impl<'a> DockLayout<'a> {
             let Some(action) = draw_strip(ui, &t, self.id, *strip, *side, before, self.panels, &self.words, on) else {
                 continue;
             };
+            // a strip's button let go after it carried its panel is not a press on it
+            if carried_by_strip {
+                continue;
+            }
             if phone && *side != DockSide::Bottom {
                 // on a phone the layout keeps its folds: the strip opens the pane over the documents
                 if let DockAction::Open { panel: Some(panel), .. } = &action {
@@ -908,13 +1071,13 @@ impl<'a> DockLayout<'a> {
         if let Some(c) = &carry {
             let shown = |target: Target| places.iter().find(|p| p.target == target);
             match lit.and_then(|target| shown(target).map(|p| (target, p))) {
-                Some((Target::Insert { .. }, place)) if c.by != By::Tab => {
+                Some((Target::Insert { .. }, place)) => {
                     let r = place.aim;
                     let line =
                         Rect::from_min_max(pos2(r.left(), r.top() + 4.0), pos2(r.left() + 2.0, r.bottom() - 4.0));
                     ui.painter().rect_filled(line, CornerRadius::ZERO, t.color("primary"));
                 }
-                Some((Target::End(_), place)) if !place.edge && c.by != By::Tab => {
+                Some((Target::End(_), place)) if !place.edge => {
                     ui.painter()
                         .rect_filled(place.hit, CornerRadius::ZERO, t.color("hover"));
                     ui.painter().rect_stroke(
@@ -1191,14 +1354,13 @@ fn dock_style(ui: &Ui, t: &Tokens) -> Style {
     style.buttons.show_tab_bar_hover_expand = 0.0;
     style.buttons.show_tab_bar_color = Color32::TRANSPARENT;
     style.buttons.show_tab_bar_active_color = Color32::TRANSPARENT;
-    // where a dragged tab would land: the hover ground with a 2 wide ring inside it
+    // egui_dock draws no place of its own: it would take the documents for one, which are not a
+    // place a tab lands; the part draws where a dragged tab lands, as it does for the keyboard
     style.overlay.overlay_type = OverlayType::HighlightedAreas;
-    style.overlay.selection_color = t.color("hover");
-    style.overlay.selection_stroke_width = 2.0;
+    style.overlay.selection_color = Color32::TRANSPARENT;
+    style.overlay.selection_stroke_width = 0.0;
     style.overlay.hovered_leaf_highlight.color = Color32::TRANSPARENT;
-    style.overlay.hovered_leaf_highlight.stroke = Stroke::new(2.0, t.color("ring"));
-    style.overlay.hovered_leaf_highlight.corner_radius = CornerRadius::ZERO;
-    style.overlay.hovered_leaf_highlight.expansion = -1.0;
+    style.overlay.hovered_leaf_highlight.stroke = Stroke::NONE;
     style
 }
 
@@ -1214,9 +1376,28 @@ fn title(t: &Tokens, text: &str) -> WidgetText {
         .into()
 }
 
+/// A tab's padding at each side, as egui_dock lays a title out and pane-tabs pads one at `sm`.
+const TAB_PAD: f32 = 8.0;
+
+/// A tab standing as its icon: the icon and its padding, as pane-tabs draws one.
+const ICON_TAB: f32 = 16.0 + 2.0 * TAB_PAD;
+
+impl<V: DockViewer> Tabs<'_, V> {
+    /// Whether the panel's tab stands as its icon.
+    fn as_icon(&self, id: &str) -> Option<Icon> {
+        let (side, _) = self.value.place(id)?;
+        if !self.icons[side_index(side)] {
+            return None;
+        }
+        self.panels.iter().find(|p| p.id == id)?.icon
+    }
+}
+
 /// What egui_dock asks of a dock layout's tabs.
 struct Tabs<'v, V: DockViewer> {
     viewer: &'v mut V,
+    /// Whether each pane's tabs stand as their icons, by side.
+    icons: [bool; 3],
     panels: &'v [DockPanel],
     value: &'v DockLayoutValue,
     tokens: &'v Tokens,
@@ -1246,6 +1427,8 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
     fn title(&mut self, tab: &mut Tab) -> WidgetText {
         match tab {
             Tab::Documents => WidgetText::default(),
+            // a tab standing as its icon has no words: its icon is drawn over it
+            Tab::Panel(id) if self.as_icon(id).is_some() => WidgetText::default(),
             Tab::Panel(id) => {
                 let name = self
                     .panels
@@ -1348,6 +1531,28 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
             };
             self.actions.push(DockAction::Maximize { side });
         }
+        // a tab standing as its icon: the icon, 16, in the tab's ink, its title in a tooltip
+        if let Some(icon) = self.as_icon(id) {
+            let shown = self.value.pane(side).active.as_deref() == Some(id.as_str());
+            let ink = if shown || response.hovered() {
+                "foreground"
+            } else {
+                "muted-foreground"
+            };
+            let painter = response
+                .ctx
+                .layer_painter(response.layer_id)
+                .with_clip_rect(response.interact_rect);
+            icons::paint(&painter, response.rect.center(), icon, 16.0, self.tokens.color(ink));
+            if let Some(panel) = self.panels.iter().find(|p| &p.id == id) {
+                let opens = if side == DockSide::Bottom {
+                    RectAlign::TOP
+                } else {
+                    RectAlign::BOTTOM
+                };
+                let _ = tooltip_aside(response.clone(), &panel.title, opens);
+            }
+        }
         // the shown tab's line in the primary ink, 2 tall and 6 in from each side
         if self.value.pane(side).active.as_deref() == Some(id.as_str()) {
             let rect = response.rect;
@@ -1361,6 +1566,15 @@ impl<V: DockViewer> TabViewer for Tabs<'_, V> {
                 .with_clip_rect(response.interact_rect);
             painter.rect_filled(line, CornerRadius::ZERO, self.tokens.color("primary"));
         }
+    }
+
+    fn tab_style_override(&self, tab: &Tab, global: &egui_dock::TabStyle) -> Option<egui_dock::TabStyle> {
+        let Tab::Panel(id) = tab else { return None };
+        self.as_icon(id)?;
+        Some(egui_dock::TabStyle {
+            minimum_width: Some(ICON_TAB),
+            ..global.clone()
+        })
     }
 
     fn is_closeable(&self, _tab: &Tab) -> bool {
@@ -1515,7 +1729,8 @@ fn edge_ground(ui: &Ui, t: &Tokens, rect: Rect, side: DockSide, lit: bool) {
     }
 }
 
-/// An empty pane's edge while a tab is dragged: the drop word in faint, on its side in a side edge.
+/// An empty pane's edge while a tab is dragged: the drop word in the muted ink, on its side in a
+/// side edge.
 fn draw_edge(ui: &Ui, t: &Tokens, rect: Rect, side: DockSide, word: &str, lit: bool) {
     edge_ground(ui, t, rect, side, lit);
     let galley = WidgetText::from(TextRole::Help.rich(t, word)).into_galley(
@@ -1532,7 +1747,7 @@ fn draw_edge(ui: &Ui, t: &Tokens, rect: Rect, side: DockSide, word: &str, lit: b
         DockSide::Right => (pos2(c.x + h / 2.0, c.y - w / 2.0), std::f32::consts::FRAC_PI_2),
     };
     ui.painter()
-        .add(egui::epaint::TextShape::new(pos, galley, t.color("faint")).with_angle(angle));
+        .add(egui::epaint::TextShape::new(pos, galley, t.color("muted-foreground")).with_angle(angle));
 }
 
 /// A copy of a carried panel's title on a card, following the pointer.

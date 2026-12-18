@@ -630,6 +630,11 @@ pub const STORIES: &[Story] = &[
         show: workspace::dock_actions,
     },
     Story {
+        path: "Patterns/Dock layout/Narrow pane",
+        doc: "The left pane 160 wide: its titles do not fit beside its buttons, so its tabs stand as their icons, each title in a tooltip and as the tab's name.",
+        show: workspace::dock_narrow,
+    },
+    Story {
         path: "Patterns/Dock layout/Remembered",
         doc: "The dock holds its layout itself, remembered under the name scene-editor in the storybook's storage, so a change outlasts a restart.",
         show: workspace::dock_remembered,

@@ -909,3 +909,23 @@ lie on (`XYZE`, where a press turns the object freely). egui draws them now, the
 `warning` at a quarter and the outline in `muted-foreground`, each in `warning` while hot, since no
 token names them. The contract could name the two in `paints` (for instance `handles.view` and
 `handles.outline`) so every renderer draws them alike.
+
+## (f, continued) The dock layout's places, holds and windows
+
+### (f90) A remembered layout follows the app's other windows, and a held tab lifts as it moves
+
+`dock-layout.json`'s `id` keeps the layout in the browser's storage so that it "follows another
+tab". A native app has no tabs of a browser; what it has is its own windows (egui's viewports),
+which share egui's memory. `DockLayout::remember` keeps the layout in egui's persisted memory under
+`dock-layout.<id>`, each window drawing it reads it again whenever it draws, and a change asks every
+other window that draws it to draw again, so the others follow at once. Two running copies of the
+app do not share it while they run: eframe writes its storage as the app saves and quits, and the
+next start reads it. The contract could say that a native renderer follows its own windows, and
+that two running copies of an app are not the browser's two tabs.
+
+`dock-layout.json`'s dragging state is reached by "a finger held still on" a tab. egui hears a
+finger as a pointer as well, so the part knows a finger by its touch and lets it drag only once it
+has held still for 300 ms within 8 (a swipe sooner drags nothing), as the web's hold. A strip's
+button lifts as the hold ends; a docked tab is egui_dock's, which starts its drag only as the
+pointer moves, so a held tab lifts with the finger's first move after the hold rather than under a
+finger still at rest. The contract could allow a held tab to lift with its first move.

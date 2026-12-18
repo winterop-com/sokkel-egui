@@ -300,3 +300,149 @@ fn a_tab_is_named_in_its_titles_own_case() {
         "no capitals in the tab's name"
     );
 }
+
+#[test]
+fn a_tab_dropped_on_the_documents_goes_back() {
+    let mut harness = harness(simple());
+    let from = harness.get_by_label("Tweaks").rect().center();
+    drag(&mut harness, from, Pos2::new(500.0, 200.0));
+    let value = &harness.state().value;
+    assert_eq!(value.left.panels, ["hierarchy", "tweaks"], "{value:?}");
+    assert_eq!(value.right.panels, ["scene"]);
+}
+
+#[test]
+fn a_tab_dragged_onto_another_tab_lands_before_it() {
+    let mut harness = harness(simple());
+    let from = harness.get_by_label("Console").rect().center();
+    let to = harness.get_by_label("Tweaks").rect().center();
+    drag(&mut harness, from, to);
+    let value = &harness.state().value;
+    assert_eq!(value.left.panels, ["hierarchy", "console", "tweaks"], "{value:?}");
+    assert!(value.bottom.panels.is_empty());
+}
+
+/// A finger on the screen at `at`, as a platform says it: a touch, and the pointer it moves.
+fn finger(harness: &mut Harness<'static, Held>, phase: egui::TouchPhase, at: Pos2) {
+    harness.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos: at,
+        force: None,
+    });
+    harness.event(egui::Event::PointerMoved(at));
+    match phase {
+        egui::TouchPhase::Start | egui::TouchPhase::End => harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: phase == egui::TouchPhase::Start,
+            modifiers: egui::Modifiers::NONE,
+        }),
+        _ => {}
+    }
+}
+
+/// A finger laid on `from`, held still for `hold` frames, moved to `to` in steps and lifted.
+fn finger_drag(harness: &mut Harness<'static, Held>, from: Pos2, to: Pos2, hold: usize) {
+    finger(harness, egui::TouchPhase::Start, from);
+    harness.run_steps(1);
+    harness.run_steps(hold);
+    for step in 1..=12 {
+        finger(
+            harness,
+            egui::TouchPhase::Move,
+            from + (to - from) * (step as f32 / 12.0),
+        );
+        harness.run_steps(1);
+    }
+    finger(harness, egui::TouchPhase::End, to);
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_finger_swiping_over_a_tab_drags_nothing() {
+    let mut harness = harness(DockLayoutInput {
+        left: Some(DockPaneInput::with(["hierarchy", "tweaks"])),
+        closed: vec!["scene".into(), "console".into()],
+        ..Default::default()
+    });
+    let from = harness.get_by_label("Tweaks").rect().center();
+    finger_drag(&mut harness, from, Pos2::new(990.0, 200.0), 0);
+    let value = &harness.state().value;
+    assert_eq!(value.left.panels, ["hierarchy", "tweaks"], "{value:?}");
+    assert!(value.right.panels.is_empty());
+}
+
+#[test]
+fn a_finger_held_still_on_a_tab_picks_it_up() {
+    let mut harness = harness(DockLayoutInput {
+        left: Some(DockPaneInput::with(["hierarchy", "tweaks"])),
+        closed: vec!["scene".into(), "console".into()],
+        ..Default::default()
+    });
+    let from = harness.get_by_label("Tweaks").rect().center();
+    // 400 ms still, past the 300 ms hold
+    finger_drag(&mut harness, from, Pos2::new(990.0, 200.0), 24);
+    let value = &harness.state().value;
+    assert_eq!(value.right.panels, ["tweaks"], "{value:?}");
+    assert_eq!(value.left.panels, ["hierarchy"]);
+}
+
+#[test]
+fn a_finger_held_still_on_a_strips_button_picks_it_up() {
+    let mut given = simple();
+    given.left = Some(DockPaneInput::with(["hierarchy", "tweaks"]).folded(true));
+    let mut harness = harness(given);
+    let from = harness.get_by_label("Tweaks").rect().center();
+    finger_drag(&mut harness, from, Pos2::new(900.0, 200.0), 0);
+    assert_eq!(harness.state().value.left.panels, ["hierarchy", "tweaks"], "a swipe");
+    finger_drag(&mut harness, from, Pos2::new(900.0, 200.0), 24);
+    let value = &harness.state().value;
+    assert_eq!(value.right.panels, ["scene", "tweaks"], "{value:?}");
+    assert_eq!(value.left.panels, ["hierarchy"]);
+}
+
+#[test]
+fn a_narrow_panes_tabs_stand_as_their_icons() {
+    let mut given = simple();
+    given.left = Some(DockPaneInput::with(["hierarchy", "tweaks"]).size(160.0));
+    let harness = harness(given);
+    for name in ["Hierarchy", "Tweaks"] {
+        let tab = harness.get_by_role_and_label(egui::accesskit::Role::Tab, name).rect();
+        assert!((tab.width() - 32.0).abs() < 0.5, "{name}: {tab:?}");
+    }
+    // a wide pane keeps its titles
+    let console = harness
+        .get_by_role_and_label(egui::accesskit::Role::Tab, "Console")
+        .rect();
+    assert!(console.width() > 40.0, "{console:?}");
+}
+
+#[test]
+fn a_remembered_layout_follows_another_window_drawing_it() {
+    let mut harness = Harness::builder().with_size([1000.0, 1280.0]).build_ui(|ui| {
+        let panels = panels();
+        for (id, top) in [("first", 0.0), ("second", 640.0)] {
+            let rect = egui::Rect::from_min_size(egui::pos2(0.0, top), egui::vec2(1000.0, 640.0));
+            let mut room = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            let _ = DockLayout::own(id, &panels)
+                .default_value(simple())
+                .remember("shared")
+                .show(&mut room, &mut Nothing);
+        }
+    });
+    harness.run_steps(2);
+    // the first window's left pane folded from its fold button
+    harness
+        .get_all_by_label("Fold")
+        .min_by(|a, b| {
+            let (a, b) = (a.rect().center(), b.rect().center());
+            (a.y, a.x).partial_cmp(&(b.y, b.x)).expect("ordered")
+        })
+        .expect("a fold button")
+        .click();
+    harness.run_steps(3);
+    // both windows draw the left pane as its strip now: its open button, twice
+    assert_eq!(harness.get_all_by_label("Open the left pane").count(), 2);
+}

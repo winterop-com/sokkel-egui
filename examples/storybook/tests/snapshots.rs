@@ -592,6 +592,36 @@ fn the_dock_carries_a_tab_from_the_keyboard() {
     results.add(harness.try_snapshot(format!("{}_over_an_edge", slug(path))));
 }
 
+/// A dock's tab dragged by the pointer: over the documents nothing lights, as they are no place a
+/// tab lands, and over another tab the insert line stands at its start.
+#[test]
+fn the_dock_shows_where_a_dragged_tab_lands() {
+    let path = "Patterns/Dock layout";
+    if !chosen(path) {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let from = harness.get_by_label("Console").rect().center();
+    let documents = eframe::egui::pos2(520.0, 240.0);
+    let tab = harness.get_by_label("Tweaks").rect().center();
+    harness.drag_at(from);
+    harness.run_steps(1);
+    for step in 1..=12 {
+        harness.hover_at(from + (documents - from) * (step as f32 / 12.0));
+        harness.run_steps(1);
+    }
+    results.add(harness.try_snapshot(format!("{}_over_the_documents", slug(path))));
+    for step in 1..=12 {
+        harness.hover_at(documents + (tab - documents) * (step as f32 / 12.0));
+        harness.run_steps(1);
+    }
+    results.add(harness.try_snapshot(format!("{}_over_a_tab", slug(path))));
+    harness.drop_at(tab);
+    harness.run_steps(3);
+}
+
 /// Segmented on a phone: each option a finger tall, md a grid two wide with an odd last option
 /// across both, and an icon-only option a finger wide.
 #[test]
