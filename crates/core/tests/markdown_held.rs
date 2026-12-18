@@ -134,3 +134,22 @@ fn a_tree_is_drawn_as_its_text_is() {
     assert!(harness.query_by_label("the runs").is_some(), "the link node is a link");
     assert!(harness.query_by_label("See the runs, not *these*.").is_some());
 }
+
+#[test]
+fn a_formula_is_its_source_in_the_code_face_and_prices_stay_prices() {
+    let text = "A share of failures, $f = \\frac{n_\\text{failed}}{n}$, and \\(x^2\\) inline; \"costs $5 and $10\" stays prices.\n\n$$\n\\bar{t} = \\frac{1}{n} \\sum_{i=1}^{n} t_i\n$$";
+    let mut harness = Harness::builder().with_size([420.0, 220.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Appearance::default());
+        Frame::NONE.inner_margin(Margin::same(12)).show(ui, |ui| {
+            Markdown::new(text).show(ui);
+            ui.add_space(8.0);
+            Markdown::new("Off, $x$ is dollars.").math(false).show(ui);
+        });
+    });
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label("Copy").is_none(),
+        "a display formula has no copy"
+    );
+    harness.snapshot("markdown_math");
+}

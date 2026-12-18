@@ -121,6 +121,14 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
   `line` opens at.
 - A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+- `Markdown::frontmatter_mode` takes the web's three: `MarkdownFrontmatter::Hide` (the default),
+  `Show` (as `frontmatter(true)`) and `Markdown`, which reads the block as CommonMark does, a rule
+  and a heading.
+- `Markdown` reads math as the contract's allowance for a renderer without TeX has it (proposal
+  f62): `$...$` as Pandoc reads a `$` (so prices stay prices), `$$...$$` and `\(...\)` in a
+  sentence drawn as their source in the code face, and `$$` or `\[` blocks and `math` fences on
+  lines of their own as a code block without a copy; `Markdown::math(false)` makes every `$` a
+  dollar. A link's address closes past balanced parentheses.
 
 ### Tables and lists
 
@@ -195,7 +203,9 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
   figure at each time as a table in the chart's place under `words.category`, `words.series` and
   `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
-  `ChartPanelResponse` whose `retry` says Retry was pressed. A legend table's names are buttons, as the list's entries are: a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. `view` holds the data view from the
+  app, as the frame's `view` with `onViewChange`: the answer's `view` says what Data or Chart asked
+  for. A legend table's names are buttons, as the list's entries are: a
   press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
   hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
   `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
