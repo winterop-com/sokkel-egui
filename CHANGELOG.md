@@ -70,6 +70,34 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   only after holding its grip still 300 ms within 8, so a swipe lifts nothing; Space or Enter on a
   focused grip picks the item up to carry with the arrows and puts it down, Escape putting it back
   where it was picked up.
+- `SchemaForm` fails closed on a pattern its checker cannot read (a look-around or a
+  back-reference), or one whose test runs out of steps: the value is left unchecked, one critical
+  issue at the root said in the banner over the fields ("The values cannot be checked, so the form
+  cannot be sent", the pattern and why as its detail), and `blocking` holds, where the value used to
+  pass as if it matched (`SchemaIssueKind::Unchecked`). The code editor's schema check says such a
+  pattern with its `issue_unchecked` word. A banner's issue says its detail on a line of its own
+  under it, as the web's. Storybook: Patterns/Schema form/Unchecked.
+
+### Data
+
+- `CodeEditor`: a JSON or YAML document naming the JSON Schema 2020-12 dialect
+  (`https://json-schema.org/draft/2020-12/schema`) is checked against the dialect's meta-schema
+  where the app's `resolve_schema` answers `Unknown`, or where the app gives no resolver, as the
+  web's editor does; the meta-schema is the contract's `vendor/json-schema-2020-12.json`, which
+  `make tokens` now copies in beside the resolved tokens (`crates/core/tokens/`) and
+  `make tokens-check` holds to sokkel-design's.
+- `BoardColumn`: the column is as tall as its cards up to the room it is given, and past it its
+  zone scrolls on its own (the wheel or the scroll bar), so no card is cut at the column's foot; a
+  card dragged near the zone's top or foot scrolls it that way, and a card carried from the keyboard
+  scrolls it to the place it would land.
+- `BoardCard`: the due date says the card's `due` and `dueTitle` words (`BoardCardWords::due`,
+  `due_title`, read from the catalog's `boardCard.due` and `boardCard.dueTitle`), not `DueText`'s
+  own. `DueText::text` and `title` set its words; `words::select_form` and `words::fill_date` read
+  an ICU select and a date by its skeleton.
+- `Board` says each step of a carry to a screen reader in a polite live region, as the web's drag
+  engine does, with the catalog's `dragDrop.*` words (`BoardDragWords`, `Board::drag_words`): picked
+  up, over another column or cell (named by its column's title, or `BoardZone::label`), at a place
+  among its own column's cards or among the columns, dropped there, put back, cancelled.
 
 ### Messaging, media and walls
 

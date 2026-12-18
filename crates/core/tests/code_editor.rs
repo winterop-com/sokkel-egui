@@ -478,6 +478,52 @@ fn the_schema_a_document_names_is_resolved_once_typing_pauses() {
     );
 }
 
+struct Dialect {
+    text: String,
+    resolver: bool,
+    problems: Vec<String>,
+}
+
+#[test]
+fn a_schema_in_the_2020_12_dialect_is_checked_against_the_meta_schema_where_the_app_answers_none() {
+    let mut harness = Harness::builder()
+        .with_size([480.0, 200.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, dialect: &mut Dialect| {
+                install(ui.ctx(), &Appearance::default());
+                let mut editor = CodeEditor::new("dialect", &mut dialect.text)
+                    .label("Schema")
+                    .language(CodeLanguage::Yaml);
+                if dialect.resolver {
+                    editor = editor.resolve_schema(|_| SchemaLookup::Unknown);
+                }
+                dialect.problems = editor.show(ui).problems.into_iter().map(|p| p.message).collect();
+            },
+            Dialect {
+                text: "$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\nrequired: code\n".into(),
+                resolver: false,
+                problems: Vec::new(),
+            },
+        );
+    harness.run_steps(3);
+    assert_eq!(harness.state().problems.len(), 1, "{:?}", harness.state().problems);
+    harness.state_mut().text =
+        "$schema: https://json-schema.org/draft/2020-12/schema#\ntype: object\nrequired: [code]\n".into();
+    harness.run_steps(60);
+    assert!(harness.state().problems.is_empty(), "{:?}", harness.state().problems);
+
+    harness.state_mut().resolver = true;
+    harness.state_mut().text = "$schema: https://json-schema.org/draft/2020-12/schema\ntype: 3\n".into();
+    harness.run_steps(60);
+    assert_eq!(
+        harness.state().problems.len(),
+        1,
+        "a resolver that knows none: {:?}",
+        harness.state().problems
+    );
+}
+
 struct Fetched {
     text: String,
     landed: bool,

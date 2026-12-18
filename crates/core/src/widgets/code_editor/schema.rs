@@ -16,8 +16,14 @@ pub(crate) enum IssueKind {
     Type(String),
     Enum(Vec<Value>),
     Const(Value),
-    Minimum { limit: f64, exclusive: bool },
-    Maximum { limit: f64, exclusive: bool },
+    Minimum {
+        limit: f64,
+        exclusive: bool,
+    },
+    Maximum {
+        limit: f64,
+        exclusive: bool,
+    },
     MinLength(u64),
     MaxLength(u64),
     Pattern(String),
@@ -26,6 +32,9 @@ pub(crate) enum IssueKind {
     MaxItems(u64),
     UniqueItems,
     Deprecated,
+    /// A rule the checker cannot apply, such as a pattern its engine cannot read: the value is
+    /// left unchecked, never passed as if it held, and the reason says which rule and why.
+    Unchecked(String),
     Other(String),
 }
 
@@ -113,6 +122,7 @@ pub(crate) fn say(issue: &Issue, words: &CodeEditorWords) -> String {
         IssueKind::MaxItems(n) => count(*n, &words.issue_max_items_one, &words.issue_max_items_other),
         IssueKind::UniqueItems => words.issue_unique_items.clone(),
         IssueKind::Deprecated => words.issue_deprecated.clone(),
+        IssueKind::Unchecked(reason) => fill(&words.issue_unchecked, &[("reason", reason)]),
         IssueKind::Other(message) => {
             let mut chars = message.chars();
             let capital = chars
@@ -394,6 +404,35 @@ fn prune(value: &Value) -> Value {
                 .collect(),
         ),
         other => other.clone(),
+    }
+}
+
+/// Whether `text` matches `pattern`, or why it cannot be told: a pattern the engine cannot read
+/// (a look-around or a back-reference, which an ECMAScript pattern may hold), or one whose test ran
+/// out of steps.
+pub(crate) fn pattern_holds(pattern: &str, text: &str) -> Result<bool, String> {
+    let regex = Regex::new(pattern, false).ok_or_else(|| unreadable(pattern))?;
+    regex
+        .is_match(text)
+        .ok_or_else(|| format!("the pattern {pattern} took too long to check"))
+}
+
+/// Why a pattern the engine cannot read leaves its value unchecked.
+pub(crate) fn unreadable(pattern: &str) -> String {
+    format!("the pattern {pattern} cannot be read by this checker")
+}
+
+/// The first pattern anywhere in a schema that the engine cannot read, said as `unreadable` says
+/// it; values (`const`, `default`, `enum`, `examples`) are not schemas and are passed by.
+pub(crate) fn unreadable_pattern(schema: &Value) -> Option<String> {
+    match schema {
+        Value::Object(map) => map.iter().find_map(|(key, child)| match (key.as_str(), child) {
+            ("pattern", Value::String(pattern)) => Regex::new(pattern, false).is_none().then(|| unreadable(pattern)),
+            ("const" | "default" | "enum" | "examples", _) => None,
+            (_, child) => unreadable_pattern(child),
+        }),
+        Value::Array(items) => items.iter().find_map(unreadable_pattern),
+        _ => None,
     }
 }
 
@@ -886,10 +925,12 @@ impl Checker<'_> {
         {
             out.push(issue(IssueKind::MaxLength(max), path));
         }
-        if let Some(pattern) = map.get("pattern").and_then(Value::as_str)
-            && Regex::new(pattern, false).and_then(|r| r.is_match(text)) == Some(false)
-        {
-            out.push(issue(IssueKind::Pattern(pattern.to_owned()), path));
+        if let Some(pattern) = map.get("pattern").and_then(Value::as_str) {
+            match pattern_holds(pattern, text) {
+                Ok(true) => {}
+                Ok(false) => out.push(issue(IssueKind::Pattern(pattern.to_owned()), path)),
+                Err(reason) => out.push(issue(IssueKind::Unchecked(reason), path)),
+            }
         }
         if let Some(format) = map.get("format").and_then(Value::as_str)
             && format_holds(format, text) == Some(false)

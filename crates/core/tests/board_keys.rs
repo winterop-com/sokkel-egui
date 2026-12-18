@@ -3,8 +3,9 @@
 //! column's grip carries it beside the next, past no locked column; a lane folds by its button.
 
 use egui::Key;
+use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{Board, BoardCard, BoardColumn, BoardLane, BoardMove, BoardZone, install};
 
 #[derive(Default)]
@@ -190,4 +191,122 @@ fn a_lane_folds_by_its_button() {
         "a folded lane hides its cells"
     );
     assert!(harness.query_all_by_label("Unfold the lane").next().is_some());
+}
+
+const MANY: [&str; 12] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11"];
+
+fn tall_column() -> Harness<'static, Answers> {
+    let mut harness = Harness::builder().with_size([400.0, 400.0]).build_ui_state(
+        |ui, answers: &mut Answers| {
+            install(ui.ctx(), &Default::default());
+            let answer = Board::new("tall").show(ui, |ui| {
+                BoardColumn::new("todo", MANY.len()).id("todo").show(ui, 300.0, |ui| {
+                    for card in MANY {
+                        BoardCard::new(card).show(ui);
+                    }
+                });
+            });
+            answers.moved.extend(answer.moved);
+        },
+        Answers::default(),
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn a_column_holds_its_room_and_its_zone_scrolls_on_its_own() {
+    let mut harness = tall_column();
+    let first = harness.get_by_label("c0").rect();
+    let last = harness.get_by_label("c11").rect();
+    assert!(
+        last.top() > 300.0,
+        "the last card lies past the column's foot: {last:?}"
+    );
+    harness.hover_at(first.center());
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(30);
+    let last = harness.get_by_label("c11").rect();
+    assert!(
+        last.bottom() <= 300.0,
+        "scrolled to the zone's end, within the column: {last:?}"
+    );
+    assert!(
+        harness.get_by_label("c0").rect().top() < first.top(),
+        "the first card scrolled away"
+    );
+}
+
+#[test]
+fn a_card_carried_from_the_keyboard_scrolls_its_zone_to_where_it_would_land() {
+    let mut harness = tall_column();
+    let first = harness.get_by_label("c0").rect();
+    focus(&mut harness, "Move c0");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    for _ in 0..11 {
+        harness.key_press(Key::ArrowDown);
+        harness.run_steps(3);
+    }
+    harness.run_steps(10);
+    assert!(
+        harness.get_by_label("c1").rect().top() < first.top(),
+        "the zone scrolled down after the place"
+    );
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    assert_eq!(harness.state().moved.len(), 1);
+    assert_eq!(harness.state().moved[0].before, None, "landed at the zone's end");
+}
+
+fn said(harness: &Harness<'_, Answers>) -> String {
+    harness
+        .get_by_role(Role::Status)
+        .accesskit_node()
+        .label()
+        .unwrap_or_default()
+}
+
+#[test]
+fn each_step_of_a_carry_is_said_to_a_screen_reader() {
+    let mut harness = harness(None);
+    focus(&mut harness, "Move a");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Picked up a.");
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "a is at 2 of 2.");
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "a is over doing.");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "a was dropped on doing.");
+
+    let mut harness = self::harness(None);
+    focus(&mut harness, "Move b");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Moving b was cancelled; it is back where it was.");
+
+    let mut harness = self::harness(None);
+    focus(&mut harness, "Move doing");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Picked up doing.");
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "doing is at 3 of 3.");
+    harness.key_press(Key::Space);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "doing was dropped at 3 of 3.");
 }

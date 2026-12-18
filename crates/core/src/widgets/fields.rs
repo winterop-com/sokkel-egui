@@ -474,6 +474,8 @@ pub struct DueText {
     icon: bool,
     none: String,
     role: TextRole,
+    text: Option<String>,
+    title: Option<String>,
 }
 
 impl DueText {
@@ -485,7 +487,27 @@ impl DueText {
             icon: false,
             none: "None".into(),
             role: TextRole::Body,
+            text: None,
+            title: None,
         }
+    }
+
+    /// The date as written, over `Nov 15` (a board's card says its `due` word).
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+
+    /// The tooltip over `Due Monday, November 16` (a board's card says its `dueTitle` word).
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Whether the date has passed and the item is not done: said `Overdue, was due ...`.
+    pub fn overdue(&self) -> bool {
+        self.date
+            .is_some_and(|date| !self.done && due_state(date, self.now, 0) == DueState::Overdue)
     }
 
     /// The text role it is set in: the body's by default, the help's on a board's card.
@@ -510,7 +532,10 @@ impl DueText {
             Some(date) if !self.done => due_state(date, self.now, 0),
             _ => DueState::Later,
         };
-        let text = self.date.map_or(self.none.clone(), Day::short);
+        let text = match (&self.text, self.date) {
+            (Some(text), Some(_)) => text.clone(),
+            _ => self.date.map_or(self.none.clone(), Day::short),
+        };
         let (ink, weight) = match state {
             DueState::Overdue => (t.color("critical-ink"), t.weight(crate::Weight::Medium)),
             DueState::Near => (t.color("warning-ink"), t.weight(crate::Weight::Medium)),
@@ -536,17 +561,14 @@ impl Widget for DueText {
                     icons::paint(ui.painter(), rect.center(), Icon::CalendarDays, 14.0, ink);
                 }
                 let response = ui.label(rich);
-                match self.date {
-                    Some(date) => response.on_hover_text(format!(
+                match (self.date, &self.title) {
+                    (Some(_), Some(title)) => response.on_hover_text(title.clone()),
+                    (Some(date), None) => response.on_hover_text(format!(
                         "{} {}",
-                        if due_state(date, self.now, 0) == DueState::Overdue && !self.done {
-                            "Overdue, was due"
-                        } else {
-                            "Due"
-                        },
+                        if self.overdue() { "Overdue, was due" } else { "Due" },
                         date.full()
                     )),
-                    None => response,
+                    (None, _) => response,
                 }
             },
         )
