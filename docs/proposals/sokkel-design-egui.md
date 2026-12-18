@@ -650,6 +650,9 @@ table's rows only show their figures. Either the core table grows a cell that is
 hidden look (struck through, its swatch hollow), or the contract lets a renderer's table legend
 leave hiding to the list.
 
+Built since: the table's name cells are the core table's `Cell::Slot`, each a button drawn by the
+legend that hides and emphasizes its series as the list's entries do, so nothing here is asked.
+
 ### (f77) A chart's export is the app's
 
 `ChartFrame` exports its chart as SVG or PNG under `file`, the title and legend drawn into the
@@ -841,6 +844,12 @@ moving each toward the nodes it joins. Three differences:
 3. A calendar's cells stretch to the room rather than staying square.
 `path` and `smooth` are `ChartSpec` fields with builders of the same names. The contract could say
 that a sunburst's labels may be left out where they do not fit.
+
+Since: the first is withdrawn, a sunburst naming every slice of 18 degrees or more as ECharts does,
+a long name running over its edges. The third was never a difference: sokkel-ui's calendar sets
+`cellSize: ['auto', 'auto']` with the box's four edges, and ECharts (6.1, `Calendar._update`)
+divides the box's width by the columns and its height by the rows apart, so the web's cells stretch
+to the room too, as egui's do. The contract's "square cells" reads the web wrongly.
 
 ## (f, continued) The composer's dictation, drops, media and touch
 

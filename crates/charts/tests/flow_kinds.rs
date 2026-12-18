@@ -126,3 +126,17 @@ fn a_calendar_says_the_day_under_the_pointer() {
         "the day heads the tooltip"
     );
 }
+
+#[test]
+fn a_chart_is_one_image_named_by_its_label() {
+    let spec = ChartSpec::new(runs())
+        .path(["project", "job"])
+        .y("runs")
+        .label("Runs by project and job");
+    let mut harness = Harness::builder().with_size([400.0, 280.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        ui.add(Chart::new(ChartKind::Sunburst, &spec).height(240.0));
+    });
+    harness.run();
+    harness.get_by_role_and_label(egui::accesskit::Role::Image, "Runs by project and job");
+}

@@ -1476,6 +1476,11 @@ pub const STORIES: &[Story] = &[
         show: time_series::time_series,
     },
     Story {
+        path: "Charts/Time series frame",
+        doc: "A time series panel's frame: a headline figure after the title, a stale mark with since when, a failed read with its technical details and Retry in the chart's place, the data view showing each series' figure at each time in the chart's place with Chart in the head to bring it back, and a legend as a table of each series' figures, each name a button that hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series_frame,
+    },
+    Story {
         path: "Charts/Threshold legend",
         doc: "The key to a threshold scale, the same scale that inks a stat tile or draws a time series' threshold lines: as a list of swatches with each band's name and the range it covers, and as one bar with the values under the joins, each with a hatched swatch for no data.",
         show: time_series::threshold_legend,

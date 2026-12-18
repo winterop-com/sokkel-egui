@@ -2,12 +2,13 @@
 
 use egui::{Color32, Rect, Sense, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 use sokkel_egui::{
-    Cell, Column, DataTable, PanelStateWords, TableState, TableVariant, TextRole, Threshold, cell_height, format_value,
-    report_natural_height, threshold_color, tokens,
+    Cell, Column, DataTable, PanelFigure, PanelStateWords, StaleMark, TableState, TableVariant, TextRole, Threshold,
+    cell_height, format_value, report_natural_height, threshold_color, tokens,
 };
 
 use crate::{
-    BarChart, ChartLegend, ChartTarget, Fill, Gauge, LegendItem, LegendState, LineChart, Series, color_of, legend_of,
+    BarChart, ChartLegend, ChartTarget, Fill, Gauge, LegendItem, LegendResponse, LegendState, LineChart, Series,
+    color_of, legend_of,
 };
 
 /// A figure a legend's table works out from each series' values, as sokkel-ui's `LegendStat`.
@@ -69,16 +70,87 @@ impl LegendWords {
 /// More entries than this and a legend's table scrolls, 160 at most, as the web's `SHORT_LEGEND`.
 const SHORT_LEGEND: usize = 6;
 
+/// A panel's rows as a table in its chart's place, as the web's `ChartDataTable` of a time series:
+/// a row for each series at each time, series by series, under the category, series and value
+/// columns, the figures written as the chart writes them (the dash where one is missing) at the
+/// columns' end; `height` tall, scrolling.
+fn data_view(
+    ui: &mut Ui,
+    categories: &[String],
+    series: &[Series],
+    words: &PanelWords,
+    height: f32,
+    write: impl Fn(f64) -> String,
+) {
+    let rows: Vec<Vec<Cell>> = series
+        .iter()
+        .flat_map(|one| {
+            categories.iter().enumerate().map(|(index, category)| {
+                let value = one.values.get(index).copied().flatten();
+                vec![
+                    Cell::Text(category.clone()),
+                    Cell::Text(one.name.clone()),
+                    match value {
+                        Some(value) => Cell::Number {
+                            value,
+                            text: write(value),
+                        },
+                        None => Cell::Number {
+                            value: f64::NEG_INFINITY,
+                            text: "\u{2014}".to_owned(),
+                        },
+                    },
+                ]
+            })
+        })
+        .collect();
+    let t = tokens(ui.ctx());
+    let width_of = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), TextRole::Body.font(&t), Color32::WHITE)
+            .size()
+            .x
+    };
+    // each column as wide as its widest cell or head, as the web's `dataTrack`
+    let widest = |column: usize, head: &str| {
+        rows.iter()
+            .filter_map(|row| match &row[column] {
+                Cell::Text(text) | Cell::Number { text, .. } => Some(width_of(text)),
+                _ => None,
+            })
+            .fold(width_of(head), f32::max)
+            + 24.0
+    };
+    let columns = vec![
+        Column::new(&words.category, widest(0, &words.category).min(224.0)),
+        Column::new(&words.series, widest(1, &words.series).min(224.0)).fill(),
+        Column::new(&words.value, widest(2, &words.value)).numeric(),
+    ];
+    let id = ui.scope_id().with("data-view");
+    let mut state: TableState = ui.data_mut(|d| d.get_temp_mut_or_default::<TableState>(id).clone());
+    DataTable::new(id, &columns, &rows, &mut state)
+        .framed(false)
+        .bar(false)
+        .footer(false)
+        .height(height)
+        .show(ui);
+    ui.data_mut(|d| d.insert_temp(id, state));
+}
+
 /// A legend as a table, as sokkel-ui's `ChartLegend` in `mode="table"`: each series a row of a
 /// listed `Table`, its swatch and name, then `stats` worked out from its values and written with
-/// `write`, in the mono face at the end of their columns.
+/// `write`, in the mono face at the end of their columns. Each name is a button, as the list's
+/// entries are: a press, Enter or Space hides or shows its series, hover or focus emphasizes it;
+/// a hidden series' name is struck through in the muted ink with its swatch hollow, its figures
+/// muted.
 fn legend_table(
     ui: &mut Ui,
     entries: &[(String, Color32, Vec<Option<f64>>)],
+    hidden: &[String],
     stats: &[LegendStat],
     words: &LegendWords,
     write: impl Fn(f64) -> String,
-) {
+) -> LegendResponse {
     let t = tokens(ui.ctx());
     let mono = sokkel_egui::mono_font(
         ui.ctx(),
@@ -87,16 +159,17 @@ fn legend_table(
     );
     let rows: Vec<Vec<Cell>> = entries
         .iter()
-        .map(|(name, color, values)| {
-            let mut row = vec![Cell::Swatch {
-                text: name.clone(),
-                color: *color,
-            }];
-            row.extend(
-                stats
-                    .iter()
-                    .map(|stat| Cell::Mono(stat.of(values).map_or_else(|| "-".to_owned(), &write))),
-            );
+        .map(|(name, _, values)| {
+            let off = hidden.contains(name);
+            let mut row = vec![Cell::Slot { words: name.clone() }];
+            row.extend(stats.iter().map(|stat| {
+                let figure = stat.of(values).map_or_else(|| "\u{2014}".to_owned(), &write);
+                if off {
+                    Cell::MutedCode(figure)
+                } else {
+                    Cell::Mono(figure)
+                }
+            }));
             row
         })
         .collect();
@@ -114,7 +187,7 @@ fn legend_table(
         let widest = rows
             .iter()
             .map(|row| match &row[index + 1] {
-                Cell::Mono(text) => width_of(text, mono.clone()),
+                Cell::Mono(text) | Cell::MutedCode(text) => width_of(text, mono.clone()),
                 _ => 0.0,
             })
             .fold(head, f32::max);
@@ -126,16 +199,98 @@ fn legend_table(
     }
     let id = ui.scope_id().with("legend-table");
     let mut state: TableState = ui.data_mut(|d| d.get_temp_mut_or_default::<TableState>(id).clone());
+    let answer = std::cell::RefCell::new(LegendResponse::default());
+    let name = |ui: &mut Ui, index: usize, _column: usize| {
+        let Some((key, color, _)) = entries.get(index) else {
+            return;
+        };
+        if let Some(said) = legend_name(ui, key, *color, hidden.contains(key)) {
+            let mut answer = answer.borrow_mut();
+            match said {
+                LegendName::Toggled => answer.toggled = Some(key.clone()),
+                LegendName::Hovered => answer.hovered = Some(key.clone()),
+            }
+        }
+    };
     let mut table = DataTable::new(id, &columns, &rows, &mut state)
         .variant(TableVariant::List)
         .framed(false)
         .bar(false)
-        .footer(false);
+        .footer(false)
+        .slot(name);
     if entries.len() > SHORT_LEGEND {
         table = table.height(160.0);
     }
     table.show(ui);
     ui.data_mut(|d| d.insert_temp(id, state));
+    answer.into_inner()
+}
+
+/// What a press or the pointer did to a legend table's name.
+enum LegendName {
+    Toggled,
+    Hovered,
+}
+
+/// A series' name in a legend table, as the web's: a button filling its cell, its swatch (10
+/// square, rounded by `radius-mini`) 6 before the name in the row's text; hidden, the name struck
+/// through in the muted ink and the swatch hollow, a 1 wide ring inside in that ink. The focus
+/// outline is drawn inside, rounded by `radius-sm`.
+fn legend_name(ui: &mut Ui, key: &str, color: Color32, off: bool) -> Option<LegendName> {
+    let t = tokens(ui.ctx());
+    let size = vec2(ui.available_width(), ui.available_height());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, !off, key));
+    let ink = if off {
+        t.color("muted-foreground")
+    } else {
+        t.color("foreground")
+    };
+    let painter = ui.painter();
+    let middle = rect.center().y;
+    let swatch = Rect::from_center_size(pos2(rect.left() + 5.0, middle), vec2(10.0, 10.0));
+    if off {
+        painter.rect_stroke(
+            swatch,
+            t.radius("mini"),
+            Stroke::new(1.0, ink),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        painter.rect_filled(swatch, t.radius("mini"), color);
+    }
+    let galley = WidgetText::from(TextRole::Body.rich(&t, key)).into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        (rect.width() - 16.0).max(1.0),
+        TextRole::Body.font(&t),
+    );
+    let at = pos2(rect.left() + 16.0, middle - galley.size().y / 2.0);
+    let words = Rect::from_min_size(at, galley.size());
+    painter.galley(at, galley, ink);
+    if off {
+        painter.hline(words.x_range(), words.center().y, Stroke::new(1.0, ink));
+    }
+    if response.has_focus() {
+        let (width, offset) = (t.length("focus-ring-width"), t.length("focus-ring-offset"));
+        let inset = offset.abs() + width / 2.0;
+        painter.rect_stroke(
+            rect.shrink(inset),
+            t.radius("sm"),
+            Stroke::new(width, t.color("ring")),
+            egui::StrokeKind::Middle,
+        );
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if response.clicked() {
+        Some(LegendName::Toggled)
+    } else if (response.hovered() || response.has_focus()) && !off {
+        Some(LegendName::Hovered)
+    } else {
+        None
+    }
 }
 
 /// A dashboard panel of values over time: lines over fading areas, or steps, dashed threshold lines
@@ -149,6 +304,13 @@ pub struct TimeSeriesPanel {
     info: Option<String>,
     empty: bool,
     loading: bool,
+    figure: Option<PanelFigure>,
+    stale: Option<Option<String>>,
+    failure: Option<Option<String>>,
+    technical: Option<String>,
+    retry: bool,
+    data: bool,
+    default_data: bool,
     words: PanelWords,
     chart: LineChart,
     series: Vec<Series>,
@@ -166,6 +328,13 @@ impl TimeSeriesPanel {
             info: None,
             empty: false,
             loading: false,
+            figure: None,
+            stale: None,
+            failure: None,
+            technical: None,
+            retry: false,
+            data: true,
+            default_data: false,
             words: PanelWords::default(),
             chart: LineChart::new(x).fill(Fill::Gradient),
             series: Vec::new(),
@@ -179,6 +348,66 @@ impl TimeSeriesPanel {
     /// takes no presses, as the frame's `loading`.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// A headline figure after the title, as the frame's `figure`: dropping under the title when
+    /// the two do not fit one line.
+    pub fn figure(mut self, figure: PanelFigure) -> Self {
+        self.figure = Some(figure);
+        self
+    }
+
+    /// The figures fell behind, as the frame's `stale`: the chart kept, a clock and
+    /// `words.stale` in the warning ink after the title.
+    pub fn stale(mut self, stale: bool) -> Self {
+        self.stale = stale.then_some(None);
+        self
+    }
+
+    /// The figures fell behind, since when (`Updated 12 min ago`), marked after the title.
+    pub fn stale_since(mut self, since: impl Into<String>) -> Self {
+        self.stale = Some(Some(since.into()));
+        self
+    }
+
+    /// The read failed, as the frame's `error`: a problem saying `words.failed` in the chart's
+    /// place, no legend and no stale mark.
+    pub fn failed(mut self, failed: bool) -> Self {
+        self.failure = failed.then_some(None);
+        self
+    }
+
+    /// The read failed, said in the app's words in the chart's place.
+    pub fn error(mut self, error: impl Into<String>) -> Self {
+        self.failure = Some(Some(error.into()));
+        self
+    }
+
+    /// The raw message a failure came with, folded under its technical details.
+    pub fn technical(mut self, technical: impl Into<String>) -> Self {
+        self.technical = Some(technical.into());
+        self
+    }
+
+    /// Offers Retry under a failure, an outline small button with a turning arrow, as the web's
+    /// `onRetry`; [`show_response`](Self::show_response) answers when it is pressed.
+    pub fn retry(mut self, retry: bool) -> Self {
+        self.retry = retry;
+        self
+    }
+
+    /// Whether the head offers the data view, as the frame's `data` (on by default): Data shows
+    /// each series' figure at each time as a table in the chart's place, under the columns
+    /// `words.category`, `words.series` and `words.value`, and Chart brings the chart back.
+    pub fn data(mut self, data: bool) -> Self {
+        self.data = data;
+        self
+    }
+
+    /// Shows the rows at first rather than the chart, as the frame's `defaultView: 'data'`.
+    pub fn default_data(mut self, shown: bool) -> Self {
+        self.default_data = shown;
         self
     }
 
@@ -319,23 +548,49 @@ impl TimeSeriesPanel {
     }
 
     pub fn show(self, ui: &mut Ui) {
-        self.show_with(ui, None::<fn(&mut Ui)>);
+        self.show_response(ui, None::<fn(&mut Ui)>);
     }
 
     /// Draws the panel with `actions` at its head's end, as the web's `actions`: a time range.
     pub fn show_with(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) {
+        self.show_response(ui, actions);
+    }
+
+    /// Draws the panel as [`show_with`](Self::show_with) does and answers what it did: Retry
+    /// pressed under a failure.
+    pub fn show_response(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) -> ChartPanelResponse {
         let actions: Option<HeadActions<'_>> = actions.map(|a| Box::new(a) as HeadActions<'_>);
         let (mut chart, height, legend_on, names, table) =
             (self.chart, self.height, self.legend, self.series, self.table);
+        let retried = std::cell::Cell::new(false);
+        // whether the rows show as a table in the chart's place, kept between frames
+        let legend_id = ui.scope_id().with(("time-series-legend", &self.title));
+        let view_id = legend_id.with("data-view");
+        let tabled = std::cell::Cell::new(ui.data(|d| d.get_temp::<bool>(view_id)).unwrap_or(self.default_data));
+        let stale = self
+            .stale
+            .as_ref()
+            .map(|since| since.as_deref().unwrap_or(self.words.stale.as_str()));
         let head = Head {
             subtitle: self.subtitle.as_deref(),
             info: self.info.as_deref(),
             empty: self.empty.then_some(self.words.empty.as_str()),
             loading: self.loading,
+            figure: self.figure.as_ref(),
+            stale,
+            failure: self.failure.as_ref().map(|error| Failure {
+                error: error.as_deref(),
+                technical: self.technical.as_deref(),
+                retry: self.retry.then_some(&retried),
+            }),
+            words: Some(&self.words),
+            chart_height: Some(height),
+            view: self.data.then_some(&tabled),
             ..Head::new(&self.title)
         };
+        let title = self.title.clone();
+        let panel_words = &self.words;
         // what the legend has hidden and emphasized, kept between frames
-        let legend_id = ui.scope_id().with(("time-series-legend", &self.title));
         let mut state = LegendState::load(ui, legend_id);
         let t = tokens(ui.ctx());
         // each series keeps its place's color while others are hidden
@@ -347,7 +602,15 @@ impl TimeSeriesPanel {
         chart_frame_with(ui, head, actions, |ui| {
             let writing = chart.writing.clone();
             let height = fill_height(ui, height);
-            ui.add(chart.height(height));
+            if tabled.get() {
+                // the rows in the chart's place: each series' figure at each time
+                data_view(ui, &chart.categories, &names, panel_words, height, |v| writing.value(v));
+            } else {
+                // the chart one image to a screen reader, named by the panel's title, as the
+                // web's panel passes its title as the chart's `label`
+                ui.add(chart.height(height))
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &title));
+            }
             let under = ui.min_rect().bottom();
             if let (true, Some((stats, words))) = (legend_on && !names.is_empty(), &table) {
                 ui.add_space(4.0);
@@ -357,7 +620,12 @@ impl TimeSeriesPanel {
                     .enumerate()
                     .map(|(i, s)| (s.name.clone(), color_of(&t, s, i), s.values.clone()))
                     .collect();
-                legend_table(ui, &entries, stats, words, |v| writing.value(v));
+                let answer = legend_table(ui, &entries, &state.hidden, stats, words, |v| writing.value(v));
+                let before = state.clone();
+                state.answer(&answer);
+                if state != before {
+                    ui.ctx().request_repaint();
+                }
             } else if legend_on && !names.is_empty() {
                 ui.add_space(4.0);
                 let items: Vec<LegendItem> = names
@@ -380,7 +648,16 @@ impl TimeSeriesPanel {
             drawn_under(ui, under);
         });
         state.store(ui, legend_id);
+        ui.data_mut(|d| d.insert_temp(view_id, tabled.get()));
+        ChartPanelResponse { retry: retried.get() }
     }
+}
+
+/// What a chart panel answered this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChartPanelResponse {
+    /// Retry was pressed under a failure: the app reads the figures again.
+    pub retry: bool,
 }
 
 /// A chart's height: `height`, or in its panel's window all the window has less what was drawn
@@ -415,6 +692,30 @@ pub(crate) struct Head<'a> {
     pub(crate) empty: Option<&'a str>,
     /// Still reading: after 300 ms the body dims under a sliding bar, as the web's `loading`.
     pub(crate) loading: bool,
+    /// A headline figure after the title, dropping under it when the two do not fit one line.
+    pub(crate) figure: Option<&'a PanelFigure>,
+    /// The figures fell behind: since when (or the frame's word), marked after the title.
+    pub(crate) stale: Option<&'a str>,
+    /// The read failed: what failed (or the frame's word) in the body's place, with Retry.
+    pub(crate) failure: Option<Failure<'a>>,
+    /// The frame's words for its states.
+    pub(crate) words: Option<&'a PanelWords>,
+    /// The chart's height: a failure stands in the middle of a box this tall, in the chart's place.
+    pub(crate) chart_height: Option<f32>,
+    /// Offers the data view: Data in the head shows the chart's rows as a table in its place, and
+    /// Chart brings it back; true while the rows show.
+    pub(crate) view: Option<&'a std::cell::Cell<bool>>,
+}
+
+/// A chart frame's failed read, as the web's `error`, `technical` and `onRetry`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Failure<'a> {
+    /// What failed, in the app's words; the frame's `failed` word when `None`.
+    pub(crate) error: Option<&'a str>,
+    /// The raw message, folded under the technical details.
+    pub(crate) technical: Option<&'a str>,
+    /// Offers Retry, set when it is pressed.
+    pub(crate) retry: Option<&'a std::cell::Cell<bool>>,
 }
 
 impl<'a> Head<'a> {
@@ -426,13 +727,32 @@ impl<'a> Head<'a> {
     }
 }
 
-/// The words a chart panel says, English by default.
+/// The words a chart panel says, English by default, as the web's `CHART_FRAME_WORDS` and the
+/// panel states' `PANEL_STATE_WORDS`.
 #[derive(Clone, Debug)]
 pub struct PanelWords {
     /// What the Info mark is called for a screen reader.
     pub info: String,
     /// Said in the body of a panel with nothing to draw.
     pub empty: String,
+    /// Said in a failed panel's body when the app gives no words of its own.
+    pub failed: String,
+    /// The failure's button.
+    pub retry: String,
+    /// Said in a stale panel's mark when the app gives no time of its own.
+    pub stale: String,
+    /// The loading bar's name for a screen reader.
+    pub loading: String,
+    /// The head's button that shows the chart's rows as a table in its place.
+    pub data: String,
+    /// The head's button that brings the chart back from its rows.
+    pub chart: String,
+    /// The data view's column of the times or categories, as the web's `panel.category`.
+    pub category: String,
+    /// The data view's column of the series' names.
+    pub series: String,
+    /// The data view's column of the figures.
+    pub value: String,
 }
 
 impl Default for PanelWords {
@@ -440,6 +760,28 @@ impl Default for PanelWords {
         Self {
             info: "About this panel".into(),
             empty: "No data for this range.".into(),
+            failed: "This panel could not load.".into(),
+            retry: "Retry".into(),
+            stale: "Not up to date".into(),
+            loading: "Loading".into(),
+            data: "Data".into(),
+            chart: "Chart".into(),
+            category: "Category".into(),
+            series: "Series".into(),
+            value: "Value".into(),
+        }
+    }
+}
+
+impl PanelWords {
+    /// The words as the core's panel states take them.
+    fn states(&self) -> PanelStateWords {
+        PanelStateWords {
+            empty: self.empty.clone(),
+            failed: self.failed.clone(),
+            retry: self.retry.clone(),
+            stale: self.stale.clone(),
+            loading: self.loading.clone(),
         }
     }
 }
@@ -453,15 +795,44 @@ type HeadActions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
 fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<'_>>, body: impl FnOnce(&mut Ui)) {
     let (title, subtitle) = (head_of.title, head_of.subtitle);
+    let words = head_of.words.cloned().unwrap_or_default();
+    let cell = ui.scope_id();
+    // a failed read in the body's place, with its technical details and Retry, in the middle of a
+    // box as tall as the chart where it has one
+    let failed = |ui: &mut Ui, failure: Failure<'_>| {
+        let mut pressed = false;
+        let retry = failure.retry.is_some().then_some(&mut pressed);
+        let tall_key = cell.with("chart-frame-failure-height");
+        let top = ui.cursor().top();
+        let box_height = head_of.chart_height.unwrap_or(0.0);
+        let drawn: f32 = ui.data(|d| d.get_temp(tall_key)).unwrap_or(box_height);
+        ui.add_space(((box_height - drawn) / 2.0).max(0.0));
+        let start = ui.cursor().top();
+        sokkel_egui::panel_failure(ui, cell, failure.error, failure.technical, retry, &words.states());
+        let height = ui.min_rect().bottom() - start;
+        if (height - drawn).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(tall_key, height));
+            ui.ctx().request_discard("a chart frame's failure changed height");
+        }
+        let used = ui.min_rect().bottom() - top;
+        if box_height > used {
+            ui.add_space(box_height - used);
+        }
+        if pressed && let Some(retry) = failure.retry {
+            retry.set(true);
+        }
+    };
     // in its window the chart alone fills what the window has
     if sokkel_egui::windowed(ui) {
-        body(ui);
+        match head_of.failure {
+            Some(failure) => failed(ui, failure),
+            None => body(ui),
+        }
         return;
     }
     let t = tokens(ui.ctx());
     let width = ui.available_width();
     let stretch = cell_height(ui).unwrap_or(0.0);
-    let cell = ui.scope_id();
     let ink = t.color("muted-foreground");
     egui::Frame::new()
         .fill(t.color("card"))
@@ -485,49 +856,107 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
             sokkel_egui::panel_tools(&mut tools, cell);
+            // the data view's button, before the tools: seen while the pointer is over the frame,
+            // it holds the focus or the rows show
+            if let Some(view) = head_of
+                .view
+                .filter(|_| head_of.failure.is_none() && head_of.empty.is_none())
+            {
+                tools.spacing_mut().item_spacing.x = 4.0;
+                let said = if view.get() { &words.chart } else { &words.data };
+                if view_button(&mut tools, said, over || view.get()).clicked() {
+                    view.set(!view.get());
+                }
+            }
             if let Some(actions) = actions {
                 tools.spacing_mut().item_spacing.x = 4.0;
                 actions(&mut tools);
             }
             let taken = tools.min_rect().width();
             let inner = width - 2.0 - 18.0 - if taken > 1.0 { taken + 4.0 } else { 0.0 };
-            let title = WidgetText::from(
-                TextRole::Help
-                    .rich(&t, title)
-                    .variation("wght", t.weight(sokkel_egui::Weight::Medium)),
-            )
-            .into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                inner.max(1.0),
-                TextRole::Help.font(&t),
-            );
-            // the title, then the Info mark 20 wide, then the subtitle, each 6 apart
+            let title_text = |room: f32| {
+                WidgetText::from(
+                    TextRole::Help
+                        .rich(&t, title)
+                        .variation("wght", t.weight(sokkel_egui::Weight::Medium)),
+                )
+                .into_galley(ui, Some(TextWrapMode::Truncate), room, TextRole::Help.font(&t))
+            };
+            // a failed panel says so in its body, and marks no head as stale
+            let stale = head_of
+                .stale
+                .filter(|_| head_of.failure.is_none())
+                .map(|said| StaleMark::lay(ui, &t, said, (inner / 2.0).max(40.0)));
+            // the title, the stale mark, the Info mark 20 wide and the subtitle, each 6 apart, then
+            // a figure 4 after them while the line holds it whole, else on a line of its own
+            let stale_room = stale.as_ref().map_or(0.0, |mark| mark.size().x + 6.0);
             let info_room = if head_of.info.is_some() { 26.0 } else { 0.0 };
+            let figure = head_of.figure.map(|figure| (figure, figure.size(ui)));
+            let titles = title_text(f32::INFINITY).size().x
+                + stale_room
+                + info_room
+                + subtitle.map_or(0.0, |s| {
+                    6.0 + WidgetText::from(TextRole::Help.rich(&t, s))
+                        .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Help.font(&t))
+                        .size()
+                        .x
+                });
+            let under = figure.is_some_and(|(_, size)| titles + 4.0 + size.x > inner);
+            let line = match figure {
+                Some((_, size)) if !under => inner - 4.0 - size.x,
+                _ => inner,
+            };
+            let title = title_text((line - stale_room - info_room).max(1.0));
             let subtitle = subtitle.map(|s| {
                 WidgetText::from(TextRole::Help.rich(&t, s)).into_galley(
                     ui,
                     Some(TextWrapMode::Truncate),
-                    (inner - title.size().x - 6.0 - info_room).max(1.0),
+                    (line - title.size().x - stale_room - info_room - 6.0).max(1.0),
                     TextRole::Help.font(&t),
                 )
             });
             let top = head.center().y - title.size().y / 2.0;
-            let title_width = title.size().x;
+            let mut x = head.left() + 12.0 + title.size().x;
             ui.painter()
                 .galley(pos2(head.left() + 12.0, top), title, t.color("card-foreground"));
+            if let Some(mark) = stale {
+                let painter = ui.painter().clone();
+                let width = mark.size().x;
+                mark.paint(
+                    ui,
+                    &painter,
+                    cell,
+                    pos2(x + 6.0, head.center().y),
+                    t.color("warning-ink"),
+                );
+                x += 6.0 + width;
+            }
             if let Some(info) = head_of.info {
-                let center = pos2(head.left() + 12.0 + title_width + 6.0 + 10.0, head.center().y);
-                sokkel_egui::info_tip(ui, center, info, &PanelWords::default().info);
+                let center = pos2(x + 6.0 + 10.0, head.center().y);
+                sokkel_egui::info_tip(ui, center, info, &words.info);
+                x += info_room;
             }
             if let Some(subtitle) = subtitle {
-                ui.painter().galley(
-                    pos2(head.left() + 12.0 + title_width + 6.0 + info_room, top),
-                    subtitle,
-                    ink,
-                );
+                let width = subtitle.size().x;
+                ui.painter().galley(pos2(x + 6.0, top), subtitle, ink);
+                x += 6.0 + width;
             }
-            let long = sokkel_egui::long_wait(ui, cell, head_of.loading && head_of.empty.is_none());
+            if let Some((figure, size)) = figure {
+                let id = cell.with("chart-frame-figure");
+                if under {
+                    // its own line under the title's, 32 tall as the head's
+                    let (below, _) = ui.allocate_exact_size(vec2(width - 2.0, 32.0), Sense::hover());
+                    let left = below.left() + 12.0;
+                    figure.paint_at(ui, id, left, below.center().y, below.right() - 12.0);
+                } else {
+                    figure.paint_at(ui, id, x + 4.0, head.center().y, x + 4.0 + size.x);
+                }
+            }
+            let long = sokkel_egui::long_wait(
+                ui,
+                cell,
+                head_of.loading && head_of.empty.is_none() && head_of.failure.is_none(),
+            );
             let body_frame = egui::Frame::new()
                 .inner_margin(egui::Margin {
                     left: 8,
@@ -541,7 +970,9 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                     if long {
                         ui.multiply_opacity(0.5);
                     }
-                    if let Some(empty) = head_of.empty {
+                    if let Some(failure) = head_of.failure {
+                        failed(ui, failure);
+                    } else if let Some(empty) = head_of.empty {
                         // 16 in and 32 over and under, centered, as the web's empty body
                         ui.add_space(24.0);
                         ui.vertical_centered(|ui| {
@@ -570,7 +1001,7 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                 // the bar along the body's top, which takes no presses while it reads
                 let veil = body_frame.response.rect;
                 let _ = ui.interact(veil, cell.with("loading-veil"), Sense::click_and_drag());
-                sokkel_egui::loading_bar(ui, cell, veil, &PanelStateWords::default().loading);
+                sokkel_egui::loading_bar(ui, cell, veil, &words.loading);
             }
             let used = ui.min_rect().height() + 2.0;
             let frame = ui.min_rect().expand(1.0);
@@ -585,6 +1016,48 @@ fn chart_frame_with(ui: &mut Ui, head_of: Head<'_>, actions: Option<HeadActions<
                 ui.add_space(stretch - used);
             }
         });
+}
+
+/// The data view's button in a chart's head, as the web's: `text.xs` in the muted ink, 6 in on
+/// each side and as tall as an extra-small control, rounded `radius-md`, on the hover ground in the
+/// foreground ink under the pointer; its focus outline in `ring` outside it. Unseen (yet pressed
+/// and reached from the keyboard) unless `shown` or focused.
+fn view_button(ui: &mut Ui, said: &str, shown: bool) -> egui::Response {
+    let t = tokens(ui.ctx());
+    let galley = WidgetText::from(TextRole::Help.rich(&t, said)).into_galley(
+        ui,
+        Some(TextWrapMode::Extend),
+        f32::INFINITY,
+        TextRole::Help.font(&t),
+    );
+    let size = vec2(galley.size().x + 12.0, t.density("control-xs"));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said));
+    if !shown && !response.has_focus() {
+        return response;
+    }
+    let painter = ui.painter();
+    let lit = response.hovered();
+    if lit {
+        painter.rect_filled(rect, t.radius("md"), t.color("hover"));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let ink = if lit {
+        t.color("foreground")
+    } else {
+        t.color("muted-foreground")
+    };
+    painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+    if response.has_focus() {
+        let (width, offset) = (t.length("focus-ring-width"), t.length("focus-ring-offset"));
+        painter.rect_stroke(
+            rect.expand(offset + width / 2.0),
+            t.radius("md"),
+            Stroke::new(width, t.color("ring")),
+            egui::StrokeKind::Middle,
+        );
+    }
+    response
 }
 
 fn grow_id() -> egui::Id {
