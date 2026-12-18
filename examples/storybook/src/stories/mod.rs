@@ -2501,6 +2501,11 @@ pub const STORIES: &[Story] = &[
         show: field_options::text_field,
     },
     Story {
+        path: "Primitives/Inputs/Text field notes",
+        doc: "The note beside the label after the hint: words in the help's type, a badge, and a link to the docs.",
+        show: field_options::text_field_notes,
+    },
+    Story {
         path: "Primitives/Inputs/Text field states",
         doc: "A text field busy with its spinner, read only, disabled, and shut with a reason; and a text area held between two and four lines, scrolling past them.",
         show: field_options::text_field_states,

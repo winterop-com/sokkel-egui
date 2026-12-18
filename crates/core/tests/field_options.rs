@@ -6,7 +6,7 @@ use egui::Key;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sokkel_egui::{FieldIssue, SecretField, Select, TextField, install};
+use sokkel_egui::{FieldIssue, SecretField, Select, TextField, TextLink, install};
 
 #[test]
 fn a_shut_field_is_one_stop_named_by_its_label() {
@@ -171,4 +171,39 @@ fn a_list_a_pointer_opens_is_laid_over_the_trigger() {
         (row.center().y - trigger.center().y).abs() < 1.0,
         "the chosen row is level with the value: {row:?} over {trigger:?}"
     );
+}
+
+#[test]
+fn a_part_stands_beside_the_label_after_the_note() {
+    let harness = Harness::new_ui_state(
+        |ui, value: &mut String| {
+            install(ui.ctx(), &Default::default());
+            ui.add(
+                TextField::new("Schedule", value)
+                    .hint("jobs.schedule")
+                    .note("cron")
+                    .note_ui(|ui| {
+                        ui.add(TextLink::new("Cron syntax"));
+                    }),
+            );
+        },
+        "0 2 * * *".to_owned(),
+    );
+    let label = harness
+        .query_all_by(|node| {
+            node.role() == Role::Label
+                && node
+                    .label()
+                    .or_else(|| node.value())
+                    .is_some_and(|text| text.starts_with("Schedule"))
+        })
+        .next()
+        .expect("the label line")
+        .rect();
+    let link = harness.get_by_role_and_label(Role::Link, "Cron syntax").rect();
+    assert!(
+        link.left() >= label.right() + 7.5,
+        "the link stands 8 after the label's line"
+    );
+    assert!(link.top() < label.bottom(), "on the label's row");
 }

@@ -42,6 +42,10 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   hyphen, the dashes U+2010 to U+2015 and the minus sign (`code_from_paste`, as the web's
   `codeFromPaste`), so a code pasted as 123-456 fills the places; `required_mark` draws the required
   word after the label in place of the star.
+- `Field::note_ui` and `TextField::note_ui`: a part beside the label after the hint, as the web's
+  `note` given a node (a badge, a link to the docs), 8 after the label on its line or under it where
+  the line has no room, its text in the help's type and the muted ink; `TextField::note` takes the
+  note's words, as `Field::note` does. Storybook: Primitives/Inputs/Text field notes.
 
 ### Messaging, media and walls
 
