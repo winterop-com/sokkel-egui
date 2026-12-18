@@ -1321,6 +1321,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown_html,
     },
     Story {
+        path: "Patterns/Markdown allowed HTML",
+        doc: "Allowed HTML drawn in markdown's own looks: mark highlighted, br a line break, blockquote a quote, input checkboxes a task's boxes, table a table, pre a code block; an element markdown has no look for is its words, a block element's a block of its own.",
+        show: parts::markdown_html_blocks,
+    },
+    Story {
         path: "Patterns/Docs/Untrusted text",
         doc: "Text held to the app's rules: images as text, only listed schemes live, headings moved down, code on a wash.",
         show: parts::markdown_untrusted,

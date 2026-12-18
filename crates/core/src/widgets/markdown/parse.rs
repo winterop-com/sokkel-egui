@@ -40,6 +40,42 @@ const PART_OPEN: char = '\u{e001}';
 const PART_CLOSE: char = '\u{e002}';
 const PART_PLANE: u32 = 0xF0000;
 
+/// A line break in a sentence, markdown's hard break (two spaces or a backslash ending a line) or
+/// HTML's `br`: drawn as a new line, never as a space.
+pub(super) const BREAK: char = '\u{e003}';
+
+/// A paragraph's lines as one sentence: joined by a space, or by nothing after a line break, one
+/// ending the last line dropped.
+fn joined(lines: &[String]) -> String {
+    let mut text = String::new();
+    for (k, line) in lines.iter().enumerate() {
+        if !text.is_empty() && !text.ends_with(BREAK) {
+            text.push(' ');
+        }
+        // a backslash's break: the backslash goes, but at the paragraph's end it stays as written
+        match line.strip_suffix(BREAK).and_then(|l| l.strip_suffix('\\')) {
+            Some(bare) if k + 1 < lines.len() => {
+                text.push_str(bare);
+                text.push(BREAK);
+            }
+            _ => text.push_str(line),
+        }
+    }
+    text.trim_end_matches(BREAK).to_owned()
+}
+
+/// A paragraph's line as it is kept: trimmed, a hard break at its end read as [`BREAK`].
+fn kept_line(line: &str) -> String {
+    let bare = line.trim_end_matches([' ', '\t']);
+    let slashes = bare.len() - bare.trim_end_matches('\\').len();
+    let trimmed = line.trim();
+    if slashes % 2 == 1 || (line.ends_with("  ") && !trimmed.is_empty()) {
+        format!("{trimmed}{BREAK}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// A part's marker as it stands in a read sentence.
 pub(super) fn part_mark(id: &str) -> String {
     let mut out = String::from(PART_OPEN);
@@ -410,30 +446,64 @@ pub(super) fn lined_with(text: &str, parts: Option<&str>, html: bool, frontmatte
         .into_iter()
         .map(|line| line.replace('\t', "    "))
         .collect();
-    let lines = if html { with_html(lines) } else { lines };
-    parse(&lines, 1)
+    if !html {
+        return parse(&lines, 1);
+    }
+    let (read, origin): (Vec<String>, Vec<usize>) = with_html_lined(lines).into_iter().unzip();
+    let (blocks, mut spans) = parse(&read, 1);
+    remap(&mut spans, &origin);
+    (blocks, spans)
+}
+
+/// The lines a block was read from, moved back to the lines of the text they were written on.
+fn remap(spans: &mut [Lines], origin: &[usize]) {
+    for span in spans {
+        let at = |line: usize| origin.get(line.wrapping_sub(1)).map_or(line, |o| o + 1);
+        span.first = at(span.first);
+        span.last = at(span.last).max(span.first);
+        remap(&mut span.inner, origin);
+    }
 }
 
 /// The lines with their raw HTML read, fenced code kept as written.
 pub(super) fn with_html(lines: Vec<String>) -> Vec<String> {
+    with_html_lined(lines).into_iter().map(|(line, _)| line).collect()
+}
+
+/// A sentence's raw HTML read alone, as a tree's inline HTML is: every block element its words.
+pub(super) fn inline_html(value: &str) -> String {
+    let mut reader = super::html::Html::inline();
+    reader.line(value, 0);
+    reader
+        .finish()
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+/// The lines with their raw HTML read, each with the line of the text (from 0) it comes from.
+fn with_html_lined(lines: Vec<String>) -> Vec<(String, usize)> {
     let mut reader = super::html::Html::default();
     let mut fence: Option<(char, usize)> = None;
-    lines
-        .into_iter()
-        .map(|line| {
-            if let Some((mark, count)) = fence {
-                if fence_close(&line, mark, count) {
-                    fence = None;
-                }
-                return line;
+    for (at, line) in lines.iter().enumerate() {
+        if let Some((mark, count)) = fence {
+            if fence_close(line, mark, count) {
+                fence = None;
             }
-            if let Some((_, mark, count, _)) = fence_open(&line) {
-                fence = Some((mark, count));
-                return line;
-            }
-            reader.line(&line)
-        })
-        .collect()
+            reader.as_written(line, at);
+            continue;
+        }
+        if !reader.in_pre()
+            && let Some((_, mark, count, _)) = fence_open(line)
+        {
+            fence = Some((mark, count));
+            reader.as_written(line, at);
+            continue;
+        }
+        reader.line(line, at);
+    }
+    reader.finish()
 }
 
 /// The block for `line`, as a path of indexes (a list's item standing between the list and the
@@ -754,7 +824,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
     };
     let flush = |paragraph: &mut Vec<String>, out: &mut Vec<Block>, spans: &mut Vec<Lines>, from: usize| {
         if !paragraph.is_empty() {
-            let text = paragraph.join(" ");
+            let text = joined(paragraph);
             let (bare, ids) = take_parts(&text);
             out.push(match embed(&text) {
                 Some((note, heading)) => Block::Embed(note, heading),
@@ -776,7 +846,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
         if !paragraph.is_empty()
             && let Some(level) = setext(line)
         {
-            out.push(Block::Heading(level, paragraph.join(" ")));
+            out.push(Block::Heading(level, joined(&paragraph)));
             spans.push(span(from, i));
             paragraph.clear();
             i += 1;
@@ -874,7 +944,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
                     inner.push(unquote(next));
                 } else if !blank(next) && inner.last().is_some_and(|last| !blank(last)) && !starts_block(next) {
                     // a lazy line goes on with the quote's paragraph
-                    inner.push(next.trim().to_owned());
+                    inner.push(next.trim_start().to_owned());
                 } else {
                     break;
                 }
@@ -945,7 +1015,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
                     item.push(next[marker.content..].to_owned());
                 } else if item.last().is_some_and(|last| !blank(last)) && !starts_block(next) {
                     // a lazy line goes on with the item's paragraph
-                    item.push(next.trim().to_owned());
+                    item.push(next.trim_start().to_owned());
                 } else {
                     break;
                 }
@@ -990,7 +1060,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
         if paragraph.is_empty() {
             from = i;
         }
-        paragraph.push(line.trim().to_owned());
+        paragraph.push(kept_line(line));
         i += 1;
     }
     flush(&mut paragraph, &mut out, &mut spans, from);
@@ -1001,6 +1071,7 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
 /// dropped, as sokkel-ui's `headingId` makes it.
 pub fn heading_id(text: &str) -> String {
     let kept: String = text
+        .replace(BREAK, " ")
         .to_lowercase()
         .trim()
         .chars()

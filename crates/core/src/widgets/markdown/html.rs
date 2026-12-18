@@ -1,16 +1,135 @@
 //! Raw HTML in a text the app allows it in, read as sokkel-ui reads it under `allowHtml` with
-//! GitHub's sanitizing: a script's or style's content is dropped, an element the sanitizer keeps
-//! that markdown has a look for is read as that look (bold, italic, struck, code, links, images,
-//! headings, rules and list items), and every other element is its words alone, as egui has no
-//! layout of HTML's own (proposal f93).
+//! GitHub's sanitizing: a script's or style's content is dropped, and as egui has no layout of
+//! HTML's own an element the sanitizer keeps that markdown has a look for is read as that look
+//! (bold, italic, struck, code, highlighted, links, images, headings, rules, lists and a task's box,
+//! quotes, code blocks, tables and line breaks), and every other element is its words alone, a
+//! block element's words a block of their own (proposal f93).
 
-/// What is open across the lines of a text: the element whose content is dropped, the lists the
-/// items stand in (numbered or not) and the links whose addresses close them.
+use super::parse::{BREAK, ColumnAlign};
+
+/// Elements whose content is dropped with them.
+const DROPPED: [&str; 2] = ["script", "style"];
+
+/// Elements that stand as blocks: their words are a block of their own.
+const BLOCKS: [&str; 26] = [
+    "address",
+    "article",
+    "aside",
+    "center",
+    "details",
+    "dd",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "header",
+    "hgroup",
+    "legend",
+    "main",
+    "menu",
+    "nav",
+    "p",
+    "picture",
+    "section",
+    "summary",
+];
+
+/// The fence a `pre` is read as: four backticks, so a fence written in its code stays code.
+const FENCE: &str = "````";
+
+/// What holds the lines being written: a quote, whose lines go on with `> `, or a list item, whose
+/// lines go on indented past its marker.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    Quote,
+    Item(usize),
+}
+
+impl Holder {
+    fn prefix(self) -> String {
+        match self {
+            Holder::Quote => "> ".into(),
+            Holder::Item(width) => " ".repeat(width),
+        }
+    }
+}
+
+/// A table being read: its rows, each with the line it starts on and its cells with their
+/// alignment, the cell open, and the words that stand in it outside a cell (its caption).
+#[derive(Default)]
+struct Table {
+    rows: Vec<(usize, Vec<(String, ColumnAlign)>)>,
+    row: bool,
+    cell: Option<(String, ColumnAlign)>,
+    caption: String,
+    caption_at: Option<usize>,
+}
+
+impl Table {
+    fn close_cell(&mut self) {
+        if let Some(cell) = self.cell.take()
+            && let Some((_, cells)) = self.rows.last_mut()
+        {
+            cells.push(cell);
+        }
+    }
+
+    fn open_row(&mut self, at: usize) {
+        self.close_cell();
+        self.rows.push((at, Vec::new()));
+        self.row = true;
+    }
+
+    fn words(&mut self, text: &str, at: usize) {
+        match &mut self.cell {
+            Some((cell, _)) => cell.push_str(text),
+            None => {
+                if !text.trim().is_empty() {
+                    self.caption_at.get_or_insert(at);
+                }
+                self.caption.push_str(text);
+            }
+        }
+    }
+}
+
+/// A `pre` being read: its code line so far, and whether its opening line has ended (a line break
+/// right after `<pre>` is not code, as HTML reads it).
+struct Pre {
+    code: String,
+    opened: bool,
+}
+
+/// What is open across the lines of a text, and the markdown lines written so far, each with the
+/// line of the text it comes from.
 #[derive(Default)]
 pub(super) struct Html {
+    /// Read in a sentence alone (a tree's inline HTML): every block element is its words.
+    inline: bool,
     dropping: Option<String>,
     lists: Vec<bool>,
     links: Vec<Option<String>>,
+    holders: Vec<Holder>,
+    pre: Option<Pre>,
+    table: Option<Table>,
+    /// A block has ended: words after it start a block of their own.
+    ended: bool,
+    /// The line being written, where its words start (after its holders' prefix and a list
+    /// marker), and where a marker written on it ends.
+    current: String,
+    words_from: usize,
+    marker_end: Option<usize>,
+    /// The last line written is blank, and a line was written for the text's line being read.
+    blank: bool,
+    written: bool,
+    at: usize,
+    out: Vec<(String, usize)>,
 }
 
 /// An element's tag: its name in lower case, whether it closes, and its attributes as written.
@@ -53,7 +172,7 @@ fn tag_at(rest: &str) -> Option<(Tag<'_>, usize)> {
     ))
 }
 
-/// An attribute's value, quoted or bare.
+/// An attribute's value, quoted or bare; an attribute written bare (`checked`) is the empty value.
 fn attribute(attributes: &str, name: &str) -> Option<String> {
     let lower = attributes.to_ascii_lowercase();
     let mut from = 0;
@@ -61,11 +180,16 @@ fn attribute(attributes: &str, name: &str) -> Option<String> {
         let at = from + found;
         from = at + name.len();
         let before_ok = at == 0 || lower[..at].ends_with([' ', '\t', '\n']);
-        let rest = attributes[at + name.len()..].trim_start();
-        if !before_ok || !rest.starts_with('=') {
+        let after = &attributes[at + name.len()..];
+        let after_ok = after.is_empty() || after.starts_with([' ', '\t', '/', '=']);
+        if !before_ok || !after_ok {
             continue;
         }
-        let rest = rest[1..].trim_start();
+        let rest = after.trim_start();
+        let Some(rest) = rest.strip_prefix('=') else {
+            return Some(String::new());
+        };
+        let rest = rest.trim_start();
         let value = match rest.chars().next() {
             Some(quote @ ('"' | '\'')) => rest[1..].split(quote).next().unwrap_or(""),
             _ => rest.split([' ', '\t', '/', '>']).next().unwrap_or(""),
@@ -75,16 +199,200 @@ fn attribute(attributes: &str, name: &str) -> Option<String> {
     None
 }
 
-/// Elements whose content is dropped with them.
-const DROPPED: [&str; 2] = ["script", "style"];
+/// The characters HTML's entities name, for code read from a `pre`, which markdown keeps as typed.
+fn decoded(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let name = &rest[1..end];
+        let c = match name {
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "amp" => Some('&'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            _ => match name.strip_prefix('#') {
+                Some(hex) if hex.starts_with(['x', 'X']) => {
+                    u32::from_str_radix(&hex[1..], 16).ok().and_then(char::from_u32)
+                }
+                Some(decimal) => decimal.parse().ok().and_then(char::from_u32),
+                None => None,
+            },
+        };
+        match c {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A cell's alignment, from its `align`.
+fn align(attributes: &str) -> ColumnAlign {
+    match attribute(attributes, "align")
+        .map(|a| a.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("center") => ColumnAlign::Center,
+        Some("right") => ColumnAlign::End,
+        _ => ColumnAlign::Start,
+    }
+}
 
 impl Html {
-    /// One line of the text with its HTML read: what is left is markdown. A line that held tags
-    /// and no words is blank, so it parts the blocks around it.
-    pub(super) fn line(&mut self, line: &str) -> String {
-        let mut out = String::new();
+    /// A reader of one sentence's HTML alone, as a tree's inline HTML is: no block is drawn.
+    pub(super) fn inline() -> Self {
+        Self {
+            inline: true,
+            ..Self::default()
+        }
+    }
+
+    /// The markdown lines written, each with the line of the text (from 0) it comes from.
+    pub(super) fn finish(mut self) -> Vec<(String, usize)> {
+        if let Some(pre) = self.pre.take() {
+            if !pre.code.is_empty() {
+                self.write_code(&pre.code);
+            }
+            self.write_raw(&format!("{}{FENCE}", self.prefix()));
+        }
+        if self.table.is_some() {
+            self.close_table();
+        }
+        self.out
+    }
+
+    /// Inside a `pre`, whose lines are code.
+    pub(super) fn in_pre(&self) -> bool {
+        self.pre.is_some()
+    }
+
+    /// A line written as markdown, a fence's, in whatever holds it.
+    pub(super) fn as_written(&mut self, line: &str, at: usize) {
+        self.at = at;
+        if self.out.is_empty() && self.current.is_empty() {
+            self.start_line();
+        }
+        let line = format!("{}{line}", self.prefix());
+        self.write_raw(&line);
+        self.ended = false;
+        self.start_line();
+    }
+
+    fn prefix(&self) -> String {
+        self.holders.iter().map(|h| h.prefix()).collect()
+    }
+
+    fn start_line(&mut self) {
+        self.current = self.prefix();
+        self.words_from = self.current.len();
+        self.marker_end = None;
+    }
+
+    fn has_words(&self) -> bool {
+        !self.current[self.words_from..].trim().is_empty()
+    }
+
+    /// Nothing but a list item's marker stands on the line.
+    fn marker_only(&self) -> bool {
+        self.marker_end == Some(self.current.len())
+    }
+
+    fn write_raw(&mut self, line: &str) {
+        self.out.push((line.to_owned(), self.at));
+        self.blank = line.trim().trim_start_matches('>').trim().is_empty();
+        self.written = true;
+    }
+
+    /// Writes the line being made and starts the next.
+    fn write_line(&mut self) {
+        let line = std::mem::take(&mut self.current);
+        self.write_raw(&line);
+        self.blank = self.marker_end.is_none() && line[self.words_from..].trim().is_empty();
+        self.start_line();
+    }
+
+    fn write_blank(&mut self) {
+        let line = self.prefix().trim_end().to_owned();
+        self.write_raw(&line);
+        self.blank = true;
+    }
+
+    fn write_code(&mut self, code: &str) {
+        let line = format!("{}{}", self.prefix(), decoded(code));
+        self.write_raw(&line);
+    }
+
+    /// A block starts: what stands before it on its line is written, and a blank line parts it
+    /// from the block before.
+    fn open_block(&mut self) {
+        self.ended = false;
+        if self.marker_only() {
+            return;
+        }
+        if self.has_words() {
+            self.write_line();
+        }
+        if !self.blank {
+            self.write_blank();
+        }
+    }
+
+    /// A block ends: its words are written, and words after it start a block of their own.
+    fn close_block(&mut self) {
+        if self.has_words() {
+            self.write_line();
+        }
+        self.ended = true;
+    }
+
+    /// Words, or a mark, go on the line being made.
+    fn put(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(table) = &mut self.table {
+            table.words(text, self.at);
+            return;
+        }
+        if let Some(pre) = &mut self.pre {
+            pre.code.push_str(text);
+            return;
+        }
+        if self.ended {
+            if text.trim().is_empty() {
+                return;
+            }
+            self.open_block();
+        }
+        self.current.push_str(text);
+    }
+
+    /// One line of the text (`at`, from 0) with its HTML read: what is left is written as markdown.
+    /// A line that held tags and no words is blank, so it parts the blocks around it.
+    pub(super) fn line(&mut self, line: &str, at: usize) {
+        self.at = at;
+        self.written = false;
+        if self.out.is_empty() && self.current.is_empty() {
+            self.blank = true;
+            self.start_line();
+        }
         let mut rest = line;
-        let mut tags = false;
         // code in a sentence keeps its tags as written
         let mut ticks: Option<usize> = None;
         while let Some(c) = rest.chars().next() {
@@ -96,23 +404,19 @@ impl Html {
                         let end = after.find('>').map_or(after.len(), |e| e + 1);
                         rest = &after[end..];
                         self.dropping = None;
-                        tags = true;
                     }
-                    None => {
-                        tags = true;
-                        rest = "";
-                    }
+                    None => rest = "",
                 }
                 continue;
             }
-            if c == '`' {
+            if c == '`' && self.pre.is_none() {
                 let run = rest.chars().take_while(|c| *c == '`').count();
                 ticks = match ticks {
                     Some(open) if open == run => None,
                     None => Some(run),
                     other => other,
                 };
-                out.push_str(&rest[..run]);
+                self.put(&rest[..run]);
                 rest = &rest[run..];
                 continue;
             }
@@ -120,35 +424,48 @@ impl Html {
                 && ticks.is_none()
                 && let Some((tag, length)) = tag_at(rest)
             {
-                tags = true;
-                out.push_str(&self.tag(&tag, out.trim().is_empty()));
+                self.tag(&tag);
                 rest = &rest[length..];
                 continue;
             }
-            out.push(c);
+            self.put(&rest[..c.len_utf8()]);
             rest = &rest[c.len_utf8()..];
         }
-        if tags && out.trim().is_empty() {
-            return String::new();
-        }
-        out
+        self.end_line();
     }
 
-    /// What a tag becomes; `starts` when nothing but tags stands before it on its line.
-    fn tag(&mut self, tag: &Tag<'_>, starts: bool) -> String {
-        let name = tag.name.as_str();
-        if DROPPED.contains(&name) {
-            if !tag.closing && !tag.attributes.trim_end().ends_with('/') {
-                self.dropping = Some(tag.name.clone());
-            }
-            return String::new();
+    fn end_line(&mut self) {
+        if let Some(table) = &mut self.table {
+            table.words(" ", self.at);
+            return;
         }
-        match (name, tag.closing) {
+        if let Some(pre) = &mut self.pre {
+            let code = std::mem::take(&mut pre.code);
+            let opened = std::mem::replace(&mut pre.opened, true);
+            if opened || !code.is_empty() {
+                self.write_code(&code);
+            }
+            return;
+        }
+        if self.has_words() || self.marker_end.is_some() {
+            self.write_line();
+        } else if !self.written {
+            self.write_blank();
+            self.start_line();
+        } else {
+            self.start_line();
+        }
+    }
+
+    /// What an element that markdown draws in a sentence becomes, if it is one.
+    fn inline_mark(&mut self, tag: &Tag<'_>) -> Option<String> {
+        Some(match (tag.name.as_str(), tag.closing) {
             ("b" | "strong", _) => "**".into(),
             ("i" | "em", _) => "*".into(),
             ("del" | "s" | "strike", _) => "~~".into(),
             ("code" | "kbd" | "samp" | "tt", _) => "`".into(),
-            ("br", _) => " ".into(),
+            ("mark", _) => "==".into(),
+            ("br", _) => BREAK.into(),
             ("a", false) => {
                 let href = attribute(tag.attributes, "href");
                 let opens = href.is_some();
@@ -168,37 +485,292 @@ impl Html {
                 }
                 None => String::new(),
             },
-            ("hr", false) if starts => "---".into(),
-            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) if starts => {
-                let level = usize::from(name.as_bytes()[1] - b'0');
-                format!("{} ", "#".repeat(level))
+            _ => return None,
+        })
+    }
+
+    /// A checkbox's box as a task writes it, or nothing for any other input.
+    fn checkbox(tag: &Tag<'_>) -> Option<&'static str> {
+        let checkbox = attribute(tag.attributes, "type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"));
+        match (checkbox, attribute(tag.attributes, "checked").is_some()) {
+            (false, _) => None,
+            (true, true) => Some("[x]"),
+            (true, false) => Some("[ ]"),
+        }
+    }
+
+    fn tag(&mut self, tag: &Tag<'_>) {
+        let name = tag.name.as_str();
+        if DROPPED.contains(&name) {
+            if !tag.closing && !tag.attributes.trim_end().ends_with('/') {
+                self.dropping = Some(tag.name.clone());
             }
-            ("ul" | "ol", false) => {
-                self.lists.push(name == "ol");
-                String::new()
+            return;
+        }
+        if self.pre.is_some() {
+            match (name, tag.closing) {
+                ("pre", true) => self.close_pre(),
+                ("br", _) => {
+                    let code = self
+                        .pre
+                        .as_mut()
+                        .map(|p| std::mem::take(&mut p.code))
+                        .unwrap_or_default();
+                    self.write_code(&code);
+                }
+                _ => {}
             }
-            ("ul" | "ol", true) => {
-                self.lists.pop();
-                String::new()
-            }
-            ("li", false) if starts => {
-                let depth = self.lists.len().saturating_sub(1);
-                let indent = "   ".repeat(depth);
-                if self.lists.last() == Some(&true) {
-                    format!("{indent}1. ")
-                } else {
-                    format!("{indent}- ")
+            return;
+        }
+        if self.table.is_some() {
+            self.table_tag(tag);
+            return;
+        }
+        if self.inline {
+            match name {
+                "input" if !tag.closing => {
+                    if let Some(mark) = Self::checkbox(tag) {
+                        self.put(&format!("\\{}\\] ", &mark[..2]));
+                    }
+                }
+                _ => {
+                    if let Some(mark) = self.inline_mark(tag) {
+                        self.put(&mark);
+                    }
                 }
             }
-            _ => String::new(),
+            return;
         }
+        match (name, tag.closing) {
+            ("input", false) => {
+                let Some(mark) = Self::checkbox(tag) else { return };
+                if self.marker_only() {
+                    // the box of the item it opens
+                    self.current.push_str(mark);
+                    self.current.push(' ');
+                } else if !self.has_words() && !self.ended {
+                    // a box opening a block is a task of its own
+                    self.current.push_str(&format!("- {mark} "));
+                    self.words_from = self.current.len();
+                    self.marker_end = Some(self.current.len());
+                } else {
+                    self.put(&format!("\\{}\\] ", &mark[..2]));
+                }
+            }
+            ("ul" | "ol", false) => {
+                self.open_block();
+                self.lists.push(name == "ol");
+            }
+            ("ul" | "ol", true) => {
+                self.close_block();
+                self.lists.pop();
+            }
+            ("li", false) => {
+                self.ended = false;
+                if self.has_words() || self.marker_only() {
+                    self.write_line();
+                }
+                let marker = if self.lists.last() == Some(&true) { "1. " } else { "- " };
+                self.current.push_str(marker);
+                self.words_from = self.current.len();
+                self.marker_end = Some(self.current.len());
+                self.holders.push(Holder::Item(marker.len()));
+            }
+            ("li", true) => self.close_holder(|h| matches!(h, Holder::Item(_))),
+            ("blockquote", false) => {
+                self.open_block();
+                if !self.has_words() {
+                    self.current.push_str("> ");
+                    self.words_from = self.current.len();
+                }
+                self.holders.push(Holder::Quote);
+            }
+            ("blockquote", true) => self.close_holder(|h| *h == Holder::Quote),
+            ("pre", false) => {
+                self.open_block();
+                let language = attribute(tag.attributes, "lang").unwrap_or_default();
+                self.current.push_str(FENCE);
+                self.current.push_str(language.trim());
+                self.write_line();
+                self.pre = Some(Pre {
+                    code: String::new(),
+                    opened: false,
+                });
+            }
+            ("table", false) => {
+                self.open_block();
+                self.table = Some(Table::default());
+            }
+            ("hr", false) => {
+                self.open_block();
+                self.current.push_str("---");
+                self.write_line();
+                self.ended = true;
+            }
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", false) => {
+                self.open_block();
+                let level = usize::from(name.as_bytes()[1] - b'0');
+                self.current.push_str(&format!("{} ", "#".repeat(level)));
+            }
+            ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", true) => self.close_block(),
+            (block, closing) if BLOCKS.contains(&block) => {
+                if closing {
+                    self.close_block();
+                } else {
+                    self.open_block();
+                }
+            }
+            _ => {
+                if let Some(mark) = self.inline_mark(tag) {
+                    self.put(&mark);
+                }
+            }
+        }
+    }
+
+    /// The innermost holder `which` picks closes: its words written, the lines after it no longer
+    /// in it.
+    fn close_holder(&mut self, which: impl Fn(&Holder) -> bool) {
+        if self.has_words() || self.marker_only() {
+            self.write_line();
+        }
+        if let Some(at) = self.holders.iter().rposition(which) {
+            self.holders.truncate(at);
+        }
+        self.start_line();
+        self.ended = true;
+    }
+
+    fn close_pre(&mut self) {
+        if let Some(pre) = self.pre.take()
+            && !pre.code.is_empty()
+        {
+            self.write_code(&pre.code);
+        }
+        let fence = format!("{}{FENCE}", self.prefix());
+        self.write_raw(&fence);
+        self.start_line();
+        self.ended = true;
+    }
+
+    fn table_tag(&mut self, tag: &Tag<'_>) {
+        let at = self.at;
+        let name = tag.name.as_str();
+        match (name, tag.closing) {
+            ("table", true) => {
+                self.close_table();
+                return;
+            }
+            ("tr", false) => {
+                if let Some(table) = &mut self.table {
+                    table.open_row(at);
+                }
+                return;
+            }
+            ("tr", true) => {
+                if let Some(table) = &mut self.table {
+                    table.close_cell();
+                    table.row = false;
+                }
+                return;
+            }
+            ("td" | "th", false) => {
+                if let Some(table) = &mut self.table {
+                    table.close_cell();
+                    if !table.row {
+                        table.open_row(at);
+                    }
+                    table.cell = Some((String::new(), align(tag.attributes)));
+                }
+                return;
+            }
+            ("td" | "th", true) => {
+                if let Some(table) = &mut self.table {
+                    table.close_cell();
+                }
+                return;
+            }
+            _ => {}
+        }
+        let words = match (name, tag.closing) {
+            ("input", false) => Self::checkbox(tag).map(|mark| format!("\\{}\\] ", &mark[..2])),
+            _ => self.inline_mark(tag),
+        };
+        let words = words.unwrap_or_else(|| {
+            if BLOCKS.contains(&name) || name == "li" {
+                " ".into()
+            } else {
+                String::new()
+            }
+        });
+        if let Some(table) = &mut self.table {
+            table.words(&words, at);
+        }
+    }
+
+    /// A table read whole: its caption a paragraph above it, then its rows as markdown writes
+    /// them, the first its head.
+    fn close_table(&mut self) {
+        let Some(mut table) = self.table.take() else { return };
+        table.close_cell();
+        let caption = table.caption.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !caption.is_empty() {
+            self.at = table.caption_at.unwrap_or(self.at);
+            self.current.push_str(&caption);
+            self.write_line();
+            self.write_blank();
+        }
+        let rows: Vec<_> = table.rows.into_iter().filter(|(_, cells)| !cells.is_empty()).collect();
+        let width = rows.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0);
+        let prefix = self.prefix();
+        let written = |cells: &[(String, ColumnAlign)]| {
+            let mut line = prefix.clone();
+            line.push('|');
+            for k in 0..width {
+                let words = cells.get(k).map_or(String::new(), |(words, _)| {
+                    words
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .replace('|', "\\|")
+                });
+                line.push_str(&format!(" {words} |"));
+            }
+            line
+        };
+        let end = self.at;
+        for (k, (at, cells)) in rows.iter().enumerate() {
+            self.at = *at;
+            self.write_raw(&written(cells));
+            if k == 0 {
+                let mut line = prefix.clone();
+                line.push('|');
+                for k in 0..width {
+                    line.push_str(match cells.get(k).map(|c| c.1) {
+                        Some(ColumnAlign::Center) => " :---: |",
+                        Some(ColumnAlign::End) => " ---: |",
+                        _ => " --- |",
+                    });
+                }
+                self.write_raw(&line);
+            }
+        }
+        self.at = end;
+        self.start_line();
+        self.ended = true;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::parse::{BREAK, Block, ColumnAlign, ListItem, blocks};
+
     fn read(text: &str) -> Vec<String> {
         super::super::parse::with_html(text.lines().map(str::to_owned).collect())
+    }
+
+    fn drawn(text: &str) -> Vec<Block> {
+        blocks(&read(text).join("\n"))
     }
 
     #[test]
@@ -211,6 +783,7 @@ mod tests {
             read(r#"See <a href="https://example.org/runs">the runs</a> and <img src="chart.png" alt="Runs">."#),
             ["See [the runs](https://example.org/runs) and ![Runs](chart.png)."]
         );
+        assert_eq!(read("A <mark>held</mark> run."), ["A ==held== run."]);
     }
 
     #[test]
@@ -224,6 +797,151 @@ mod tests {
             ["", "- First", "- Second", ""]
         );
         assert_eq!(read("<h2>Hand-over</h2>"), ["## Hand-over"]);
+        assert_eq!(
+            drawn("<style>p { color: red }</style>Words <sup>2</sup> and <ins>more</ins>."),
+            [Block::Paragraph("Words 2 and more.".into())]
+        );
+    }
+
+    #[test]
+    fn a_block_element_is_a_block_of_its_own() {
+        assert_eq!(
+            drawn("<p>First</p><p>Second</p><div>Third</div>"),
+            [
+                Block::Paragraph("First".into()),
+                Block::Paragraph("Second".into()),
+                Block::Paragraph("Third".into()),
+            ]
+        );
+        assert_eq!(
+            drawn("Before<h3>Title</h3>after<hr>end"),
+            [
+                Block::Paragraph("Before".into()),
+                Block::Heading(3, "Title".into()),
+                Block::Paragraph("after".into()),
+                Block::Rule,
+                Block::Paragraph("end".into()),
+            ]
+        );
+        assert_eq!(
+            drawn("<ul><li>One</li><li>Two<ol><li>Inner</li></ol></li></ul>"),
+            [Block::List(
+                None,
+                vec![
+                    ListItem::text("One"),
+                    ListItem {
+                        task: None,
+                        blocks: vec![
+                            Block::Paragraph("Two".into()),
+                            Block::List(Some(1), vec![ListItem::text("Inner")]),
+                        ],
+                    },
+                ],
+            )]
+        );
+    }
+
+    #[test]
+    fn a_line_break_is_markdowns_hard_break() {
+        assert_eq!(
+            drawn("First<br>second<br/>\nthird"),
+            [Block::Paragraph(format!("First{BREAK}second{BREAK}third"))]
+        );
+        assert_eq!(
+            blocks("First  \nsecond\\\nthird\nfourth  "),
+            [Block::Paragraph(format!("First{BREAK}second{BREAK}third fourth"))]
+        );
+    }
+
+    #[test]
+    fn a_quote_and_preformatted_code() {
+        assert_eq!(
+            drawn("<blockquote>\nHeld <b>back</b>\n<p>Second</p></blockquote>After"),
+            [
+                Block::Quote(
+                    None,
+                    vec![
+                        Block::Paragraph("Held **back**".into()),
+                        Block::Paragraph("Second".into())
+                    ]
+                ),
+                Block::Paragraph("After".into()),
+            ]
+        );
+        assert_eq!(
+            drawn("Run it:<pre lang=\"bash\"><code>make all\n  echo &lt;done&gt;\n</code></pre>Then"),
+            [
+                Block::Paragraph("Run it:".into()),
+                Block::Code("bash".into(), "make all\n  echo <done>".into()),
+                Block::Paragraph("Then".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_is_read_as_a_table() {
+        let text = "<table>\n<caption>Runs</caption>\n<tr><th>Job</th><th align=\"right\">Took</th></tr>\n\
+                    <tr><td><b>nightly-export</b></td><td>4 s</td></tr>\n<tr><td>a | b</td></tr>\n</table>";
+        assert_eq!(
+            drawn(text),
+            [
+                Block::Paragraph("Runs".into()),
+                Block::Table(
+                    vec![ColumnAlign::Start, ColumnAlign::End],
+                    vec!["Job".into(), "Took".into()],
+                    vec![
+                        vec!["**nightly-export**".into(), "4 s".into()],
+                        vec!["a | b".into(), String::new()],
+                    ],
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_checkbox_is_a_tasks_box() {
+        assert_eq!(
+            drawn(
+                "<ul><li><input type=\"checkbox\" checked disabled> Shipped</li><li><input type=checkbox> Next</li></ul>"
+            ),
+            [Block::List(
+                None,
+                vec![
+                    ListItem {
+                        task: Some(true),
+                        blocks: vec![Block::Paragraph("Shipped".into())],
+                    },
+                    ListItem {
+                        task: Some(false),
+                        blocks: vec![Block::Paragraph("Next".into())],
+                    },
+                ],
+            )]
+        );
+        assert_eq!(
+            drawn("<p><input type=\"checkbox\"> Alone</p>"),
+            [Block::List(
+                None,
+                vec![ListItem {
+                    task: Some(false),
+                    blocks: vec![Block::Paragraph("Alone".into())],
+                }],
+            )]
+        );
+        assert_eq!(drawn("<input type=\"text\">Typed"), [Block::Paragraph("Typed".into())]);
+    }
+
+    #[test]
+    fn blocks_keep_the_lines_they_were_written_on() {
+        let (read, spans) = super::super::parse::lined_with(
+            "<p>First</p><p>Second</p>\n\n<table>\n<tr><td>a</td></tr>\n<tr><td>b</td></tr>\n</table>",
+            None,
+            true,
+            false,
+        );
+        assert_eq!(read.len(), 3);
+        let lines: Vec<_> = spans.iter().map(|s| (s.first, s.last)).collect();
+        assert_eq!(lines, [(1, 1), (1, 1), (4, 5)]);
     }
 
     #[test]

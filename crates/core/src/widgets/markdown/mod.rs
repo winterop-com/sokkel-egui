@@ -308,10 +308,12 @@ impl<'a> Markdown<'a> {
     }
 
     /// Reads raw HTML in the text and sanitizes it, as the web's `allowHtml` with GitHub's
-    /// sanitizing: a script's or style's content is dropped, bold, italic, struck, code, links,
-    /// images, headings, rules and list items are drawn as markdown draws them, and every other
-    /// element is its words alone (proposal f93). Off, HTML is shown as typed; a comment is never
-    /// drawn either way.
+    /// sanitizing: a script's or style's content is dropped, and as egui has no layout of HTML's
+    /// own, what markdown has a look for is drawn in it: bold, italic, struck, code and `mark`
+    /// highlighted, links, images, headings, rules, lists with an `input` checkbox as a task's box,
+    /// `blockquote` a quote, `pre` a code block, `table` a table and `br` a line break. Every
+    /// other element is its words alone, a block element's words a block of their own (proposal
+    /// f93). Off, HTML is shown as typed; a comment is never drawn either way.
     pub fn allow_html(mut self, allow: bool) -> Self {
         self.allow_html = allow;
         self
@@ -1623,7 +1625,9 @@ impl Draw<'_> {
 
     /// The runs of a sentence as the drawing reads them: links dropped where they are not live.
     fn runs(&self, text: &str) -> Vec<Run> {
-        let mut read = inline::read(text, self.reading);
+        // a line break is a new line of the sentence
+        let text = text.replace(parse::BREAK, "\n");
+        let mut read = inline::read(&text, self.reading);
         for run in &mut read {
             match &mut run.link {
                 Some(RunLink::Url(address)) => {
