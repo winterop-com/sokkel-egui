@@ -46,6 +46,11 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `note` given a node (a badge, a link to the docs), 8 after the label on its line or under it where
   the line has no room, its text in the help's type and the muted ink; `TextField::note` takes the
   note's words, as `Field::note` does. Storybook: Primitives/Inputs/Text field notes.
+- `SortableRow`, and `RepeatedGroup::grip` on it: a copy of the dragged item follows the pointer, a
+  card the item's size with its name in a chip, as the web's drag overlay; a finger lifts an item
+  only after holding its grip still 300 ms within 8, so a swipe lifts nothing; Space or Enter on a
+  focused grip picks the item up to carry with the arrows and puts it down, Escape putting it back
+  where it was picked up.
 
 ### Messaging, media and walls
 

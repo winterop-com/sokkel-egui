@@ -371,10 +371,15 @@ out and answers in, leaving how a renderer waits to the renderer.
 `repeated-group.json`'s grip (inside a `RepeatedDrag`) lifts the row and moves the others aside,
 and a finger holds the row a moment before it lifts. `RepeatedGroup::grip` puts the rows in
 egui's `SortableRow`: a dragged row stands at 40 percent where it will land, the others moving
-aside, and a copy does not follow the pointer; the arrows move a focused grip's row a place, the
-focus following it. egui hears a touch as a pointer, so a finger drags at once rather than after a
-hold. The grip is named by `sortable.move`. The contract could say that a renderer may show where
-the row lands instead of lifting it.
+aside, and a copy follows the pointer as the web's drag overlay draws it (a card the row's size on
+`card` with the pop shadow, the row's name in a chip along its top), since the row's own fields
+cannot be drawn twice in one frame. egui hears a touch as a pointer, so the grip tells a finger by
+the touches egui reports and waits for it to hold still 300 ms within 8 px (the web's `HOLD` and
+`HOLD_TOLERANCE`) before the row lifts; a finger that strays first lifts nothing, though the swipe
+does not scroll the form either, as the grip keeps the drag it began on. The arrows move a focused
+grip's row a place, the focus following it, and Space or Enter picks the row up to carry with the
+arrows and puts it down, Escape putting it back, as `SortableGrid`'s cards are carried. The grip is
+named by `sortable.move`. Nothing for the contract to change.
 
 ### (f27) A repeated group's title takes the focus only when asked
 

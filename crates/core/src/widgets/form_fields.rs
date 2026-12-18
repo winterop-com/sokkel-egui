@@ -930,8 +930,11 @@ impl RepeatedGroup {
         self
     }
 
-    /// A grip before each row's box that drags the row, the others moving aside, and moves it a
-    /// place with the arrows, as the web's group inside a `RepeatedDrag`; with `moves` alone.
+    /// A grip before each row's box that drags the row, as the web's group inside a
+    /// `RepeatedDrag`, with `moves` alone: the row stands at 40 percent where it will land, the
+    /// others moving aside, and a copy with its name follows the pointer; a finger holds the grip
+    /// a moment before the row lifts. The arrows move a focused grip's row a place, and Space or
+    /// Enter picks it up to carry with the arrows and puts it down, Escape putting it back.
     pub fn grip(mut self, grip: bool) -> Self {
         self.grip = grip;
         self

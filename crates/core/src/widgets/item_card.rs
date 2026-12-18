@@ -855,21 +855,98 @@ impl<'a> SortableGrid<'a> {
     }
 }
 
-/// A row's drag in progress: the item taken and the place it would land.
+/// A row's drag in progress: the item taken, the place it would land, and where the pointer took
+/// it within the item.
 #[derive(Clone, Copy, Debug)]
 struct RowDrag {
     from: usize,
     to: usize,
     cancelled: bool,
+    grab: egui::Vec2,
+}
+
+/// How long a finger holds still on a grip before it drags, in seconds, and how far it may stray
+/// meanwhile, as the web's hold sensor waits (`HOLD`, `HOLD_TOLERANCE`).
+const HOLD: f64 = 0.3;
+const HOLD_TOLERANCE: f32 = 8.0;
+
+/// Whether a press on `grip` starts a drag on this frame: a mouse's or a pen's once it moves, as
+/// egui's own drag starts; a finger's once it has held still for [`HOLD`], so a swipe across the
+/// grip never takes it. egui hears a touch as a pointer too, so a finger is known by the touches
+/// it reports while it is down.
+pub(crate) fn drag_begins(ui: &Ui, grip: &Response) -> bool {
+    let touch = ui.input(|i| i.any_touches());
+    let settled = grip.id.with("hold-settled");
+    if !grip.is_pointer_button_down_on() {
+        ui.data_mut(|d| d.remove::<bool>(settled));
+        return !touch && grip.drag_started();
+    }
+    if !touch {
+        return grip.drag_started();
+    }
+    // a finger: once the press has strayed or started a drag it is settled until it lifts
+    if ui.data(|d| d.get_temp::<bool>(settled)).unwrap_or(false) {
+        return false;
+    }
+    let (origin, start, now, at) = ui.input(|i| {
+        (
+            i.pointer.press_origin(),
+            i.pointer.press_start_time(),
+            i.time,
+            i.pointer.interact_pos(),
+        )
+    });
+    let (Some(origin), Some(start), Some(at)) = (origin, start, at) else {
+        return false;
+    };
+    if at.distance(origin) > HOLD_TOLERANCE {
+        ui.data_mut(|d| d.insert_temp(settled, true));
+        return false;
+    }
+    let held = now - start;
+    if held >= HOLD {
+        ui.data_mut(|d| d.insert_temp(settled, true));
+        return true;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(HOLD - held));
+    false
+}
+
+/// The copy of a dragged item that follows the pointer, as the web's drag overlay: a card the
+/// item's size on `card` with the pop shadow, its name in a chip along its top.
+fn lifted_copy(ctx: &egui::Context, id: egui::Id, rect: Rect, name: &str) {
+    let t = tokens(ctx);
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, id));
+    let radius = t.radius("surface");
+    painter.add(t.shadow("elevation-pop").as_shape(rect, radius));
+    painter.rect_filled(rect, radius, t.color("card"));
+    let galley = painter.layout_no_wrap(name.to_owned(), TextRole::Label.font(&t), t.color("card-foreground"));
+    let chip = Rect::from_min_size(rect.min, vec2(rect.width(), galley.size().y + 12.0));
+    painter.rect_stroke(
+        chip,
+        radius,
+        Stroke::new(1.0, t.color("border-strong")),
+        egui::StrokeKind::Inside,
+    );
+    let clip = chip.shrink2(vec2(12.0, 0.0));
+    painter.with_clip_rect(clip).galley(
+        pos2(clip.left(), chip.center().y - galley.size().y / 2.0),
+        galley,
+        t.color("card-foreground"),
+    );
 }
 
 /// Items of their own widths standing along the row the app gives (a wrapped row, as the web's
 /// `SortableGroup` with `layout="grid"` over a `Row wrap`), put in order by their grips, after
 /// sokkel-ui's `Sortable`. Each item is drawn by `item` and draws its grip with
-/// [`SortableRow::grip`]. A grip dragged takes its item: the item stands at 40 percent where it
-/// will land, the others moving aside, and letting go moves it; Escape puts it back. With a grip
-/// focused the arrows move its item a place, the focus following it; a screen reader hears each
-/// move. The app draws whatever follows the items (an Add button) after it in the same row.
+/// [`SortableRow::grip`]. A grip dragged takes its item (a mouse's press once it moves, a finger's
+/// once it has held still a moment, so a swipe does not): the item stands at 40 percent where it
+/// will land, the others moving aside, a copy of it with its name follows the pointer, and letting
+/// go moves it; Escape puts it back. With a grip focused the arrows move its item a place, the
+/// focus following it, and Space or Enter picks it up to carry with the arrows and puts it down,
+/// Escape putting it back; a screen reader hears each move. The app draws whatever follows the
+/// items (an Add button) after it in the same row.
 pub struct SortableRow<'a> {
     id: egui::Id,
     count: usize,
@@ -914,10 +991,16 @@ impl<'a> SortableRow<'a> {
 
     pub fn show(self, ui: &mut Ui, mut item: impl FnMut(&mut Ui, usize)) -> SortableOutcome {
         let drag_id = self.id.with("dragging");
+        let picked_id = self.id.with("picked");
         let places_id = self.id.with("places");
         let refocus_id = self.id.with("refocus");
         let said_id = self.id.with("said");
         let mut drag: Option<RowDrag> = ui.data(|d| d.get_temp(drag_id));
+        // picked up from the keyboard: the place it was taken from, and the one it stands at now
+        let mut picked: Option<(usize, usize)> = ui.data(|d| d.get_temp(picked_id));
+        if picked.is_some_and(|(from, at)| from >= self.count || at >= self.count) {
+            picked = None;
+        }
         // where each place stood last frame, for the pointer to land on
         let places: Vec<Rect> = ui.data(|d| d.get_temp(places_id)).unwrap_or_default();
         let refocus: Option<usize> = ui.data_mut(|d| d.remove_temp(refocus_id));
@@ -938,8 +1021,10 @@ impl<'a> SortableRow<'a> {
         let mut out = SortableOutcome::default();
         let mut drawn = Vec::with_capacity(self.count);
         let mut grips = Vec::with_capacity(self.count);
+        let mut lifted_rect = None;
         for &index in &order {
-            let lifted = drag.is_some_and(|d| d.from == index && !d.cancelled);
+            let lifted =
+                drag.is_some_and(|d| d.from == index && !d.cancelled) || picked.is_some_and(|(_, at)| at == index);
             let response = ui
                 .scope_builder(egui::UiBuilder::new().id_salt(self.id.with(index)), |ui| {
                     if lifted {
@@ -949,16 +1034,38 @@ impl<'a> SortableRow<'a> {
                 })
                 .response;
             drawn.push(response.rect);
+            if lifted {
+                lifted_rect = Some(response.rect);
+            }
             let grip_id = self.id.with(("grip", index));
             grips.push((index, grip_id));
-            if let Some(grip) = ui.ctx().read_response(grip_id)
-                && grip.drag_started()
+            if drag.is_none()
+                && picked.is_none()
+                && let Some(grip) = ui.ctx().read_response(grip_id)
+                && drag_begins(ui, &grip)
             {
+                let grabbed_at = pointer.unwrap_or(response.rect.min);
                 drag = Some(RowDrag {
                     from: index,
                     to: index,
                     cancelled: false,
+                    grab: grabbed_at - response.rect.min,
                 });
+            }
+        }
+        // the copy that follows the pointer, or stands where a row picked up from the keyboard
+        // would land
+        if let Some(rect) = lifted_rect {
+            let held = drag
+                .filter(|d| !d.cancelled)
+                .map(|d| d.from)
+                .or(picked.map(|(_, at)| at));
+            if let Some(index) = held {
+                let at = match (drag.filter(|d| !d.cancelled), pointer) {
+                    (Some(d), Some(p)) => Rect::from_min_size(p - d.grab, rect.size()),
+                    _ => rect,
+                };
+                lifted_copy(ui.ctx(), self.id.with("lifted"), at, &self.label_of(index));
             }
         }
         if drag.is_some_and(|d| !d.cancelled) {
@@ -978,7 +1085,8 @@ impl<'a> SortableRow<'a> {
                 drag = None;
             }
         }
-        // the arrows, on a focused grip
+        // the keys, on a focused grip: the arrows move its item a place; Space or Enter picks it up
+        // and puts it down, Escape putting it back where it was picked up
         let focused = grips
             .iter()
             .find(|(_, id)| ui.memory(|m| m.has_focus(*id)))
@@ -990,15 +1098,18 @@ impl<'a> SortableRow<'a> {
                     egui::EventFilter {
                         horizontal_arrows: true,
                         vertical_arrows: true,
+                        escape: picked.is_some(),
                         ..Default::default()
                     },
                 )
             });
             let none = egui::Modifiers::NONE;
-            let (back, on) = ui.input_mut(|i| {
+            let (back, on, take, escape) = ui.input_mut(|i| {
                 (
                     i.consume_key(none, egui::Key::ArrowUp) || i.consume_key(none, egui::Key::ArrowLeft),
                     i.consume_key(none, egui::Key::ArrowDown) || i.consume_key(none, egui::Key::ArrowRight),
+                    i.consume_key(none, egui::Key::Space) || i.consume_key(none, egui::Key::Enter),
+                    picked.is_some() && i.consume_key(none, egui::Key::Escape),
                 )
             });
             let step = if back && at > 0 {
@@ -1011,8 +1122,26 @@ impl<'a> SortableRow<'a> {
             if let Some(to) = step {
                 out.moved = Some((at, to));
                 said = Some((self.words.moved)(&self.label_of(at), to + 1, self.count));
+                if let Some((from, _)) = picked {
+                    picked = Some((from, to));
+                }
                 ui.data_mut(|d| d.insert_temp(refocus_id, to));
+            } else if take && drag.is_none() {
+                picked = match picked {
+                    Some(_) => None,
+                    None => Some((at, at)),
+                };
+            } else if escape && let Some((from, _)) = picked {
+                if from != at {
+                    out.moved = Some((at, from));
+                    said = Some((self.words.moved)(&self.label_of(at), from + 1, self.count));
+                    ui.data_mut(|d| d.insert_temp(refocus_id, from));
+                }
+                picked = None;
             }
+        } else if picked.is_some() && refocus.is_none() {
+            // the focus went elsewhere: the item stays where it was carried to
+            picked = None;
         }
         if let Some(index) = refocus {
             ui.memory_mut(|m| m.request_focus(self.id.with(("grip", index))));
@@ -1043,6 +1172,12 @@ impl<'a> SortableRow<'a> {
                     d.insert_temp(drag_id, state);
                 }
                 None => d.remove::<RowDrag>(drag_id),
+            }
+            match picked {
+                Some(state) => {
+                    d.insert_temp(picked_id, state);
+                }
+                None => d.remove::<(usize, usize)>(picked_id),
             }
             if let Some(words) = &said {
                 d.insert_temp(said_id, words.clone());
