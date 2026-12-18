@@ -601,6 +601,47 @@ fn rail_width_id() -> egui::Id {
 }
 
 impl Rail<'_> {
+    /// Narrows or widens the rail from its mark or its head's control: the app's own flag, or,
+    /// narrowed by the shell's rail mode, the reader's widening, the frame laid out again with it.
+    fn set_collapsed(&mut self, ctx: &egui::Context, forced: bool, collapsed: bool) {
+        if forced {
+            set_rail_ask(
+                ctx,
+                RailAsk {
+                    narrowed: true,
+                    widened: !collapsed,
+                },
+            );
+            ctx.request_discard("the rail was widened or narrowed");
+        } else if let Some(toggle) = self.toggle.as_deref_mut() {
+            *toggle = collapsed;
+        }
+    }
+
+    /// While the shell asks for its places, for the phone's tab bar: takes the tab pressed there,
+    /// a place it shows or a press it hands to the app, and hands up its first places.
+    fn hand_places(&mut self, ctx: &egui::Context) {
+        let mut handed = places(ctx);
+        if !handed.asked {
+            return;
+        }
+        if let Some(chosen) = handed.chosen.take() {
+            let entry = self.groups.iter().flat_map(|g| &g.entries).find(|e| e.id == chosen);
+            match entry {
+                Some(entry) if entry.pressed.is_some() => {
+                    if let Some(pressed) = self.presses.as_deref_mut() {
+                        *pressed = Some(entry.id.clone());
+                    }
+                }
+                Some(entry) => *self.active = entry.id.clone(),
+                None => {}
+            }
+        }
+        handed.tabs = place_tabs(self.groups, self.active, handed.count);
+        handed.unread = self.words.unread.clone();
+        ctx.data_mut(|d| d.insert_temp(places_id(), handed));
+    }
+
     /// A collapsed parent's entries in a small flyout beside its icon, as the web's `Flyout`: a
     /// popover at least 176 wide, 12 past the icon and level with its top, padded 4, the parent's
     /// label over its entries in the rail's row look. True once it closes: an entry chosen,
@@ -970,6 +1011,13 @@ impl Widget for Rail<'_> {
         let lights = desktop_lights(ui.ctx());
         // in the shell's drawer: expanded, without its edge, its head's control closing the drawer
         let in_drawer = drawer(ui.ctx()).drawing;
+        self.hand_places(ui.ctx());
+        // narrowed by the shell's rail mode, until the reader widens it by its mark
+        let ask = rail_ask(ui.ctx());
+        let forced = ask.narrowed && !in_drawer && !self.strip;
+        if forced {
+            self.collapsed = !ask.widened;
+        }
         // a strip, outside the drawer, draws on its own; the shell is told so it lays it out 72 wide
         let strip = self.strip && !in_drawer;
         let width = match (strip, self.labels) {
@@ -1032,11 +1080,11 @@ impl Widget for Rail<'_> {
         };
         // the mark collapses the expanded rail too, given collapse_with Mark and a mark of its own;
         // in the drawer the head keeps its control
-        let mark_toggles =
-            self.collapse_with == RailCollapse::Mark && self.mark.is_some() && !in_drawer && self.toggle.is_some();
+        let togglable = self.toggle.is_some() || forced;
+        let mark_toggles = self.collapse_with == RailCollapse::Mark && self.mark.is_some() && !in_drawer && togglable;
         // collapsed and collapsible, the mark is the button that widens the rail again; expanded,
         // with mark_toggles, the one that narrows it
-        let toggle_hit = ((narrow && self.toggle.is_some()) || (!narrow && mark_toggles)).then(|| {
+        let toggle_hit = ((narrow && togglable) || (!narrow && mark_toggles)).then(|| {
             let hit = ui.interact(mark, response.id.with("expand"), Sense::click());
             let word = if narrow {
                 &self.words.expand
@@ -1062,26 +1110,22 @@ impl Widget for Rail<'_> {
                 16.0,
                 t.color("primary-foreground"),
             );
-            if hit.clicked()
-                && let Some(toggle) = self.toggle.as_deref_mut()
-            {
-                *toggle = !narrow;
+            if hit.clicked() {
+                self.set_collapsed(ui.ctx(), forced, !narrow);
             }
         } else {
             paint_mark(ui, &painter, &t, mark, self.mark, &self.name, 16.0);
         }
         // open and collapsible, a button at the head's end narrows the rail (in the drawer, the
         // drawer's close stands there instead; with mark_toggles, none does)
-        let collapse = (!narrow && !in_drawer && self.toggle.is_some() && !mark_toggles)
+        let collapse = (!narrow && !in_drawer && togglable && !mark_toggles)
             .then(|| Rect::from_center_size(pos2(head.right() - 12.0 - 16.0, head.center().y), vec2(32.0, 32.0)));
         if let Some(button) = collapse {
             let hit = ui.interact(button, response.id.with("collapse"), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.collapse));
             frame_control(&painter, &t, button, &hit, Icon::PanelLeftClose);
-            if hit.clicked()
-                && let Some(toggle) = self.toggle.as_deref_mut()
-            {
-                *toggle = true;
+            if hit.clicked() {
+                self.set_collapsed(ui.ctx(), forced, true);
             }
         }
         if !narrow {
@@ -1184,7 +1228,7 @@ impl Widget for Rail<'_> {
             0.0
         };
         // collapsed under the window's buttons, the mark's own line (`py-1`) stands over the groups
-        let mut y = head.bottom() + untitled_top + if under { 40.0 } else { 0.0 };
+        let y = head.bottom() + untitled_top + if under { 40.0 } else { 0.0 };
         // the collapsed parent whose flyout stands open, and where its icon is
         let flyout_id = response.id.with("flyout");
         // the first time it is drawn, the flyout the app names stands open
@@ -1207,643 +1251,680 @@ impl Widget for Rail<'_> {
         let refocus: Option<String> = ui.data(|d| d.get_temp(refocus_id));
         let held: Option<(usize, usize)> = ui.data(|d| d.get_temp(drag_id));
         let mut moved: Option<(usize, usize, usize, String, usize)> = None;
-        for (index, group) in self.groups.iter().enumerate() {
-            let sorting = self.reorders.is_some() && group.reorder;
-            let mut rows: Vec<(usize, Rect)> = Vec::new();
-            // the groups stand one under the other with no gap: the 4 after a group's last entry
-            // is its own gap, not one between groups
-            if index > 0 {
-                y -= 4.0;
-            }
-            if let Some(title) = &group.title {
-                // a title stands 16 under the entries before (`pt-4`), its line as tall as
-                // `text-xs` has it, then 6 (`pb-1.5`) and the group's 4 to its entries
-                let sentence = group.title_style == RailTitleStyle::Sentence && !narrow;
-                let title_line = if sentence {
-                    TextRole::Label.line_height(&t)
-                } else {
-                    t.text("xs").line_height
-                };
-                y += 16.0;
-                if sentence {
-                    // as written at the label's size, 20 from the rail's start (the group's 8 and
-                    // `px-3`), level with the entries' marks
-                    let label = galley(ui, TextRole::Label, title, rect.width() - 40.0);
-                    painter.galley(
-                        pos2(rect.left() + 20.0, y + (title_line - label.size().y) / 2.0),
-                        label,
-                        t.color("muted-foreground"),
-                    );
-                } else if narrow {
-                    // the title's room kept, its rule centered in the title's line
-                    painter.hline(
-                        rect.left() + 16.0..=rect.right() - 16.0,
-                        y + title_line / 2.0,
-                        Stroke::new(1.0, t.color("border-strong")),
-                    );
-                } else {
-                    // the group label, laid where the rail puts it
-                    let label = super::group_label_galley(ui, title, rect.width() - 32.0);
-                    painter.galley(pos2(rect.left() + 16.0, y), label, t.color("faint"));
-                }
-                y += title_line + 10.0;
-            }
-            // a parent's entries follow it while it is open; collapsed, the parent stands for them
-            let mut drawn: Vec<(&RailEntry, Nested)> = Vec::new();
-            for entry in &group.entries {
-                if entry.entries.is_empty() {
-                    drawn.push((entry, Nested::Plain));
-                    continue;
-                }
-                let holds = entry.entries.iter().any(|child| child.id == *self.active);
-                let open_id = response.id.with(("open", &entry.id));
-                // a parent that is or holds the active entry starts unfolded, and one the active
-                // entry moves to or into later unfolds; the others stay as the reader left them
-                let reached = holds || *self.active == entry.id;
-                let seen_id = response.id.with(("seen", &entry.id));
-                let seen: Option<String> = ui.data(|d| d.get_temp(seen_id));
-                let moved_in = reached && seen.as_deref() != Some(self.active.as_str());
-                ui.data_mut(|d| d.insert_temp(seen_id, self.active.clone()));
-                if moved_in {
-                    ui.data_mut(|d| d.insert_temp(open_id, true));
-                }
-                let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
-                if !narrow {
-                    // the keys, as the web's `RailParent`: ArrowRight on the parent's row (or its
-                    // chevron or fold button) unfolds it, ArrowLeft folds it, and from one of its
-                    // entries folds it and gives its row the focus
-                    let row_id = response.id.with(&entry.id);
-                    let fold_id = response.id.with(("fold", &entry.id));
-                    let more_id = response.id.with(("actions", &entry.id));
-                    // the left and right arrows are the parent's, not egui's to move the focus by
-                    let arrows = egui::EventFilter {
-                        horizontal_arrows: true,
-                        ..Default::default()
-                    };
-                    ui.memory_mut(|m| {
-                        for id in [row_id, fold_id, more_id] {
-                            m.set_focus_lock_filter(id, arrows);
-                        }
-                        if open {
-                            for child in &entry.entries {
-                                m.set_focus_lock_filter(response.id.with(&child.id), arrows);
-                            }
-                        }
-                    });
-                    let on_parent = ui.memory(|m| m.has_focus(row_id) || m.has_focus(fold_id) || m.has_focus(more_id));
-                    let on_child = open
-                        && entry
-                            .entries
-                            .iter()
-                            .any(|child| ui.memory(|m| m.has_focus(response.id.with(&child.id))));
-                    let fold_to = if on_parent && !open {
-                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
-                            .then_some(true)
-                    } else if (on_parent && open) || on_child {
-                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
-                            .then_some(false)
-                    } else {
-                        None
-                    };
-                    if let Some(to) = fold_to {
-                        open = to;
-                        ui.data_mut(|d| d.insert_temp(open_id, to));
-                        if on_child {
-                            ui.memory_mut(|m| m.request_focus(row_id));
-                        }
+        // the places scroll under the head while they are taller than the rail, as the web's
+        // `overflow-y-auto` list: the head stays, and so does a strip's foot under them; over a body
+        // they take at most half the rail, the body the rest
+        let places_top = y - untitled_top;
+        let foot_top_id = response.id.with("foot-top");
+        let places_floor = if bare && self.foot.is_some() {
+            ui.data(|d| d.get_temp::<f32>(foot_top_id)).unwrap_or(rect.bottom()) - 8.0
+        } else {
+            rect.bottom()
+        };
+        let both = above && self.body.is_some() && !narrow;
+        let room = (places_floor - places_top).max(0.0);
+        let places_area = Rect::from_min_max(pos2(rect.left(), places_top), pos2(rect.right(), places_top + room));
+        let mut places_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(response.id.with("places-list"))
+                .max_rect(places_area)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        places_ui.set_clip_rect(places_area.intersect(ui.clip_rect()));
+        let places = egui::ScrollArea::vertical()
+            .id_salt(response.id.with("places-scroll"))
+            .auto_shrink([false, both])
+            .max_height(if both { room / 2.0 } else { room })
+            .show(&mut places_ui, |ui| {
+                let painter = ui.painter().clone();
+                let origin = ui.cursor().top();
+                let mut y = origin + untitled_top;
+                for (index, group) in self.groups.iter().enumerate() {
+                    let sorting = self.reorders.is_some() && group.reorder;
+                    let mut rows: Vec<(usize, Rect)> = Vec::new();
+                    // the groups stand one under the other with no gap: the 4 after a group's last entry
+                    // is its own gap, not one between groups
+                    if index > 0 {
+                        y -= 4.0;
                     }
-                }
-                drawn.push((entry, Nested::Parent { open, holds }));
-                if open && !narrow {
-                    let marked = entry.marked || entry.dot.is_some();
-                    drawn.extend(entry.entries.iter().map(|child| (child, Nested::Child { marked })));
-                }
-            }
-            for (entry, nested) in drawn {
-                // a described entry: 6 over and under its label's line and its description's lines,
-                // each as tall as its text role has it, wrapped beside the count as the web's
-                // `text-pretty` wraps them
-                let (label_line, help_line) = (TextRole::Body.line_height(&t), TextRole::Help.line_height(&t));
-                let described = !narrow && entry.description.is_some();
-                let parent = matches!(nested, Nested::Parent { .. });
-                let unfolded = matches!(nested, Nested::Parent { open: true, .. });
-                // a parent with an open icon draws no chevron; one that is no place of its own folds
-                // on a press anywhere on its row
-                let opens = parent && entry.open_icon.is_some();
-                let folds_by_row = parent && !entry.page && !narrow;
-                let marked = entry.marked || entry.dot.is_some();
-                // where the words start: after the mark, at the row's start without one, and under
-                // the parent's label as one of its entries
-                let words_x = match nested {
-                    Nested::Child { marked: false } => 24.0,
-                    Nested::Child { .. } => 40.0,
-                    _ if marked => 40.0,
-                    _ => 12.0,
-                };
-                // what waits at the row's end: a count or a dot, a parent's only with an open icon,
-                // which stands in its chevron's place
-                let shows_end = !parent || opens;
-                let count_room = entry.count.filter(|count| *count > 0).map_or(0.0, |count| {
-                    let rich = TextRole::Badge
-                        .rich(&t, count.to_string())
-                        .variation("wght", t.weight(crate::Weight::Semibold));
-                    WidgetText::from(rich)
-                        .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Badge.font(&t))
-                        .size()
-                        .x
-                        + 12.0
-                });
-                let words =
-                    entry.description.as_deref().filter(|_| described).map(|d| {
-                        pretty_lines(ui, TextRole::Help, d, rect.width() - 17.0 - words_x - 12.0 - count_room)
-                    });
-                let lines = words.as_ref().map_or(1, Vec::len) as f32;
-                let height = if described {
-                    6.0 + label_line + help_line * lines + 6.0
-                } else {
-                    row
-                };
-                let bounds = if narrow {
-                    Rect::from_center_size(pos2(rect.center().x, y + row / 2.0), vec2(36.0, row))
-                } else {
-                    Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 9.0, y + height))
-                };
-                let line = if described {
-                    bounds.top() + 6.0 + label_line / 2.0
-                } else {
-                    bounds.center().y
-                };
-                // in a group the reader orders, a top-level row drags, and Alt with the arrows moves it
-                let place = (sorting && !matches!(nested, Nested::Child { .. }))
-                    .then(|| group.entries.iter().position(|e| std::ptr::eq(e, entry)))
-                    .flatten();
-                let sense = if place.is_some() {
-                    Sense::click_and_drag()
-                } else {
-                    Sense::click()
-                };
-                let hit = ui.interact(bounds, response.id.with(&entry.id), sense);
-                if let Some(place) = place {
-                    rows.push((place, bounds));
-                    if refocus.as_deref() == Some(entry.id.as_str()) {
-                        hit.request_focus();
-                        ui.data_mut(|d| d.remove::<String>(refocus_id));
+                    if let Some(title) = &group.title {
+                        // a title stands 16 under the entries before (`pt-4`), its line as tall as
+                        // `text-xs` has it, then 6 (`pb-1.5`) and the group's 4 to its entries
+                        let sentence = group.title_style == RailTitleStyle::Sentence && !narrow;
+                        let title_line = if sentence {
+                            TextRole::Label.line_height(&t)
+                        } else {
+                            t.text("xs").line_height
+                        };
+                        y += 16.0;
+                        if sentence {
+                            // as written at the label's size, 20 from the rail's start (the group's 8 and
+                            // `px-3`), level with the entries' marks
+                            let label = galley(ui, TextRole::Label, title, rect.width() - 40.0);
+                            painter.galley(
+                                pos2(rect.left() + 20.0, y + (title_line - label.size().y) / 2.0),
+                                label,
+                                t.color("muted-foreground"),
+                            );
+                        } else if narrow {
+                            // the title's room kept, its rule centered in the title's line
+                            painter.hline(
+                                rect.left() + 16.0..=rect.right() - 16.0,
+                                y + title_line / 2.0,
+                                Stroke::new(1.0, t.color("border-strong")),
+                            );
+                        } else {
+                            // the group label, laid where the rail puts it
+                            let label = super::group_label_galley(ui, title, rect.width() - 32.0);
+                            painter.galley(pos2(rect.left() + 16.0, y), label, t.color("faint"));
+                        }
+                        y += title_line + 10.0;
                     }
-                    if hit.drag_started() {
-                        ui.data_mut(|d| d.insert_temp(drag_id, (index, place)));
-                    }
-                    if hit.has_focus() {
-                        let step = ui.input_mut(|i| {
-                            if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
-                                Some(-1)
-                            } else if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
-                                Some(1)
+                    // a parent's entries follow it while it is open; collapsed, the parent stands for them
+                    let mut drawn: Vec<(&RailEntry, Nested)> = Vec::new();
+                    for entry in &group.entries {
+                        if entry.entries.is_empty() {
+                            drawn.push((entry, Nested::Plain));
+                            continue;
+                        }
+                        let holds = entry.entries.iter().any(|child| child.id == *self.active);
+                        let open_id = response.id.with(("open", &entry.id));
+                        // a parent that is or holds the active entry starts unfolded, and one the active
+                        // entry moves to or into later unfolds; the others stay as the reader left them
+                        let reached = holds || *self.active == entry.id;
+                        let seen_id = response.id.with(("seen", &entry.id));
+                        let seen: Option<String> = ui.data(|d| d.get_temp(seen_id));
+                        let moved_in = reached && seen.as_deref() != Some(self.active.as_str());
+                        ui.data_mut(|d| d.insert_temp(seen_id, self.active.clone()));
+                        if moved_in {
+                            ui.data_mut(|d| d.insert_temp(open_id, true));
+                        }
+                        let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
+                        if !narrow {
+                            // the keys, as the web's `RailParent`: ArrowRight on the parent's row (or its
+                            // chevron or fold button) unfolds it, ArrowLeft folds it, and from one of its
+                            // entries folds it and gives its row the focus
+                            let row_id = response.id.with(&entry.id);
+                            let fold_id = response.id.with(("fold", &entry.id));
+                            let more_id = response.id.with(("actions", &entry.id));
+                            // the left and right arrows are the parent's, not egui's to move the focus by
+                            let arrows = egui::EventFilter {
+                                horizontal_arrows: true,
+                                ..Default::default()
+                            };
+                            ui.memory_mut(|m| {
+                                for id in [row_id, fold_id, more_id] {
+                                    m.set_focus_lock_filter(id, arrows);
+                                }
+                                if open {
+                                    for child in &entry.entries {
+                                        m.set_focus_lock_filter(response.id.with(&child.id), arrows);
+                                    }
+                                }
+                            });
+                            let on_parent =
+                                ui.memory(|m| m.has_focus(row_id) || m.has_focus(fold_id) || m.has_focus(more_id));
+                            let on_child = open
+                                && entry
+                                    .entries
+                                    .iter()
+                                    .any(|child| ui.memory(|m| m.has_focus(response.id.with(&child.id))));
+                            let fold_to = if on_parent && !open {
+                                ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                                    .then_some(true)
+                            } else if (on_parent && open) || on_child {
+                                ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                                    .then_some(false)
                             } else {
                                 None
+                            };
+                            if let Some(to) = fold_to {
+                                open = to;
+                                ui.data_mut(|d| d.insert_temp(open_id, to));
+                                if on_child {
+                                    ui.memory_mut(|m| m.request_focus(row_id));
+                                }
                             }
+                        }
+                        drawn.push((entry, Nested::Parent { open, holds }));
+                        if open && !narrow {
+                            let marked = entry.marked || entry.dot.is_some();
+                            drawn.extend(entry.entries.iter().map(|child| (child, Nested::Child { marked })));
+                        }
+                    }
+                    for (entry, nested) in drawn {
+                        // a described entry: 6 over and under its label's line and its description's lines,
+                        // each as tall as its text role has it, wrapped beside the count as the web's
+                        // `text-pretty` wraps them
+                        let (label_line, help_line) = (TextRole::Body.line_height(&t), TextRole::Help.line_height(&t));
+                        let described = !narrow && entry.description.is_some();
+                        let parent = matches!(nested, Nested::Parent { .. });
+                        let unfolded = matches!(nested, Nested::Parent { open: true, .. });
+                        // a parent with an open icon draws no chevron; one that is no place of its own folds
+                        // on a press anywhere on its row
+                        let opens = parent && entry.open_icon.is_some();
+                        let folds_by_row = parent && !entry.page && !narrow;
+                        let marked = entry.marked || entry.dot.is_some();
+                        // where the words start: after the mark, at the row's start without one, and under
+                        // the parent's label as one of its entries
+                        let words_x = match nested {
+                            Nested::Child { marked: false } => 24.0,
+                            Nested::Child { .. } => 40.0,
+                            _ if marked => 40.0,
+                            _ => 12.0,
+                        };
+                        // what waits at the row's end: a count or a dot, a parent's only with an open icon,
+                        // which stands in its chevron's place
+                        let shows_end = !parent || opens;
+                        let count_room = entry.count.filter(|count| *count > 0).map_or(0.0, |count| {
+                            let rich = TextRole::Badge
+                                .rich(&t, count.to_string())
+                                .variation("wght", t.weight(crate::Weight::Semibold));
+                            WidgetText::from(rich)
+                                .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Badge.font(&t))
+                                .size()
+                                .x
+                                + 12.0
                         });
-                        let count = group.entries.len() as i64;
-                        if let Some(step) = step {
-                            let to = place as i64 + step;
-                            if (0..count).contains(&to) {
-                                moved = Some((index, place, to as usize, entry.label.clone(), group.entries.len()));
-                                ui.data_mut(|d| d.insert_temp(refocus_id, entry.id.clone()));
+                        let words = entry.description.as_deref().filter(|_| described).map(|d| {
+                            pretty_lines(ui, TextRole::Help, d, rect.width() - 17.0 - words_x - 12.0 - count_room)
+                        });
+                        let lines = words.as_ref().map_or(1, Vec::len) as f32;
+                        let height = if described {
+                            6.0 + label_line + help_line * lines + 6.0
+                        } else {
+                            row
+                        };
+                        let bounds = if narrow {
+                            Rect::from_center_size(pos2(rect.center().x, y + row / 2.0), vec2(36.0, row))
+                        } else {
+                            Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 9.0, y + height))
+                        };
+                        let line = if described {
+                            bounds.top() + 6.0 + label_line / 2.0
+                        } else {
+                            bounds.center().y
+                        };
+                        // in a group the reader orders, a top-level row drags, and Alt with the arrows moves it
+                        let place = (sorting && !matches!(nested, Nested::Child { .. }))
+                            .then(|| group.entries.iter().position(|e| std::ptr::eq(e, entry)))
+                            .flatten();
+                        let sense = if place.is_some() {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::click()
+                        };
+                        let hit = ui.interact(bounds, response.id.with(&entry.id), sense);
+                        if let Some(place) = place {
+                            rows.push((place, bounds));
+                            if refocus.as_deref() == Some(entry.id.as_str()) {
+                                hit.request_focus();
+                                ui.data_mut(|d| d.remove::<String>(refocus_id));
+                            }
+                            if hit.drag_started() {
+                                ui.data_mut(|d| d.insert_temp(drag_id, (index, place)));
+                            }
+                            if hit.has_focus() {
+                                let step = ui.input_mut(|i| {
+                                    if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
+                                        Some(-1)
+                                    } else if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
+                                        Some(1)
+                                    } else {
+                                        None
+                                    }
+                                });
+                                let count = group.entries.len() as i64;
+                                if let Some(step) = step {
+                                    let to = place as i64 + step;
+                                    if (0..count).contains(&to) {
+                                        moved =
+                                            Some((index, place, to as usize, entry.label.clone(), group.entries.len()));
+                                        ui.data_mut(|d| d.insert_temp(refocus_id, entry.id.clone()));
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                // a tour's step can be about any entry, by `rail:<id>`
-                super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
-                // a parent is marked while one of its entries is shown and it is folded (or the
-                // rail collapsed), and set apart, unwashed, while it is open over it
-                let (holding, folded_over) = match nested {
-                    Nested::Parent { open, holds } => (holds && open && !narrow, holds && (!open || narrow)),
-                    _ => (false, false),
-                };
-                // a press that is on wears the accent on its icon alone, never the place's wash and bar
-                let pressed = entry.pressed == Some(true);
-                let active = entry.pressed.is_none() && (*self.active == entry.id || folded_over);
-                // the ink the row's words and mark take, before the pointer
-                let row_ink = if active {
-                    t.color("sidebar-accent-foreground")
-                } else if holding || pressed {
-                    t.color("foreground")
-                } else {
-                    t.color("muted-foreground")
-                };
-                let open_id = response.id.with(("open", &entry.id));
-                // the chevron at a parent's end folds and unfolds its entries, drawn over the row; a
-                // parent with an open icon and a page of its own folds by its icon instead, a button
-                // of its own over the icon's place
-                let mut chevron_drawn = None;
-                let mut fold_drawn = None;
-                let mut fold_focused = false;
-                if parent && !narrow && entry.page {
-                    let button = if opens {
-                        let top = if described {
-                            bounds.top() + 4.0
-                        } else {
-                            bounds.center().y - 14.0
+                        // a tour's step can be about any entry, by `rail:<id>`
+                        super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
+                        // a parent is marked while one of its entries is shown and it is folded (or the
+                        // rail collapsed), and set apart, unwashed, while it is open over it
+                        let (holding, folded_over) = match nested {
+                            Nested::Parent { open, holds } => (holds && open && !narrow, holds && (!open || narrow)),
+                            _ => (false, false),
                         };
-                        Rect::from_min_size(pos2(bounds.left() + 6.0, top), vec2(28.0, 28.0))
-                    } else {
-                        Rect::from_center_size(pos2(bounds.right() - 4.0 - 14.0, line), vec2(28.0, 28.0))
-                    };
-                    let fold = ui.interact(button, response.id.with(("fold", &entry.id)), Sense::click());
-                    fold.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, unfolded, &entry.label));
-                    ui.ctx()
-                        .accesskit_node_builder(fold.id, |node| node.set_expanded(unfolded));
-                    fold_focused = fold.has_focus();
-                    if opens {
-                        fold_drawn = Some((button, fold.clone()));
-                    } else {
-                        chevron_drawn = Some((button, unfolded, fold.hovered()));
-                    }
-                    super::focus_ring(&painter, &t, button, t.radius("md"), &fold);
-                    if fold.clicked() {
-                        ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
-                    }
-                }
-                if folds_by_row {
-                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.label));
-                    ui.ctx()
-                        .accesskit_node_builder(hit.id, |node| node.set_expanded(unfolded));
-                } else {
-                    hit.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
-                    });
-                }
-                // the entry's menu: its more button at the row's end, a Tab stop after the entry (and
-                // after its chevron or fold button), and the same items on a secondary click on the row
-                let menu = if narrow {
-                    None
-                } else {
-                    self.actions
-                        .as_ref()
-                        .and_then(|(actions, _)| actions(entry))
-                        .filter(|items| items.iter().any(|item| !matches!(item, MenuItem::Separator)))
-                };
-                let more = menu.as_ref().map(|_| {
-                    let side = t.density("control-xs");
-                    // 4 from the row's end, 32 beside a chevron
-                    let end = bounds.right() - if parent && !opens { 32.0 } else { 4.0 };
-                    let top = if described {
-                        bounds.top() + 8.0
-                    } else {
-                        bounds.center().y - side / 2.0
-                    };
-                    let button = Rect::from_min_size(pos2(end - side, top), vec2(side, side));
-                    let trigger = ui.interact(button, response.id.with(("actions", &entry.id)), Sense::click());
-                    let word = self.words.actions.replace("{item}", &entry.label);
-                    trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
-                    (button, trigger)
-                });
-                // the menu shows its button while the row is pointed at, holds the focus or its menu
-                // is open: then the row's count or dot hides and its words fade out under it
-                let menu_open = more.as_ref().is_some_and(|(_, trigger)| {
-                    egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"))
-                        || egui::Popup::is_id_open(ui.ctx(), hit.id.with("context-menu"))
-                });
-                let menu_shows = more.as_ref().is_some_and(|(_, trigger)| {
-                    ui.rect_contains_pointer(bounds)
-                        || hit.has_focus()
-                        || fold_focused
-                        || trigger.has_focus()
-                        || menu_open
-                });
-                let flies = narrow && parent;
-                if flies && flyout.as_deref() == Some(entry.id.as_str()) {
-                    flyout_at = Some((entry, bounds));
-                }
-                if hit.clicked() && flies {
-                    // collapsed, a parent opens its entries in a flyout beside the rail
-                    let open = flyout.as_deref() == Some(entry.id.as_str());
-                    flyout = (!open).then(|| entry.id.clone());
-                    flyout_at = (!open).then_some((entry, bounds));
-                } else if hit.clicked() && folds_by_row {
-                    // a parent that is no place of its own folds and unfolds on a press on its row
-                    ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
-                } else if hit.clicked() && entry.pressed.is_some() {
-                    // a press changes no route: its id goes to the app, which keeps the pressed state
-                    if let Some(pressed) = self.presses.as_deref_mut() {
-                        *pressed = Some(entry.id.clone());
-                    }
-                } else if hit.clicked() {
-                    *self.active = entry.id.clone();
-                    // a place chosen in the drawer closes it, as a change of route does
-                    set_drawer(ui.ctx(), |d| d.open = false);
-                    // a place chosen while a body waits brings the body back
-                    ui.data_mut(|d| d.insert_temp(view_id, true));
-                }
-                let hit = if narrow {
-                    // to the rail's end, as sokkel-ui's Rail puts it
-                    super::Tooltip::new(entry.label.clone())
-                        .side(super::TooltipSide::Right)
-                        .show(hit)
-                } else {
-                    hit
-                };
-                // the start corners `radius-sm`, the end `radius-md`, in every state; with the wash
-                // alone every corner `radius-md`
-                let wash = self.active_style == RailActiveStyle::Wash;
-                let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
-                let row_corners = if wash {
-                    t.radius("md")
-                } else {
-                    CornerRadius {
-                        nw: sm,
-                        sw: sm,
-                        ne: md,
-                        se: md,
-                    }
-                };
-                if active {
-                    let corners = if narrow { t.radius("md") } else { row_corners };
-                    painter.rect_filled(bounds, corners, t.color("sidebar-accent"));
-                    if !narrow && !wash {
-                        let edge = Rect::from_min_size(bounds.min, vec2(2.0, bounds.height()));
-                        painter.rect_filled(
-                            edge,
-                            CornerRadius {
-                                nw: 2,
-                                sw: 2,
-                                ne: 0,
-                                se: 0,
-                            },
-                            t.color("sidebar-primary"),
-                        );
-                    }
-                } else if hit.hovered() || (flies && flyout.as_deref() == Some(entry.id.as_str())) {
-                    // hovered, or a collapsed parent while its flyout is open
-                    let corners = if narrow { t.radius("md") } else { row_corners };
-                    painter.rect_filled(bounds, corners, t.color("hover"));
-                }
-                // a thing the entry takes, over its row: ringed on the hover ground, and taken once let go
-                if let Some(data) = carried.as_ref().filter(|data| entry.takes.contains(&data.kind))
-                    && ui.rect_contains_pointer(bounds)
-                {
-                    let md = t.radius("md").nw;
-                    let corners = CornerRadius {
-                        nw: 0,
-                        sw: 0,
-                        ne: md,
-                        se: md,
-                    };
-                    // the hover ground once, where the row has not drawn it under the pointer
-                    let ground = if hit.hovered() || active {
-                        egui::Color32::TRANSPARENT
-                    } else {
-                        t.color("hover")
-                    };
-                    painter.rect(
-                        bounds,
-                        corners,
-                        ground,
-                        Stroke::new(2.0, t.color("ring")),
-                        egui::StrokeKind::Inside,
-                    );
-                    if ui.input(|i| i.pointer.any_released())
-                        && let Some(dropped) = self.drops.as_deref_mut()
-                    {
-                        egui::DragAndDrop::clear_payload(ui.ctx());
-                        *dropped = Some(RailDrop {
-                            entry: entry.id.clone(),
-                            data: (**data).clone(),
-                        });
-                    }
-                }
-                // the frame's one keyboard focus look, the button's
-                super::focus_ring(&painter, &t, bounds, t.radius("md"), &hit);
-                let ink = if !active && hit.hovered() {
-                    t.color("foreground")
-                } else {
-                    row_ink
-                };
-                let mark_ink = if pressed { t.color("sidebar-primary") } else { ink };
-                // an unfolded parent's open icon in its icon's place
-                let icon = match entry.open_icon {
-                    Some(open) if unfolded && !narrow => open,
-                    _ => entry.icon,
-                };
-                // the entry's mark: its color dot (10 across), its icon, or none in a rail of text
-                // (collapsed, its initial)
-                let mark = |at: egui::Pos2| match &entry.dot {
-                    Some(token) => {
-                        painter.circle_filled(at, 5.0, t.color(token));
-                    }
-                    None if entry.marked => icons::paint(&painter, at, icon, 16.0, mark_ink),
-                    None if narrow => paint_initial(ui, &painter, &t, at, &entry.label, mark_ink),
-                    None => {}
-                };
-                if narrow {
-                    mark(bounds.center());
-                    // the count over the icon's corner: a round critical badge 16 tall, ringed in the
-                    // rail's ground, 4 over the tile and 6 past its end
-                    if let Some(count) = entry.count.filter(|count| *count > 0) {
-                        corner_count(ui, &painter, &t, bounds, count);
-                    } else if entry.unread {
-                        // the unread dot at the tile's upper corner, 4 in, ringed in the rail's
-                        // ground so it reads as cut out
-                        let center = pos2(bounds.right() - 4.0 - 4.0, bounds.top() + 4.0 + 4.0);
-                        unread_dot(
-                            ui,
-                            &painter,
-                            &t,
-                            hit.id.with("unread"),
-                            center,
-                            true,
-                            &self.words.unread,
-                        );
-                    }
-                } else {
-                    // an entry under a parent has no mark: its label lines up under the parent's;
-                    // a parent's fold button draws its icon itself
-                    if !matches!(nested, Nested::Child { .. }) && fold_drawn.is_none() {
-                        mark(pos2(bounds.left() + 12.0 + 8.0, line));
-                    }
-                    let role = if active || holding || pressed {
-                        TextRole::Action
-                    } else {
-                        TextRole::Body
-                    };
-                    // with a menu the words run to the row's end (before its count, its dot or its
-                    // chevron) and fade out over their last 32 while the menu's button shows
-                    let words_end = if menu.is_some() {
-                        let chevron_room = if parent && !opens && entry.page {
-                            36.0
-                        } else if parent && !opens {
-                            12.0 + 16.0 + 12.0
-                        } else {
-                            12.0
-                        };
-                        let end_room = if !shows_end {
-                            0.0
-                        } else if count_room > 0.0 {
-                            count_room
-                        } else if entry.unread {
-                            8.0 + 12.0
-                        } else {
-                            0.0
-                        };
-                        bounds.right() - chevron_room - end_room
-                    } else {
-                        bounds.right() - 40.0
-                    };
-                    let words_from = painter.add(egui::Shape::Noop);
-                    let label = galley(ui, role, &entry.label, words_end - bounds.left() - words_x);
-                    painter.galley(pos2(bounds.left() + words_x, line - label.size().y / 2.0), label, ink);
-                    if let Some(lines) = &words {
-                        let quiet = if active {
-                            t.color("sidebar-accent-foreground").gamma_multiply(0.75)
-                        } else {
-                            t.color("muted-foreground")
-                        };
-                        for (index, line) in lines.iter().enumerate() {
-                            let words = galley(ui, TextRole::Help, line, bounds.width() - words_x - 12.0);
-                            let middle = bounds.top() + 6.0 + label_line + help_line * (index as f32 + 0.5);
-                            painter.galley(
-                                pos2(bounds.left() + words_x, middle - words.size().y / 2.0),
-                                words,
-                                quiet,
-                            );
-                        }
-                    }
-                    if menu_shows {
-                        let words_to = painter.add(egui::Shape::Noop);
-                        super::tree::fade_out(
-                            ui.ctx(),
-                            &painter,
-                            (words_from, words_to),
-                            egui::Rangef::new(words_end - 32.0, words_end - 20.0),
-                        );
-                    }
-                    // the count or the dot, hidden under the menu's button while it shows
-                    let mut end_painter = painter.clone();
-                    if menu_shows {
-                        end_painter.set_opacity(0.0);
-                    }
-                    if let Some(count) = entry.count.filter(|count| *count > 0 && shows_end) {
-                        // the count at 600
-                        let rich = TextRole::Badge
-                            .rich(&t, count.to_string())
-                            .variation("wght", t.weight(crate::Weight::Semibold));
-                        let figure = WidgetText::from(rich).into_galley(
-                            ui,
-                            Some(TextWrapMode::Truncate),
-                            60.0,
-                            TextRole::Badge.font(&t),
-                        );
-                        let at = pos2(bounds.right() - 12.0 - figure.size().x, line - figure.size().y / 2.0);
-                        end_painter.galley(at, figure, t.color("foreground"));
-                    } else if entry.unread && shows_end {
-                        // the unread dot at the row's end, level with the label
-                        let center = pos2(bounds.right() - 12.0 - 4.0, line);
-                        unread_dot(
-                            ui,
-                            &end_painter,
-                            &t,
-                            hit.id.with("unread"),
-                            center,
-                            false,
-                            &self.words.unread,
-                        );
-                    }
-                }
-                if let Some((chevron, open, hovered)) = chevron_drawn {
-                    if hovered {
-                        painter.rect_filled(chevron, t.radius("md"), t.color("hover"));
-                    }
-                    icons::paint(
-                        &painter,
-                        chevron.center(),
-                        if open { Icon::ChevronDown } else { Icon::ChevronRight },
-                        16.0,
-                        t.color("muted-foreground"),
-                    );
-                } else if folds_by_row && !opens {
-                    // a folder's chevron at the row's end, part of the row that folds it
-                    icons::paint(
-                        &painter,
-                        pos2(bounds.right() - 12.0 - 8.0, line),
-                        if unfolded {
-                            Icon::ChevronDown
-                        } else {
-                            Icon::ChevronRight
-                        },
-                        16.0,
-                        t.color("muted-foreground"),
-                    );
-                }
-                if let Some((button, fold)) = &fold_drawn {
-                    // the fold button: the icon in the row's ink, the hover ground and foreground under
-                    // the pointer
-                    let fold_ink = if fold.hovered() {
-                        painter.rect_filled(*button, t.radius("md"), t.color("hover"));
-                        t.color("foreground")
-                    } else {
-                        row_ink
-                    };
-                    match &entry.dot {
-                        Some(token) => {
-                            painter.circle_filled(button.center(), 5.0, t.color(token));
-                        }
-                        None if entry.marked => icons::paint(&painter, button.center(), icon, 16.0, fold_ink),
-                        None => paint_initial(ui, &painter, &t, button.center(), &entry.label, fold_ink),
-                    }
-                }
-                if let (Some(items), Some((button, trigger))) = (&menu, &more) {
-                    // a ghost `xs` square: the ellipsis, the hover ground under the pointer and
-                    // while its menu is open
-                    let radius = CornerRadius::same(t.length("radius-control").min(10.0).floor() as u8);
-                    if menu_shows {
-                        let own_open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
-                        if trigger.hovered() || own_open {
-                            painter.rect_filled(*button, radius, t.color("hover"));
-                        }
-                        let more_ink = if trigger.hovered() || own_open {
+                        // a press that is on wears the accent on its icon alone, never the place's wash and bar
+                        let pressed = entry.pressed == Some(true);
+                        let active = entry.pressed.is_none() && (*self.active == entry.id || folded_over);
+                        // the ink the row's words and mark take, before the pointer
+                        let row_ink = if active {
+                            t.color("sidebar-accent-foreground")
+                        } else if holding || pressed {
                             t.color("foreground")
                         } else {
                             t.color("muted-foreground")
                         };
-                        icons::paint(&painter, button.center(), Icon::Ellipsis, 12.0, more_ink);
-                    }
-                    super::focus_ring(&painter, &t, *button, radius, trigger);
-                    let from_button = DropdownMenu::new(items).end(true).width(192.0).show(trigger);
-                    let from_row = DropdownMenu::new(items).width(192.0).context(true).show(&hit);
-                    if let Some(item) = from_button.or(from_row)
-                        && let Some((_, chosen)) = self.actions.as_mut()
-                    {
-                        **chosen = Some(RailAction {
-                            entry: entry.id.clone(),
-                            item,
+                        let open_id = response.id.with(("open", &entry.id));
+                        // the chevron at a parent's end folds and unfolds its entries, drawn over the row; a
+                        // parent with an open icon and a page of its own folds by its icon instead, a button
+                        // of its own over the icon's place
+                        let mut chevron_drawn = None;
+                        let mut fold_drawn = None;
+                        let mut fold_focused = false;
+                        if parent && !narrow && entry.page {
+                            let button = if opens {
+                                let top = if described {
+                                    bounds.top() + 4.0
+                                } else {
+                                    bounds.center().y - 14.0
+                                };
+                                Rect::from_min_size(pos2(bounds.left() + 6.0, top), vec2(28.0, 28.0))
+                            } else {
+                                Rect::from_center_size(pos2(bounds.right() - 4.0 - 14.0, line), vec2(28.0, 28.0))
+                            };
+                            let fold = ui.interact(button, response.id.with(("fold", &entry.id)), Sense::click());
+                            fold.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, unfolded, &entry.label)
+                            });
+                            ui.ctx()
+                                .accesskit_node_builder(fold.id, |node| node.set_expanded(unfolded));
+                            fold_focused = fold.has_focus();
+                            if opens {
+                                fold_drawn = Some((button, fold.clone()));
+                            } else {
+                                chevron_drawn = Some((button, unfolded, fold.hovered()));
+                            }
+                            super::focus_ring(&painter, &t, button, t.radius("md"), &fold);
+                            if fold.clicked() {
+                                ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
+                            }
+                        }
+                        if folds_by_row {
+                            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.label));
+                            ui.ctx()
+                                .accesskit_node_builder(hit.id, |node| node.set_expanded(unfolded));
+                        } else {
+                            hit.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                            });
+                        }
+                        // the entry's menu: its more button at the row's end, a Tab stop after the entry (and
+                        // after its chevron or fold button), and the same items on a secondary click on the row
+                        let menu = if narrow {
+                            None
+                        } else {
+                            self.actions
+                                .as_ref()
+                                .and_then(|(actions, _)| actions(entry))
+                                .filter(|items| items.iter().any(|item| !matches!(item, MenuItem::Separator)))
+                        };
+                        let more = menu.as_ref().map(|_| {
+                            let side = t.density("control-xs");
+                            // 4 from the row's end, 32 beside a chevron
+                            let end = bounds.right() - if parent && !opens { 32.0 } else { 4.0 };
+                            let top = if described {
+                                bounds.top() + 8.0
+                            } else {
+                                bounds.center().y - side / 2.0
+                            };
+                            let button = Rect::from_min_size(pos2(end - side, top), vec2(side, side));
+                            let trigger = ui.interact(button, response.id.with(("actions", &entry.id)), Sense::click());
+                            let word = self.words.actions.replace("{item}", &entry.label);
+                            trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+                            (button, trigger)
                         });
+                        // the menu shows its button while the row is pointed at, holds the focus or its menu
+                        // is open: then the row's count or dot hides and its words fade out under it
+                        let menu_open = more.as_ref().is_some_and(|(_, trigger)| {
+                            egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"))
+                                || egui::Popup::is_id_open(ui.ctx(), hit.id.with("context-menu"))
+                        });
+                        let menu_shows = more.as_ref().is_some_and(|(_, trigger)| {
+                            ui.rect_contains_pointer(bounds)
+                                || hit.has_focus()
+                                || fold_focused
+                                || trigger.has_focus()
+                                || menu_open
+                        });
+                        let flies = narrow && parent;
+                        if flies && flyout.as_deref() == Some(entry.id.as_str()) {
+                            flyout_at = Some((entry, bounds));
+                        }
+                        if hit.clicked() && flies {
+                            // collapsed, a parent opens its entries in a flyout beside the rail
+                            let open = flyout.as_deref() == Some(entry.id.as_str());
+                            flyout = (!open).then(|| entry.id.clone());
+                            flyout_at = (!open).then_some((entry, bounds));
+                        } else if hit.clicked() && folds_by_row {
+                            // a parent that is no place of its own folds and unfolds on a press on its row
+                            ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
+                        } else if hit.clicked() && entry.pressed.is_some() {
+                            // a press changes no route: its id goes to the app, which keeps the pressed state
+                            if let Some(pressed) = self.presses.as_deref_mut() {
+                                *pressed = Some(entry.id.clone());
+                            }
+                        } else if hit.clicked() {
+                            *self.active = entry.id.clone();
+                            // a place chosen in the drawer closes it, as a change of route does
+                            set_drawer(ui.ctx(), |d| d.open = false);
+                            // a place chosen while a body waits brings the body back
+                            ui.data_mut(|d| d.insert_temp(view_id, true));
+                        }
+                        let hit = if narrow {
+                            // to the rail's end, as sokkel-ui's Rail puts it
+                            super::Tooltip::new(entry.label.clone())
+                                .side(super::TooltipSide::Right)
+                                .show(hit)
+                        } else {
+                            hit
+                        };
+                        // the start corners `radius-sm`, the end `radius-md`, in every state; with the wash
+                        // alone every corner `radius-md`
+                        let wash = self.active_style == RailActiveStyle::Wash;
+                        let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
+                        let row_corners = if wash {
+                            t.radius("md")
+                        } else {
+                            CornerRadius {
+                                nw: sm,
+                                sw: sm,
+                                ne: md,
+                                se: md,
+                            }
+                        };
+                        if active {
+                            let corners = if narrow { t.radius("md") } else { row_corners };
+                            painter.rect_filled(bounds, corners, t.color("sidebar-accent"));
+                            if !narrow && !wash {
+                                let edge = Rect::from_min_size(bounds.min, vec2(2.0, bounds.height()));
+                                painter.rect_filled(
+                                    edge,
+                                    CornerRadius {
+                                        nw: 2,
+                                        sw: 2,
+                                        ne: 0,
+                                        se: 0,
+                                    },
+                                    t.color("sidebar-primary"),
+                                );
+                            }
+                        } else if hit.hovered() || (flies && flyout.as_deref() == Some(entry.id.as_str())) {
+                            // hovered, or a collapsed parent while its flyout is open
+                            let corners = if narrow { t.radius("md") } else { row_corners };
+                            painter.rect_filled(bounds, corners, t.color("hover"));
+                        }
+                        // a thing the entry takes, over its row: ringed on the hover ground, and taken once let go
+                        if let Some(data) = carried.as_ref().filter(|data| entry.takes.contains(&data.kind))
+                            && ui.rect_contains_pointer(bounds)
+                        {
+                            let md = t.radius("md").nw;
+                            let corners = CornerRadius {
+                                nw: 0,
+                                sw: 0,
+                                ne: md,
+                                se: md,
+                            };
+                            // the hover ground once, where the row has not drawn it under the pointer
+                            let ground = if hit.hovered() || active {
+                                egui::Color32::TRANSPARENT
+                            } else {
+                                t.color("hover")
+                            };
+                            painter.rect(
+                                bounds,
+                                corners,
+                                ground,
+                                Stroke::new(2.0, t.color("ring")),
+                                egui::StrokeKind::Inside,
+                            );
+                            if ui.input(|i| i.pointer.any_released())
+                                && let Some(dropped) = self.drops.as_deref_mut()
+                            {
+                                egui::DragAndDrop::clear_payload(ui.ctx());
+                                *dropped = Some(RailDrop {
+                                    entry: entry.id.clone(),
+                                    data: (**data).clone(),
+                                });
+                            }
+                        }
+                        // the frame's one keyboard focus look, the button's
+                        super::focus_ring(&painter, &t, bounds, t.radius("md"), &hit);
+                        let ink = if !active && hit.hovered() {
+                            t.color("foreground")
+                        } else {
+                            row_ink
+                        };
+                        let mark_ink = if pressed { t.color("sidebar-primary") } else { ink };
+                        // an unfolded parent's open icon in its icon's place
+                        let icon = match entry.open_icon {
+                            Some(open) if unfolded && !narrow => open,
+                            _ => entry.icon,
+                        };
+                        // the entry's mark: its color dot (10 across), its icon, or none in a rail of text
+                        // (collapsed, its initial)
+                        let mark = |at: egui::Pos2| match &entry.dot {
+                            Some(token) => {
+                                painter.circle_filled(at, 5.0, t.color(token));
+                            }
+                            None if entry.marked => icons::paint(&painter, at, icon, 16.0, mark_ink),
+                            None if narrow => paint_initial(ui, &painter, &t, at, &entry.label, mark_ink),
+                            None => {}
+                        };
+                        if narrow {
+                            mark(bounds.center());
+                            // the count over the icon's corner: a round critical badge 16 tall, ringed in the
+                            // rail's ground, 4 over the tile and 6 past its end
+                            if let Some(count) = entry.count.filter(|count| *count > 0) {
+                                corner_count(ui, &painter, &t, bounds, count);
+                            } else if entry.unread {
+                                // the unread dot at the tile's upper corner, 4 in, ringed in the rail's
+                                // ground so it reads as cut out
+                                let center = pos2(bounds.right() - 4.0 - 4.0, bounds.top() + 4.0 + 4.0);
+                                unread_dot(
+                                    ui,
+                                    &painter,
+                                    &t,
+                                    hit.id.with("unread"),
+                                    center,
+                                    true,
+                                    &self.words.unread,
+                                );
+                            }
+                        } else {
+                            // an entry under a parent has no mark: its label lines up under the parent's;
+                            // a parent's fold button draws its icon itself
+                            if !matches!(nested, Nested::Child { .. }) && fold_drawn.is_none() {
+                                mark(pos2(bounds.left() + 12.0 + 8.0, line));
+                            }
+                            let role = if active || holding || pressed {
+                                TextRole::Action
+                            } else {
+                                TextRole::Body
+                            };
+                            // with a menu the words run to the row's end (before its count, its dot or its
+                            // chevron) and fade out over their last 32 while the menu's button shows
+                            let words_end = if menu.is_some() {
+                                let chevron_room = if parent && !opens && entry.page {
+                                    36.0
+                                } else if parent && !opens {
+                                    12.0 + 16.0 + 12.0
+                                } else {
+                                    12.0
+                                };
+                                let end_room = if !shows_end {
+                                    0.0
+                                } else if count_room > 0.0 {
+                                    count_room
+                                } else if entry.unread {
+                                    8.0 + 12.0
+                                } else {
+                                    0.0
+                                };
+                                bounds.right() - chevron_room - end_room
+                            } else {
+                                bounds.right() - 40.0
+                            };
+                            let words_from = painter.add(egui::Shape::Noop);
+                            let label = galley(ui, role, &entry.label, words_end - bounds.left() - words_x);
+                            painter.galley(pos2(bounds.left() + words_x, line - label.size().y / 2.0), label, ink);
+                            if let Some(lines) = &words {
+                                let quiet = if active {
+                                    t.color("sidebar-accent-foreground").gamma_multiply(0.75)
+                                } else {
+                                    t.color("muted-foreground")
+                                };
+                                for (index, line) in lines.iter().enumerate() {
+                                    let words = galley(ui, TextRole::Help, line, bounds.width() - words_x - 12.0);
+                                    let middle = bounds.top() + 6.0 + label_line + help_line * (index as f32 + 0.5);
+                                    painter.galley(
+                                        pos2(bounds.left() + words_x, middle - words.size().y / 2.0),
+                                        words,
+                                        quiet,
+                                    );
+                                }
+                            }
+                            if menu_shows {
+                                let words_to = painter.add(egui::Shape::Noop);
+                                super::tree::fade_out(
+                                    ui.ctx(),
+                                    &painter,
+                                    (words_from, words_to),
+                                    egui::Rangef::new(words_end - 32.0, words_end - 20.0),
+                                );
+                            }
+                            // the count or the dot, hidden under the menu's button while it shows
+                            let mut end_painter = painter.clone();
+                            if menu_shows {
+                                end_painter.set_opacity(0.0);
+                            }
+                            if let Some(count) = entry.count.filter(|count| *count > 0 && shows_end) {
+                                // the count at 600
+                                let rich = TextRole::Badge
+                                    .rich(&t, count.to_string())
+                                    .variation("wght", t.weight(crate::Weight::Semibold));
+                                let figure = WidgetText::from(rich).into_galley(
+                                    ui,
+                                    Some(TextWrapMode::Truncate),
+                                    60.0,
+                                    TextRole::Badge.font(&t),
+                                );
+                                let at = pos2(bounds.right() - 12.0 - figure.size().x, line - figure.size().y / 2.0);
+                                end_painter.galley(at, figure, t.color("foreground"));
+                            } else if entry.unread && shows_end {
+                                // the unread dot at the row's end, level with the label
+                                let center = pos2(bounds.right() - 12.0 - 4.0, line);
+                                unread_dot(
+                                    ui,
+                                    &end_painter,
+                                    &t,
+                                    hit.id.with("unread"),
+                                    center,
+                                    false,
+                                    &self.words.unread,
+                                );
+                            }
+                        }
+                        if let Some((chevron, open, hovered)) = chevron_drawn {
+                            if hovered {
+                                painter.rect_filled(chevron, t.radius("md"), t.color("hover"));
+                            }
+                            icons::paint(
+                                &painter,
+                                chevron.center(),
+                                if open { Icon::ChevronDown } else { Icon::ChevronRight },
+                                16.0,
+                                t.color("muted-foreground"),
+                            );
+                        } else if folds_by_row && !opens {
+                            // a folder's chevron at the row's end, part of the row that folds it
+                            icons::paint(
+                                &painter,
+                                pos2(bounds.right() - 12.0 - 8.0, line),
+                                if unfolded {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
+                                16.0,
+                                t.color("muted-foreground"),
+                            );
+                        }
+                        if let Some((button, fold)) = &fold_drawn {
+                            // the fold button: the icon in the row's ink, the hover ground and foreground under
+                            // the pointer
+                            let fold_ink = if fold.hovered() {
+                                painter.rect_filled(*button, t.radius("md"), t.color("hover"));
+                                t.color("foreground")
+                            } else {
+                                row_ink
+                            };
+                            match &entry.dot {
+                                Some(token) => {
+                                    painter.circle_filled(button.center(), 5.0, t.color(token));
+                                }
+                                None if entry.marked => icons::paint(&painter, button.center(), icon, 16.0, fold_ink),
+                                None => paint_initial(ui, &painter, &t, button.center(), &entry.label, fold_ink),
+                            }
+                        }
+                        if let (Some(items), Some((button, trigger))) = (&menu, &more) {
+                            // a ghost `xs` square: the ellipsis, the hover ground under the pointer and
+                            // while its menu is open
+                            let radius = CornerRadius::same(t.length("radius-control").min(10.0).floor() as u8);
+                            if menu_shows {
+                                let own_open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
+                                if trigger.hovered() || own_open {
+                                    painter.rect_filled(*button, radius, t.color("hover"));
+                                }
+                                let more_ink = if trigger.hovered() || own_open {
+                                    t.color("foreground")
+                                } else {
+                                    t.color("muted-foreground")
+                                };
+                                icons::paint(&painter, button.center(), Icon::Ellipsis, 12.0, more_ink);
+                            }
+                            super::focus_ring(&painter, &t, *button, radius, trigger);
+                            let from_button = DropdownMenu::new(items).end(true).width(192.0).show(trigger);
+                            let from_row = DropdownMenu::new(items).width(192.0).context(true).show(&hit);
+                            if let Some(item) = from_button.or(from_row)
+                                && let Some((_, chosen)) = self.actions.as_mut()
+                            {
+                                **chosen = Some(RailAction {
+                                    entry: entry.id.clone(),
+                                    item,
+                                });
+                            }
+                        }
+                        y += if narrow { row } else { height } + 4.0;
                     }
-                }
-                y += if narrow { row } else { height } + 4.0;
-            }
-            // a row dragged in this group: a 2 wide line where it would land, and the move once let go
-            if let Some((_, from)) = held.filter(|(g, _)| *g == index && sorting)
-                && let Some(pointer) = ui.input(|i| i.pointer.latest_pos())
-            {
-                let before = rows.iter().filter(|(_, r)| r.center().y < pointer.y).count();
-                let at_y = match rows.get(before) {
-                    Some((_, r)) => r.top() - 2.0,
-                    None => rows.last().map_or(y, |(_, r)| r.bottom() + 2.0),
-                };
-                if let Some((_, first)) = rows.first() {
-                    painter.hline(first.left()..=first.right(), at_y, Stroke::new(2.0, t.color("primary")));
-                }
-                let to = if before > from { before - 1 } else { before };
-                if ui.input(|i| i.pointer.any_released()) {
-                    ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
-                    if to != from
-                        && let Some(entry) = group.entries.get(from)
+                    // a row dragged in this group: a 2 wide line where it would land, and the move once let go
+                    if let Some((_, from)) = held.filter(|(g, _)| *g == index && sorting)
+                        && let Some(pointer) = ui.input(|i| i.pointer.latest_pos())
                     {
-                        moved = Some((index, from, to, entry.label.clone(), group.entries.len()));
+                        let before = rows.iter().filter(|(_, r)| r.center().y < pointer.y).count();
+                        let at_y = match rows.get(before) {
+                            Some((_, r)) => r.top() - 2.0,
+                            None => rows.last().map_or(y, |(_, r)| r.bottom() + 2.0),
+                        };
+                        if let Some((_, first)) = rows.first() {
+                            painter.hline(first.left()..=first.right(), at_y, Stroke::new(2.0, t.color("primary")));
+                        }
+                        let to = if before > from { before - 1 } else { before };
+                        if ui.input(|i| i.pointer.any_released()) {
+                            ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
+                            if to != from
+                                && let Some(entry) = group.entries.get(from)
+                            {
+                                moved = Some((index, from, to, entry.label.clone(), group.entries.len()));
+                            }
+                        }
                     }
                 }
-            }
-        }
+                // the list's own 12 under its last entry, as `pb-3`, once it scrolls
+                ui.set_width(rect.width());
+                ui.allocate_space(vec2(0.0, (y - origin + 8.0).max(0.0)));
+                y
+            });
+        let y = places.inner.min(places.inner_rect.bottom());
         // a move lands with the app, and is said to a screen reader
         if let Some((group, from, to, label, count)) = moved
             && let Some(sink) = self.reorders.as_deref_mut()
@@ -1887,6 +1968,12 @@ impl Widget for Rail<'_> {
             );
             child.spacing_mut().item_spacing.y = 4.0;
             draw_strip_foot(&mut child, false, foot);
+            // where its items start, so the places above scroll short of them
+            let top = child.min_rect().top();
+            if ui.data(|d| d.get_temp::<f32>(foot_top_id)) != Some(top) {
+                ui.data_mut(|d| d.insert_temp(foot_top_id, top));
+                ui.ctx().request_discard("the rail's foot moved");
+            }
         }
         // the open flyout: the parent's entries beside its icon
         if let Some((parent, trigger)) = flyout_at {
@@ -3021,6 +3108,8 @@ pub struct ShellWords {
     pub open_shortcuts: String,
     /// The name of the panel's tab strip at the foot below 768 (`shell.panelTabs`).
     pub panel_tabs: String,
+    /// The name of the phone's tab bar of places (`shell.places`).
+    pub places: String,
 }
 
 impl Default for ShellWords {
@@ -3033,6 +3122,7 @@ impl Default for ShellWords {
             show_panel: "Show the panel".into(),
             open_shortcuts: "Show the keyboard shortcuts".into(),
             panel_tabs: "Panel".into(),
+            places: "Places".into(),
         }
     }
 }
@@ -3327,7 +3417,7 @@ impl<'a> ShellPanel<'a> {
 }
 
 /// Which part of the frame [`Shell::show`] is asking for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShellPart {
     Rail,
     /// The cell at the rail's foot, level with the status line: the account.
@@ -3335,6 +3425,115 @@ pub enum ShellPart {
     Top,
     Page,
     Foot,
+}
+
+/// Where the shell's rail stands, as the web's `railMode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RailMode {
+    /// As the app holds it ([`Shell::collapsed`]).
+    #[default]
+    App,
+    /// Narrowed to its icons at every width it stands in the frame, its mark widening it for the
+    /// reader until the mode changes.
+    Collapsed,
+    /// Out of the frame: the top bar's menu button opens it as the drawer at every width.
+    Hidden,
+    /// No rail, no drawer and no menu button at any width, for a frame with no places to go.
+    None,
+}
+
+/// How a phone reaches the app's places below 768, as the web's `phoneNav`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhoneNav {
+    /// The whole rail behind the top bar's menu button.
+    #[default]
+    Drawer,
+    /// The rail's first places with an icon also as a tab bar along the window's foot.
+    Tabs,
+}
+
+/// The shell's ask of the rail on this pass: narrowed by `RailMode::Collapsed`, and whether the
+/// reader has widened it again by its mark since.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RailAsk {
+    narrowed: bool,
+    widened: bool,
+}
+
+fn rail_ask_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-rail-ask")
+}
+
+fn rail_ask(ctx: &egui::Context) -> RailAsk {
+    ctx.data(|d| d.get_temp(rail_ask_id())).unwrap_or_default()
+}
+
+fn set_rail_ask(ctx: &egui::Context, ask: RailAsk) {
+    ctx.data_mut(|d| d.insert_temp(rail_ask_id(), ask));
+}
+
+/// One of the rail's places as the phone's tab bar draws it, handed up by the rail.
+#[derive(Clone, Debug)]
+struct PlaceTab {
+    id: String,
+    label: String,
+    icon: Icon,
+    dot: Option<String>,
+    count: Option<u32>,
+    unread: bool,
+    /// The place shown, or a parent holding it.
+    shown: bool,
+    /// A press rather than a place: on or off, its id handed to the app.
+    pressed: Option<bool>,
+}
+
+/// The rail's places handed to the shell for the phone's tab bar, and the tab pressed there for
+/// the rail to take on its next draw.
+#[derive(Clone, Debug, Default)]
+struct Places {
+    /// Whether the shell asks for them on this pass, and how many.
+    asked: bool,
+    count: usize,
+    tabs: Vec<PlaceTab>,
+    /// The unread dot's name, the rail's own word.
+    unread: String,
+    chosen: Option<String>,
+}
+
+fn places_id() -> egui::Id {
+    egui::Id::unique("sokkel-shell-places")
+}
+
+fn places(ctx: &egui::Context) -> Places {
+    ctx.data(|d| d.get_temp(places_id())).unwrap_or_default()
+}
+
+fn set_places(ctx: &egui::Context, change: impl FnOnce(&mut Places)) {
+    let mut state = places(ctx);
+    change(&mut state);
+    ctx.data_mut(|d| d.insert_temp(places_id(), state));
+}
+
+/// The rail's first `count` places that have an icon and lead somewhere or press, as the web's
+/// `railTabs`: a parent that is no place of its own is left out.
+fn place_tabs(groups: &[RailGroup], active: &str, count: usize) -> Vec<PlaceTab> {
+    groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .filter(|entry| entry.marked && (entry.entries.is_empty() || entry.page))
+        .take(count)
+        .map(|entry| PlaceTab {
+            id: entry.id.clone(),
+            label: entry.label.clone(),
+            icon: entry.icon,
+            dot: entry.dot.clone(),
+            count: entry.count,
+            unread: entry.unread,
+            shown: entry.pressed.is_none()
+                && (entry.id == active || entry.entries.iter().any(|child| child.id == active)),
+            pressed: entry.pressed,
+        })
+        .collect()
 }
 
 fn desktop_id() -> egui::Id {
@@ -3379,8 +3578,13 @@ impl DesktopWindow {
 /// across the bottom, within the rect it is given.
 pub struct Shell<'a> {
     collapsed: bool,
-    /// Draws the rail; off, the top bar, the page and the status line span the window.
-    rail: bool,
+    /// Where the rail stands: in the frame, narrowed, behind the top bar's menu button, or nowhere.
+    rail_mode: RailMode,
+    /// The app gives a foot: the status line's row across the window's bottom.
+    foot: bool,
+    /// How a phone reaches the app's places, and how many of them its tab bar holds.
+    phone_nav: PhoneNav,
+    phone_tabs: usize,
     framed: bool,
     desktop: Option<DesktopWindow>,
     words: ShellWords,
@@ -3478,7 +3682,10 @@ impl<'a> Shell<'a> {
     pub fn new() -> Self {
         Self {
             collapsed: false,
-            rail: true,
+            rail_mode: RailMode::App,
+            foot: true,
+            phone_nav: PhoneNav::Drawer,
+            phone_tabs: 4,
             framed: false,
             desktop: None,
             words: ShellWords::default(),
@@ -4103,9 +4310,60 @@ impl<'a> Shell<'a> {
     /// Whether the frame has a rail, as the web's `rail={null}` with `railMode="none"` leaves it
     /// out: without one the top bar, the page and the status line span the window, no part is
     /// asked for `ShellPart::Rail` or `ShellPart::RailFoot`, and a phone's top bar has no menu.
+    /// `rail(false)` is `rail_mode(RailMode::None)`.
     pub fn rail(mut self, rail: bool) -> Self {
-        self.rail = rail;
+        if !rail {
+            self.rail_mode = RailMode::None;
+        } else if self.rail_mode == RailMode::None {
+            self.rail_mode = RailMode::App;
+        }
         self
+    }
+
+    /// Where the rail stands whatever the app holds, as the web's `railMode`: `Collapsed` narrows
+    /// it to its icons at every width it stands in the frame, its mark widening it for the reader
+    /// until the mode changes; `Hidden` leaves it out of the frame, the top bar's menu button
+    /// opening it as the drawer at every width; `None` draws no rail, no drawer and no menu button.
+    pub fn rail_mode(mut self, mode: RailMode) -> Self {
+        self.rail_mode = mode;
+        self
+    }
+
+    /// Whether the app gives a foot, the status line it draws in `ShellPart::Foot` (the default).
+    /// Without one, as the web's shell with no `foot`, there is no strip and no foot row: the
+    /// rail's foot cell (`ShellPart::RailFoot`) stands at the rail's own foot, the content (or the
+    /// bottom strip) reaches the window's bottom edge, and `ShellPart::Foot` is not asked for. The
+    /// page keeps its place as the foot comes and goes.
+    pub fn foot(mut self, foot: bool) -> Self {
+        self.foot = foot;
+        self
+    }
+
+    /// How a phone reaches the app's places below 768, as the web's `phoneNav`: with
+    /// [`PhoneNav::Tabs`] the rail's first places that have an icon also stand as a tab bar along
+    /// the window's foot, under the status line and the panel's strip, each its icon over its
+    /// label, the place shown on the accent's wash; the whole rail, the account with it, stays in
+    /// the drawer. The bar is fed from the [`Rail`] drawn in `ShellPart::Rail`, so the app names its
+    /// places once: a tab sets the rail's active place, or hands a press to [`Rail::presses`].
+    pub fn phone_nav(mut self, nav: PhoneNav) -> Self {
+        self.phone_nav = nav;
+        self
+    }
+
+    /// How many of the rail's places the phone's tab bar holds, as the web's `phoneTabs` (4).
+    pub fn phone_tabs(mut self, count: usize) -> Self {
+        self.phone_tabs = count;
+        self
+    }
+
+    /// Whether the rail stands in the frame, beside the page, outside the drawer.
+    fn rail_in_frame(&self) -> bool {
+        matches!(self.rail_mode, RailMode::App | RailMode::Collapsed)
+    }
+
+    /// Whether there is a rail at all, in the frame or as the drawer.
+    fn has_rail(&self) -> bool {
+        self.rail_mode != RailMode::None
     }
 
     /// Lay the frame out for a collapsed rail.
@@ -4155,28 +4413,63 @@ impl<'a> Shell<'a> {
                 }
             }
         }
+        // the rail narrowed by the mode, until the reader widens it by its mark
+        let ask = rail_ask(ui.ctx());
+        let narrowed = self.rail_mode == RailMode::Collapsed;
+        let ask = RailAsk {
+            narrowed,
+            widened: narrowed && ask.widened,
+        };
+        set_rail_ask(ui.ctx(), ask);
+        let collapsed = if ask.narrowed { !ask.widened } else { self.collapsed };
+        set_places(ui.ctx(), |p| p.asked = false);
         if is_phone(ui.ctx()) {
+            let ctx = ui.ctx().clone();
             let covered = self.show_phone(ui, rect, part);
-            keys.finish(ui.ctx(), covered);
+            keys.finish(&ctx, covered);
+            set_rail_ask(
+                &ctx,
+                RailAsk {
+                    narrowed: false,
+                    ..rail_ask(&ctx)
+                },
+            );
             return;
         }
-        set_drawer(ui.ctx(), |d| d.open = false);
+        // hidden, the rail is the drawer at every width; else the drawer is a phone's alone
+        let hidden = self.rail_mode == RailMode::Hidden;
+        if !hidden {
+            set_drawer(ui.ctx(), |d| d.open = false);
+        }
         let t = tokens(ui.ctx());
         let foot = t.length("spacing-shell-foot");
         let top = t.length("spacing-shell-top");
-        let rail_width = if self.rail {
-            Rail::width_in(ui.ctx(), self.collapsed)
+        let in_frame = self.rail_in_frame();
+        let rail_width = if in_frame {
+            Rail::width_in(ui.ctx(), collapsed)
         } else {
             0.0
         };
+        // with a foot, its row across the window's bottom; without, none
+        let foot_row = if self.foot { foot } else { 0.0 };
         // the bottom strip across the window over the foot row, the rail and the column over it
-        let floor = self.place_bottom(ui, rect.left(), rect.right(), rect.bottom() - foot);
-        // the rail runs the window's height, its foot cell level with the status line under the page
-        let rail = Rect::from_min_max(rect.min, pos2(rect.left() + rail_width, floor));
-        let rail_foot = Rect::from_min_max(
-            pos2(rect.left(), rect.bottom() - foot),
-            pos2(rect.left() + rail_width, rect.bottom()),
-        );
+        let floor = self.place_bottom(ui, rect.left(), rect.right(), rect.bottom() - foot_row);
+        // with a foot the rail runs to the bottom strip, its foot cell level with the status line
+        // under the page; without one the cell stands at the rail's own foot, on the strip
+        let (rail, rail_foot) = if self.foot {
+            (
+                Rect::from_min_max(rect.min, pos2(rect.left() + rail_width, floor)),
+                Rect::from_min_max(
+                    pos2(rect.left(), rect.bottom() - foot),
+                    pos2(rect.left() + rail_width, rect.bottom()),
+                ),
+            )
+        } else {
+            (
+                Rect::from_min_max(rect.min, pos2(rect.left() + rail_width, floor - foot)),
+                Rect::from_min_max(pos2(rect.left(), floor - foot), pos2(rect.left() + rail_width, floor)),
+            )
+        };
         // the content's column, less the side panel at its end while it is open
         let column = Rect::from_min_max(pos2(rail.right(), rect.top()), pos2(rect.right(), floor));
         let column = self.place_panel(ui, column);
@@ -4193,26 +4486,38 @@ impl<'a> Shell<'a> {
         ui.painter()
             .rect_filled(page, CornerRadius::ZERO, t.color("background"));
         // the rail's foot cell on the rail's ground, whatever an app puts in it, or none
-        if self.rail {
+        if in_frame {
             ui.painter()
                 .rect_filled(rail_foot, CornerRadius::ZERO, t.color("sidebar"));
         }
-        let rail_parts = [(ShellPart::Rail, rail), (ShellPart::RailFoot, rail_foot)];
-        let parts = [
-            (ShellPart::Top, top_bar),
-            (ShellPart::Page, page_content),
-            (ShellPart::Foot, foot_strip),
-        ];
-        let drawn = if self.rail { &rail_parts[..] } else { &[] };
-        self.lay_screen_sheet(ui.ctx(), rect);
-        for &(which, area) in drawn.iter().chain(parts.iter()) {
-            ui.scope_builder(
-                UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
-                |ui| {
-                    ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                    part(which, ui);
-                },
+        // hidden, the top bar's menu button at its start opens the rail as the drawer
+        let top_row = if hidden {
+            ui.painter()
+                .rect_filled(top_bar, CornerRadius::ZERO, t.color("sidebar"));
+            let control = t.density("control");
+            let row = self.menu_button(ui, top_bar, control);
+            ui.painter().hline(
+                top_bar.left()..=row.left(),
+                top_bar.bottom() - 0.5,
+                Stroke::new(1.0, t.color("border-strong")),
             );
+            row
+        } else {
+            top_bar
+        };
+        let mut drawn: Vec<(ShellPart, Rect)> = Vec::new();
+        if in_frame {
+            drawn.push((ShellPart::Rail, rail));
+            drawn.push((ShellPart::RailFoot, rail_foot));
+        }
+        drawn.push((ShellPart::Top, top_row));
+        drawn.push((ShellPart::Page, page_content));
+        if self.foot {
+            drawn.push((ShellPart::Foot, foot_strip));
+        }
+        self.lay_screen_sheet(ui.ctx(), rect);
+        for (which, area) in drawn {
+            draw_part(ui, which, area, &mut part);
         }
         if self.framed {
             ui.painter().rect_stroke(
@@ -4225,9 +4530,20 @@ impl<'a> Shell<'a> {
         self.finish_screen_panel(ui);
         self.check_sizing(ui.ctx());
         ui.allocate_rect(rect, Sense::hover());
-        let covered = self.sheet.is_some();
+        let mut covered = self.sheet.is_some();
         self.place_sheet(ui.ctx(), rect);
+        if hidden {
+            covered |= self.place_drawer(ui, rect, &mut part);
+        }
         keys.finish(ui.ctx(), covered);
+        // a rail drawn outside the frame is not narrowed by it
+        set_rail_ask(
+            ui.ctx(),
+            RailAsk {
+                narrowed: false,
+                ..rail_ask(ui.ctx())
+            },
+        );
     }
 
     /// A panel whose options changed since the column was laid out has the frame laid out again.
@@ -4246,14 +4562,46 @@ impl<'a> Shell<'a> {
     /// Below 768: no rail in the frame; the top bar, the page and the status line across the
     /// window, and the top bar's menu button opening the rail as a drawer over them, expanded, with
     /// the account at its foot. A press on the scrim, Escape, the drawer's close or a place chosen
-    /// in it closes it.
+    /// in it closes it. With `PhoneNav::Tabs` the rail's first places stand as a tab bar along the
+    /// window's foot, under the status line and the panel's strip.
     fn show_phone(mut self, ui: &mut Ui, rect: Rect, mut part: impl FnMut(ShellPart, &mut Ui)) -> bool {
         let t = tokens(ui.ctx());
         let ctx = ui.ctx().clone();
-        let foot = t.length("spacing-shell-foot");
+        let foot = if self.foot { t.length("spacing-shell-foot") } else { 0.0 };
         let top = t.length("spacing-shell-top");
         let finger = t.length("spacing-finger");
         let top_bar = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + top));
+        // with the phone's tabs, the rail hands up its places, drawn unseen while the drawer is shut
+        let tabbing = self.phone_nav == PhoneNav::Tabs && self.has_rail();
+        if tabbing {
+            let count = self.phone_tabs;
+            set_places(&ctx, |p| {
+                p.asked = true;
+                p.count = count;
+            });
+            if !drawer(&ctx).open {
+                let unseen = Rect::from_min_size(rect.min, vec2(Rail::width(false), rect.height()));
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .id_salt("sokkel-shell-places-unseen")
+                        .max_rect(unseen)
+                        .layout(Layout::top_down(Align::Min))
+                        .invisible(),
+                    |ui| {
+                        ui.set_clip_rect(unseen);
+                        part(ShellPart::Rail, ui);
+                    },
+                );
+            }
+        }
+        let place_tabs = if tabbing { places(&ctx).tabs } else { Vec::new() };
+        // the tab bar: a rule, then the tabs `spacing-shell-tabs` tall
+        let tabs_height = if place_tabs.is_empty() {
+            0.0
+        } else {
+            1.0 + t.length("spacing-shell-tabs")
+        };
+        let tab_bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - tabs_height), rect.max);
         // with the panel's strip, its tabs stand at the window's foot under the status line
         let stripped = self.panel.is_some() && self.panel_strip;
         let tabs = stripped
@@ -4265,7 +4613,10 @@ impl<'a> Shell<'a> {
         } else {
             0.0
         };
-        let strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - strip_height), rect.max);
+        let strip = Rect::from_min_max(
+            pos2(rect.left(), tab_bar.top() - strip_height),
+            pos2(rect.right(), tab_bar.top()),
+        );
         let rect_above = Rect::from_min_max(rect.min, pos2(rect.right(), strip.top()));
         let floor = self.place_bottom(ui, rect.left(), rect.right(), strip.top() - foot);
         let page = Rect::from_min_max(pos2(rect.left(), top_bar.bottom()), pos2(rect.right(), floor));
@@ -4298,39 +4649,24 @@ impl<'a> Shell<'a> {
             }
         }
         self.strip = tabs.is_some().then_some(strip);
+        if !place_tabs.is_empty() {
+            self.place_tab_bar(ui, tab_bar, &place_tabs);
+        }
         self.lay_screen_sheet(&ctx, rect_above);
         let top_bar = Rect::from_min_max(top_bar.min, pos2(top_bar.right() - self.top_inset, top_bar.bottom()));
-        // after the window's buttons, where they stand over the bar
-        let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
         // without a rail there is no drawer to open: the bar's own row starts where the menu would
-        let row = if self.rail {
-            let menu = Rect::from_min_size(
-                pos2(top_bar.left() + start, top_bar.center().y - finger / 2.0),
-                vec2(finger, finger),
-            );
-            let menu_hit = ui.interact(menu, drawer_id().with("menu"), Sense::click());
-            menu_hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.menu));
-            // as the rail's head control looks, its focus outline inside it
-            phone_control(ui.painter(), &t, menu, &menu_hit, Icon::Menu);
-            if menu_hit.clicked() {
-                set_drawer(&ctx, |d| d.open = true);
-            }
-            Rect::from_min_max(pos2(menu.right() + 8.0 - 12.0, top_bar.top()), top_bar.max)
+        let row = if self.has_rail() {
+            self.menu_button(ui, top_bar, finger)
         } else {
+            let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
             Rect::from_min_max(pos2(top_bar.left() + start - 12.0, top_bar.top()), top_bar.max)
         };
-        for (which, area) in [
-            (ShellPart::Top, row),
-            (ShellPart::Page, page_content),
-            (ShellPart::Foot, foot_strip),
-        ] {
-            ui.scope_builder(
-                UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)),
-                |ui| {
-                    ui.set_clip_rect(area.intersect(ui.clip_rect()));
-                    part(which, ui);
-                },
-            );
+        let mut drawn = vec![(ShellPart::Top, row), (ShellPart::Page, page_content)];
+        if self.foot {
+            drawn.push((ShellPart::Foot, foot_strip));
+        }
+        for (which, area) in drawn {
+            draw_part(ui, which, area, &mut part);
         }
         ui.painter().hline(
             top_bar.x_range(),
@@ -4342,14 +4678,50 @@ impl<'a> Shell<'a> {
         ui.allocate_rect(rect, Sense::hover());
         let sheet = self.sheet.is_some();
         self.place_sheet(&ctx, rect_above);
+        self.place_drawer(ui, rect, &mut part) || sheet
+    }
 
-        if !self.rail || !drawer(&ctx).open {
-            return sheet;
+    /// The top bar's menu button, `side` square, at the bar's start (after the window's buttons
+    /// where they stand over it), as the rail's head control looks, opening the drawer; answers with
+    /// the bar's own row after it, 8 on.
+    fn menu_button(&self, ui: &mut Ui, top_bar: Rect, side: f32) -> Rect {
+        let t = tokens(ui.ctx());
+        let ctx = ui.ctx().clone();
+        let start = desktop_lights(&ctx).unwrap_or(12.0).max(12.0);
+        let menu = Rect::from_min_size(
+            pos2(top_bar.left() + start, top_bar.center().y - side / 2.0),
+            vec2(side, side),
+        );
+        let menu_hit = ui.interact(menu, drawer_id().with("menu"), Sense::click());
+        menu_hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.menu));
+        let open = drawer(&ctx).open;
+        ctx.accesskit_node_builder(menu_hit.id, |node| node.set_expanded(open));
+        // as the rail's head control looks, on a phone a finger square with its focus outline inside
+        if is_phone(&ctx) {
+            phone_control(ui.painter(), &t, menu, &menu_hit, Icon::Menu);
+        } else {
+            frame_control(ui.painter(), &t, menu, &menu_hit, Icon::Menu);
+        }
+        if menu_hit.clicked() {
+            set_drawer(&ctx, |d| d.open = true);
+        }
+        Rect::from_min_max(pos2(menu.right() + 8.0 - 12.0, top_bar.top()), top_bar.max)
+    }
+
+    /// The rail as the drawer over the frame while it is open: the scrim, a press on which closes
+    /// it, and the rail expanded the window's height, its account at the foot. Escape closes it.
+    /// Answers whether it stands over the page.
+    fn place_drawer(&self, ui: &mut Ui, rect: Rect, part: &mut impl FnMut(ShellPart, &mut Ui)) -> bool {
+        let ctx = ui.ctx().clone();
+        if !self.has_rail() || !drawer(&ctx).open {
+            return false;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             set_drawer(&ctx, |d| d.open = false);
             return true;
         }
+        let t = tokens(&ctx);
+        let foot = t.length("spacing-shell-foot");
         egui::Area::new(drawer_id().with("area"))
             .order(egui::Order::Foreground)
             .fixed_pos(rect.min)
@@ -4389,4 +4761,122 @@ impl<'a> Shell<'a> {
             });
         true
     }
+
+    /// The phone's tab bar of the rail's first places, after the web's `RailTabs`: a rule on the
+    /// sidebar's ground, then the tabs sharing the row 8 in and 4 apart, each a finger tall or more,
+    /// its icon in a 48 by 28 tile over its label in `text-xs`; the place shown on
+    /// `sidebar-accent` with its label medium in the foreground, a pressed press's icon in the
+    /// accent, a count or the unread dot at the tile's corner. A tab is handed to the rail, which
+    /// takes it on its next draw: the frame is laid out again at once.
+    fn place_tab_bar(&self, ui: &mut Ui, bar: Rect, tabs: &[PlaceTab]) {
+        let t = tokens(ui.ctx());
+        let ctx = ui.ctx().clone();
+        ui.painter().rect_filled(bar, CornerRadius::ZERO, t.color("sidebar"));
+        ui.painter().hline(
+            bar.x_range(),
+            bar.top() + 0.5,
+            Stroke::new(1.0, t.color("border-strong")),
+        );
+        let id = egui::Id::unique("sokkel-shell-place-tabs");
+        let nav = ui.interact(bar, id, Sense::hover());
+        nav.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, &self.words.places));
+        ctx.accesskit_node_builder(nav.id, |node| {
+            node.set_role(egui::accesskit::Role::Navigation);
+            node.set_label(self.words.places.clone());
+        });
+        let unread = places(&ctx).unread;
+        let inner = Rect::from_min_max(bar.min + vec2(8.0, 1.0 + 4.0), bar.max - vec2(8.0, 4.0));
+        let count = tabs.len();
+        let gap = 4.0;
+        let width = ((inner.width() - gap * (count - 1) as f32) / count as f32).max(1.0);
+        let small = t.text("xs");
+        let mut chosen = None;
+        for (index, tab) in tabs.iter().enumerate() {
+            let rect = Rect::from_min_size(
+                pos2(inner.left() + index as f32 * (width + gap), inner.top()),
+                vec2(width, inner.height().max(t.length("spacing-finger"))),
+            );
+            let hit = ui.interact(rect, id.with(&tab.id), Sense::click());
+            let pressed = tab.pressed == Some(true);
+            hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Link, true, tab.shown || pressed, &tab.label));
+            let hovered = hit.hovered();
+            // the tile and the label, 2 apart, centered in the tab
+            let tall = 28.0 + 2.0 + small.line_height;
+            let top = rect.center().y - tall / 2.0;
+            let tile = Rect::from_center_size(pos2(rect.center().x, top + 14.0), vec2(48.0, 28.0));
+            if tab.shown {
+                ui.painter()
+                    .rect_filled(tile, t.radius("md"), t.color("sidebar-accent"));
+            } else if hovered {
+                ui.painter().rect_filled(tile, t.radius("md"), t.color("hover"));
+            }
+            let ink = if tab.shown {
+                t.color("sidebar-accent-foreground")
+            } else if pressed {
+                t.color("sidebar-primary")
+            } else if hovered {
+                t.color("foreground")
+            } else {
+                t.color("muted-foreground")
+            };
+            match &tab.dot {
+                Some(token) => {
+                    ui.painter().circle_filled(tile.center(), 5.0, t.color(token));
+                }
+                None => icons::paint(ui.painter(), tile.center(), tab.icon, 20.0, ink),
+            }
+            // a count at the icon's corner, or else the unread dot
+            let icon_box = Rect::from_center_size(tile.center(), vec2(20.0, 20.0)).expand(4.0);
+            if let Some(count) = tab.count.filter(|count| *count > 0) {
+                corner_count(ui, ui.painter(), &t, icon_box, count);
+            } else if tab.unread {
+                let center = pos2(tile.right() - 10.0 - 4.0, tile.top() + 2.0 + 4.0);
+                unread_dot(ui, ui.painter(), &t, hit.id.with("unread"), center, true, &unread);
+            }
+            let strong = tab.shown || pressed;
+            let rich = egui::RichText::new(&tab.label)
+                .size(small.size)
+                .line_height(Some(small.line_height))
+                .variation("wght", if strong { t.weight(crate::Weight::Medium) } else { 400.0 });
+            let label = WidgetText::from(rich).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                (rect.width() - 4.0).max(1.0),
+                TextRole::Help.font(&t),
+            );
+            let label_ink = if strong || hovered {
+                t.color("foreground")
+            } else {
+                t.color("muted-foreground")
+            };
+            ui.painter().galley(
+                pos2(rect.center().x - label.size().x / 2.0, tile.bottom() + 2.0),
+                label,
+                label_ink,
+            );
+            super::focus_ring(ui.painter(), &t, rect, t.radius("md"), &hit);
+            if hit.clicked() {
+                chosen = Some(tab.id.clone());
+            }
+        }
+        if let Some(chosen) = chosen {
+            set_places(&ctx, |p| p.chosen = Some(chosen));
+            ctx.request_discard("a place was chosen from the phone's tabs");
+        }
+    }
+}
+
+/// Draws one of the frame's parts in `area`, by an id of its own, so a part keeps its state as
+/// the others come and go (a foot shown on some pages keeps the page where it was).
+fn draw_part(ui: &mut Ui, which: ShellPart, area: Rect, part: &mut impl FnMut(ShellPart, &mut Ui)) {
+    ui.scope_builder(
+        UiBuilder::new()
+            .id_salt(("sokkel-shell-part", which))
+            .max_rect(area)
+            .layout(Layout::top_down(Align::Min)),
+        |ui| {
+            ui.set_clip_rect(area.intersect(ui.clip_rect()));
+            part(which, ui);
+        },
+    );
 }
