@@ -5,7 +5,8 @@
 
 use eframe::egui::{Id, Ui};
 use sokkel_egui::{
-    DetailPlacement, FieldIssue, Icon, IssueTone, NumberField, RequiredMark, SecretField, Select, TextField, YesNoField,
+    Badge, BadgeVariant, DetailPlacement, FieldIssue, Icon, IssueTone, NumberField, RequiredMark, SecretField, Select,
+    TextField, TextLink, TextRole, YesNoField,
 };
 
 use super::{State, section};
@@ -71,6 +72,42 @@ pub fn text_field(_: &mut State, ui: &mut Ui) {
                 .issues([(IssueTone::Warning, "Runs at night are batched.")])
                 .issues_below(true)
                 .help("A time of day, 24-hour."),
+        );
+        ui.data_mut(|d| d.insert_temp(id, schedule));
+    });
+}
+
+pub fn text_field_notes(_: &mut State, ui: &mut Ui) {
+    section(ui, "Words, a badge and a link beside the label");
+    column(ui, |ui| {
+        let (id, mut timeout) = held(ui, "timeout", "30".to_owned());
+        ui.add(
+            TextField::new("Timeout", &mut timeout)
+                .hint("seconds")
+                .note("Applies to the next run")
+                .numeric(true),
+        );
+        ui.data_mut(|d| d.insert_temp(id, timeout));
+        let (id, mut bucket) = held(ui, "bucket", "harbor-exports".to_owned());
+        ui.add(
+            TextField::new("Export bucket", &mut bucket)
+                .required(true)
+                .note_ui(|ui| {
+                    ui.add(Badge::new("Beta").variant(BadgeVariant::Secondary));
+                })
+                .description("Where nightly-export writes each run's files."),
+        );
+        ui.data_mut(|d| d.insert_temp(id, bucket));
+        let (id, mut schedule) = held(ui, "cron", "0 2 * * *".to_owned());
+        ui.add(
+            TextField::new("Schedule", &mut schedule)
+                .hint("jobs.schedule")
+                .key_hint(true)
+                .mono(true)
+                .note_ui(|ui| {
+                    ui.add(TextLink::new("Cron syntax").role(TextRole::Help));
+                })
+                .help("Five fields: minute, hour, day, month, weekday."),
         );
         ui.data_mut(|d| d.insert_temp(id, schedule));
     });

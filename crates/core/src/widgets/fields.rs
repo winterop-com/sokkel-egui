@@ -935,6 +935,7 @@ pub struct Field {
     reason: Option<String>,
     words: Option<FieldWords>,
     help_ui: Option<super::section::Tools<'static>>,
+    note_ui: Option<super::section::Tools<'static>>,
     /// Where the label, a scrub handle, leaves its response for the control drawn under it.
     handle: Option<egui::Id>,
     /// The error's action, its words and the value it puts in, and where a press on it is left.
@@ -996,6 +997,7 @@ impl Field {
             reason: None,
             words: None,
             help_ui: None,
+            note_ui: None,
             handle: None,
             fix: None,
             below: false,
@@ -1101,6 +1103,15 @@ impl Field {
     /// `note` (a badge's or a docs link's words).
     pub fn note(mut self, note: Option<impl Into<String>>) -> Self {
         self.note = note.map(Into::into);
+        self
+    }
+
+    /// A part beside the label after the hint and the note's words, as the web's `note` given a
+    /// node: a badge, a link to the docs. Drawn by the caller 8 after the label, the row wrapping
+    /// where it has no room; text in it takes the help's type and the muted ink unless it paints
+    /// its own.
+    pub fn note_ui(mut self, note: impl FnOnce(&mut egui::Ui) + 'static) -> Self {
+        self.note_ui = Some(Box::new(note));
         self
     }
 
@@ -1223,16 +1234,16 @@ impl Field {
                 if let Some(note) = &self.note {
                     after(note, false);
                 }
-                let label_id = match self.handle {
+                let note_ui = self.note_ui.take();
+                let label = match self.handle {
                     Some(id) => {
                         let label = ui.add(
                             egui::Label::new(line)
                                 .selectable(false)
                                 .sense(egui::Sense::click_and_drag()),
                         );
-                        let label_id = label.id;
-                        ui.data_mut(|d| d.insert_temp(id, label));
-                        label_id
+                        ui.data_mut(|d| d.insert_temp(id, label.clone()));
+                        label
                     }
                     None => {
                         let label = ui.add(egui::Label::new(line).wrap());
@@ -1241,9 +1252,48 @@ impl Field {
                             let said = format!("{} {}", self.label, words.required);
                             label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
                         }
-                        label.id
+                        label
                     }
                 };
+                let label_id = label.id;
+                if let Some(note) = note_ui {
+                    // a part 8 after the label on its line, centered on it, or on a line of its
+                    // own under it where it has no room (its width the frame before); in the
+                    // help's type and the muted ink unless it paints its own
+                    let width_id = label.id.with("note-width");
+                    let wanted: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(0.0);
+                    let right = ui.max_rect().right();
+                    let beside = label.rect.right() + 8.0 + wanted <= right;
+                    let row = if beside {
+                        egui::Rect::from_min_max(
+                            egui::pos2(label.rect.right() + 8.0, label.rect.top()),
+                            egui::pos2(right, label.rect.bottom()),
+                        )
+                    } else {
+                        let top = ui.cursor().top() - ui.spacing().item_spacing.y + 2.0;
+                        egui::Rect::from_min_max(
+                            egui::pos2(ui.max_rect().left(), top),
+                            egui::pos2(right, top + label.rect.height()),
+                        )
+                    };
+                    let mut part = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(row)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    part.style_mut().override_font_id = Some(crate::TextRole::Help.font(&t));
+                    part.visuals_mut().override_text_color = Some(t.color("muted-foreground"));
+                    note(&mut part);
+                    let used = part.min_rect();
+                    ui.data_mut(|d| d.insert_temp(width_id, used.width()));
+                    ui.advance_cursor_after_rect(egui::Rect::from_min_max(
+                        egui::pos2(label.rect.left(), label.rect.top().min(used.top())),
+                        egui::pos2(
+                            label.rect.right().max(used.right()),
+                            label.rect.bottom().max(used.bottom()),
+                        ),
+                    ));
+                }
                 had[0] = ui.cursor().top() - top;
                 if lined && wanted.parts[0] > had[0] {
                     ui.add_space(wanted.parts[0] - had[0]);

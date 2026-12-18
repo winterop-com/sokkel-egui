@@ -18,6 +18,8 @@ pub struct TextField<'a> {
     description: Option<String>,
     hint: Option<String>,
     key_hint: bool,
+    note: Option<String>,
+    note_ui: Option<super::section::Tools<'static>>,
     required: bool,
     required_mark: RequiredMark,
     error: Option<String>,
@@ -55,6 +57,8 @@ impl<'a> TextField<'a> {
             description: None,
             hint: None,
             key_hint: false,
+            note: None,
+            note_ui: None,
             required: false,
             required_mark: RequiredMark::Star,
             error: None,
@@ -109,6 +113,20 @@ impl<'a> TextField<'a> {
     /// The hint is a setting's key: drawn in the code face, never translated.
     pub fn key_hint(mut self, key: bool) -> Self {
         self.key_hint = key;
+        self
+    }
+
+    /// Words beside the label after the hint, in the help's type and the muted ink, as the web's
+    /// `note` given words.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// A part beside the label after the hint, as the web's `note` given a node: a badge, a link
+    /// to the docs ([`super::Field::note_ui`]).
+    pub fn note_ui(mut self, note: impl FnOnce(&mut Ui) + 'static) -> Self {
+        self.note_ui = Some(Box::new(note));
         self
     }
 
@@ -226,7 +244,7 @@ impl<'a> TextField<'a> {
 
     /// Draws the field, and answers the input's response with the issue mark's state and the issue
     /// action pressed.
-    pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> TextFieldResponse {
         // the room it is given down a column; in a row, where egui gives a part what is left of the
         // row rather than a share of it, 280 unless given a width
         let width = self.width.or_else(|| ui.layout().is_horizontal().then_some(280.0));
@@ -236,6 +254,7 @@ impl<'a> TextField<'a> {
             .fallback(self.fallback.clone())
             .hint(self.hint.clone())
             .key_hint(self.key_hint)
+            .note(self.note.clone())
             .required(self.required)
             .required_mark(self.required_mark)
             .error(self.error.clone())
@@ -247,6 +266,9 @@ impl<'a> TextField<'a> {
             .mono(self.mono_label);
         if let Some(words) = self.words.clone() {
             field = field.words(words);
+        }
+        if let Some(note) = self.note_ui.take() {
+            field = field.note_ui(note);
         }
         let label = self.label.clone();
         let placeholder = self.placeholder;
