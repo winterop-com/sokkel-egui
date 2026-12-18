@@ -235,8 +235,8 @@ pub use countdown::{
     Countdown, CountdownResponse, CountdownShape, CountdownWords, countdown_at, countdown_text, now_ms,
 };
 pub use dashboard::{
-    DashboardGrid, DashboardPanel, GridCells, PanelFigure, PanelSpan, body_room, cell_height, report_natural_height,
-    took_room,
+    DashboardGrid, DashboardPanel, GridCells, PanelFigure, PanelSpan, body_room, cell_height, panel_failure,
+    report_natural_height, took_room,
 };
 pub use datetime::{
     DateField, DateFieldResponse, DateFieldWords, DateTimeField, DateTimeFieldResponse, DateTimeFieldWords, Moment,
@@ -317,8 +317,9 @@ pub use log_view::{
     shown_log_lines,
 };
 pub use markdown::{
-    Markdown, MarkdownEmbed, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, frontmatter_properties,
-    heading_id, markdown_section, split_frontmatter,
+    Markdown, MarkdownEmbed, MarkdownInlineCode, MarkdownPart, MarkdownResolveUrl, MarkdownResponse, MarkdownScale,
+    MarkdownUrlUse, MarkdownWords, MeasureAlign, frontmatter_properties, heading_id, markdown_section,
+    split_frontmatter,
 };
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
@@ -358,7 +359,7 @@ pub use page::{
 pub use pane_header::{PaneHeader, PaneHeaderSize, PaneHeaderVariant, PaneTitle, section_title_weight};
 pub use pane_tabs::{PaneAction, PaneSide, PaneTab, PaneTabs, PaneTabsResponse, PaneTabsSize, PaneTabsWords};
 pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn, panel_away, quiet_tools, windowed};
-pub use panel_state::{PanelStateWords, loading_bar, long_wait};
+pub use panel_state::{PanelStateWords, StaleMark, loading_bar, long_wait};
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SidePanelResponse, SidePanelSide, SidePanelWords, SoleTab, SubNav,
     group_label, group_label_galley, group_label_text, inspector_section, panel_section, panel_section_actions,

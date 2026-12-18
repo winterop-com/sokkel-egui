@@ -1121,6 +1121,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_tree_stacked,
     },
     Story {
+        path: "Patterns/Data table stacked card",
+        doc: "Jobs stacked as labeled cards and as a compact list: each led by its project over its code, a lead taller than the title's line that stands at its own height, the job the title on the line's middle, its state and its rows at the line's end before the menu, and on a card each line's value 12 after the column of names.",
+        show: table::data_table_stacked_card,
+    },
+    Story {
         path: "Patterns/Data table loading and failed",
         doc: "The table's own loading and failed looks: placeholder rows under the heads while the first rows come, the bar keeping its search and counting nothing; three after the last row while more come; and a failed read in place of the rows, headed by what the server answered, its diagnostic and problem under it, Try again showing the placeholder rows while it reads.",
         show: table::data_table_loading,
@@ -1289,6 +1294,26 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Markdown at a line",
         doc: "A long page opened at a line of its source, as a check naming `notes/runbook.md:17` opens it: the block written there is scrolled into view, marked for a moment and given the focus.",
         show: parts::markdown_at_line,
+    },
+    Story {
+        path: "Patterns/Markdown streaming and parts",
+        doc: "The app's own parts drawn where the text marks them, one on its own line and one in a sentence drawn under it; a streaming answer with its caret after the last words.",
+        show: parts::markdown_streaming,
+    },
+    Story {
+        path: "Patterns/Markdown raw HTML",
+        doc: "Raw HTML shown as typed, and with allowHtml read and sanitized: the marks markdown has drawn as its own, a script dropped, other elements their words.",
+        show: parts::markdown_html,
+    },
+    Story {
+        path: "Patterns/Docs/Untrusted text",
+        doc: "Text held to the app's rules: images as text, only listed schemes live, headings moved down, code on a wash.",
+        show: parts::markdown_untrusted,
+    },
+    Story {
+        path: "Patterns/Docs/From a tree",
+        doc: "A note drawn from its tree, as a server reads it once: a callout, a link between notes, a tag, a highlight and words that stay words.",
+        show: parts::markdown_tree,
     },
     Story {
         path: "Patterns/Windowed pane",
@@ -1484,6 +1509,11 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Time series",
         doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
         show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Time series frame",
+        doc: "A time series panel's frame: a headline figure after the title, a stale mark with since when, a failed read with its technical details and Retry in the chart's place, the data view showing each series' figure at each time in the chart's place with Chart in the head to bring it back, and a legend as a table of each series' figures, each name a button that hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series_frame,
     },
     Story {
         path: "Charts/Threshold legend",

@@ -238,6 +238,27 @@ impl PanelFigure {
         self
     }
 
+    /// How wide and tall the figure is drawn on one line, for a frame that places it: a chart's.
+    pub fn size(&self, ui: &Ui) -> egui::Vec2 {
+        let laid = LaidFigure::lay(ui, &tokens(ui.ctx()), self);
+        vec2(laid.width(), laid.height())
+    }
+
+    /// Draws the figure from `left` on the line whose middle is `middle`, what it is against cut
+    /// short at `end`, said to a screen reader as one label under `id`; for a frame of its own,
+    /// such as a chart's, as `DashboardPanel` draws it in its head.
+    pub fn paint_at(&self, ui: &Ui, id: Id, left: f32, middle: f32, end: f32) {
+        let t = tokens(ui.ctx());
+        let laid = LaidFigure::lay(ui, &t, self);
+        let place = Rect::from_min_size(
+            pos2(left, middle - laid.height() / 2.0),
+            vec2((end - left).min(laid.width()).max(1.0), laid.height()),
+        );
+        let said = ui.interact(place, id, Sense::hover());
+        said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, self.said()));
+        laid.paint(ui, &t, self, left, middle, end);
+    }
+
     /// What a screen reader hears: the value and unit, the change and what it is against.
     fn said(&self) -> String {
         let mut said = self.value.clone();
@@ -778,31 +799,7 @@ fn content<R>(
 ) -> R {
     let t = tokens(ui.ctx());
     if let Some(error) = failure {
-        let title = error.clone().unwrap_or_else(|| words.failed.clone());
-        let mut problem = super::Problem::new(cell.with("failure"), title);
-        if let Some(technical) = technical {
-            problem = problem.technical(technical);
-        }
-        match retry {
-            Some(retry) => {
-                let label = words.retry.clone();
-                problem.show_with(
-                    ui,
-                    Some(&mut |ui: &mut Ui| {
-                        let button = crate::Button::new(label.clone())
-                            .variant(crate::ButtonVariant::Outline)
-                            .size(crate::ButtonSize::Sm)
-                            .icon(crate::Icon::RotateCw);
-                        if ui.add(button).clicked() {
-                            *retry = true;
-                        }
-                    }),
-                );
-            }
-            None => {
-                problem.show(ui);
-            }
-        }
+        panel_failure(ui, cell, error.as_deref(), technical, retry, words);
         return unseen(ui, body);
     }
     if empty {
@@ -821,6 +818,45 @@ fn content<R>(
         return unseen(ui, body);
     }
     body(ui)
+}
+
+/// A failed panel's body, as the web's `PanelFailure`: a problem saying `error` (else
+/// `words.failed`), the raw message folded away under its technical details, and Retry, an outline
+/// small button with a turning arrow that sets `retry` when pressed. For a frame of its own, such
+/// as a chart's, as `DashboardPanel` draws it in its body's place.
+pub fn panel_failure(
+    ui: &mut Ui,
+    id: Id,
+    error: Option<&str>,
+    technical: Option<&str>,
+    retry: Option<&mut bool>,
+    words: &super::PanelStateWords,
+) {
+    let title = error.map_or_else(|| words.failed.clone(), str::to_owned);
+    let mut problem = super::Problem::new(id.with("failure"), title);
+    if let Some(technical) = technical {
+        problem = problem.technical(technical);
+    }
+    match retry {
+        Some(retry) => {
+            let label = words.retry.clone();
+            problem.show_with(
+                ui,
+                Some(&mut |ui: &mut Ui| {
+                    let button = crate::Button::new(label.clone())
+                        .variant(crate::ButtonVariant::Outline)
+                        .size(crate::ButtonSize::Sm)
+                        .icon(crate::Icon::RotateCw);
+                    if ui.add(button).clicked() {
+                        *retry = true;
+                    }
+                }),
+            );
+        }
+        None => {
+            problem.show(ui);
+        }
+    }
 }
 
 /// Runs `body` in a child no one sees or touches, as an away panel's body is run.

@@ -101,9 +101,10 @@ struct Slice {
 /// A sunburst, as the web's `sunburst` kind: rings from the middle out, one per field of `path`,
 /// from 16% to 94% of the room's half, the same grouping and colors as a treemap, each slice its
 /// group's share of its parent's, largest first from the top clockwise, edged in the card 1.5 wide
-/// and named along its ring where it spans 18 degrees. A press on a slice with groups under it
-/// opens it as the middle; a press on the middle goes back. Under the pointer a slice and those it
-/// lies in are emphasized, the rest faded, and its path, figure and share said.
+/// and named along its ring where it spans 18 degrees, as ECharts' `minAngle`, a long name running
+/// over its edges. A press on a slice with groups under it opens it as the middle; a press on the
+/// middle goes back. Under the pointer a slice and those it lies in are emphasized, the rest faded
+/// with their names, and its path, figure and share said.
 pub(crate) fn sunburst_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let Some(first) = spec.path.first() else {
@@ -248,20 +249,19 @@ pub(crate) fn sunburst_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
             t.color("foreground"),
         );
     }
+    // every slice of 18 degrees or more named along its ring, as ECharts' `minAngle`, a long name
+    // running over the slice's edges as it does there; faded with its slice
+    let ink = t.color("foreground");
     for slice in &slices {
-        if slice.to - slice.from < 18.0 || !lit(slice) && hovered.is_some() {
+        if slice.to - slice.from < 18.0 {
             continue;
         }
         let (inner, outer) = radii(slice.depth);
         let middle = 90.0 - (slice.from + slice.to) / 2.0;
         let at = polar(center, (inner + outer) / 2.0, middle);
         let name = slice.path.last().cloned().unwrap_or_default();
-        let galley = painter.layout_no_wrap(name, small_font(t), t.color("foreground"));
-        // along the ring: written only where it fits the slice's width and the ring's depth
-        let across = (inner + outer) / 2.0 * (slice.to - slice.from).to_radians();
-        if galley.size().x > across - 4.0 || galley.size().y > outer - inner {
-            continue;
-        }
+        let ink = if lit(slice) { ink } else { ink.gamma_multiply(0.3) };
+        let galley = painter.layout_no_wrap(name, small_font(t), ink);
         // along the ring, turned so it never reads upside down
         let mut turn = (90.0 - middle).rem_euclid(360.0);
         if turn > 90.0 && turn <= 270.0 {
@@ -270,7 +270,7 @@ pub(crate) fn sunburst_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
         let angle = turn.to_radians();
         let size = galley.size();
         let offset = egui::emath::Rot2::from_angle(angle) * vec2(-size.x / 2.0, -size.y / 2.0);
-        painter.add(egui::epaint::TextShape::new(at + offset, galley, t.color("foreground")).with_angle(angle));
+        painter.add(egui::epaint::TextShape::new(at + offset, galley, ink).with_angle(angle));
     }
     if response.clicked() {
         if in_middle {

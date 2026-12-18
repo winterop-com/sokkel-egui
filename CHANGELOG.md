@@ -96,6 +96,40 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   engine does, with the catalog's `dragDrop.*` words (`BoardDragWords`, `Board::drag_words`): picked
   up, over another column or cell (named by its column's title, or `BoardZone::label`), at a place
   among its own column's cards or among the columns, dropped there, put back, cancelled.
+- `Markdown` holds a text to what the app allows, as sokkel-design's parts/markdown-view gives its
+  options: `link_schemes` lists the schemes a link may have to be live (`relative` for a path, a
+  query or a fragment), any other link drawn as its words, and `javascript:`, `vbscript:` and
+  `data:` never; `resolve_url` rewrites each link's and image's address first (`MarkdownUrlUse`), an
+  image taking a `blob:` or `data:image/` address only from it; `heading_offset` moves every heading
+  down, to h6 at most, an h5 or h6 set in the body's text; `inline_code` draws code in a sentence on
+  a chip (the default), as the face alone, or on a `secondary` wash, bare in a table's cell.
+- `Markdown::parts` draws the app's own parts by ID where the text has `<!-- part:ID -->`
+  (`part_marker` for another word): a marker on a line of its own between blank lines is a block of
+  its own, 12 above and below at the full width; one in a sentence is drawn under its block
+  (proposal f92); a marker whose ID the app lacks draws nothing.
+- `Markdown::streaming` and `caret`: while streaming, a 6 by 16 caret in the foreground 2 after the
+  last words of the last paragraph, list item, table cell or code line, pulsing unless motion is off.
+- `Markdown::allow_html` reads raw HTML outside code: a script's or style's content is dropped, the
+  elements markdown has a look for drawn as it draws them and every other element as its words
+  (proposal f93); off, HTML is shown as typed, as before.
+- `Markdown::tree` draws a text already read into sokkel-design's markdown tree, in place of the
+  text: its callouts, links between notes, embeds, tags, highlights and parts as the app allows, a
+  text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
+  `line` opens at.
+- A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+
+### Tables and lists
+
+- A stacked row's lead stands at its own height, at least the title's line: a name over its code
+  or two lines of words keep both their lines. On a labeled card the title's line grows to the
+  tallest lead and the title, the box, the grip and the menu stand on its middle, the card as tall
+  as its values take; in the compact layout the lead stands from the line's top and the row grows
+  when it is taller than the title and its facts.
+- `StackPlace::End` puts a column at the end of a stacked row's title line, before its menu, such
+  as a state or an amount: each value as wide as it is, 8 apart, together at most half the line,
+  the title giving way 8 before them. The title is now the first column that is neither a lead nor
+  an end value.
+- A stacked card's line puts its value 12 after the column of names, not 8.
 
 ### Messaging, media and walls
 
@@ -140,6 +174,26 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   8); a swipe sooner drags nothing. A layout remembered under a name asks every other window of the
   app that draws it to draw again when it changes, so it follows there. The drop edge's word is in
   `muted-foreground`, not `faint`.
+- `sokkel-egui-charts`: `ChartSpec::label` names the chart for a screen reader, as the web's
+  `label`: a chart is one image node (AccessKit) named by it, its tooltip and legend nodes of their
+  own; a `ChartPanel` whose spec names none is named by its title, as the time series panel is. A
+  sunburst names every slice of 18 degrees or more along its ring, as ECharts' `minAngle` does, a
+  long name running over the slice's edges, and fades the names with their slices.
+- `sokkel-egui-charts`: `TimeSeriesPanel` takes the frame's states: `figure` (a `PanelFigure` 4
+  after the title, dropping to a line of its own under it when the two do not fit), `stale` and
+  `stale_since` (the clock and since when in `warning-ink` after the title, none once failed),
+  `failed` and `error` with `technical` and `retry` (the failure with its technical details and
+  Retry in the chart's place, the legend left out), and the data view (`data`, on by default, and
+  `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
+  figure at each time as a table in the chart's place under `words.category`, `words.series` and
+  `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. A legend table's names are buttons, as the list's entries are: a
+  press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
+  hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
+  `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
+  missing figure as the dash, `—`.
+- The core lends a chart's frame the dashboard panel's pieces: `PanelFigure::size` and
+  `PanelFigure::paint_at`, `StaleMark`, and `panel_failure`.
 - `sokkel-egui-presentation`: `StepsSlide` centers its list in the rest of the slide under the
   header, as sokkel-ui's does now (its list is `flex-1 justify-center`), where it stood 32 under it.
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
