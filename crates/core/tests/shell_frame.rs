@@ -342,3 +342,50 @@ fn a_rail_taller_than_the_window_scrolls_its_places() {
     assert!(first.bottom() < 46.0, "the first place scrolled under the head");
     harness.snapshot("rail_scroll");
 }
+
+#[test]
+fn a_strip_taller_than_the_window_scrolls_its_places_over_its_foot() {
+    let appearance = Appearance::default();
+    let groups: Vec<RailGroup> = (0..3)
+        .map(|g| {
+            RailGroup::new(
+                None,
+                (0..4).map(move |e| RailEntry::new(format!("place-{g}-{e}"), format!("Place {g}.{e}"), Icon::Box)),
+            )
+        })
+        .collect();
+    let mut harness = Harness::builder().with_size(vec2(72.0, 480.0)).build_ui_state(
+        move |ui, place: &mut String| {
+            install(ui.ctx(), &appearance);
+            let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(72.0, 480.0));
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                ui.add(Rail::new("Tidevann", &groups, place).strip(true).foot(|ui| {
+                    AccountMenu::new("ada").show(ui);
+                }));
+            });
+        },
+        "place-0-0".to_owned(),
+    );
+    harness.run_steps(4);
+    let account = harness.get_by_label("Account").rect();
+    let last = harness.get_by_label("Place 2.3").rect();
+    assert!(
+        last.top() > account.top(),
+        "the last place past the foot before scrolling"
+    );
+    harness.hover_at(pos2(36.0, 200.0));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -5000.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    harness.run_steps(8);
+    let last = harness.get_by_label("Place 2.3").rect();
+    assert!(
+        last.bottom() <= account.top(),
+        "scrolled into view over the foot: {last:?}"
+    );
+    harness.snapshot("rail_strip_scroll");
+}

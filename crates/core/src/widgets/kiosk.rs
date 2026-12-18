@@ -290,7 +290,9 @@ impl<'a> Kiosk<'a> {
         self
     }
 
-    /// A strip along the bottom, such as an alert ticker, never shrinking.
+    /// A strip along the bottom, such as an alert ticker, never shrinking. It stays in sight: in a
+    /// room too short for the frame it is held at the frame's bottom on the frame's ground, over the
+    /// gap before it and the padding under it, while the rest scrolls behind it.
     pub fn foot(mut self, foot: impl FnOnce(&mut Ui) + 'a) -> Self {
         self.foot = Some(Box::new(foot));
         self
@@ -461,7 +463,19 @@ impl<'a> Kiosk<'a> {
                 y += stage_height + gap;
             }
             if let Some(foot) = self.foot.take() {
-                let area = Rect::from_min_size(pos2(left, y), vec2(width, f32::INFINITY));
+                // the foot stays in sight: where it would stand below the room's bottom, it is held
+                // there on the frame's ground, over the gap before it and the padding under it, the
+                // rest scrolling behind it; where everything fits it stands where it would anyway
+                let room_bottom = rect.bottom();
+                let held_top = (room_bottom - gap - held.foot).min(y);
+                if held_top < y - 0.5 {
+                    let ground = Rect::from_min_max(
+                        pos2(ui.max_rect().left(), held_top - gap),
+                        pos2(ui.max_rect().right(), room_bottom),
+                    );
+                    ui.painter().rect_filled(ground, 0.0, t.color("background"));
+                }
+                let area = Rect::from_min_size(pos2(left, held_top), vec2(width, f32::INFINITY));
                 let mut strip = ui.new_child(
                     UiBuilder::new()
                         .id_salt(self.id.with("foot"))
