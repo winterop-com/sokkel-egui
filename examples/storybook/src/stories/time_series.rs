@@ -1,8 +1,10 @@
 //! A time series panel's steps, scale, targets and legend, and the key to a threshold scale.
 
 use eframe::egui::Ui;
-use sokkel_egui::{DashboardGrid, PanelSpan, Threshold, ThresholdLayout, ThresholdLegend};
-use sokkel_egui_charts::{ChartTarget, Series, TimeSeriesPanel};
+use sokkel_egui::{
+    ChangeDirection, DashboardGrid, PanelFigure, PanelSpan, Threshold, ThresholdLayout, ThresholdLegend,
+};
+use sokkel_egui_charts::{ChartTarget, LegendStat, Series, TimeSeriesPanel};
 
 use super::{State, section};
 
@@ -66,6 +68,64 @@ pub fn time_series(_: &mut State, ui: &mut Ui) {
                 .series(Series::new("nightly-export", EXPORT))
                 .unit(" s")
                 .loading(true)
+                .label_every(3)
+                .show(ui);
+        });
+    });
+}
+
+pub fn time_series_frame(_: &mut State, ui: &mut Ui) {
+    section(
+        ui,
+        "A headline figure, a stale mark, a failed read with Retry, the data view and a legend as a table",
+    );
+    DashboardGrid::new("story-time-series-frame").show(ui, |grid| {
+        grid.cell(PanelSpan::Third, |ui| {
+            TimeSeriesPanel::new("Run duration", hours())
+                .figure(
+                    PanelFigure::new("204")
+                        .unit("s")
+                        .change("-7%", Some(true))
+                        .direction(ChangeDirection::Down)
+                        .compared("vs. last hour"),
+                )
+                .series(Series::new("nightly-export", EXPORT))
+                .unit(" s")
+                .label_every(3)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            TimeSeriesPanel::new("Queued runs", hours())
+                .stale_since("Updated 12 min ago")
+                .series(Series::new("queued", QUEUED))
+                .step(true)
+                .min(0.0)
+                .label_every(3)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            TimeSeriesPanel::new("Run duration", hours())
+                .subtitle("seconds, today")
+                .series(Series::new("nightly-export", EXPORT))
+                .error("The run history could not be read.")
+                .technical("GET https://api.example.org/runs/history: 503 Service Unavailable")
+                .retry(true)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Third, |ui| {
+            TimeSeriesPanel::new("Queued runs", hours())
+                .subtitle("the rows in the chart's place")
+                .series(Series::new("queued", QUEUED))
+                .default_data(true)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::TwoThirds, |ui| {
+            TimeSeriesPanel::new("Run duration", hours())
+                .subtitle("seconds, today")
+                .series(Series::new("nightly-export", EXPORT))
+                .series(Series::new("sync-inventory", SYNC))
+                .unit(" s")
+                .legend_table(&[LegendStat::Min, LegendStat::Max, LegendStat::Avg, LegendStat::Current])
                 .label_every(3)
                 .show(ui);
         });

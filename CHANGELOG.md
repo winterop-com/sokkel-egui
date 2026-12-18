@@ -144,6 +144,26 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   8); a swipe sooner drags nothing. A layout remembered under a name asks every other window of the
   app that draws it to draw again when it changes, so it follows there. The drop edge's word is in
   `muted-foreground`, not `faint`.
+- `sokkel-egui-charts`: `ChartSpec::label` names the chart for a screen reader, as the web's
+  `label`: a chart is one image node (AccessKit) named by it, its tooltip and legend nodes of their
+  own; a `ChartPanel` whose spec names none is named by its title, as the time series panel is. A
+  sunburst names every slice of 18 degrees or more along its ring, as ECharts' `minAngle` does, a
+  long name running over the slice's edges, and fades the names with their slices.
+- `sokkel-egui-charts`: `TimeSeriesPanel` takes the frame's states: `figure` (a `PanelFigure` 4
+  after the title, dropping to a line of its own under it when the two do not fit), `stale` and
+  `stale_since` (the clock and since when in `warning-ink` after the title, none once failed),
+  `failed` and `error` with `technical` and `retry` (the failure with its technical details and
+  Retry in the chart's place, the legend left out), and the data view (`data`, on by default, and
+  `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
+  figure at each time as a table in the chart's place under `words.category`, `words.series` and
+  `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. A legend table's names are buttons, as the list's entries are: a
+  press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
+  hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
+  `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
+  missing figure as the dash, `—`.
+- The core lends a chart's frame the dashboard panel's pieces: `PanelFigure::size` and
+  `PanelFigure::paint_at`, `StaleMark`, and `panel_failure`.
 - `sokkel-egui-presentation`: `StepsSlide` centers its list in the rest of the slide under the
   header, as sokkel-ui's does now (its list is `flex-1 justify-center`), where it stood 32 under it.
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
