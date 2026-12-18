@@ -161,6 +161,23 @@ pub fn dropdown_checks(_state: &mut State, ui: &mut Ui) {
     ui.data_mut(|d| d.insert_temp(held, (shown, oldest)));
 }
 
+/// Labels and rows stepped in on their own in a menu with no check, as the web's `inset` on a
+/// label and an item: their words line up with the icon rows' past the icons.
+pub fn dropdown_inset(_state: &mut State, ui: &mut Ui) {
+    section(ui, "Inset labels and rows");
+    let items = [
+        MenuItem::label("nightly-export").inset(true),
+        MenuItem::action("Run now").icon(Icon::Play),
+        MenuItem::action("Pause the schedule").icon(Icon::Pause),
+        MenuItem::Separator,
+        MenuItem::label("Share").inset(true),
+        MenuItem::action("Copy the link").inset(true),
+        MenuItem::action("Copy the job's id").inset(true),
+    ];
+    let trigger = ui.add(Button::new("Job").variant(ButtonVariant::Outline));
+    DropdownMenu::new(&items).width(224.0).default_open(true).show(&trigger);
+}
+
 /// A menu's entries in its depth-first order, a submenu's row before its items.
 fn flatten(items: &[MenuItem]) -> Vec<&MenuItem> {
     let mut out = Vec::new();

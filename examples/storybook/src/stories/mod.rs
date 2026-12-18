@@ -536,6 +536,11 @@ pub const STORIES: &[Story] = &[
         show: menus::dropdown_checks,
     },
     Story {
+        path: "Primitives/Menus/Dropdown menu/Inset",
+        doc: "A job's menu with no checks: its labels and its plain rows stepped in 28 on their own, their words level with the icon rows' past the icons.",
+        show: menus::dropdown_inset,
+    },
+    Story {
         path: "Primitives/Navigation/Tabs",
         doc: "A tab list on a muted track with the chosen tab raised, or with a line under it.",
         show: inputs::tabs,

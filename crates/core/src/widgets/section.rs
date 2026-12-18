@@ -31,6 +31,7 @@ pub struct Section<'a> {
     fill: bool,
     tone: SectionTone,
     actions: Option<Tools<'a>>,
+    heading_id: Option<egui::Id>,
 }
 
 impl<'a> Section<'a> {
@@ -44,7 +45,16 @@ impl<'a> Section<'a> {
             fill: false,
             tone: SectionTone::Plain,
             actions: None,
+            heading_id: None,
         }
+    }
+
+    /// The heading's id, as the web's `headingId`, for something else to point at, such as a
+    /// control labelled by it or a tour's step. The section is labelled by its heading either way:
+    /// a screen reader hears a region named by the title, the title a heading at level 2.
+    pub fn heading_id(mut self, id: impl Into<egui::Id>) -> Self {
+        self.heading_id = Some(id.into());
+        self
     }
 
     /// A heading over a rule with the body on the page's own ground, as the web's
@@ -91,8 +101,33 @@ impl<'a> Section<'a> {
     }
 
     pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+        // the section is a region labelled by its heading: a scope of its own, so its widgets are
+        // the region's
+        ui.scope(|ui| {
+            let heading = self.heading_id.unwrap_or_else(|| ui.unique_id().with("heading"));
+            let region = ui.unique_id();
+            ui.ctx().accesskit_node_builder(region, |node| {
+                node.set_role(egui::accesskit::Role::Region);
+                node.push_labelled_by(heading.accesskit_id());
+            });
+            let shown = self.show_region(ui, heading, body);
+            let rect = ui.min_rect();
+            ui.ctx().accesskit_node_builder(region, |node| {
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: rect.min.x.into(),
+                    y0: rect.min.y.into(),
+                    x1: rect.max.x.into(),
+                    y1: rect.max.y.into(),
+                });
+            });
+            shown
+        })
+        .inner
+    }
+
+    fn show_region<R>(self, ui: &mut Ui, heading: egui::Id, body: impl FnOnce(&mut Ui) -> R) -> R {
         if self.flat {
-            return self.show_flat(ui, body);
+            return self.show_flat(ui, heading, body);
         }
         let t = tokens(ui.ctx());
         let width = ui.available_width();
@@ -154,6 +189,7 @@ impl<'a> Section<'a> {
                     actions,
                     critical,
                     flat: false,
+                    heading,
                 };
                 head.show(ui, &t, width - 2.0, pad, radius);
                 // the body, padded unless flush, on a graph's dot grid with that tone
@@ -224,6 +260,8 @@ struct SectionHead<'s, 'a> {
     actions: Option<Tools<'a>>,
     critical: bool,
     flat: bool,
+    /// The heading's id: the title is read as a heading at level 2 by it.
+    heading: egui::Id,
 }
 
 impl SectionHead<'_, '_> {
@@ -355,8 +393,12 @@ impl SectionHead<'_, '_> {
         let x = x + mark;
         let title_width = title.size().x;
         let ink = t.color_or("section-head-ink", t.color("foreground"));
-        ui.painter()
-            .galley(pos2(x, title_line - title.size().y / 2.0), title, ink);
+        let title_rect = Rect::from_min_size(pos2(x, title_line - title.size().y / 2.0), title.size());
+        // the title as a screen reader hears it: a heading at level 2, the whole title, cut or not
+        let said = ui.interact(title_rect, self.heading, Sense::hover());
+        said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, self.title));
+        ui.ctx().accesskit_node_builder(said.id, |node| node.set_level(2));
+        ui.painter().galley(title_rect.min, title, ink);
         let mut y = text_top + line;
         if let Some(meta) = meta {
             if dropped {
@@ -411,7 +453,7 @@ impl SectionHead<'_, '_> {
 }
 
 impl Section<'_> {
-    fn show_flat<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    fn show_flat<R>(self, ui: &mut Ui, heading: egui::Id, body: impl FnOnce(&mut Ui) -> R) -> R {
         let t = tokens(ui.ctx());
         let width = ui.available_width();
         let radius = t.radius("surface");
@@ -434,6 +476,7 @@ impl Section<'_> {
                 actions,
                 critical: tone == SectionTone::Critical,
                 flat: true,
+                heading,
             };
             head.show(ui, &t, width, 0.0, radius);
             ui.add_space(t.density("section-gap"));

@@ -1552,6 +1552,8 @@ pub struct Dialog<'a> {
     outside_press: bool,
     /// The app's footer focuses its own verb on opening, in place of the first control.
     pub(crate) focus_verb: bool,
+    /// One of the app's own controls that takes the focus on opening, in place of the first.
+    initial_focus: Option<Id>,
     /// Where the focus goes once the dialog closes itself: what opened it unless given, nowhere
     /// when `Some(None)`.
     final_focus: Option<Option<Id>>,
@@ -1590,8 +1592,17 @@ impl<'a> Dialog<'a> {
             dismissible: true,
             outside_press: true,
             focus_verb: false,
+            initial_focus: None,
             final_focus: None,
         }
+    }
+
+    /// The control that takes the focus on opening, as the web's `initialFocus` given a ref: one of
+    /// the app's own in the body or the header, by the id it was drawn with, in place of the body's
+    /// first control. A control not drawn by then leaves the focus where it was.
+    pub fn initial_focus(mut self, to: Id) -> Self {
+        self.initial_focus = Some(to);
+        self
     }
 
     /// Where the focus goes once the dialog closes (Escape, the shade, the corner close), as the
@@ -1692,7 +1703,10 @@ impl<'a> Dialog<'a> {
                 },
             );
         });
-        if settling && !self.focus_verb {
+        if settling && let Some(to) = self.initial_focus {
+            // the app's own control takes it
+            ctx.memory_mut(|m| m.request_focus(to));
+        } else if settling && !self.focus_verb {
             // the first control in the body, or the footer's first verb, takes the focus
             ctx.memory_mut(|m| {
                 if let Some(focused) = m.focused() {
@@ -2107,6 +2121,15 @@ impl<'a> DialogShell<'a> {
     /// default the body's first control takes the focus.
     pub fn focus_confirm(mut self, focus: bool) -> Self {
         self.dialog.focus_verb = focus;
+        self
+    }
+
+    /// One of the app's own controls takes the focus on opening, by its id, as
+    /// [`Dialog::initial_focus`] and the web's `initialFocus` given a ref; it goes before
+    /// [`DialogShell::focus_confirm`].
+    pub fn initial_focus(mut self, to: Id) -> Self {
+        self.dialog = self.dialog.initial_focus(to);
+        self.dialog.focus_verb = false;
         self
     }
 
