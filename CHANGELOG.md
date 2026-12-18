@@ -40,6 +40,8 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   are a little brighter where the sun meets them. `TransformTools` is one Tab stop, the focused or
   the pressed tool.
 
+- `sokkel-egui-presentation`: `StepsSlide` centers its list in the rest of the slide under the
+  header, as sokkel-ui's does now (its list is `flex-1 justify-center`), where it stood 32 under it.
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
   markup reads them, inside the stage's group: each layout's kicker and lines, its headline as a
   heading, a quote as a figure with its blockquote and credit, the steps as a list with the current
