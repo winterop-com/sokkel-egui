@@ -618,6 +618,92 @@ pub fn data_table_tree_stacked(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// Three jobs as stacked cards: each led by its project over its code, a lead taller than the
+/// title's line, the job the title, its state and rows at the line's end.
+pub fn data_table_stacked_card(_: &mut State, ui: &mut Ui) {
+    let rows: Vec<Vec<Cell>> = [
+        (
+            "harbor",
+            "prj-01",
+            "nightly-export",
+            "succeeded",
+            ChipTone::Good,
+            "ada",
+            "4m 12s",
+            "12,480",
+        ),
+        (
+            "juniper",
+            "prj-02",
+            "sync-inventory",
+            "running",
+            ChipTone::Info,
+            "grace",
+            "1m 03s",
+            "860",
+        ),
+        (
+            "larkspur",
+            "prj-03",
+            "rebuild-index",
+            "failed",
+            ChipTone::Critical,
+            "linus",
+            "9m 41s",
+            "0",
+        ),
+    ]
+    .into_iter()
+    .map(|(project, code, job, state, tone, by, took, count)| {
+        vec![
+            Cell::NamedCode {
+                name: project.into(),
+                code: code.into(),
+                strong: false,
+            },
+            Cell::Text(job.into()),
+            Cell::Chip(state.into(), tone),
+            Cell::Text(format!("{count} rows")),
+            Cell::Text(by.into()),
+            Cell::Text(took.into()),
+        ]
+    })
+    .collect();
+    let columns = [
+        Column::new("Project", 120.0).stack(StackPlace::Lead),
+        Column::new("Job", 200.0).fill(),
+        Column::new("State", 120.0).stack(StackPlace::End),
+        Column::new("Rows", 100.0).numeric().stack(StackPlace::End),
+        Column::new("Started by", 120.0),
+        Column::new("Took", 100.0),
+    ];
+    let looks: [(&str, &str, TableVariant, StackLayout); 2] = [
+        ("story-stacked-card", "Cards", TableVariant::Table, StackLayout::Labeled),
+        (
+            "story-stacked-compact",
+            "Compact",
+            TableVariant::List,
+            StackLayout::Compact,
+        ),
+    ];
+    ui.columns(2, |halves| {
+        for (half, (key, title, variant, layout)) in halves.iter_mut().zip(looks) {
+            section(half, title);
+            let id = eframe::egui::Id::unique((key, "state"));
+            let mut state: TableState = half.data(|d| d.get_temp(id)).unwrap_or_default();
+            DataTable::new(key, &columns, &rows, &mut state)
+                .actions(|row| run_actions(&rows, row))
+                .variant(variant)
+                .stack_layout(layout)
+                .stack_below(10_000.0)
+                .footer(false)
+                .height(f32::INFINITY)
+                .show(half);
+            half.data_mut(|d| d.insert_temp(id, state));
+        }
+    });
+}
+
 pub fn data_table_loading(_: &mut State, ui: &mut Ui) {
     let columns = columns();
     let narrow = &columns[..3];
