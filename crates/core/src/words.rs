@@ -109,6 +109,62 @@ pub fn plural_forms(message: &str) -> (String, String) {
     (format!("{before}{one}{after}"), format!("{before}{other}{after}"))
 }
 
+/// The branch of ICU's select (`{overdue, select, true {Overdue} other {Due}}`) that `value`
+/// picks, `other` where none is named for it; a message without a select is itself.
+pub fn select_form(message: &str, value: &str) -> String {
+    let Some(start) = message.find(", select,").and_then(|at| message[..at].rfind('{')) else {
+        return message.to_owned();
+    };
+    let end = closing(message, start);
+    let body = &message[start..end];
+    let form = |key: &str| {
+        let open = body.find(&format!(" {key} {{"))? + key.len() + 3;
+        Some(body[open..closing(body, open - 1)].to_owned())
+    };
+    let picked = form(value).or_else(|| form("other")).unwrap_or_default();
+    format!("{}{picked}{}", &message[..start], message.get(end + 1..).unwrap_or(""))
+}
+
+/// Where the brace opened at `start` closes, or the message's end.
+fn closing(message: &str, start: usize) -> usize {
+    let mut depth = 0;
+    for (at, c) in message[start..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return start + at;
+                }
+            }
+            _ => {}
+        }
+    }
+    message.len()
+}
+
+/// Each `{name, date, ::skeleton}` in `message` written as en-US writes `day` by its skeleton:
+/// `MMMd` `Dec 3`, `MMMMd` `December 3`, `EEEEMMMMd` `Thursday, December 3`, `yMMMd` `Dec 3, 2026`.
+pub fn fill_date(message: &str, name: &str, day: crate::Day) -> String {
+    let lead = format!("{{{name}, date");
+    let mut said = message.to_owned();
+    while let Some(start) = said.find(&lead) {
+        let end = closing(&said, start);
+        let skeleton = said[start..end].rsplit("::").next().unwrap_or("").trim();
+        let written = match skeleton {
+            "EEEEMMMMd" => day.full(),
+            "MMMMd" => day
+                .full()
+                .split_once(", ")
+                .map_or_else(|| day.full(), |(_, rest)| rest.to_owned()),
+            "yMMMd" => day.medium(),
+            _ => day.short(),
+        };
+        said.replace_range(start..(end + 1).min(said.len()), &written);
+    }
+    said
+}
+
 /// A phrase with its arguments filled in: each `{name}` in `message` by its value.
 pub fn say(message: &str, args: &[(&str, &str)]) -> String {
     let mut said = message.to_owned();
@@ -135,6 +191,23 @@ mod tests {
             ),
             "Fjern Kind"
         );
+    }
+
+    #[test]
+    fn a_select_picks_its_branch_and_a_date_is_written_by_its_skeleton() {
+        let title = "{overdue, select, true {Overdue, was due {date, date, ::EEEEMMMMd}} other {Due {date, date, ::EEEEMMMMd}}}";
+        let day = crate::Day::from_ymd(2026, 12, 3);
+        assert_eq!(
+            fill_date(&select_form(title, "false"), "date", day),
+            "Due Thursday, December 3"
+        );
+        assert_eq!(
+            fill_date(&select_form(title, "true"), "date", day),
+            "Overdue, was due Thursday, December 3"
+        );
+        assert_eq!(fill_date("{date, date, ::MMMd}", "date", day), "Dec 3");
+        assert_eq!(fill_date("by {date, date, ::MMMMd}", "date", day), "by December 3");
+        assert_eq!(select_form("Total", "true"), "Total");
     }
 
     #[test]

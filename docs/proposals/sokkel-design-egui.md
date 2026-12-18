@@ -726,6 +726,11 @@ title, its grip `Move {card}`, a column's grip `Move {column}` and a lane's fold
 `collapse` or `expand`; the place a carried card would land is drawn, not said. The contract could
 mark the spoken steps of a drag as sokkel-ui's.
 
+Closed: egui's AccessKit node takes a liveness (`Live::Polite`), as the other parts' live regions
+already use, so the board now says each step of a carry in a polite live region with the web's
+`dragDrop.*` words (picked up, over a column, at a place among its own column's cards, dropped,
+dropped at a place, put back, cancelled). Nothing is asked of the contract.
+
 ### (f70) A card carried from the keyboard steps by places, not by the pointer's geometry
 
 On the web the arrows move a carried card's copy by a step and the engine finds the nearest place
