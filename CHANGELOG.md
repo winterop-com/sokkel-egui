@@ -88,6 +88,10 @@ What an app must change to build against this release, each from a change listed
   has it: a screen reader hears the region named by the title, the title a heading at level 2,
   and the section's controls inside the region. `Section::heading_id` names the heading's id, as
   the web's `headingId`, for something else to point at. No picture moves.
+- `Section` compared side by side with sokkel-ui's: Storybook's Patterns/Sections/Critical is
+  the web's story of that path (a critical box with its meta, Retry and a description list, over
+  a run on the graph's dot grid, flush), drawn at the web's 912 in light and dark. The heads, the
+  critical rule and mark, the paddings and the dot grid match; nothing in the section moved.
 
 ### Overlays
 

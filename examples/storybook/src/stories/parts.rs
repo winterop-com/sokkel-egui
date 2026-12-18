@@ -411,6 +411,76 @@ pub fn sections(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// A failed run, as sokkel-ui's Patterns/Sections/Critical at its 912 wide box: the critical box
+/// says what went wrong, its rule across the top and its mark before the title, with Retry; under
+/// it the run on the graph's dot grid, flush.
+pub fn sections_critical(_: &mut State, ui: &mut Ui) {
+    // the web's box at 960 less its padded frame, its stack 16 apart
+    let room = egui::Rect::from_min_size(ui.cursor().min, vec2(912.0, ui.available_height()));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        sections_critical_stack(ui);
+    });
+}
+
+fn sections_critical_stack(ui: &mut Ui) {
+    use sokkel_egui::SectionTone;
+    use sokkel_egui_graph::{GraphFrame, GraphWords, RunGraph, RunStep};
+    Section::new("Run 01a1a5c2 failed")
+        .meta("0.3s")
+        .tone(SectionTone::Critical)
+        .actions(|ui| {
+            ui.add(
+                Button::new("Retry")
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Sm),
+            );
+        })
+        .show(ui, |ui| {
+            DescriptionList::new()
+                .code("Step", "validate")
+                .text("Reason", "37 of 2,184 rows refused: the field sku is empty")
+                .text("Started by", "grace")
+                .code("Skipped", "upload, notify")
+                .show(ui);
+        });
+    ui.add_space(16.0);
+    let steps = [
+        RunStep::new("fetch", "succeeded")
+            .name("Fetch orders")
+            .kind("http")
+            .duration_ms(Some(1840.0)),
+        RunStep::new("transform", "succeeded")
+            .name("Join and reshape")
+            .kind("sql")
+            .needs(["fetch"])
+            .duration_ms(Some(19_250.0)),
+        RunStep::new("validate", "failed")
+            .kind("schema")
+            .needs(["transform"])
+            .duration_ms(Some(310.0)),
+        RunStep::new("upload", "skipped")
+            .name("Upload to storage")
+            .kind("s3")
+            .needs(["validate"]),
+        RunStep::new("notify", "skipped").kind("webhook").needs(["upload"]),
+    ];
+    Section::new("Run")
+        .meta("5 steps")
+        .tone(SectionTone::Graph)
+        .flush(true)
+        .show(ui, |ui| {
+            RunGraph::new("story-sections-run", &steps)
+                .frame(GraphFrame::Fitted)
+                .selected(Some("validate"))
+                .words(GraphWords {
+                    label: "Run 01a1a5c2".into(),
+                    ..Default::default()
+                })
+                .show(ui);
+        });
+}
+
 fn section_body(ui: &mut Ui, words: &str) {
     let t = tokens(ui.ctx());
     ui.label(TextRole::Body.rich(&t, words).color(t.color("foreground")));

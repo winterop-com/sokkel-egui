@@ -4980,6 +4980,7 @@ dependencies = [
  "sokkel-egui-dhis2",
  "sokkel-egui-dock",
  "sokkel-egui-fhir",
+ "sokkel-egui-graph",
  "sokkel-egui-maps",
  "sokkel-egui-media",
  "sokkel-egui-presentation",
