@@ -1971,6 +1971,11 @@ pub const STORIES: &[Story] = &[
         show: presentation::deck_presenter,
     },
     Story {
+        path: "Presentation/Deck/Presenter window",
+        doc: "The presenter's view in a native window of its own beside the app's (Deck::presenter_window), the deck here showing the slide alone; both are the same deck, its keys working in either window, and closing the window goes back to the audience view. Where egui opens no second window (the web, this picture), the presenter's view shows in the deck.",
+        show: presentation::deck_presenter_window,
+    },
+    Story {
         path: "Presentation/Deck/Explainer",
         doc: "The same slides as an explainer at 0:29 of the narration: the slide and step from the cue in force, the caption at the stage's foot in the viewer's caption settings, and the chapter badge following the same position.",
         show: presentation::deck_explainer,

@@ -553,6 +553,18 @@ pub fn deck_presenter(_: &mut State, ui: &mut Ui) {
         .show(ui, draw_talk);
 }
 
+/// The presenter's view in a window of its own: the deck here shows the slide alone while the
+/// window shows the presenter's view; where egui opens no second window, the deck shows it.
+pub fn deck_presenter_window(_: &mut State, ui: &mut Ui) {
+    let slides = talk();
+    let _ = Deck::new("story-deck-presenter-window", &slides)
+        .default_stop(DeckStop::new(2, 0))
+        .default_view(DeckView::Presenter)
+        .presenter_window(true)
+        .elapsed(754.0)
+        .show(ui, draw_talk);
+}
+
 /// The explainer at `position` of the narration, the chapter badge following the same position.
 fn explainer(ui: &mut Ui, id: &str, position: f64) {
     let slides = talk();

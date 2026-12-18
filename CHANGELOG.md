@@ -273,6 +273,17 @@ What an app must change to build against this release, each from a change listed
   one marked as the current step (AccessKit's `aria-current`), and the comparison's sides as
   sections; a preview stage is hidden. A deck says each move (`Slide 3 of 8: its title. Step 2 of
   4`) in a polite live region, whatever moved it.
+- `sokkel-egui-presentation`: `Deck::presenter_window(true)` opens the presenter view in a native
+  window of its own beside the app's, as the web's `presenterWindow`: P or the presenter view's
+  button opens it (an egui viewport drawn with the deck, `Context::show_viewport_immediate`,
+  1120 by 720 at first, titled `words.presenter`), and the deck in the app shows the slide alone
+  for the audience. The window draws the same deck, the stage at two thirds, the aside and the
+  controls on the page's ground, so the slide, the step, the captions, the notes and the time are
+  the same in both; the deck's keys work in either window, F there puts that window in full
+  screen, and P, its button or closing the window go back to the audience view. The deck not
+  drawn closes it. Where egui opens no second window (`Context::embed_viewports`, as on the web),
+  the presenter view shows in the deck, as without it. Storybook: Presentation/Deck/Presenter
+  window.
 
 ## 0.43.0 (2026-12-17)
 

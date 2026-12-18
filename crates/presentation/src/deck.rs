@@ -4,7 +4,8 @@
 use egui::accesskit::Live;
 use egui::{
     Align, Color32, CornerRadius, Event, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, ScrollArea,
-    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WidgetInfo,
+    pos2, vec2,
 };
 use sokkel_egui::captions::{CaptionStyle, caption_text_size, paint_cue};
 use sokkel_egui::words::say;
@@ -362,7 +363,14 @@ pub struct Deck<'a> {
     fullscreen: bool,
     foot: Option<Foot<'a>>,
     words: Option<DeckWords>,
+    presenter_window: bool,
 }
+
+/// How the app draws slide `index` at the view it is given.
+type DrawSlide<'s> = dyn FnMut(&mut Ui, &SlideView, usize) + 's;
+
+/// The presenter's own window as first opened: as wide and tall as the web's popup.
+const PRESENTER_WINDOW: [f32; 2] = [1120.0, 720.0];
 
 impl<'a> Deck<'a> {
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, slides: &'a [DeckSlide]) -> Self {
@@ -385,6 +393,7 @@ impl<'a> Deck<'a> {
             fullscreen: false,
             foot: None,
             words: None,
+            presenter_window: false,
         }
     }
 
@@ -480,6 +489,19 @@ impl<'a> Deck<'a> {
         self
     }
 
+    /// Whether the presenter view opens in a native window of its own beside the app's, as the
+    /// web's `presenterWindow` (false by default): P or the presenter view's button opens it, and
+    /// the deck in the app shows the slide alone for the audience. The window draws the same deck
+    /// (the slide, the step, the captions, the notes and the time are the same in both), titled
+    /// with `words.presenter`; the deck's keys work in either window, F there puts that window in
+    /// full screen, and P, the button or closing the window go back to the audience view. The deck
+    /// not drawn closes it. Where egui has no second window (`Context::embed_viewports`, as on the
+    /// web), the presenter view shows in the deck as without this.
+    pub fn presenter_window(mut self, on: bool) -> Self {
+        self.presenter_window = on;
+        self
+    }
+
     /// The deck, the app drawing each slide's content (and any overlay over it) with `slide`, given
     /// the view on the stage and the slide's index. A slide drawn for the presenter's next stop
     /// has `view.preview` set.
@@ -525,7 +547,11 @@ impl<'a> Deck<'a> {
             spoken = format!("{spoken}. {}", words.step_of(stop.step + 1, steps));
         }
 
-        let full_audience = self.fullscreen && view == DeckView::Audience;
+        // the presenter's own window, where egui opens one: the deck in the app then shows the
+        // slide alone for the audience
+        let windowed = self.presenter_window && view == DeckView::Presenter && !ui.ctx().embed_viewports();
+        let page_view = if windowed { DeckView::Audience } else { view };
+        let full_audience = self.fullscreen && page_view == DeckView::Audience;
         let shown_controls = self.controls && !full_audience;
         let control = t.density("control-sm");
         let gap = if full_audience { 0.0 } else { 8.0 };
@@ -553,7 +579,6 @@ impl<'a> Deck<'a> {
         let below = if shown_controls { control + gap } else { 0.0 }
             + if self.foot.is_some() { foot_height + gap } else { 0.0 };
         let filled = self.fill || self.fullscreen;
-        let presenter_wide = width >= 768.0;
 
         let mut out = DeckResponse {
             response: ui.response(),
@@ -579,67 +604,78 @@ impl<'a> Deck<'a> {
             .animate_value_with_time(id.with("progress"), progress, reveal_time(ui, &t));
 
         // the main stage: its box, then the slide on it with the overlays, the caption and the line
-        let mut draw_stage = |ui: &mut Ui, rect: Rect, rounded: bool| -> Response {
-            let response = ui.interact(rect, id, Sense::click());
-            let caption_size = |scale: f32| caption_text_size(&t, &self.caption_style, CANVAS_WIDTH * scale);
-            let held = if captions_on {
-                let scale = (rect.width() / CANVAS_WIDTH).min(rect.height() / CANVAS_HEIGHT);
-                let size = caption_size(scale.max(f32::EPSILON)) / scale.max(f32::EPSILON);
-                (CANVAS_WIDTH * 0.025).max(16.0) + 2.0 * 1.35 * size
-            } else {
-                0.0
+        // `stage_id` is the stage's stop, the deck's own in the app
+        let draw_stage =
+            |ui: &mut Ui, rect: Rect, rounded: bool, stage_id: Id, slide: &mut DrawSlide<'_>| -> Response {
+                let response = ui.interact(rect, stage_id, Sense::click());
+                let caption_size = |scale: f32| caption_text_size(&t, &self.caption_style, CANVAS_WIDTH * scale);
+                let held = if captions_on {
+                    let scale = (rect.width() / CANVAS_WIDTH).min(rect.height() / CANVAS_HEIGHT);
+                    let size = caption_size(scale.max(f32::EPSILON)) / scale.max(f32::EPSILON);
+                    (CANVAS_WIDTH * 0.025).max(16.0) + 2.0 * 1.35 * size
+                } else {
+                    0.0
+                };
+                let mut stage = Stage::new(stage_id.with("stage"))
+                    .rounded(rounded)
+                    .step(stop.step, steps)
+                    .held(held)
+                    .label(spoken.clone());
+                stage = stage.height(rect.height());
+                let _ = stage.show_at(ui, rect, response.clone(), |ui, view| {
+                    if !slides.is_empty() {
+                        slide(ui, view, stop.slide);
+                    }
+                    let canvas = view.canvas;
+                    let painter = ui.painter().clone();
+                    if let Some(text) = caption.as_deref().filter(|text| !text.is_empty()) {
+                        let t = tokens(ui.ctx());
+                        let size = caption_text_size(&t, &self.caption_style, canvas.rect.width());
+                        let bottom = canvas.rect.bottom() - canvas.px((CANVAS_WIDTH * 0.025).max(16.0));
+                        let _ = paint_cue(
+                            &painter,
+                            &t,
+                            &self.caption_style,
+                            text,
+                            size,
+                            canvas.rect.center().x,
+                            bottom,
+                            canvas.rect.width() * 0.85 - canvas.px(32.0),
+                        );
+                    }
+                    if self.progress {
+                        let t = tokens(ui.ctx());
+                        let line = Rect::from_min_max(
+                            pos2(canvas.rect.left(), canvas.rect.bottom() - canvas.px(4.0)),
+                            canvas.rect.max,
+                        );
+                        painter.rect_filled(
+                            line,
+                            0.0,
+                            ink(&t, "deck.base.rest.progress", Piece::Ground, "terminal-muted"),
+                        );
+                        let filled = Rect::from_min_size(line.min, vec2(line.width() * progress, line.height()));
+                        painter.rect_filled(
+                            filled,
+                            0.0,
+                            ink(&t, "deck.base.rest.progress", Piece::Mark, "terminal-accent"),
+                        );
+                    }
+                });
+                response
             };
-            let mut stage = Stage::new(id.with("stage"))
-                .rounded(rounded)
-                .step(stop.step, steps)
-                .held(held)
-                .label(spoken.clone());
-            stage = stage.height(rect.height());
-            let _ = stage.show_at(ui, rect, response.clone(), |ui, view| {
-                if !slides.is_empty() {
-                    slide(ui, view, stop.slide);
-                }
-                let canvas = view.canvas;
-                let painter = ui.painter().clone();
-                if let Some(text) = caption.as_deref().filter(|text| !text.is_empty()) {
-                    let t = tokens(ui.ctx());
-                    let size = caption_text_size(&t, &self.caption_style, canvas.rect.width());
-                    let bottom = canvas.rect.bottom() - canvas.px((CANVAS_WIDTH * 0.025).max(16.0));
-                    let _ = paint_cue(
-                        &painter,
-                        &t,
-                        &self.caption_style,
-                        text,
-                        size,
-                        canvas.rect.center().x,
-                        bottom,
-                        canvas.rect.width() * 0.85 - canvas.px(32.0),
-                    );
-                }
-                if self.progress {
-                    let t = tokens(ui.ctx());
-                    let line = Rect::from_min_max(
-                        pos2(canvas.rect.left(), canvas.rect.bottom() - canvas.px(4.0)),
-                        canvas.rect.max,
-                    );
-                    painter.rect_filled(
-                        line,
-                        0.0,
-                        ink(&t, "deck.base.rest.progress", Piece::Ground, "terminal-muted"),
-                    );
-                    let filled = Rect::from_min_size(line.min, vec2(line.width() * progress, line.height()));
-                    painter.rect_filled(
-                        filled,
-                        0.0,
-                        ink(&t, "deck.base.rest.progress", Piece::Mark, "terminal-accent"),
-                    );
-                }
-            });
-            response
-        };
 
-        let main_response;
-        if view == DeckView::Presenter {
+        // the presenter view in `room`: the stage at two thirds and the aside beside it from 768,
+        // under it narrower; filling the room (the notes then scrolling, `below` kept for what
+        // goes under it) or as tall as it needs
+        let presenter_view = |ui: &mut Ui,
+                              room: Rect,
+                              (filled, below, rounded): (bool, f32, bool),
+                              stage_id: Id,
+                              slide: &mut DrawSlide<'_>|
+         -> Response {
+            let width = room.width();
+            let presenter_wide = width >= 768.0;
             let column = if presenter_wide {
                 (width - 16.0) * 2.0 / 3.0
             } else {
@@ -649,8 +685,6 @@ impl<'a> Deck<'a> {
             let stage_height = column * CANVAS_HEIGHT / CANVAS_WIDTH;
             let top = ui.cursor().top();
             let stage_rect = Rect::from_min_size(pos2(room.left(), top), vec2(column, stage_height));
-            // beside the stage on a wide deck, under it on a narrow one; held to the room left when
-            // the deck fills it, the notes then scrolling, else as tall as it needs
             let aside_min = if presenter_wide {
                 pos2(room.left() + column + 16.0, top)
             } else {
@@ -662,19 +696,25 @@ impl<'a> Deck<'a> {
                 f32::INFINITY
             };
             let aside_rect = Rect::from_min_size(aside_min, vec2(aside_width, aside_height));
-            main_response = draw_stage(ui, stage_rect, !self.fullscreen);
+            let response = draw_stage(ui, stage_rect, rounded, stage_id, slide);
             let mut aside = ui.new_child(
                 UiBuilder::new()
-                    .id_salt(id.with("aside"))
+                    .id_salt(stage_id.with("aside"))
                     .max_rect(aside_rect)
                     .layout(Layout::top_down(Align::Min)),
             );
-            self.presenter_aside(&mut aside, &words, stop, next, last, steps, &where_, filled, &mut slide);
+            self.presenter_aside(&mut aside, &words, stop, next, last, steps, &where_, filled, slide);
             let bottom = aside.min_rect().bottom().max(stage_rect.bottom());
             ui.allocate_rect(
                 Rect::from_min_max(pos2(room.left(), top), pos2(room.right(), bottom)),
                 Sense::hover(),
             );
+            response
+        };
+
+        let main_response;
+        if page_view == DeckView::Presenter {
+            main_response = presenter_view(ui, room, (filled, below, !self.fullscreen), id, &mut slide);
         } else {
             let height = if filled {
                 (room.bottom() - ui.cursor().top() - below).max(0.0)
@@ -682,7 +722,7 @@ impl<'a> Deck<'a> {
                 width * CANVAS_HEIGHT / CANVAS_WIDTH
             };
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            main_response = draw_stage(ui, rect, !self.fullscreen);
+            main_response = draw_stage(ui, rect, !self.fullscreen, id, &mut slide);
             if full_audience && main_response.clicked() {
                 let share = main_response
                     .interact_pointer_pos()
@@ -716,19 +756,20 @@ impl<'a> Deck<'a> {
             );
         }
 
-        if shown_controls {
-            ui.add_space(gap - ui.spacing().item_spacing.y);
+        // the controls under the stage, their presses in `pressed` and their ids in `ids`; `full`
+        // says whether the window they stand in is in full screen
+        let bar = |ui: &mut Ui, full: bool, ids: &mut Vec<Id>, pressed: &mut Vec<DeckKeyAction>| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let previous = ui.add(IconButton::new(Icon::ChevronLeft, &words.previous).enabled(can_move && at > 0));
-                control_ids.push(previous.id);
+                ids.push(previous.id);
                 if previous.clicked() {
-                    actions.push(DeckKeyAction::Previous);
+                    pressed.push(DeckKeyAction::Previous);
                 }
                 let forward = ui.add(IconButton::new(Icon::ChevronRight, &words.next).enabled(can_move && !last));
-                control_ids.push(forward.id);
+                ids.push(forward.id);
                 if forward.clicked() {
-                    actions.push(DeckKeyAction::Next);
+                    pressed.push(DeckKeyAction::Next);
                 }
                 // the counter: the slide's number strong, then the count muted
                 let sm = t.text("sm");
@@ -750,15 +791,15 @@ impl<'a> Deck<'a> {
                 job.append(&format!(" / {}", slides.len()), 0.0, muted);
                 ui.label(job);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (icon, label) = if self.fullscreen {
+                    let (icon, label) = if full {
                         (Icon::Minimize, &words.exit_fullscreen)
                     } else {
                         (Icon::Maximize, &words.fullscreen)
                     };
                     let full = ui.add(IconButton::new(icon, label));
-                    control_ids.push(full.id);
+                    ids.push(full.id);
                     if full.clicked() {
-                        actions.push(DeckKeyAction::Fullscreen);
+                        pressed.push(DeckKeyAction::Fullscreen);
                     }
                     let presenting = view == DeckView::Presenter;
                     let mut button = IconButton::new(
@@ -770,9 +811,9 @@ impl<'a> Deck<'a> {
                         button = button.ink(t.color("primary"));
                     }
                     let presenter = ui.add(button);
-                    control_ids.push(presenter.id);
+                    ids.push(presenter.id);
                     if presenter.clicked() {
-                        actions.push(DeckKeyAction::Presenter);
+                        pressed.push(DeckKeyAction::Presenter);
                     }
                     if captioned {
                         let mut button = IconButton::new(Icon::Captions, &words.captions).pressed(captions_on);
@@ -780,13 +821,108 @@ impl<'a> Deck<'a> {
                             button = button.ink(t.color("primary"));
                         }
                         let toggle = ui.add(button);
-                        control_ids.push(toggle.id);
+                        ids.push(toggle.id);
                         if toggle.clicked() {
-                            actions.push(DeckKeyAction::Captions);
+                            pressed.push(DeckKeyAction::Captions);
                         }
                     }
                 });
             });
+        };
+        if shown_controls {
+            ui.add_space(gap - ui.spacing().item_spacing.y);
+            bar(ui, self.fullscreen, &mut control_ids, &mut actions);
+        }
+
+        // the presenter's own window beside the app's, drawn now from the same deck: its keys and
+        // presses land with the page's, F there putting that window in full screen, and closing it
+        // going back to the audience view
+        if windowed {
+            let ctx = ui.ctx().clone();
+            let builder = ViewportBuilder::default()
+                .with_title(words.presenter.clone())
+                .with_inner_size(PRESENTER_WINDOW);
+            let mut asked: Vec<DeckKeyAction> = Vec::new();
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of(id.with("presenter-window")),
+                builder,
+                |ui, _| {
+                    let t = tokens(ui.ctx());
+                    let whole = ui.max_rect();
+                    ui.painter().rect_filled(whole, 0.0, t.color("background"));
+                    let inner = whole.shrink(16.0);
+                    let mut room = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt(id.with("presenter-window-room"))
+                            .max_rect(inner)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    // a screen reader hears where the deck stands in this window too
+                    let live = room.interact(
+                        Rect::from_min_size(inner.min, Vec2::ZERO),
+                        id.with("presenter-window-spoken"),
+                        Sense::hover(),
+                    );
+                    live.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+                    room.ctx()
+                        .accesskit_node_builder(live.id, |node| node.set_live(Live::Polite));
+                    let stage_id = id.with("presenter-window");
+                    let stage = presenter_view(&mut room, inner, (true, control + 8.0, true), stage_id, &mut slide);
+                    if stage.clicked() {
+                        stage.request_focus();
+                    }
+                    let full = room.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+                    let mut ids = Vec::new();
+                    let mut pressed = Vec::new();
+                    // the controls along the window's foot, 16 in from its edge, under the view
+                    let foot = Rect::from_min_max(pos2(inner.left(), inner.bottom() - control), inner.max);
+                    let mut foot = room.new_child(
+                        UiBuilder::new()
+                            .id_salt(id.with("presenter-window-controls"))
+                            .max_rect(foot)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    bar(&mut foot, full, &mut ids, &mut pressed);
+                    // the window is the deck's alone, so its keys work wherever the focus is in it;
+                    // Space on a focused button presses it
+                    let on_button = room
+                        .memory(|m| m.focused())
+                        .is_some_and(|focused| ids.contains(&focused));
+                    for event in room.input(|i| i.events.clone()) {
+                        if let Event::Key {
+                            key,
+                            pressed: true,
+                            modifiers,
+                            ..
+                        } = event
+                        {
+                            if key == Key::Space && on_button {
+                                continue;
+                            }
+                            if let Some(action) = deck_key_action(key, modifiers) {
+                                if action == DeckKeyAction::Captions && !captioned {
+                                    continue;
+                                }
+                                room.input_mut(|i| i.consume_key(modifiers, key));
+                                pressed.push(action);
+                            }
+                        }
+                    }
+                    for action in pressed {
+                        if action == DeckKeyAction::Fullscreen {
+                            room.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(!full));
+                        } else {
+                            asked.push(action);
+                        }
+                    }
+                    if room.ctx().input(|i| i.viewport().close_requested())
+                        && !asked.contains(&DeckKeyAction::Presenter)
+                    {
+                        asked.push(DeckKeyAction::Presenter);
+                    }
+                },
+            );
+            actions.extend(asked);
         }
         // a press on a button keeps the keys with the deck, as the web's keys bubble up to it from its buttons
         if !actions.is_empty() && ui.memory(|m| m.focused().is_none()) {
@@ -924,7 +1060,7 @@ impl<'a> Deck<'a> {
         steps: usize,
         where_: &str,
         bounded: bool,
-        slide: &mut impl FnMut(&mut Ui, &SlideView, usize),
+        slide: &mut DrawSlide<'_>,
     ) {
         let t = tokens(ui.ctx());
         let eyebrow = |ui: &mut Ui, text: &str| {
