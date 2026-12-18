@@ -233,7 +233,9 @@ egui's input has neither: it asks the platform only for a text or a password key
 (`IMEPurpose`), and AccessKit has no autocomplete hint. egui reads the typing, an IME's commit and a
 paste itself into the places; its caret stays at the code's end (a character typed goes into the
 next place, Backspace takes the last one away), and a paste is taken whole when each of its
-characters is (spaces left out) and refused otherwise, as sokkel-tui reads it. The contract could
+characters is (its separators left out: any space, the hyphen, the dashes U+2010 to U+2015 and
+the minus sign, `code_from_paste`, as the web's `codeFromPaste`) and refused otherwise, as sokkel-tui
+reads it. The contract could
 move `autocomplete` and `inputmode` to `rendererSpecific.sokkel-ui`, and say how a paste with a
 character the places do not take is met, which input-otp's pattern decides on the web.
 

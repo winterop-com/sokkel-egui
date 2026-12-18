@@ -44,6 +44,19 @@ pub fn code_groups(length: usize, groups: &[usize]) -> Vec<Vec<usize>> {
         .collect()
 }
 
+/// A pasted code without the separators it is written with ("123 456", "123-456"), so its
+/// characters fill the places, as the web's `codeFromPaste`: any space, the hyphen, the dashes
+/// U+2010 to U+2015 and the minus sign U+2212 are left out. A paste with any other character the
+/// places do not take is still refused whole.
+pub fn code_from_paste(pasted: &str) -> String {
+    pasted.chars().filter(|&c| !is_code_separator(c)).collect()
+}
+
+/// A character a code is written with between its groups: the web's `\s` with the dashes.
+fn is_code_separator(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}' || c == '-' || ('\u{2010}'..='\u{2015}').contains(&c) || c == '\u{2212}'
+}
+
 /// What a one-time code field answers with.
 pub struct OneTimeCodeFieldResponse {
     /// The places' input: changed when a character is typed, pasted or taken away.
@@ -61,8 +74,9 @@ pub struct OneTimeCodeFieldResponse {
 /// ring's edge and a 3 ring at half strength, a caret blinking in it while it is empty.
 ///
 /// It takes digits only by default (`characters`); a character it does not take is not typed, a
-/// paste is taken whole when each of its characters is (spaces left out), filling the places from
-/// the caret, and Backspace takes the last one away. The app's refusal (`error`) edges every place
+/// paste is taken whole when each of its characters is (its separators left out: spaces, the
+/// hyphen, the dashes and the minus sign, [`code_from_paste`]), filling the places from the caret,
+/// and Backspace takes the last one away. The app's refusal (`error`) edges every place
 /// in the critical ink and is said under the places. `reason` shuts the field and says why on
 /// hover, focus and a tap.
 #[must_use = "show it with `.show(ui)`"]
@@ -77,6 +91,7 @@ pub struct OneTimeCodeField<'a> {
     description: Option<String>,
     help: Option<String>,
     required: bool,
+    required_mark: super::RequiredMark,
     error: Option<String>,
     issues: Vec<(IssueTone, String)>,
     below: bool,
@@ -99,6 +114,7 @@ impl<'a> OneTimeCodeField<'a> {
             description: None,
             help: None,
             required: false,
+            required_mark: super::RequiredMark::Star,
             error: None,
             issues: Vec::new(),
             below: true,
@@ -148,6 +164,13 @@ impl<'a> OneTimeCodeField<'a> {
         self
     }
 
+    /// How `required` is marked: the star, or the word after the label, as the web's
+    /// `requiredMark`.
+    pub fn required_mark(mut self, mark: super::RequiredMark) -> Self {
+        self.required_mark = mark;
+        self
+    }
+
     /// Why the code is refused, as one critical issue, such as the server's word that it is wrong.
     pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
         self.error = error.map(Into::into);
@@ -194,6 +217,7 @@ impl<'a> OneTimeCodeField<'a> {
         let words = self.words.clone().unwrap_or_else(|| FieldWords::from_catalog(ui.ctx()));
         let mut field = super::Field::new(&self.label)
             .required(self.required)
+            .required_mark(self.required_mark)
             .hint(self.hint.clone())
             .help_if(self.help.clone())
             // the error is the first issue: the places wear its edge themselves
@@ -296,8 +320,8 @@ impl<'a> OneTimeCodeField<'a> {
                             }
                         }
                         Event::Paste(text) => {
-                            // taken whole when every character in it is taken, spaces left out
-                            let kept: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+                            // taken whole when every character in it is taken, its separators left out
+                            let kept: Vec<char> = code_from_paste(text).chars().collect();
                             if !kept.is_empty() && kept.iter().all(|c| characters.takes(*c)) {
                                 let room = length.saturating_sub(value.chars().count());
                                 value.extend(kept.into_iter().take(room));
@@ -452,7 +476,20 @@ impl<'a> OneTimeCodeField<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::code_groups;
+    use super::{code_from_paste, code_groups};
+
+    #[test]
+    fn a_paste_leaves_out_the_separators_a_code_is_written_with() {
+        assert_eq!(code_from_paste("123 456"), "123456");
+        assert_eq!(code_from_paste(" 123-456\n"), "123456");
+        assert_eq!(code_from_paste("123\u{2013}456\u{a0}"), "123456");
+        assert_eq!(code_from_paste("123\u{2010}4\u{2015}5\u{2212}6"), "123456");
+        assert_eq!(
+            code_from_paste("12a 456"),
+            "12a456",
+            "a character the places may refuse stays"
+        );
+    }
 
     #[test]
     fn places_are_grouped_as_given_when_the_groups_add_up() {

@@ -6,7 +6,7 @@
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sokkel_egui::{CodeReadout, Countdown, OneTimeCodeField, PhoneNumber, install};
+use sokkel_egui::{CodeReadout, Countdown, OneTimeCodeField, PhoneNumber, RequiredMark, install};
 
 struct Held {
     code: String,
@@ -66,6 +66,51 @@ fn a_paste_is_taken_whole_when_each_character_is() {
     harness.run();
     assert_eq!(harness.state().code, "481226", "spaces are left out");
     assert_eq!(harness.state().completed, 1);
+}
+
+#[test]
+fn a_paste_leaves_out_the_hyphen_the_dashes_and_the_minus_sign() {
+    for pasted in [
+        "481-226",
+        "481\u{2013}226",
+        "481\u{2014}226",
+        "481\u{2212}226",
+        " 481 - 226\n",
+    ] {
+        let mut harness = field();
+        harness.get_by_role(Role::TextInput).click();
+        harness.run();
+        harness.event(egui::Event::Paste(pasted.into()));
+        harness.run();
+        assert_eq!(harness.state().code, "481226", "{pasted:?} fills the places");
+    }
+    let mut harness = field();
+    harness.get_by_role(Role::TextInput).click();
+    harness.run();
+    harness.event(egui::Event::Paste("481_226".into()));
+    harness.run();
+    assert_eq!(
+        harness.state().code,
+        "",
+        "any other separator is refused with the paste"
+    );
+}
+
+#[test]
+fn a_required_code_can_say_the_word() {
+    let harness = Harness::new_ui(|ui| {
+        install(ui.ctx(), &Default::default());
+        let mut code = String::new();
+        let _ = OneTimeCodeField::new("sign-in", "Sign-in code", &mut code)
+            .required(true)
+            .required_mark(RequiredMark::Word)
+            .show(ui);
+    });
+    harness.get_by_label_contains("required");
+    assert!(
+        harness.query_by_label("Sign-in code required").is_none(),
+        "the word is drawn after the label, not said by a star"
+    );
 }
 
 #[test]

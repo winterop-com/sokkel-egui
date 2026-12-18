@@ -36,6 +36,13 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 - A tree row's words fading under its menu's button are drawn again: the faded glyphs kept their
   places in the font atlas in texels, where a mesh takes them over the atlas's size.
 
+### Fields and forms
+
+- `OneTimeCodeField`: a paste leaves out the separators a code is written with, any space, the
+  hyphen, the dashes U+2010 to U+2015 and the minus sign (`code_from_paste`, as the web's
+  `codeFromPaste`), so a code pasted as 123-456 fills the places; `required_mark` draws the required
+  word after the label in place of the star.
+
 ### Messaging, media and walls
 
 - `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera
