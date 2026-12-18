@@ -12,39 +12,53 @@ struct Case {
 }
 
 fn bar_shown(case: Case) -> bool {
-    let mut harness = Harness::builder()
-        .with_size([640.0, 320.0])
-        .build_ui_state(
-            move |ui, state: &mut TableState| {
-                install(ui.ctx(), &Appearance::default());
-                let columns = [Column::new("Run", 160.0), Column::new("Job", 200.0)];
-                let rows: Vec<Vec<Cell>> = if case.rows {
-                    vec![vec![Cell::Text("run-1".into()), Cell::Text("nightly-export".into())]]
-                } else {
-                    Vec::new()
-                };
-                let table = DataTable::new("runs", &columns, &rows, state).loading(case.loading);
-                let table = if case.keep { table.keep_bar() } else { table.bar(true) };
-                table.show(ui);
-            },
-            TableState::default(),
-        );
+    let mut harness = Harness::builder().with_size([640.0, 320.0]).build_ui_state(
+        move |ui, state: &mut TableState| {
+            install(ui.ctx(), &Appearance::default());
+            let columns = [Column::new("Run", 160.0), Column::new("Job", 200.0)];
+            let rows: Vec<Vec<Cell>> = if case.rows {
+                vec![vec![Cell::Text("run-1".into()), Cell::Text("nightly-export".into())]]
+            } else {
+                Vec::new()
+            };
+            let table = DataTable::new("runs", &columns, &rows, state).loading(case.loading);
+            let table = if case.keep { table.keep_bar() } else { table.bar(true) };
+            table.show(ui);
+        },
+        TableState::default(),
+    );
     harness.run_steps(2);
     harness.query_by_label("Columns").is_some()
 }
 
 #[test]
 fn an_empty_table_draws_no_bar() {
-    assert!(!bar_shown(Case { rows: false, loading: false, keep: false }));
+    assert!(!bar_shown(Case {
+        rows: false,
+        loading: false,
+        keep: false
+    }));
 }
 
 #[test]
 fn a_kept_bar_stays_over_an_empty_table() {
-    assert!(bar_shown(Case { rows: false, loading: false, keep: true }));
+    assert!(bar_shown(Case {
+        rows: false,
+        loading: false,
+        keep: true
+    }));
 }
 
 #[test]
 fn rows_or_rows_on_their_way_keep_the_bar() {
-    assert!(bar_shown(Case { rows: true, loading: false, keep: false }));
-    assert!(bar_shown(Case { rows: false, loading: true, keep: false }));
+    assert!(bar_shown(Case {
+        rows: true,
+        loading: false,
+        keep: false
+    }));
+    assert!(bar_shown(Case {
+        rows: false,
+        loading: true,
+        keep: false
+    }));
 }
