@@ -44,8 +44,14 @@ pub struct BoardResponse {
     pub column_moved: Option<(usize, usize)>,
 }
 
+/// A card's due date as written (`boardCard.due`).
+pub type BoardDueWord = std::sync::Arc<dyn Fn(Day) -> String + Send + Sync>;
+
+/// A card's due date in full for its tooltip, and whether it has passed (`boardCard.dueTitle`).
+pub type BoardDueTitleWord = std::sync::Arc<dyn Fn(Day, bool) -> String + Send + Sync>;
+
 /// The words a board's card says, English by default.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct BoardCardWords {
     /// The menu button's name (`boardCard.menu`).
     pub menu: String,
@@ -58,6 +64,24 @@ pub struct BoardCardWords {
     pub assignee: String,
     /// The grip's name, `{card}` the card's code or title (`boardCard.move`).
     pub move_card: String,
+    /// The due date as written, `Dec 3` (`boardCard.due`).
+    pub due: BoardDueWord,
+    /// The due date's tooltip, `Due Thursday, December 3`, or `Overdue, was due ...` once it has
+    /// passed (`boardCard.dueTitle`).
+    pub due_title: BoardDueTitleWord,
+}
+
+impl std::fmt::Debug for BoardCardWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoardCardWords")
+            .field("menu", &self.menu)
+            .field("comment", &self.comment)
+            .field("comments", &self.comments)
+            .field("checklist", &self.checklist)
+            .field("assignee", &self.assignee)
+            .field("move_card", &self.move_card)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for BoardCardWords {
@@ -69,6 +93,14 @@ impl Default for BoardCardWords {
             checklist: "{done} of {total} checklist items done".into(),
             assignee: "Assigned to {name}".into(),
             move_card: "Move {card}".into(),
+            due: std::sync::Arc::new(Day::short),
+            due_title: std::sync::Arc::new(|date: Day, overdue| {
+                if overdue {
+                    format!("Overdue, was due {}", date.full())
+                } else {
+                    format!("Due {}", date.full())
+                }
+            }),
         }
     }
 }
@@ -89,6 +121,23 @@ impl BoardCardWords {
             checklist: catalog.word("boardCard.checklist", &english.checklist),
             assignee: catalog.word("boardCard.assignee", &english.assignee),
             move_card: catalog.word("boardCard.move", &english.move_card),
+            due: match catalog.get("boardCard.due") {
+                Some(message) => {
+                    let message = message.to_owned();
+                    std::sync::Arc::new(move |date| crate::words::fill_date(&message, "date", date))
+                }
+                None => english.due,
+            },
+            due_title: match catalog.get("boardCard.dueTitle") {
+                Some(message) => {
+                    let message = message.to_owned();
+                    std::sync::Arc::new(move |date, overdue| {
+                        let picked = crate::words::select_form(&message, if overdue { "true" } else { "false" });
+                        crate::words::fill_date(&picked, "date", date)
+                    })
+                }
+                None => english.due_title,
+            },
         }
     }
 }
@@ -124,6 +173,73 @@ impl BoardColumnWords {
             over: catalog.word("boardColumn.over", &english.over),
             move_column: catalog.word("boardColumn.move", &english.move_column),
         }
+    }
+}
+
+/// What a screen reader hears at each step of a carry, English by default, as sokkel-ui's
+/// `DragDrop` says them (`dragDrop.*`): `{item}` the card's code or title, or the column's name;
+/// `{target}` the column or cell it is over; `{place}` and `{count}` its place there.
+#[derive(Clone, Debug)]
+pub struct BoardDragWords {
+    /// The carry starts (`dragDrop.pickedUp`).
+    pub picked_up: String,
+    /// Over another column or cell (`dragDrop.over`).
+    pub over: String,
+    /// At a place among its own column's cards, or among the columns (`dragDrop.place`).
+    pub place: String,
+    /// Let go in another column or cell (`dragDrop.dropped`).
+    pub dropped: String,
+    /// Let go at a place among its own column's cards, or among the columns (`dragDrop.placed`).
+    pub placed: String,
+    /// Let go where it cannot land (`dragDrop.putBack`).
+    pub put_back: String,
+    /// Escape (`dragDrop.cancelled`).
+    pub cancelled: String,
+}
+
+impl Default for BoardDragWords {
+    fn default() -> Self {
+        Self {
+            picked_up: "Picked up {item}.".into(),
+            over: "{item} is over {target}.".into(),
+            place: "{item} is at {place} of {count}.".into(),
+            dropped: "{item} was dropped on {target}.".into(),
+            placed: "{item} was dropped at {place} of {count}.".into(),
+            put_back: "{item} was put back.".into(),
+            cancelled: "Moving {item} was cancelled; it is back where it was.".into(),
+        }
+    }
+}
+
+impl BoardDragWords {
+    /// The words from the catalog installed on `ctx` (`dragDrop.*`), English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            picked_up: catalog.word("dragDrop.pickedUp", &english.picked_up),
+            over: catalog.word("dragDrop.over", &english.over),
+            place: catalog.word("dragDrop.place", &english.place),
+            dropped: catalog.word("dragDrop.dropped", &english.dropped),
+            placed: catalog.word("dragDrop.placed", &english.placed),
+            put_back: catalog.word("dragDrop.putBack", &english.put_back),
+            cancelled: catalog.word("dragDrop.cancelled", &english.cancelled),
+        }
+    }
+
+    fn at(message: &str, item: &str, place: usize, count: usize) -> String {
+        crate::words::say(
+            message,
+            &[
+                ("item", item),
+                ("place", &place.to_string()),
+                ("count", &count.to_string()),
+            ],
+        )
+    }
+
+    fn on(message: &str, item: &str, target: &str) -> String {
+        crate::words::say(message, &[("item", item), ("target", target)])
     }
 }
 
@@ -209,6 +325,8 @@ struct Aim {
 #[derive(Clone, Debug)]
 struct ZonePlace {
     id: String,
+    /// What the zone is called to a screen reader: its column's name, or the cell's label.
+    label: String,
     rect: Rect,
     locked: bool,
     cards: Vec<(String, Rect)>,
@@ -304,6 +422,7 @@ pub struct Board<'a> {
     can_drop: Option<CanDrop<'a>>,
     column_moves: bool,
     heads: Option<Vec<BoardHead>>,
+    drag_words: Option<BoardDragWords>,
 }
 
 impl<'a> Board<'a> {
@@ -315,7 +434,14 @@ impl<'a> Board<'a> {
             can_drop: None,
             column_moves: false,
             heads: None,
+            drag_words: None,
         }
+    }
+
+    /// What a screen reader hears at each step of a carry, over the catalog's `dragDrop.*`.
+    pub fn drag_words(mut self, words: BoardDragWords) -> Self {
+        self.drag_words = Some(words);
+        self
     }
 
     /// The width of a column, and of a lane's cell; 288 by default.
@@ -350,6 +476,24 @@ impl<'a> Board<'a> {
     pub fn lanes(mut self, heads: Vec<BoardHead>) -> Self {
         self.heads = Some(heads);
         self
+    }
+
+    /// Says a step of a carry to a screen reader, in a polite live region at the board's start that
+    /// keeps the last step said, as the web's drag engine does.
+    fn tell(&self, ui: &Ui, said: Option<String>) {
+        let id = self.id.with("said");
+        if let Some(said) = said {
+            ui.ctx().data_mut(|d| d.insert_temp(id, said));
+        }
+        if let Some(words) = ui.ctx().data(|d| d.get_temp::<String>(id)) {
+            super::announce(
+                ui,
+                id,
+                Rect::from_min_size(ui.min_rect().min, Vec2::ZERO),
+                false,
+                &words,
+            );
+        }
     }
 
     /// Draw the columns or the lanes with `columns`; what moved this frame.
@@ -443,9 +587,34 @@ impl<'a> Board<'a> {
             steer
         });
         let mut out = BoardResponse::default();
+        let told_id = self.id.with("told");
         let Some(carried) = held(&ctx, self.id) else {
-            ctx.data_mut(|d| d.remove::<Aim>(self.id.with("aim")));
+            ctx.data_mut(|d| {
+                d.remove::<Aim>(self.id.with("aim"));
+                d.remove::<(String, f32)>(self.id.with("reveal"));
+                d.remove::<String>(told_id);
+            });
+            self.tell(ui, None);
             return out;
+        };
+        let words = self
+            .drag_words
+            .clone()
+            .unwrap_or_else(|| BoardDragWords::from_catalog(&ctx));
+        // what the carry last said it was over, so each step is said once
+        let told: Option<String> = ctx.data(|d| d.get_temp(told_id));
+        let step = |now: Option<String>, picked: &str| -> Option<String> {
+            match &told {
+                None => {
+                    ctx.data_mut(|d| d.insert_temp(told_id, now.unwrap_or_default()));
+                    Some(picked.to_owned())
+                }
+                Some(last) => {
+                    let now = now.filter(|now| now != last)?;
+                    ctx.data_mut(|d| d.insert_temp(told_id, now.clone()));
+                    Some(now)
+                }
+            }
         };
         let line_painter = ui
             .painter()
@@ -509,10 +678,42 @@ impl<'a> Board<'a> {
                     };
                     Some((shift, zone.rect.left() + 8.0, zone.rect.right() - 8.0, y))
                 });
+                // each step said to a screen reader: picked up, over a column, at a place in its own
+                let item = card.code.clone().unwrap_or_else(|| card.title.clone());
+                let own_count = home.map_or(1, |z| z.cards.len());
+                let own = aim
+                    .key
+                    .as_ref()
+                    .is_some_and(|(zone, index)| *zone == from && Some(*index) == start);
+                let target = |zone: &str| {
+                    places
+                        .zones
+                        .iter()
+                        .find(|z| z.id == zone)
+                        .map_or_else(|| zone.to_owned(), |z| z.label.clone())
+                };
+                let now = match &landing {
+                    Some((shift, ..)) if shift.to == from => {
+                        Some(BoardDragWords::at(&words.place, &item, shift.index + 1, own_count))
+                    }
+                    Some((shift, ..)) => Some(BoardDragWords::on(&words.over, &item, &target(&shift.to))),
+                    None if own => start.map(|at| BoardDragWords::at(&words.place, &item, at + 1, own_count)),
+                    None => None,
+                };
+                let mut said = step(now, &crate::words::say(&words.picked_up, &[("item", &item)]));
                 aim.zone = landing.as_ref().map(|(m, ..)| m.to.clone());
                 aim.before = landing.as_ref().and_then(|(m, ..)| m.before.clone());
-                if let Some((_, left, right, y)) = &landing {
-                    line_painter.hline(*left..=*right, *y, line);
+                if let Some((shift, left, right, y)) = &landing {
+                    let view = places.zones.iter().find(|z| z.id == shift.to).map(|z| z.rect);
+                    if view.is_none_or(|view| view.expand(4.0).y_range().contains(*y)) {
+                        line_painter.hline(*left..=*right, *y, line);
+                    }
+                    // a place past a scrolling zone's view is scrolled to on the next frame
+                    if keyboard {
+                        ctx.data_mut(|d| d.insert_temp(self.id.with("reveal"), (shift.to.clone(), *y)));
+                    }
+                } else {
+                    ctx.data_mut(|d| d.remove::<(String, f32)>(self.id.with("reveal")));
                 }
                 if !keyboard && let Some(pointer) = ctx.pointer_latest_pos() {
                     // the copy that follows the pointer
@@ -532,15 +733,29 @@ impl<'a> Board<'a> {
                 };
                 let landed = if keyboard { steer == Some(Steer::Drop) } else { !escape };
                 if let_go {
+                    said = Some(match &landing {
+                        _ if !landed => crate::words::say(&words.cancelled, &[("item", &item)]),
+                        Some((shift, ..)) if shift.to == from => {
+                            BoardDragWords::at(&words.placed, &item, shift.index + 1, own_count)
+                        }
+                        Some((shift, ..)) => BoardDragWords::on(&words.dropped, &item, &target(&shift.to)),
+                        None if own && start.is_some() => {
+                            BoardDragWords::at(&words.placed, &item, start.unwrap_or(0) + 1, own_count)
+                        }
+                        None => crate::words::say(&words.put_back, &[("item", &item)]),
+                    });
                     ctx.data_mut(|d| {
                         d.remove::<Held>(held_id);
                         d.remove::<Aim>(self.id.with("aim"));
+                        d.remove::<String>(told_id);
                     });
                     if landed {
                         out.moved = landing.map(|(m, ..)| m);
                     }
+                    self.tell(ui, said);
                     return out;
                 }
+                self.tell(ui, said);
             }
             Held::Column {
                 id, label, keyboard, ..
@@ -584,6 +799,12 @@ impl<'a> Board<'a> {
                             .filter(|to| *to == from || column_landing(&order, &locked, from, *to))
                     });
                 }
+                let count = order.len();
+                let now = aim
+                    .column_to
+                    .filter(|_| from.is_some())
+                    .map(|to| BoardDragWords::at(&words.place, &label, to + 1, count));
+                let mut said = step(now, &crate::words::say(&words.picked_up, &[("item", &label)]));
                 let to = aim.column_to.filter(|to| Some(*to) != from && from.is_some());
                 if let (Some(from), Some(to)) = (from, to) {
                     // the line 6 beside the column it lands by
@@ -635,15 +856,24 @@ impl<'a> Board<'a> {
                 };
                 let landed = if keyboard { steer == Some(Steer::Drop) } else { !escape };
                 if let_go {
+                    let at = to.or(aim.column_to.filter(|_| from.is_some()));
+                    said = Some(match at {
+                        _ if !landed => crate::words::say(&words.cancelled, &[("item", &label)]),
+                        Some(at) => BoardDragWords::at(&words.placed, &label, at + 1, count),
+                        None => crate::words::say(&words.put_back, &[("item", &label)]),
+                    });
                     ctx.data_mut(|d| {
                         d.remove::<Held>(held_id);
                         d.remove::<Aim>(self.id.with("aim"));
+                        d.remove::<String>(told_id);
                     });
                     if landed && let (Some(from), Some(to)) = (from, to) {
                         out.column_moved = Some((from, to));
                     }
+                    self.tell(ui, said);
                     return out;
                 }
+                self.tell(ui, said);
             }
         }
         // the zone under a new place washes on the next frame
@@ -883,15 +1113,16 @@ fn paint_head(
 
 /// Where cards lie and land: the cards 8 apart, 6 under its top, 8 in from its sides and 8 over its
 /// bottom, at least 80 tall; washed in `primary/5` while a card is carried over it; an empty one
-/// says `empty` in a dashed box. `fill` stretches it to that height. A locked zone neither gives
-/// nor takes a card.
+/// says `empty` in a dashed box. `fill` stretches it to that height; `most` is the most it stands,
+/// its cards scrolling on their own past it (a column's zone), a card carried near its top or foot
+/// scrolling it that way. A locked zone neither gives nor takes a card.
 fn zone(
     ui: &mut Ui,
     t: &crate::Tokens,
-    id: &str,
+    (id, label): (&str, &str),
     locked: bool,
     empty: Option<&str>,
-    (width, fill): (f32, Option<f32>),
+    (width, fill, most): (f32, Option<f32>, Option<f32>),
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
     let board = scope(ui.ctx());
@@ -901,19 +1132,6 @@ fn zone(
     let wash = ui.painter().add(egui::Shape::Noop);
     let top = ui.cursor().min;
     let max = Rect::from_min_size(top, vec2(width, fill.unwrap_or(f32::INFINITY).max(80.0)));
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(max.shrink2(vec2(8.0, 0.0)).with_min_y(top.y + 6.0))
-            .layout(egui::Layout::top_down(egui::Align::Min))
-            .id_salt(("zone", id)),
-    );
-    // the cards cut 4 short of the zone's 8 at its foot where it fills a column
-    let clip = match fill {
-        Some(_) => max.expand(4.0).with_max_y(max.bottom() - 4.0),
-        None => max.expand(4.0),
-    };
-    child.set_clip_rect(clip.intersect(ui.clip_rect()));
-    child.spacing_mut().item_spacing.y = 8.0;
     if let Some(s) = &board {
         ui.ctx().data_mut(|d| {
             d.insert_temp(
@@ -927,46 +1145,134 @@ fn zone(
                 .zones
                 .push(ZonePlace {
                     id: id.to_owned(),
+                    label: label.to_owned(),
                     rect: max,
                     locked,
                     cards: Vec::new(),
                 });
         });
     }
-    cards(&mut child);
-    let drawn = child.min_rect();
-    let has_cards = drawn.height() > 0.5;
-    if !has_cards
-        && !washed
-        && let Some(empty) = empty
-    {
-        // the empty zone's words, centered in a dashed box 24 over and under them
-        let words = WidgetText::from(TextRole::Help.rich(t, empty)).into_galley(
-            &child,
-            Some(TextWrapMode::Wrap),
-            (width - 16.0 - 24.0).max(1.0),
-            TextRole::Help.font(t),
-        );
-        let (rect, _) = child.allocate_exact_size(vec2(width - 16.0, words.size().y + 48.0), Sense::hover());
-        let edge = rect.shrink(0.5);
-        let dashes = egui::Shape::dashed_line(
-            &[
-                edge.left_top(),
-                edge.right_top(),
-                edge.right_bottom(),
-                edge.left_bottom(),
-                edge.left_top(),
-            ],
-            Stroke::new(1.0, t.color("border")),
-            4.0,
-            3.0,
-        );
-        child.painter().extend(dashes);
-        child
-            .painter()
-            .galley(rect.center() - words.size() / 2.0, words, t.color("muted-foreground"));
-    }
-    let bottom = (child.min_rect().bottom() + 8.0).max(top.y + 80.0);
+    // the cards, then the empty zone's words where there are none
+    let content = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        cards(ui);
+        let has_cards = ui.min_rect().height() > 0.5;
+        if !has_cards
+            && !washed
+            && let Some(empty) = empty
+        {
+            // the empty zone's words, centered in a dashed box 24 over and under them
+            let words = WidgetText::from(TextRole::Help.rich(t, empty)).into_galley(
+                ui,
+                Some(TextWrapMode::Wrap),
+                (width - 16.0 - 24.0).max(1.0),
+                TextRole::Help.font(t),
+            );
+            let (rect, _) = ui.allocate_exact_size(vec2(width - 16.0, words.size().y + 48.0), Sense::hover());
+            let edge = rect.shrink(0.5);
+            let dashes = egui::Shape::dashed_line(
+                &[
+                    edge.left_top(),
+                    edge.right_top(),
+                    edge.right_bottom(),
+                    edge.left_bottom(),
+                    edge.left_top(),
+                ],
+                Stroke::new(1.0, t.color("border")),
+                4.0,
+                3.0,
+            );
+            ui.painter().extend(dashes);
+            ui.painter()
+                .galley(rect.center() - words.size() / 2.0, words, t.color("muted-foreground"));
+        }
+    };
+    let bottom = match most {
+        Some(most) => {
+            let room = Rect::from_min_size(top, vec2(width, most.max(80.0)));
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(room)
+                    .layout(egui::Layout::top_down(egui::Align::Min))
+                    .id_salt(("zone", id)),
+            );
+            child.set_clip_rect(room.intersect(ui.clip_rect()));
+            let reveal: Option<(String, f32)> = board
+                .as_ref()
+                .and_then(|s| ui.ctx().data(|d| d.get_temp(s.board.with("reveal"))));
+            let carried = board
+                .as_ref()
+                .and_then(|s| held(ui.ctx(), s.board))
+                .is_some_and(|h| matches!(h, Held::Card { keyboard: false, .. }));
+            let pointer = ui.ctx().pointer_latest_pos();
+            let shown = egui::ScrollArea::vertical()
+                .id_salt(("zone-scroll", id))
+                .max_height(room.height())
+                .auto_shrink([false, true])
+                .scroll_source(
+                    egui::scroll_area::ScrollSource::SCROLL_BAR | egui::scroll_area::ScrollSource::MOUSE_WHEEL,
+                )
+                .show(&mut child, |ui| {
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin {
+                            left: 8,
+                            right: 8,
+                            top: 6,
+                            bottom: 8,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(width - 16.0);
+                            content(ui);
+                        });
+                    let view = ui.clip_rect();
+                    let mut by = 0.0;
+                    // a card carried near the zone's top or foot scrolls it that way
+                    if carried
+                        && let Some(pointer) = pointer
+                        && view.x_range().contains(pointer.x)
+                        && view.y_range().contains(pointer.y)
+                    {
+                        if pointer.y < view.top() + 24.0 {
+                            by = 8.0;
+                        } else if pointer.y > view.bottom() - 24.0 {
+                            by = -8.0;
+                        }
+                    }
+                    // the place a card carried from the keyboard would land, brought into view
+                    if let Some((zone, y)) = &reveal
+                        && zone == id
+                    {
+                        if *y < view.top() + 8.0 {
+                            by = view.top() + 24.0 - y;
+                        } else if *y > view.bottom() - 8.0 {
+                            by = view.bottom() - 24.0 - y;
+                        }
+                    }
+                    if by != 0.0 {
+                        ui.scroll_with_delta(vec2(0.0, by));
+                        ui.ctx().request_repaint();
+                    }
+                });
+            shown.inner_rect.bottom()
+        }
+        None => {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(max.shrink2(vec2(8.0, 0.0)).with_min_y(top.y + 6.0))
+                    .layout(egui::Layout::top_down(egui::Align::Min))
+                    .id_salt(("zone", id)),
+            );
+            // the cards cut 4 short of the zone's 8 at its foot where it fills a column
+            let clip = match fill {
+                Some(_) => max.expand(4.0).with_max_y(max.bottom() - 4.0),
+                None => max.expand(4.0),
+            };
+            child.set_clip_rect(clip.intersect(ui.clip_rect()));
+            content(&mut child);
+            child.min_rect().bottom() + 8.0
+        }
+    };
+    let bottom = bottom.max(top.y + 80.0);
     let rect = Rect::from_min_max(
         top,
         pos2(top.x + width, fill.map_or(bottom, |h| (top.y + h).max(bottom))),
@@ -999,6 +1305,7 @@ fn zone(
 /// a move names; a board with lanes gives each cell an id that says both its lane and its column.
 pub struct BoardZone<'a> {
     id: &'a str,
+    label: Option<String>,
     empty: Option<String>,
     locked: bool,
 }
@@ -1007,9 +1314,17 @@ impl<'a> BoardZone<'a> {
     pub fn new(id: &'a str) -> Self {
         Self {
             id,
+            label: None,
             empty: None,
             locked: false,
         }
+    }
+
+    /// What a screen reader calls the cell while a card is carried over it, such as its lane and
+    /// column (`harbor, Ready`); its id by default.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// What the zone says with no cards, such as "No items".
@@ -1031,10 +1346,10 @@ impl<'a> BoardZone<'a> {
         let rect = zone(
             ui,
             &t,
-            self.id,
+            (self.id, self.label.as_deref().unwrap_or(self.id)),
             self.locked,
             self.empty.as_deref(),
-            (width, None),
+            (width, None, None),
             cards,
         );
         ui.interact(rect, ui.scope_id().with(("zone", self.id)), Sense::hover())
@@ -1367,15 +1682,25 @@ impl<'a> BoardColumn<'a> {
             .ctx()
             .data(|d| d.get_temp(column.scope_id().with("foot")))
             .unwrap_or(0.0);
+        // the column is as tall as its cards up to its room, and past it the zone scrolls
+        let most = (height - 36.0 - foot_height).max(80.0);
         let fill = match align {
-            BoardAlign::Stretch => Some((height - 36.0 - foot_height).max(80.0)),
+            BoardAlign::Stretch => Some(most),
             BoardAlign::Start => None,
         };
         column.spacing_mut().item_spacing.y = 0.0;
         let id = self.id.clone();
         let zone_rect = column
             .push_id(&id, |ui| {
-                zone(ui, &t, &id, self.locked, self.empty.as_deref(), (width, fill), cards)
+                zone(
+                    ui,
+                    &t,
+                    (&id, &label),
+                    self.locked,
+                    self.empty.as_deref(),
+                    (width, fill, Some(most)),
+                    cards,
+                )
             })
             .inner;
         let mut bottom = zone_rect.bottom();
@@ -1752,7 +2077,12 @@ impl BoardCard {
                     );
                     row.spacing_mut().item_spacing.x = 12.0;
                     if let Some((date, now)) = self.due {
-                        row.add(DueText::new(date, now).done(self.done).icon(true).role(TextRole::Help));
+                        let mut due = DueText::new(date, now).done(self.done).icon(true).role(TextRole::Help);
+                        if let Some(date) = date {
+                            let overdue = due.overdue();
+                            due = due.text((words.due)(date)).title((words.due_title)(date, overdue));
+                        }
+                        row.add(due);
                     }
                     let mut count = |row: &mut Ui, icon: Icon, figures: String, ink: Color32, tip: String| {
                         let galley = WidgetText::from(TextRole::Help.rich(&t, figures)).into_galley(

@@ -51,6 +51,55 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   only after holding its grip still 300 ms within 8, so a swipe lifts nothing; Space or Enter on a
   focused grip picks the item up to carry with the arrows and puts it down, Escape putting it back
   where it was picked up.
+- `SchemaForm` fails closed on a pattern its checker cannot read (a look-around or a
+  back-reference), or one whose test runs out of steps: the value is left unchecked, one critical
+  issue at the root said in the banner over the fields ("The values cannot be checked, so the form
+  cannot be sent", the pattern and why as its detail), and `blocking` holds, where the value used to
+  pass as if it matched (`SchemaIssueKind::Unchecked`). The code editor's schema check says such a
+  pattern with its `issue_unchecked` word. A banner's issue says its detail on a line of its own
+  under it, as the web's. Storybook: Patterns/Schema form/Unchecked.
+
+### Data
+
+- `CodeEditor`: a JSON or YAML document naming the JSON Schema 2020-12 dialect
+  (`https://json-schema.org/draft/2020-12/schema`) is checked against the dialect's meta-schema
+  where the app's `resolve_schema` answers `Unknown`, or where the app gives no resolver, as the
+  web's editor does; the meta-schema is the contract's `vendor/json-schema-2020-12.json`, which
+  `make tokens` now copies in beside the resolved tokens (`crates/core/tokens/`) and
+  `make tokens-check` holds to sokkel-design's.
+- `BoardColumn`: the column is as tall as its cards up to the room it is given, and past it its
+  zone scrolls on its own (the wheel or the scroll bar), so no card is cut at the column's foot; a
+  card dragged near the zone's top or foot scrolls it that way, and a card carried from the keyboard
+  scrolls it to the place it would land.
+- `BoardCard`: the due date says the card's `due` and `dueTitle` words (`BoardCardWords::due`,
+  `due_title`, read from the catalog's `boardCard.due` and `boardCard.dueTitle`), not `DueText`'s
+  own. `DueText::text` and `title` set its words; `words::select_form` and `words::fill_date` read
+  an ICU select and a date by its skeleton.
+- `Board` says each step of a carry to a screen reader in a polite live region, as the web's drag
+  engine does, with the catalog's `dragDrop.*` words (`BoardDragWords`, `Board::drag_words`): picked
+  up, over another column or cell (named by its column's title, or `BoardZone::label`), at a place
+  among its own column's cards or among the columns, dropped there, put back, cancelled.
+- `Markdown` holds a text to what the app allows, as sokkel-design's parts/markdown-view gives its
+  options: `link_schemes` lists the schemes a link may have to be live (`relative` for a path, a
+  query or a fragment), any other link drawn as its words, and `javascript:`, `vbscript:` and
+  `data:` never; `resolve_url` rewrites each link's and image's address first (`MarkdownUrlUse`), an
+  image taking a `blob:` or `data:image/` address only from it; `heading_offset` moves every heading
+  down, to h6 at most, an h5 or h6 set in the body's text; `inline_code` draws code in a sentence on
+  a chip (the default), as the face alone, or on a `secondary` wash, bare in a table's cell.
+- `Markdown::parts` draws the app's own parts by ID where the text has `<!-- part:ID -->`
+  (`part_marker` for another word): a marker on a line of its own between blank lines is a block of
+  its own, 12 above and below at the full width; one in a sentence is drawn under its block
+  (proposal f92); a marker whose ID the app lacks draws nothing.
+- `Markdown::streaming` and `caret`: while streaming, a 6 by 16 caret in the foreground 2 after the
+  last words of the last paragraph, list item, table cell or code line, pulsing unless motion is off.
+- `Markdown::allow_html` reads raw HTML outside code: a script's or style's content is dropped, the
+  elements markdown has a look for drawn as it draws them and every other element as its words
+  (proposal f93); off, HTML is shown as typed, as before.
+- `Markdown::tree` draws a text already read into sokkel-design's markdown tree, in place of the
+  text: its callouts, links between notes, embeds, tags, highlights and parts as the app allows, a
+  text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
+  `line` opens at.
+- A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
 
 ### Messaging, media and walls
 

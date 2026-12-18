@@ -59,6 +59,12 @@ pub enum SchemaIssueKind {
     Additional {
         property: String,
     },
+    /// The value cannot be checked, such as by a pattern the checker's engine cannot read (a
+    /// look-around or a back-reference): one critical issue at the root, said in the form's banner
+    /// with the reason as its detail, so the form fails closed rather than passing the value.
+    Unchecked {
+        reason: String,
+    },
     /// A rule without words of its own, said as the checker says it.
     Other {
         message: String,
@@ -157,6 +163,17 @@ pub fn say_issue(issue: &SchemaIssue, schema: &Value) -> IssueSaid {
             IssueSaid::with("Deprecated", "Still accepted, and may be removed in a later version.")
         }
         SchemaIssueKind::Additional { property } => IssueSaid::new(format!("No field {property} is allowed here")),
+        SchemaIssueKind::Unchecked { reason } => {
+            let mut chars = reason.chars();
+            let detail = chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default();
+            IssueSaid::with(
+                "The values cannot be checked, so the form cannot be sent",
+                format!("{detail}."),
+            )
+        }
         SchemaIssueKind::Other { message } => {
             let mut chars = message.chars();
             IssueSaid::new(
@@ -234,7 +251,26 @@ fn empty_items(value: &Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>
 /// read as absent, the way a form leaves a cleared field, and an empty item of a list is said to
 /// be missing. Each issue carries a fix when one is plain from the value and the rule.
 pub fn schema_issues(schema: &Value, value: &Value) -> Vec<SchemaIssue> {
+    // a pattern the engine cannot read, or one whose test ran too long, leaves the whole value
+    // unchecked: one issue at the root, and the form is not sent
+    let unchecked = |reason: String| {
+        vec![SchemaIssue {
+            kind: SchemaIssueKind::Unchecked { reason },
+            path: Vec::new(),
+            tone: IssueTone::Critical,
+            fix: None,
+        }]
+    };
+    if let Some(reason) = checker::unreadable_pattern(schema) {
+        return unchecked(reason);
+    }
     let found = checker::validate(schema, value);
+    if let Some(reason) = found.iter().find_map(|issue| match &issue.kind {
+        IssueKind::Unchecked(reason) => Some(reason.clone()),
+        _ => None,
+    }) {
+        return unchecked(reason);
+    }
     let mut empties = Vec::new();
     empty_items(value, &mut Vec::new(), &mut empties);
     // an item left unset (null) is empty only where its schema refuses null
@@ -326,6 +362,7 @@ pub fn schema_issues(schema: &Value, value: &Value) -> Vec<SchemaIssue> {
             }
             IssueKind::Deprecated => (SchemaIssueKind::Deprecated, None),
             IssueKind::Additional(property) => (SchemaIssueKind::Additional { property }, None),
+            IssueKind::Unchecked(reason) => (SchemaIssueKind::Unchecked { reason }, None),
             IssueKind::Other(message) => (SchemaIssueKind::Other { message }, None),
         };
         out.push(SchemaIssue {
@@ -476,6 +513,39 @@ mod tests {
             say_issue(pattern, &issue_schema(&schema, pattern)).detail.as_deref(),
             Some("Lowercase with dashes.")
         );
+    }
+
+    #[test]
+    fn a_pattern_the_engine_cannot_read_leaves_the_value_unchecked() {
+        let schema = json!({
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+                "code": {"type": "string"},
+                "name": {"type": "string", "pattern": "^(?!tmp-)[a-z-]+$"}
+            }
+        });
+        // whatever the value, even one that would pass, the form fails closed at the root
+        for value in [
+            json!({"name": "nightly-export"}),
+            json!({}),
+            json!({"code": "a", "name": "tmp-a"}),
+        ] {
+            let issues = schema_issues(&schema, &value);
+            assert_eq!(issues.len(), 1, "{value}");
+            assert!(issues[0].path.is_empty());
+            assert_eq!(issues[0].tone, IssueTone::Critical);
+            let said = say_issue(&issues[0], &schema);
+            assert_eq!(said.text, "The values cannot be checked, so the form cannot be sent");
+            assert_eq!(
+                said.detail.as_deref(),
+                Some("The pattern ^(?!tmp-)[a-z-]+$ cannot be read by this checker.")
+            );
+        }
+        // a pattern among a property's values is a value, not a rule
+        let valued =
+            json!({"type": "object", "properties": {"rule": {"type": "object", "default": {"pattern": "(?<=a)"}}}});
+        assert!(schema_issues(&valued, &json!({})).is_empty());
     }
 
     #[test]

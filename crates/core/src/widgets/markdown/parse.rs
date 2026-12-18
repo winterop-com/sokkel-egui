@@ -1,7 +1,7 @@
 //! The blocks of a markdown text, as GitHub-flavored markdown reads them: headings (`#` and
 //! underlined), paragraphs, bullet, numbered and task lists whose items hold blocks of their own,
-//! quotes and the callouts written as quotes, fenced code, rules and tables. Math and raw HTML are
-//! read as paragraphs. Linked notes are read as their vaults write them: a YAML frontmatter block at
+//! quotes and the callouts written as quotes, fenced code, rules and tables. Math is read as
+//! paragraphs, and raw HTML too unless the app allows it. Linked notes are read as their vaults write them: a YAML frontmatter block at
 //! the top and every HTML or `%%` comment are left out, a callout's marker may carry a title and
 //! fold, and a `![[Note]]` alone on its lines embeds the note.
 
@@ -25,6 +25,53 @@ pub enum Block {
     /// A footnote's definition, `[^label]: words`: its label and its blocks, drawn with the notes
     /// at the text's end rather than where it is written.
     Footnote(String, Vec<Block>),
+    /// `<!-- part:ID -->` on a line of its own between blank lines: the app's own part by its ID,
+    /// read when the app gives parts.
+    Part(String),
+}
+
+/// Where a part's marker stood in a sentence: its ID between these two marks, each of its
+/// characters moved into a private plane so no markdown mark reads it.
+const PART_OPEN: char = '\u{e001}';
+const PART_CLOSE: char = '\u{e002}';
+const PART_PLANE: u32 = 0xF0000;
+
+/// A part's marker as it stands in a read sentence.
+pub(super) fn part_mark(id: &str) -> String {
+    let mut out = String::from(PART_OPEN);
+    out.extend(id.chars().filter_map(|c| char::from_u32(PART_PLANE + c as u32)));
+    out.push(PART_CLOSE);
+    out
+}
+
+/// A sentence without the parts' marks in it, and the IDs of those parts in order.
+pub(super) fn take_parts(text: &str) -> (String, Vec<String>) {
+    if !text.contains(PART_OPEN) {
+        return (text.to_owned(), Vec::new());
+    }
+    let mut kept = String::new();
+    let mut ids = Vec::new();
+    let mut id: Option<String> = None;
+    for c in text.chars() {
+        match (&mut id, c) {
+            (None, PART_OPEN) => id = Some(String::new()),
+            (Some(_), PART_CLOSE) => ids.extend(id.take()),
+            (Some(id), c) => id.extend(char::from_u32((c as u32).wrapping_sub(PART_PLANE))),
+            (None, c) => kept.push(c),
+        }
+    }
+    (kept, ids)
+}
+
+/// A part's marker at the start of `rest`, `<!-- word:ID -->` with the ID of letters, digits,
+/// `-`, `_`, `.` and `:`: the ID and the marker's length.
+fn part_marker(rest: &str, word: &str) -> Option<(String, usize)> {
+    let inner = rest.strip_prefix("<!--")?;
+    let end = inner.find("-->")?;
+    let body = inner[..end].trim();
+    let id = body.strip_prefix(word)?.strip_prefix(':')?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)))
+        .then(|| (id.to_owned(), 4 + end + 3))
 }
 
 /// How a table's column stands its cells, as its delimiter row's colons say.
@@ -250,7 +297,7 @@ pub fn markdown_section(text: &str, heading: &str) -> Option<String> {
 
 /// The lines with the frontmatter and every comment (`<!-- ... -->`, `%% ... %%`) blanked outside
 /// fenced code, keeping each line where it stood.
-fn uncommented(text: &str) -> Vec<String> {
+fn uncommented(text: &str, parts: Option<&str>) -> Vec<String> {
     let (yaml, _) = split_frontmatter(text);
     let skip = yaml.map_or(0, |yaml| yaml.lines().count() + 2);
     let mut out = Vec::new();
@@ -296,6 +343,15 @@ fn uncommented(text: &str) -> Vec<String> {
                     (None, Some(p)) => Some((p, "%%", 2)),
                     (None, None) => None,
                 };
+                // a part's marker is kept, as a mark the sentence carries
+                if let (Some((from, "-->", _)), Some(word)) = (first, parts)
+                    && let Some((id, len)) = part_marker(&rest[from..], word)
+                {
+                    kept.push_str(&rest[..from]);
+                    kept.push_str(&part_mark(&id));
+                    rest = &rest[from + len..];
+                    continue;
+                }
                 match first {
                     Some((from, close, len)) => {
                         kept.push_str(&rest[..from]);
@@ -334,11 +390,40 @@ pub struct Lines {
 
 /// The blocks of a markdown text and the lines each was written on.
 pub fn lined(text: &str) -> (Vec<Block>, Vec<Lines>) {
-    let lines: Vec<String> = uncommented(text)
+    lined_with(text, None, false)
+}
+
+/// The blocks and their lines, each `<!-- word:ID -->` read as the app's part where `parts` gives
+/// the word, and raw HTML outside code read where `html` allows it.
+pub(super) fn lined_with(text: &str, parts: Option<&str>, html: bool) -> (Vec<Block>, Vec<Lines>) {
+    let lines: Vec<String> = uncommented(text, parts)
         .into_iter()
         .map(|line| line.replace('\t', "    "))
         .collect();
+    let lines = if html { with_html(lines) } else { lines };
     parse(&lines, 1)
+}
+
+/// The lines with their raw HTML read, fenced code kept as written.
+pub(super) fn with_html(lines: Vec<String>) -> Vec<String> {
+    let mut reader = super::html::Html::default();
+    let mut fence: Option<(char, usize)> = None;
+    lines
+        .into_iter()
+        .map(|line| {
+            if let Some((mark, count)) = fence {
+                if fence_close(&line, mark, count) {
+                    fence = None;
+                }
+                return line;
+            }
+            if let Some((_, mark, count, _)) = fence_open(&line) {
+                fence = Some((mark, count));
+                return line;
+            }
+            reader.line(&line)
+        })
+        .collect()
 }
 
 /// The block for `line`, as a path of indexes (a list's item standing between the list and the
@@ -660,8 +745,10 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
     let flush = |paragraph: &mut Vec<String>, out: &mut Vec<Block>, spans: &mut Vec<Lines>, from: usize| {
         if !paragraph.is_empty() {
             let text = paragraph.join(" ");
+            let (bare, ids) = take_parts(&text);
             out.push(match embed(&text) {
                 Some((note, heading)) => Block::Embed(note, heading),
+                None if bare.trim().is_empty() && ids.len() == 1 => Block::Part(ids[0].clone()),
                 None => Block::Paragraph(text),
             });
             spans.push(span(from, from + paragraph.len() - 1));

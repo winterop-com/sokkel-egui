@@ -30,6 +30,9 @@ sokkel-ui's components. Research stage; `docs/plan.md` says what was learned and
   there from the sokkel-ui commit it pins, its resolver and `verify-colors` run in its CI), copied
   in by `make tokens` (`scripts/design.ts`) from `.parity/sokkel-design`, a clone fetched on each
   run (`SOKKEL_DESIGN_REF` pins a commit, `SOKKEL_DESIGN_OFFLINE` skips the fetch). Never edit it.
+  The same run copies the contract's JSON Schema 2020-12 meta-schema (`vendor/json-schema-2020-12.json`)
+  to `crates/core/tokens/json-schema-2020-12.json`, which the code editor checks a schema document
+  against; never edit it either.
   `make tokens-check` fails when it is not sokkel-design's. CI runs it against sokkel-design's main,
   so every pull request goes red once the contract's tokens move, until `make tokens` is run here.
 - After sokkel-design's contract moves, run `make tokens`. A token egui cannot read is a question
