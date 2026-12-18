@@ -1116,6 +1116,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_tree_stacked,
     },
     Story {
+        path: "Patterns/Data table stacked card",
+        doc: "Jobs stacked as labeled cards and as a compact list: each led by its project over its code, a lead taller than the title's line that stands at its own height, the job the title on the line's middle, its state and its rows at the line's end before the menu, and on a card each line's value 12 after the column of names.",
+        show: table::data_table_stacked_card,
+    },
+    Story {
         path: "Patterns/Data table loading and failed",
         doc: "The table's own loading and failed looks: placeholder rows under the heads while the first rows come, the bar keeping its search and counting nothing; three after the last row while more come; and a failed read in place of the rows, headed by what the server answered, its diagnostic and problem under it, Try again showing the placeholder rows while it reads.",
         show: table::data_table_loading,

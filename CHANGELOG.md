@@ -101,6 +101,19 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `line` opens at.
 - A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
 
+### Tables and lists
+
+- A stacked row's lead stands at its own height, at least the title's line: a name over its code
+  or two lines of words keep both their lines. On a labeled card the title's line grows to the
+  tallest lead and the title, the box, the grip and the menu stand on its middle, the card as tall
+  as its values take; in the compact layout the lead stands from the line's top and the row grows
+  when it is taller than the title and its facts.
+- `StackPlace::End` puts a column at the end of a stacked row's title line, before its menu, such
+  as a state or an amount: each value as wide as it is, 8 apart, together at most half the line,
+  the title giving way 8 before them. The title is now the first column that is neither a lead nor
+  an end value.
+- A stacked card's line puts its value 12 after the column of names, not 8.
+
 ### Messaging, media and walls
 
 - `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera
