@@ -3,7 +3,10 @@
 //! query before it asks to close.
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use sokkel_egui::{Appearance, EmojiPicker, EmojiPickerPopover, install, tokens};
 
 #[derive(Default)]
@@ -73,6 +76,42 @@ fn the_arrows_move_across_the_grid_and_enter_picks() {
     harness.key_press(egui::Key::Enter);
     harness.run_steps(2);
     assert_eq!(harness.state().picked, ["\u{1f389}"], "the second recent one");
+}
+
+#[test]
+fn tab_reaches_one_cell_and_one_tab_and_the_arrows_walk_the_tabs() {
+    let mut harness = picker();
+    let focused = |harness: &Harness<'static, Pick>| {
+        harness
+            .query_all_by(|node| node.is_focused())
+            .next()
+            .and_then(|node| node.accesskit_node().label())
+            .unwrap_or_default()
+    };
+    // the search, then the grid's one stop, then the tabs' one stop: the current tab
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    let cell = focused(&harness);
+    assert_eq!(cell, "thumbs up", "the grid's stop is its first cell");
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    assert_eq!(
+        focused(&harness),
+        "Recent",
+        "Tab passes the other cells by, to the current tab"
+    );
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(focused(&harness), "Smileys and emotion");
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run_steps(2);
+    assert_eq!(focused(&harness), "Recent", "the arrows stop at the first tab");
+    // back into the grid, Shift+Tab lands on the cell last reached
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+    harness.run_steps(2);
+    assert_eq!(focused(&harness), cell);
 }
 
 #[test]

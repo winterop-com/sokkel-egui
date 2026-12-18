@@ -388,16 +388,16 @@ no focus that only a script reaches, so the title given `title_id` senses nothin
 app's request has put the focus on it, it keeps it as a stop for that frame only; Tab from it goes
 on to Add. Nothing for the contract to change.
 
-### (f28) The emoji picker keeps its recent emoji for the app's run
+### (f28) The emoji picker keeps its recent emoji in egui's persisted memory
 
 `emoji-picker.json` keeps a person's recent emoji under `storeKey` (`<storeKey>.recent`) when the
-app does not hold them, in the browser's storage. sokkel-egui's core keeps no storage of its own,
-so a picker without `recent` keeps them in egui's memory under the key for as long as the app runs
-(saved across runs only where the app saves egui's memory), and answers every pick with the new list
-(`EmojiPickerResponse::recent`, the web's `onRecentChange`) for an app that keeps them itself.
-Skin tones and the flags made of two letters still wait on egui shaping emoji sequences, as the
-spec's note records. The contract could say where a native renderer keeps what the web keeps in
-storage.
+app does not hold them, in the browser's storage. sokkel-design settled where a native renderer
+keeps them: in its toolkit's store saved between runs. A picker without `recent` keeps them in
+egui's persisted memory under `<store_key>.recent` (`emoji_recent_storage_id`), which eframe saves
+in the app's storage, as the dock layout keeps its layout, and answers every pick with the new list
+(`EmojiPickerResponse::recent`, the web's `onRecentChange`) for an app that keeps them itself. Skin
+tones and the flags made of two letters still wait on egui shaping emoji sequences, as the spec's
+note records.
 
 ## (f, continued) Menus, buttons and dialogs: where egui draws what fits
 
