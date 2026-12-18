@@ -343,7 +343,7 @@ pub use money::{
 pub use not_found::{NotFound, NotFoundWords};
 pub use notification_inbox::{InboxResponse, Notice, NoticeTone, NotificationInbox, NotificationInboxWords};
 pub use number_field::{NumberField, NumberFieldIssue, NumberFieldWords, read_number, write_number};
-pub use one_time_code_field::{CodeCharacters, OneTimeCodeField, OneTimeCodeFieldResponse, code_groups};
+pub use one_time_code_field::{CodeCharacters, OneTimeCodeField, OneTimeCodeFieldResponse, code_from_paste, code_groups};
 pub use overlay::{
     ConfirmAnswer, ConfirmDialog, DetailPlacement, Dialog, DialogShell, Select, ShellAnswer, Tooltip, TooltipAlign,
     TooltipSide, UnsavedChangesWords, tooltip, tooltip_aside, tooltip_group, tooltip_keys, tooltip_shown,
