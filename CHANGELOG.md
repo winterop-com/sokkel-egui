@@ -11,6 +11,29 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Breaking
+
+What an app must change to build against this release, each from a change listed below:
+
+- An exhaustive `match` on `MenuItem` needs an arm for the new `MenuItem::InsetLabel`, the label
+  `MenuItem::label(..).inset(true)` makes.
+- An exhaustive `match` on `SchemaIssueKind` needs an arm for the new
+  `SchemaIssueKind::Unchecked { reason }`, the issue a schema form raises for a value it cannot
+  check.
+- An exhaustive `match` on `StackPlace` needs an arm for the new `StackPlace::End`; standing second,
+  it moves the numbers of `Line`, `Secondary`, `Primary` and `None` up by one where a `StackPlace`
+  is cast to an integer.
+- A `BoardCardWords` written as a struct literal needs the new `due` and `due_title` fields, or
+  `..BoardCardWords::default()`. Holding closures, it is no longer `UnwindSafe` or
+  `RefUnwindSafe`.
+- A `ShellWords` written as a struct literal needs the new `places` field, or
+  `..ShellWords::default()`.
+- `sokkel-egui-charts`: a `PanelWords` written as a struct literal needs the new `failed`, `retry`,
+  `stale`, `loading`, `data`, `chart`, `category`, `series` and `value` fields, or
+  `..PanelWords::default()`; a `ChartSpec` written whole without `..ChartSpec::default()` needs the
+  new `label` field.
+- `TextField` is no longer `Send` or `Sync`, since `TextField::note_ui` holds a closure.
+
 ### Frame
 
 - A strip's places (`Rail::strip`, with labels) scroll under its head as the nav rail's do, its
