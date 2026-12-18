@@ -217,8 +217,9 @@ pub(super) fn form(ui: &mut Ui, cx: &mut Cx<'_>, value: &mut Value, fold: bool) 
             ui.add_space(gap);
         }
         for issue in cx.shown("").to_vec() {
+            // each issue's detail on a line of its own under it, as the web's block
             let words = match &issue.detail {
-                Some(detail) => format!("{} {detail}", issue.text),
+                Some(detail) => format!("{}\n{detail}", issue.text),
                 None => issue.text.clone(),
             };
             let tone = match issue.tone {

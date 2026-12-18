@@ -1261,6 +1261,11 @@ pub const STORIES: &[Story] = &[
         show: inspector::schema_form_inline,
     },
     Story {
+        path: "Patterns/Schema form/Unchecked",
+        doc: "A pattern the checker cannot read leaves the value unchecked: the banner over the fields says the form cannot be sent, the pattern and why as its detail, and the form is blocked.",
+        show: inspector::schema_form_unchecked,
+    },
+    Story {
         path: "Patterns/Markdown",
         doc: "A note written in markdown at a message's scale: a heading, paragraphs with bold, italic and code, and both kinds of list.",
         show: parts::markdown,

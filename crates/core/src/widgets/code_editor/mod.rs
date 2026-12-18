@@ -320,6 +320,10 @@ pub enum SchemaLookup {
 /// seconds.
 const RESOLVE_RETRY: f64 = 0.25;
 
+/// The JSON Schema 2020-12 dialect, which a schema document names: checked against the
+/// dialect's meta-schema where the app answers none, so a schema written in it needs no fetch.
+const DRAFT_2020: &str = "https://json-schema.org/draft/2020-12/schema";
+
 /// How long typing in a document's `$schema` address pauses before the address is resolved, in
 /// seconds.
 const RESOLVE_PAUSE: f64 = 0.5;
@@ -551,7 +555,9 @@ impl<'a> CodeEditor<'a> {
     /// fetches nothing; it calls this at the start and then once typing in the address pauses,
     /// and keeps what it finds for the address. An app still finding one (a download) answers
     /// `Waiting` and is asked again shortly, the last schema found standing meanwhile. The address is whatever the document says,
-    /// so it is untrusted: a resolver that fetches should fetch only from places it knows.
+    /// so it is untrusted: a resolver that fetches should fetch only from places it knows. A
+    /// document in the JSON Schema 2020-12 dialect is checked without it, against the dialect's
+    /// meta-schema where the app answers `Unknown`.
     pub fn resolve_schema(mut self, resolve: impl Fn(&str) -> SchemaLookup + 'a) -> Self {
         self.resolve = Some(Box::new(resolve));
         self
@@ -2408,9 +2414,11 @@ impl CodeEditor<'_> {
 
     /// The schema the document names, resolved by the app's resolver once per address (asked again
     /// while it waits), the first at once and a later one once typing in it pauses; none while
-    /// the app gives a schema.
+    /// the app gives a schema. A document in the JSON Schema 2020-12 dialect that the app answers
+    /// none for, or with no resolver at all, is checked against the dialect's meta-schema, the
+    /// contract's `vendor/json-schema-2020-12.json` (`json_schema_2020_12`).
     fn named_schema(&self, ctx: &egui::Context, st: &mut State) -> Option<Arc<serde_json::Value>> {
-        let resolve = self.resolve.as_ref()?;
+        let resolve = self.resolve.as_ref();
         if self.schema.is_some() || !matches!(self.language, CodeLanguage::Json | CodeLanguage::Yaml) {
             return None;
         }
@@ -2440,7 +2448,21 @@ impl CodeEditor<'_> {
             },
         };
         if due {
-            let lookup = st.address.as_deref().map_or(SchemaLookup::Unknown, resolve);
+            let lookup = match (st.address.as_deref(), resolve) {
+                (Some(address), Some(resolve)) => resolve(address),
+                _ => SchemaLookup::Unknown,
+            };
+            let lookup = match lookup {
+                SchemaLookup::Unknown
+                    if st
+                        .address
+                        .as_deref()
+                        .is_some_and(|a| a.trim_end_matches('#') == DRAFT_2020) =>
+                {
+                    SchemaLookup::Found(crate::widgets::json_schema_2020_12().clone())
+                }
+                other => other,
+            };
             match lookup {
                 SchemaLookup::Waiting => {
                     st.waiting_since = Some(now);

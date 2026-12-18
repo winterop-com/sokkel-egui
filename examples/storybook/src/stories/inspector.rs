@@ -59,6 +59,7 @@ pub struct InspectorStory {
     pub grid_target: Option<Reference>,
     pub beam: serde_json::Value,
     pub beam_inline: serde_json::Value,
+    pub unchecked: serde_json::Value,
 }
 
 impl Default for InspectorStory {
@@ -114,6 +115,7 @@ impl Default for InspectorStory {
             grid_target: None,
             beam: beam_value(),
             beam_inline: beam_value(),
+            unchecked: serde_json::json!({"name": "nightly-export", "schedule": "0 2 * * *"}),
         }
     }
 }
@@ -741,6 +743,24 @@ pub fn schema_form_inline(state: &mut State, ui: &mut Ui) {
             .marks(false)
             .references(&options)
             .show(ui);
+    });
+}
+
+/// A form whose pattern the checker's engine cannot read (a look-ahead): the value is left
+/// unchecked, said in the banner over the fields with the pattern as its detail, and the form is
+/// not sent, however the value reads.
+pub fn schema_form_unchecked(state: &mut State, ui: &mut Ui) {
+    let schema = serde_json::json!({
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+            "name": {"title": "Name", "type": "string", "pattern": "^(?!tmp-)[a-z][a-z0-9-]*$"},
+            "schedule": {"title": "Schedule", "type": "string"}
+        }
+    });
+    ui.vertical(|ui| {
+        ui.set_max_width(672.0);
+        let _ = SchemaForm::new("unchecked", &schema, &mut state.inspector.unchecked).show(ui);
     });
 }
 
