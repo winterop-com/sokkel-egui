@@ -51,6 +51,22 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   only after holding its grip still 300 ms within 8, so a swipe lifts nothing; Space or Enter on a
   focused grip picks the item up to carry with the arrows and puts it down, Escape putting it back
   where it was picked up.
+- `SchemaForm` fails closed on a pattern its checker cannot read (a look-around or a
+  back-reference), or one whose test runs out of steps: the value is left unchecked, one critical
+  issue at the root said in the banner over the fields ("The values cannot be checked, so the form
+  cannot be sent", the pattern and why as its detail), and `blocking` holds, where the value used to
+  pass as if it matched (`SchemaIssueKind::Unchecked`). The code editor's schema check says such a
+  pattern with its `issue_unchecked` word. A banner's issue says its detail on a line of its own
+  under it, as the web's. Storybook: Patterns/Schema form/Unchecked.
+
+### Data
+
+- `CodeEditor`: a JSON or YAML document naming the JSON Schema 2020-12 dialect
+  (`https://json-schema.org/draft/2020-12/schema`) is checked against the dialect's meta-schema
+  where the app's `resolve_schema` answers `Unknown`, or where the app gives no resolver, as the
+  web's editor does; the meta-schema is the contract's `vendor/json-schema-2020-12.json`, which
+  `make tokens` now copies in beside the resolved tokens (`crates/core/tokens/`) and
+  `make tokens-check` holds to sokkel-design's.
 
 ### Messaging, media and walls
 
