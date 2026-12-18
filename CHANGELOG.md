@@ -207,6 +207,9 @@ What an app must change to build against this release, each from a change listed
   the line growing to hold it; as the title; and as an end value, as wide as it draws. Each is
   measured as it draws and laid out by that size from the next frame. Storybook: Patterns/Data
   table stacked free title.
+- An empty table (no rows, neither loading nor failed) whose bar would hold only the Columns button
+  draws no bar, as the web's: `DataTable::bar(true)` is the web's bar by default, and the new
+  `DataTable::keep_bar` keeps it over an empty table too, as the web's `bar` set to true.
 
 ### Messaging, media and walls
 

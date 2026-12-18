@@ -88,7 +88,8 @@ pub fn data_table(state: &mut State, ui: &mut Ui) {
     .show(ui);
     section(ui, "Empty");
     let mut empty = TableState::default();
-    DataTable::new("empty", &columns(), &[], &mut empty).show(ui);
+    // its bar left out: empty, it would hold only the Columns button
+    DataTable::new("empty", &columns(), &[], &mut empty).bar(true).show(ui);
 }
 
 /// A card's picture: a few bars in the chart colors, as a chart drawn small.
