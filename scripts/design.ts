@@ -1,7 +1,9 @@
 /**
  * The resolved tokens from sokkel-design, where they are made now (its `scripts/resolve.ts`, from
  * the sokkel-ui commit it pins): a clone of sokkel-design in .parity/sokkel-design, fetched from
- * GitHub on every run, and its `tokens/tokens.resolved.json` copied into the core crate.
+ * GitHub on every run, and its `tokens/tokens.resolved.json` copied into the core crate, with the
+ * JSON Schema 2020-12 meta-schema the contract ships (`vendor/json-schema-2020-12.json`) beside it,
+ * which the code editor checks a schema document against.
  *
  *   bun scripts/design.ts            copy the resolved tokens in
  *   bun scripts/design.ts --check    fail when the copy is not sokkel-design's
@@ -17,7 +19,11 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '..')
 const clone = join(root, '.parity', 'sokkel-design')
 const ref = process.env.SOKKEL_DESIGN_REF ?? 'origin/main'
-const target = join(root, 'crates', 'core', 'tokens', 'tokens.resolved.json')
+// each file the contract ships that the core crate carries, and where it goes
+const copies: [string, string][] = [
+    [join('tokens', 'tokens.resolved.json'), join(root, 'crates', 'core', 'tokens', 'tokens.resolved.json')],
+    [join('vendor', 'json-schema-2020-12.json'), join(root, 'crates', 'core', 'tokens', 'json-schema-2020-12.json')],
+]
 const git = (...args: string[]): string => execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8' })
 
 function remote(): string {
@@ -41,15 +47,18 @@ if (!process.env.SOKKEL_DESIGN_OFFLINE) {
 }
 git('-c', 'advice.detachedHead=false', 'checkout', '-q', '--force', ref)
 const head = git('rev-parse', '--short', 'HEAD').trim()
-const resolved = readFileSync(join(clone, 'tokens', 'tokens.resolved.json'), 'utf8')
-
 if (process.argv.includes('--check')) {
-    if (!existsSync(target) || readFileSync(target, 'utf8') !== resolved) {
-        console.error(`${target} is not sokkel-design's at ${ref} (${head}): run make tokens`)
-        process.exit(1)
+    let stale = false
+    for (const [from, target] of copies) {
+        const shipped = readFileSync(join(clone, from), 'utf8')
+        if (!existsSync(target) || readFileSync(target, 'utf8') !== shipped) {
+            console.error(`${target} is not sokkel-design's ${from} at ${ref} (${head}): run make tokens`)
+            stale = true
+        }
     }
-    console.log(`the resolved tokens are sokkel-design's at ${ref} (${head})`)
+    if (stale) process.exit(1)
+    console.log(`the resolved tokens and the meta-schema are sokkel-design's at ${ref} (${head})`)
 } else {
-    writeFileSync(target, resolved)
-    console.log(`copied the resolved tokens from sokkel-design at ${ref} (${head})`)
+    for (const [from, target] of copies) writeFileSync(target, readFileSync(join(clone, from), 'utf8'))
+    console.log(`copied the resolved tokens and the meta-schema from sokkel-design at ${ref} (${head})`)
 }
