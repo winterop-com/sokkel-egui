@@ -2227,13 +2227,17 @@ impl Label<'_> {
 /// The words painted between `shapes` fade out from `fade.min` to nothing at `fade.max`, as a
 /// mask's gradient: each text becomes its glyphs' mesh with every corner's ink weighed by where it
 /// stands.
-fn fade_out(
+pub(super) fn fade_out(
     ctx: &egui::Context,
     painter: &egui::Painter,
     shapes: (egui::layers::ShapeIdx, egui::layers::ShapeIdx),
     fade: egui::Rangef,
 ) {
     let weigh = |x: f32| ((fade.max - x) / (fade.max - fade.min).max(1.0)).clamp(0.0, 1.0);
+    // a galley's rows keep their glyphs' places in the font atlas in texels; a mesh takes them
+    // over the atlas's size, as the tessellator divides them
+    let [wide, tall] = ctx.fonts(|fonts| fonts.font_image_resolution());
+    let texel = egui::vec2(1.0 / wide.max(1) as f32, 1.0 / tall.max(1) as f32);
     ctx.graphics_mut(|layers| {
         let list = layers.entry(painter.layer_id());
         for at in shapes.0.0 + 1..shapes.1.0 {
@@ -2247,6 +2251,7 @@ fn fade_out(
                     let offset = text.pos.to_vec2() + row.pos.to_vec2();
                     for vertex in &mut mesh.vertices {
                         vertex.pos += offset;
+                        vertex.uv = (vertex.uv.to_vec2() * texel).to_pos2();
                         let ink = match text.override_text_color {
                             Some(ink) => ink,
                             None if vertex.color == egui::Color32::PLACEHOLDER => text.fallback_color,

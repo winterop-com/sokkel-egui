@@ -11,6 +11,28 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Frame
+
+- The rail lists an app's own things, as sokkel-design's parts/rail gives its four options: a
+  group's `RailTitleStyle::Sentence` sets its title as written at the label's size, 20 from the
+  rail's start; a parent's `RailEntry::open_icon` stands in its icon's place while it is unfolded,
+  with no chevron, and on a parent with a page of its own it is the fold button (28 square, 6 from
+  the row's start, named by the label with its expanded state); `Rail::actions` gives an entry a
+  menu (`MenuItem`s, as the tree's rows take them) from a more button at the row's end, a ghost
+  `xs` square seen while the row is pointed at, holds the focus or its menu is open, and a Tab stop
+  after the entry named `words.actions` ("Actions for {item}"), the row's count or dot hidden and
+  its words faded under it, Enter, Space or ArrowDown opening it on its first item and Escape giving
+  the focus back, and the same menu on a secondary click on the row, the item chosen landing as a
+  `RailAction`; and `RailActiveStyle::Wash` marks the place shown on its wash alone, no bar, every
+  corner `radius-md`, in the flyout too.
+- `RailEntry::page(false)` makes a parent a folder alone, folded by a press anywhere on its row, as
+  the web's parent without an `href`; `RailEntry::text` an entry with no mark, its label at the
+  row's start, collapsed its initial in the icon's place.
+- Storybook: Patterns/Rail's Sentence titles, Open icons, Entry menus, Active wash, and a chat
+  app's sidebar putting the four together.
+- A tree row's words fading under its menu's button are drawn again: the faded glyphs kept their
+  places in the font atlas in texels, where a mesh takes them over the atlas's size.
+
 ### Add-ons
 
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
