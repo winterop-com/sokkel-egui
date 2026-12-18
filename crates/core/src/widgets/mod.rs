@@ -438,7 +438,7 @@ pub use swatch_picker::{PaintSwatch, SwatchOption, SwatchPicker, SwatchPicture, 
 pub use switch::Switch;
 pub use table::{
     Aggregate, Cell, CellEdit, CellFocus, CellRun, Column, DataTable, GroupLabel, ReadOutcome, RowActions, RowCard,
-    StackLayout, StackPlace, TableOutput, TableState, TableVariant, TableWords, Validate, sum_aggregate,
+    StackLayout, StackPlace, StackTitle, TableOutput, TableState, TableVariant, TableWords, Validate, sum_aggregate,
 };
 pub use table_edit::{EditWords, Editor};
 pub use tags_field::{TagsField, TagsFieldWords};

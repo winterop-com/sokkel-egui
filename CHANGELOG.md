@@ -33,6 +33,8 @@ What an app must change to build against this release, each from a change listed
   `..PanelWords::default()`; a `ChartSpec` written whole without `..ChartSpec::default()` needs the
   new `label` field.
 - `TextField` is no longer `Send` or `Sync`, since `TextField::note_ui` holds a closure.
+- A `Column` written as a struct literal needs the new `stack_title` field, or is made with
+  `Column::new`.
 
 ### Frame
 
@@ -182,6 +184,17 @@ What an app must change to build against this release, each from a change listed
   the title giving way 8 before them. The title is now the first column that is neither a lead nor
   an end value.
 - A stacked card's line puts its value 12 after the column of names, not 8.
+- A stacked title may be free, as the web's `stackTitle: 'free'`: `Column::stack_title` with
+  `StackTitle::Free` draws the title's cell as it is, as tall as it needs (words wrapped, a name
+  over its code never cut, or the app's own slot), 2 over and under it, the card or compact row
+  growing with it; the box, the grip, the tree's control, the end values and the menu stand at
+  the top of its line, and the leads from its top. `StackTitle::Line`, the default, keeps the
+  title to one line as before.
+- A `Cell::Slot` the app draws (`DataTable::slot`) is drawn in stacked rows and cards too: as a
+  lead (a cover) at the size it draws, at most its column's width and at least the title's line,
+  the line growing to hold it; as the title; and as an end value, as wide as it draws. Each is
+  measured as it draws and laid out by that size from the next frame. Storybook: Patterns/Data
+  table stacked free title.
 
 ### Messaging, media and walls
 

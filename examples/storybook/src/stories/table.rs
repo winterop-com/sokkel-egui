@@ -1,7 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Cell, ChipTone, Column, DataTable, Icon, ItemCard, MenuItem, ReadOutcome, StackLayout, StackPlace, TableState,
-    TableVariant, TextRole, tokens,
+    Cell, ChipTone, Column, DataTable, Icon, ItemCard, MenuItem, ReadOutcome, StackLayout, StackPlace, StackTitle,
+    TableState, TableVariant, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -693,6 +693,106 @@ pub fn data_table_stacked_card(_: &mut State, ui: &mut Ui) {
             let mut state: TableState = half.data(|d| d.get_temp(id)).unwrap_or_default();
             DataTable::new(key, &columns, &rows, &mut state)
                 .actions(|row| run_actions(&rows, row))
+                .variant(variant)
+                .stack_layout(layout)
+                .stack_below(10_000.0)
+                .footer(false)
+                .height(f32::INFINITY)
+                .show(half);
+            half.data_mut(|d| d.insert_temp(id, state));
+        }
+    });
+}
+
+/// An export of the story's: its name and code, its state, who started it and how long it took,
+/// and its cover's icon and color.
+struct Export {
+    name: &'static str,
+    code: &'static str,
+    state: (&'static str, ChipTone),
+    by: &'static str,
+    took: &'static str,
+    cover: (Icon, &'static str),
+}
+
+/// Exports stacked with a free title and a cover: each led by its cover (the app's own slot, a
+/// square taller than the title's line), its name free to wrap over its code, its state at the top
+/// of the line's end.
+pub fn data_table_stacked_free_title(_: &mut State, ui: &mut Ui) {
+    let exports = [
+        Export {
+            name: "Nightly export of every order the harbor warehouse shipped this quarter",
+            code: "exp-0412",
+            state: ("succeeded", ChipTone::Good),
+            by: "ada",
+            took: "4m 12s",
+            cover: (Icon::FileSpreadsheet, "chart-1"),
+        },
+        Export {
+            name: "Inventory sync",
+            code: "exp-0413",
+            state: ("running", ChipTone::Info),
+            by: "grace",
+            took: "1m 03s",
+            cover: (Icon::FileArchive, "chart-2"),
+        },
+        Export {
+            name: "Search index rebuilt for juniper and larkspur after the schema moved",
+            code: "exp-0414",
+            state: ("failed", ChipTone::Critical),
+            by: "linus",
+            took: "9m 41s",
+            cover: (Icon::FileText, "chart-3"),
+        },
+    ];
+    let rows: Vec<Vec<Cell>> = exports
+        .iter()
+        .map(|export| {
+            vec![
+                Cell::Slot { words: "Cover".into() },
+                Cell::NamedCode {
+                    name: export.name.into(),
+                    code: export.code.into(),
+                    strong: true,
+                },
+                Cell::Chip(export.state.0.into(), export.state.1),
+                Cell::Text(export.by.into()),
+                Cell::Text(export.took.into()),
+            ]
+        })
+        .collect();
+    let columns = [
+        Column::new("Cover", 40.0).stack(StackPlace::Lead),
+        Column::new("Export", 240.0).fill().stack_title(StackTitle::Free),
+        Column::new("State", 120.0).stack(StackPlace::End),
+        Column::new("Started by", 120.0),
+        Column::new("Took", 100.0),
+    ];
+    // a cover: a 40 square on its export's color, its kind's icon on it
+    let cover = |ui: &mut Ui, row: usize, _: usize| {
+        let t = tokens(ui.ctx());
+        let (icon, color) = exports[row].cover;
+        let (rect, _) = ui.allocate_exact_size(eframe::egui::vec2(40.0, 40.0), eframe::egui::Sense::hover());
+        ui.painter().rect_filled(rect, t.radius("mini"), t.color_at(color, 0.2));
+        sokkel_egui::icons::paint(ui.painter(), rect.center(), icon, 20.0, t.color(color));
+    };
+    let looks: [(&str, &str, TableVariant, StackLayout); 2] = [
+        ("story-free-card", "Cards", TableVariant::Table, StackLayout::Labeled),
+        (
+            "story-free-compact",
+            "Compact",
+            TableVariant::List,
+            StackLayout::Compact,
+        ),
+    ];
+    ui.columns(2, |halves| {
+        for (half, (key, title, variant, layout)) in halves.iter_mut().zip(looks) {
+            section(half, title);
+            let id = eframe::egui::Id::unique((key, "state"));
+            let mut state: TableState = half.data(|d| d.get_temp(id)).unwrap_or_default();
+            DataTable::new(key, &columns, &rows, &mut state)
+                .actions(|row| run_actions(&rows, row))
+                .slot(cover)
                 .variant(variant)
                 .stack_layout(layout)
                 .stack_below(10_000.0)
