@@ -905,6 +905,7 @@ pub struct DataTable<'a> {
     search: Option<&'a mut String>,
     search_placeholder: Option<String>,
     bar: bool,
+    keep_bar: bool,
     heads: bool,
     toolbar: Option<Toolbar<'a>>,
     foot: Option<String>,
@@ -1102,6 +1103,7 @@ impl<'a> DataTable<'a> {
             paging: None,
             search: None,
             bar: false,
+            keep_bar: false,
             heads: true,
             auto: false,
             detail: None,
@@ -1442,9 +1444,18 @@ impl<'a> DataTable<'a> {
         self
     }
 
-    /// The bar over the rows without a search: the rows' count and the sort menu.
+    /// The bar over the rows without a search: the rows' count and the sort menu, as the web
+    /// table's bar by default. An empty table (no rows, neither loading nor failed) whose bar would
+    /// hold only the Columns button draws none; `keep_bar` keeps it there too.
     pub fn bar(mut self, bar: bool) -> Self {
         self.bar = bar;
+        self
+    }
+
+    /// The bar kept over an empty table too, as the web's `bar` set to true.
+    pub fn keep_bar(mut self) -> Self {
+        self.bar = true;
+        self.keep_bar = true;
         self
     }
 
@@ -3545,6 +3556,21 @@ impl<'a> DataTable<'a> {
             }
         }
         let failing = self.failing();
+        // an empty table, its rows neither on their way nor failed, whose bar would hold the
+        // Columns button alone, has no bar, as the web's
+        let sorts = (stacked || self.gridded() || !self.heads) && self.columns.iter().any(|c| c.sortable);
+        if self.bar
+            && !self.keep_bar
+            && self.rows.is_empty()
+            && !self.loading
+            && !failing
+            && self.search.is_none()
+            && self.toolbar.is_none()
+            && !sorts
+            && (self.cards.is_none() || stacked)
+        {
+            self.bar = false;
+        }
         // the first rows on their way, or a failed read: nothing to count yet
         let uncounted = failing || (self.loading && self.rows.is_empty());
         let has_detail = self.detail.is_some();
