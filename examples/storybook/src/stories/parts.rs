@@ -1629,6 +1629,20 @@ pub fn markdown_html(_: &mut State, ui: &mut Ui) {
     Markdown::new(RAW_HTML).allow_html(true).show(ui);
 }
 
+/// A run's notes written in HTML, as a reply that allows it may hold them.
+const HTML_BLOCKS: &str = "<p>The <mark>nightly-export</mark> run failed twice.<br>Its retry is queued.</p><p>Ada wrote:</p>
+<blockquote>Hold <b>sync-inventory</b> until the export is back.</blockquote>
+<ul><li><input type=\"checkbox\" checked disabled> Export paused</li><li><input type=\"checkbox\" disabled> Retry checked</li></ul>
+<table><tr><th>Job</th><th align=\"right\">Took</th></tr><tr><td>nightly-export</td><td align=\"right\">4 m 12 s</td></tr><tr><td>sync-inventory</td><td align=\"right\">38 s</td></tr></table>
+<pre lang=\"bash\"><code>retry nightly-export --from 02:00
+echo &quot;done&quot;</code></pre>
+<details open><summary>Words with no look of their own</summary>Exit code <sup>2</sup>, <ins>kept</ins> as words.</details>";
+
+pub fn markdown_html_blocks(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(448.0);
+    Markdown::new(HTML_BLOCKS).allow_html(true).show(ui);
+}
+
 pub fn inline_code(_: &mut State, ui: &mut Ui) {
     use sokkel_egui::{InlineCode, InlineCodeTone};
     section(ui, "Tones");

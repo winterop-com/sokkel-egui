@@ -301,7 +301,7 @@ impl Writer<'_> {
             "highlight" => format!("=={}==", inner()),
             "inlineCode" => code(field(node, "value").unwrap_or("")),
             "inlineMath" => format!("\\({}\\)", field(node, "value").unwrap_or("")),
-            "break" => " ".into(),
+            "break" => super::parse::BREAK.into(),
             "link" => format!("[{}]({})", inner(), address(field(node, "url").unwrap_or(""))),
             "image" => format!(
                 "![{}]({})",
@@ -362,7 +362,7 @@ impl Writer<'_> {
             "html" => {
                 let value = field(node, "value").unwrap_or("");
                 if self.reading.html {
-                    super::parse::with_html(vec![value.replace('\n', " ")]).concat()
+                    super::parse::inline_html(&value.replace('\n', " "))
                 } else {
                     escape(value)
                 }
