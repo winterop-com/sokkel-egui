@@ -13,6 +13,8 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ### Frame
 
+- A strip's places (`Rail::strip`, with labels) scroll under its head as the nav rail's do, its
+  foot's items staying under them.
 - A frame with no foot, as sokkel-design's shell has it: `Shell::foot(false)` says the app gives
   no status line, so there is no strip and no foot row; the rail's foot cell (the account) stands
   at the rail's own foot, the page (or the bottom strip) reaches the window's bottom edge, and
@@ -160,6 +162,10 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ### Messaging, media and walls
 
+- `Kiosk`'s foot stays in sight, as sokkel-design's kiosk now has it: in a room too short for the
+  frame it is held at the frame's bottom on the frame's ground, over the gap before it and the
+  padding under it, while the rest scrolls behind it; where everything fits it stands where it
+  would anyway, so nothing moves.
 - `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera
   diagonally, the pad being one stop with its direction buttons out of the Tab order; Home on the
   pad sends the camera home; Enter or Space held on a zoom button zooms until released. The presets

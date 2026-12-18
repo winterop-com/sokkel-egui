@@ -847,108 +847,141 @@ impl Rail<'_> {
         let mut flyout: Option<String> = ui.data(|d| d.get_temp(flyout_id));
         let mut flyout_at: Option<(&RailEntry, Rect)> = None;
         let small = t.text("2xs");
-        for (index, group) in self.groups.iter().enumerate() {
-            if index > 0 {
-                // a 32 rule between groups, 12 from the entries either side
-                painter.hline(
-                    rect.center().x - 16.0..=rect.center().x + 16.0,
-                    y + 0.5,
-                    Stroke::new(1.0, t.color("border-strong")),
-                );
-                y += 1.0 + 12.0;
-            }
-            for entry in &group.entries {
-                let holds = entry.entries.iter().any(|child| child.id == *self.active);
-                // a press that is on wears the accent on its icon alone, never the place's wash
-                let pressed = entry.pressed == Some(true);
-                let active = entry.pressed.is_none() && (*self.active == entry.id || holds);
-                let parent = !entry.entries.is_empty();
-                let bounds = Rect::from_min_size(
-                    pos2(column.left(), y),
-                    vec2(column.width(), 36.0 + 2.0 + small.line_height),
-                );
-                let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
-                super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
-                hit.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
-                });
-                super::focus_ring(&painter, t, bounds, t.radius("md"), &hit);
-                let open = parent && flyout.as_deref() == Some(entry.id.as_str());
-                if open {
-                    flyout_at = Some((entry, bounds));
-                }
-                let tile = Rect::from_center_size(pos2(bounds.center().x, bounds.top() + 18.0), vec2(36.0, 36.0));
-                if active {
-                    painter.rect_filled(tile, t.radius("md"), t.color("sidebar-accent"));
-                } else if hit.hovered() || open {
-                    painter.rect_filled(tile, t.radius("md"), t.color("hover"));
-                }
-                let ink = if active {
-                    t.color("sidebar-accent-foreground")
-                } else if pressed {
-                    t.color("sidebar-primary")
-                } else if hit.hovered() {
-                    t.color("foreground")
-                } else {
-                    t.color("muted-foreground")
-                };
-                match &entry.dot {
-                    Some(token) => {
-                        painter.circle_filled(tile.center(), 5.0, t.color(token));
+        // the entries scroll under the head while they are taller than the strip, the foot's
+        // items staying under them
+        let places_top = y - 8.0;
+        let foot_top_id = response.id.with("foot-top");
+        let places_floor = if self.foot.is_some() {
+            ui.data(|d| d.get_temp::<f32>(foot_top_id)).unwrap_or(rect.bottom()) - 8.0
+        } else {
+            rect.bottom()
+        };
+        let places_area = Rect::from_min_max(
+            pos2(rect.left(), places_top),
+            pos2(rect.right(), places_floor.max(places_top)),
+        );
+        let mut places_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(response.id.with("places-list"))
+                .max_rect(places_area)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        places_ui.set_clip_rect(places_area.intersect(ui.clip_rect()));
+        let places = egui::ScrollArea::vertical()
+            .id_salt(response.id.with("places-scroll"))
+            .auto_shrink([false, false])
+            .show(&mut places_ui, |ui| {
+                let painter = ui.painter().clone();
+                let origin = ui.cursor().top();
+                let mut y = origin + 8.0;
+                for (index, group) in self.groups.iter().enumerate() {
+                    if index > 0 {
+                        // a 32 rule between groups, 12 from the entries either side
+                        painter.hline(
+                            rect.center().x - 16.0..=rect.center().x + 16.0,
+                            y + 0.5,
+                            Stroke::new(1.0, t.color("border-strong")),
+                        );
+                        y += 1.0 + 12.0;
                     }
-                    None if entry.marked => icons::paint(&painter, tile.center(), entry.icon, 20.0, ink),
-                    None => paint_initial(ui, &painter, t, tile.center(), &entry.label, ink),
-                }
-                // a count at the tile's corner, or else the unread dot
-                if let Some(count) = entry.count.filter(|count| *count > 0) {
-                    corner_count(ui, &painter, t, tile, count);
-                } else if entry.unread {
-                    let center = pos2(tile.right() - 2.0 - 4.0, tile.top() + 2.0 + 4.0);
-                    unread_dot(ui, &painter, t, hit.id.with("unread"), center, true, &self.words.unread);
-                }
-                // the short label under the tile, medium and in the foreground while active
-                let rich = egui::RichText::new(&entry.label)
-                    .size(small.size)
-                    .line_height(Some(small.line_height))
-                    .variation(
-                        "wght",
-                        if active || pressed {
-                            t.weight(crate::Weight::Medium)
-                        } else {
-                            400.0
-                        },
-                    );
-                let label = WidgetText::from(rich).into_galley(
-                    ui,
-                    Some(TextWrapMode::Truncate),
-                    bounds.width() - 4.0,
-                    TextRole::Badge.font(t),
-                );
-                let label_ink = if active || pressed || hit.hovered() {
-                    t.color("foreground")
-                } else {
-                    t.color("muted-foreground")
-                };
-                painter.galley(
-                    pos2(bounds.center().x - label.size().x / 2.0, tile.bottom() + 2.0),
-                    label,
-                    label_ink,
-                );
-                if hit.clicked() {
-                    if parent {
-                        flyout = (!open).then(|| entry.id.clone());
-                        flyout_at = (!open).then_some((entry, bounds));
-                    } else if entry.pressed.is_some() {
-                        if let Some(pressed) = self.presses.as_deref_mut() {
-                            *pressed = Some(entry.id.clone());
+                    for entry in &group.entries {
+                        let holds = entry.entries.iter().any(|child| child.id == *self.active);
+                        // a press that is on wears the accent on its icon alone, never the place's wash
+                        let pressed = entry.pressed == Some(true);
+                        let active = entry.pressed.is_none() && (*self.active == entry.id || holds);
+                        let parent = !entry.entries.is_empty();
+                        let bounds = Rect::from_min_size(
+                            pos2(column.left(), y),
+                            vec2(column.width(), 36.0 + 2.0 + small.line_height),
+                        );
+                        let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
+                        super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
+                        hit.widget_info(|| {
+                            egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                        });
+                        super::focus_ring(&painter, t, bounds, t.radius("md"), &hit);
+                        let open = parent && flyout.as_deref() == Some(entry.id.as_str());
+                        if open {
+                            flyout_at = Some((entry, bounds));
                         }
-                    } else {
-                        *self.active = entry.id.clone();
+                        let tile =
+                            Rect::from_center_size(pos2(bounds.center().x, bounds.top() + 18.0), vec2(36.0, 36.0));
+                        if active {
+                            painter.rect_filled(tile, t.radius("md"), t.color("sidebar-accent"));
+                        } else if hit.hovered() || open {
+                            painter.rect_filled(tile, t.radius("md"), t.color("hover"));
+                        }
+                        let ink = if active {
+                            t.color("sidebar-accent-foreground")
+                        } else if pressed {
+                            t.color("sidebar-primary")
+                        } else if hit.hovered() {
+                            t.color("foreground")
+                        } else {
+                            t.color("muted-foreground")
+                        };
+                        match &entry.dot {
+                            Some(token) => {
+                                painter.circle_filled(tile.center(), 5.0, t.color(token));
+                            }
+                            None if entry.marked => icons::paint(&painter, tile.center(), entry.icon, 20.0, ink),
+                            None => paint_initial(ui, &painter, t, tile.center(), &entry.label, ink),
+                        }
+                        // a count at the tile's corner, or else the unread dot
+                        if let Some(count) = entry.count.filter(|count| *count > 0) {
+                            corner_count(ui, &painter, t, tile, count);
+                        } else if entry.unread {
+                            let center = pos2(tile.right() - 2.0 - 4.0, tile.top() + 2.0 + 4.0);
+                            unread_dot(ui, &painter, t, hit.id.with("unread"), center, true, &self.words.unread);
+                        }
+                        // the short label under the tile, medium and in the foreground while active
+                        let rich = egui::RichText::new(&entry.label)
+                            .size(small.size)
+                            .line_height(Some(small.line_height))
+                            .variation(
+                                "wght",
+                                if active || pressed {
+                                    t.weight(crate::Weight::Medium)
+                                } else {
+                                    400.0
+                                },
+                            );
+                        let label = WidgetText::from(rich).into_galley(
+                            ui,
+                            Some(TextWrapMode::Truncate),
+                            bounds.width() - 4.0,
+                            TextRole::Badge.font(t),
+                        );
+                        let label_ink = if active || pressed || hit.hovered() {
+                            t.color("foreground")
+                        } else {
+                            t.color("muted-foreground")
+                        };
+                        painter.galley(
+                            pos2(bounds.center().x - label.size().x / 2.0, tile.bottom() + 2.0),
+                            label,
+                            label_ink,
+                        );
+                        if hit.clicked() {
+                            if parent {
+                                flyout = (!open).then(|| entry.id.clone());
+                                flyout_at = (!open).then_some((entry, bounds));
+                            } else if entry.pressed.is_some() {
+                                if let Some(pressed) = self.presses.as_deref_mut() {
+                                    *pressed = Some(entry.id.clone());
+                                }
+                            } else {
+                                *self.active = entry.id.clone();
+                            }
+                        }
+                        y = bounds.bottom() + 12.0;
                     }
                 }
-                y = bounds.bottom() + 12.0;
-            }
-        }
+                ui.set_width(rect.width());
+                ui.allocate_space(vec2(0.0, (y - origin).max(0.0)));
+                y
+            });
+        let y = places.inner.min(places.inner_rect.bottom());
         // the foot's items stacked at the bottom, 12 apart, 12 over the edge and 8 under the entries
         if let Some(foot) = self.foot.take() {
             let room = Rect::from_min_max(pos2(column.left(), y), pos2(column.right(), rect.bottom() - 12.0));
@@ -959,6 +992,12 @@ impl Rail<'_> {
             );
             child.spacing_mut().item_spacing.y = 12.0;
             draw_strip_foot(&mut child, true, foot);
+            // where its items start, so the entries above scroll short of them
+            let top = child.min_rect().top();
+            if ui.data(|d| d.get_temp::<f32>(foot_top_id)) != Some(top) {
+                ui.data_mut(|d| d.insert_temp(foot_top_id, top));
+                ui.ctx().request_discard("the strip's foot moved");
+            }
         }
         // a parent's flyout, 8 beside the strip's entry
         if let Some((parent, trigger)) = flyout_at {

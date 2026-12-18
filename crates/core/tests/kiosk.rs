@@ -269,8 +269,17 @@ fn a_short_room_keeps_the_stage_288_tall_and_scrolls_down() {
         },
     );
     assert!(harness.state().stage.height() >= KIOSK_STAGE_MIN - 0.5);
+    // the foot stays in sight, held 12 above the room's bottom with the rest scrolling behind it
     let before = harness.state().foot;
-    assert!(before.top() > 500.0, "the foot is further down than the room");
+    assert!(
+        (before.bottom() - (500.0 - 12.0)).abs() < 1.0,
+        "the foot held at the room's bottom: {before:?}"
+    );
+    assert!(
+        harness.state().stage.bottom() > before.top(),
+        "the stage runs on behind the foot"
+    );
+    harness.snapshot("kiosk_narrow_foot_held");
     harness.hover_at(pos2(195.0, 250.0));
     harness.event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
@@ -417,10 +426,14 @@ fn page_down_and_end_scroll_the_frame_while_nothing_is_focused() {
         "at its end the foot stands 12 above the bottom: {after:?}"
     );
     assert_eq!(after.left(), foot.left(), "never sideways");
+    // the foot is held in sight, so the stage says how far the frame moved
+    let end = harness.state().stage.top();
     press(&mut harness, Key::PageUp);
-    assert!(
-        (harness.state().foot.top() - after.top() - 500.0).abs() < 1.0,
-        "a page up"
+    assert!((harness.state().stage.top() - end - 500.0).abs() < 1.0, "a page up");
+    assert_eq!(
+        harness.state().foot.bottom(),
+        after.bottom(),
+        "the foot held where it was"
     );
     press(&mut harness, Key::Home);
     assert_eq!(harness.state().stage.top(), top, "back at its top");
