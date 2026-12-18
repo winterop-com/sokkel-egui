@@ -67,6 +67,18 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   web's editor does; the meta-schema is the contract's `vendor/json-schema-2020-12.json`, which
   `make tokens` now copies in beside the resolved tokens (`crates/core/tokens/`) and
   `make tokens-check` holds to sokkel-design's.
+- `BoardColumn`: the column is as tall as its cards up to the room it is given, and past it its
+  zone scrolls on its own (the wheel or the scroll bar), so no card is cut at the column's foot; a
+  card dragged near the zone's top or foot scrolls it that way, and a card carried from the keyboard
+  scrolls it to the place it would land.
+- `BoardCard`: the due date says the card's `due` and `dueTitle` words (`BoardCardWords::due`,
+  `due_title`, read from the catalog's `boardCard.due` and `boardCard.dueTitle`), not `DueText`'s
+  own. `DueText::text` and `title` set its words; `words::select_form` and `words::fill_date` read
+  an ICU select and a date by its skeleton.
+- `Board` says each step of a carry to a screen reader in a polite live region, as the web's drag
+  engine does, with the catalog's `dragDrop.*` words (`BoardDragWords`, `Board::drag_words`): picked
+  up, over another column or cell (named by its column's title, or `BoardZone::label`), at a place
+  among its own column's cards or among the columns, dropped there, put back, cancelled.
 
 ### Messaging, media and walls
 
