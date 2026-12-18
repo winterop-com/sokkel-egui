@@ -108,7 +108,9 @@ fn a_live_deck_moves_at_its_keys_and_buttons() {
         Live::default(),
     );
     harness.run_steps(2);
-    harness.get_by_label("Slide 1 of 3: Nightly-export moves").click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Group, "Slide 1 of 3: Nightly-export moves")
+        .click();
     harness.run_steps(2);
     harness.key_press(Key::ArrowRight);
     harness.run_steps(2);
@@ -157,7 +159,9 @@ fn a_timed_deck_follows_its_cues_and_asks_for_a_seek() {
     assert_eq!(harness.state().2, DeckStop::new(1, 0));
     harness.get_by_label("Next").click();
     harness.run_steps(2);
-    harness.get_by_label("Slide 2 of 3: Steps. Step 1 of 4").click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Group, "Slide 2 of 3: Steps. Step 1 of 4")
+        .click();
     harness.run_steps(1);
     harness.key_press(Key::ArrowLeft);
     harness.run_steps(2);

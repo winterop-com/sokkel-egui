@@ -11,6 +11,15 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Add-ons
+
+- `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's
+  markup reads them, inside the stage's group: each layout's kicker and lines, its headline as a
+  heading, a quote as a figure with its blockquote and credit, the steps as a list with the current
+  one marked as the current step (AccessKit's `aria-current`), and the comparison's sides as
+  sections; a preview stage is hidden. A deck says each move (`Slide 3 of 8: its title. Step 2 of
+  4`) in a polite live region, whatever moved it.
+
 ## 0.43.0 (2026-12-17)
 
 The first release: everything built so far.

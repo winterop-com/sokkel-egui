@@ -5,12 +5,15 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, Galley, Painter, Pos2, Rect, TextureId, Ui, UiBuilder, Vec2, pos2, vec2};
+use egui::accesskit::AriaCurrent;
+use egui::{Color32, Galley, Id, Painter, Pos2, Rect, Role, TextureId, Ui, UiBuilder, Vec2, pos2, vec2};
 use sokkel_egui::{Catalog, Icon, Tokens, Weight, icons, tokens};
 
 use crate::kicker::{Kicker, VideoOverlaySize, VideoOverlayTone};
 use crate::lower_third::LowerThird;
-use crate::stage::{Piece, SlideView, Words, eased, ink, place, radius_at, reveal_time};
+use crate::stage::{
+    Piece, SlideView, Words, eased, galley_rect, ink, place, radius_at, read, read_heading, reading_in, reveal_time,
+};
 
 /// A slide's headline setting: `text.display` at 700 in the stage's ink, balanced.
 fn headline_words(t: &Tokens, part: &str) -> Words {
@@ -34,15 +37,26 @@ fn subtitle_words(t: &Tokens, key: &str) -> Words {
 }
 
 /// The kicker and the headline at the top of a slide, 8 apart, from `frame`'s top: where they end.
+/// A screen reader reads the kicker as a line and the headline as a heading, as the web's `h2`.
 fn header(ui: &Ui, view: &SlideView, kicker: Option<&str>, headline: Option<&str>, frame: Rect) -> f32 {
     let t = tokens(ui.ctx());
     let scale = view.canvas.scale;
     let painter = ui.painter();
+    let id = ui.scope_id().with("slide-header");
     let mut y = frame.top();
     if let Some(kicker) = kicker {
         let galley = Kicker::new(kicker).galley(ui, scale, frame.width());
         let height = galley.size().y;
-        painter.galley(pos2(frame.left(), y), galley, Color32::PLACEHOLDER);
+        let at = pos2(frame.left(), y);
+        read(
+            ui,
+            view,
+            id.with("kicker"),
+            galley_rect(&galley, at),
+            Role::Label,
+            kicker,
+        );
+        painter.galley(at, galley, Color32::PLACEHOLDER);
         y += height;
     }
     if let Some(headline) = headline {
@@ -52,15 +66,39 @@ fn header(ui: &Ui, view: &SlideView, kicker: Option<&str>, headline: Option<&str
         // every layout's headline reads the free slide's paint, the one sokkel-design resolves
         let galley = headline_words(&t, "slide").lay(ui, headline, scale, frame.width());
         let height = galley.size().y;
-        painter.galley(pos2(frame.left(), y), galley, Color32::PLACEHOLDER);
+        let at = pos2(frame.left(), y);
+        read_heading(ui, view, id.with("headline"), galley_rect(&galley, at), headline, 2);
+        painter.galley(at, galley, Color32::PLACEHOLDER);
         y += height;
     }
     y
 }
 
-/// A column of laid-out lines, `gap` apart, each with where it starts across.
+/// What a line says to a screen reader: its words, and the heading's level when it is one.
+struct Said {
+    words: String,
+    heading: Option<usize>,
+}
+
+impl Said {
+    fn line(words: &str) -> Option<Self> {
+        Some(Self {
+            words: words.to_owned(),
+            heading: None,
+        })
+    }
+
+    fn heading(words: &str, level: usize) -> Option<Self> {
+        Some(Self {
+            words: words.to_owned(),
+            heading: Some(level),
+        })
+    }
+}
+
+/// A column of laid-out lines, `gap` apart, each with what it says to a screen reader.
 struct Column {
-    lines: Vec<(Arc<Galley>, f32)>,
+    lines: Vec<(Arc<Galley>, Option<Said>)>,
     gaps: Vec<f32>,
 }
 
@@ -72,23 +110,35 @@ impl Column {
         }
     }
 
-    /// A line after the last, `gap` below it (no gap before the first).
-    fn push(&mut self, galley: Arc<Galley>, gap: f32) {
+    /// A line after the last, `gap` below it (no gap before the first), saying `said`.
+    fn push(&mut self, galley: Arc<Galley>, gap: f32, said: Option<Said>) {
         self.gaps.push(if self.lines.is_empty() { 0.0 } else { gap });
-        self.lines.push((galley, 0.0));
+        self.lines.push((galley, said));
     }
 
     fn height(&self) -> f32 {
         self.lines.iter().map(|(g, _)| g.size().y).sum::<f32>() + self.gaps.iter().sum::<f32>()
     }
 
-    /// Paint the lines from `top` down, each starting at `left` of `width` (or centered on it).
-    fn paint(self, painter: &Painter, left: f32, top: f32, width: f32) {
+    /// Paint the lines from `top` down, each starting at `left` of `width` (or centered on it), and
+    /// give each to a screen reader in that order, as `id` with its place.
+    fn paint(self, ui: &Ui, view: &SlideView, id: Id, left: f32, top: f32, width: f32) {
+        let painter = ui.painter();
         let mut y = top;
-        for ((galley, _), gap) in self.lines.into_iter().zip(self.gaps) {
+        for (index, ((galley, said), gap)) in self.lines.into_iter().zip(self.gaps).enumerate() {
             y += gap;
             let height = galley.size().y;
-            painter.galley(place(&galley, left, y, width), galley, Color32::PLACEHOLDER);
+            let at = place(&galley, left, y, width);
+            if let Some(said) = said {
+                let rect = galley_rect(&galley, at);
+                match said.heading {
+                    Some(level) => read_heading(ui, view, id.with(index), rect, &said.words, level),
+                    None => {
+                        read(ui, view, id.with(index), rect, Role::Label, &said.words);
+                    }
+                }
+            }
+            painter.galley(at, galley, Color32::PLACEHOLDER);
             y += height;
         }
     }
@@ -191,17 +241,30 @@ impl TitleSlide {
         let gap = view.canvas.px(16.0);
         let mut column = Column::new();
         if let Some(kicker) = &self.kicker {
-            column.push(Kicker::new(kicker).galley(ui, scale, frame.width()), gap);
+            column.push(
+                Kicker::new(kicker).galley(ui, scale, frame.width()),
+                gap,
+                Said::line(kicker),
+            );
         }
         let display = t.text("display").size;
         let title = headline_words(&t, "title-slide").sized(display * 1.5, 1.25);
-        column.push(title.lay(ui, &self.headline, scale, frame.width()), gap);
+        column.push(
+            title.lay(ui, &self.headline, scale, frame.width()),
+            gap,
+            Said::heading(&self.headline, 2),
+        );
         if let Some(subtitle) = &self.subtitle {
             let words = subtitle_words(&t, "title-slide.base.rest.subtitle");
-            column.push(words.lay(ui, subtitle, scale, frame.width() * 0.8), gap);
+            column.push(
+                words.lay(ui, subtitle, scale, frame.width() * 0.8),
+                gap,
+                Said::line(subtitle),
+            );
         }
         let top = frame.center().y - column.height() / 2.0;
-        column.paint(ui.painter(), frame.left(), top, frame.width());
+        let id = ui.scope_id().with("title-slide");
+        column.paint(ui, view, id, frame.left(), top, frame.width());
     }
 }
 
@@ -251,7 +314,7 @@ impl StatementSlide {
         let mut column = Column::new();
         if let Some(kicker) = &self.kicker {
             let words = Words::kicker(&t, VideoOverlayTone::Primary.ink(&t, "kicker")).center();
-            column.push(words.lay(ui, kicker, scale, width), gap);
+            column.push(words.lay(ui, kicker, scale, width), gap, Said::line(kicker));
         }
         let foreground = ink(
             &t,
@@ -270,7 +333,7 @@ impl StatementSlide {
             .weight(t.weight(Weight::Bold))
             .tabular()
             .center();
-            column.push(words.lay(ui, figure, scale, width), gap);
+            column.push(words.lay(ui, figure, scale, width), gap, Said::line(figure));
             Words::scale(&t, "stat", foreground).weight(t.weight(Weight::Semibold))
         } else {
             Words::scale(&t, "display", foreground).weight(t.weight(Weight::Bold))
@@ -281,13 +344,15 @@ impl StatementSlide {
                 .center()
                 .lay(ui, &self.statement, scale, width * 0.8),
             gap,
+            Said::line(&self.statement),
         );
         if let Some(detail) = &self.detail {
             let words = subtitle_words(&t, "statement-slide.base.rest.detail").center();
-            column.push(words.lay(ui, detail, scale, width * 0.75), gap);
+            column.push(words.lay(ui, detail, scale, width * 0.75), gap, Said::line(detail));
         }
         let top = frame.center().y - column.height() / 2.0;
-        column.paint(ui.painter(), frame.left(), top, width);
+        let id = ui.scope_id().with("statement-slide");
+        column.paint(ui, view, id, frame.left(), top, width);
     }
 }
 
@@ -395,20 +460,52 @@ impl QuoteSlide {
         if let Some(credit) = &credit {
             height += gap + credit.size().y;
         }
-        let painter = ui.painter();
         let mut y = frame.center().y - height / 2.0;
-        if let Some(kicker) = kicker {
-            let h = kicker.size().y;
-            painter.galley(pos2(frame.left(), y), kicker, Color32::PLACEHOLDER);
+        // a screen reader reads a figure, as the web's: the kicker, the quote and who said it, the
+        // mark drawn for the eye alone
+        let id = ui.scope_id().with("quote-slide");
+        let whole = Rect::from_min_size(pos2(frame.left(), y), vec2(width, height));
+        let figure = read(ui, view, id, whole, Role::Figure, "");
+        let inside = reading_in(ui, figure, "quote-figure");
+        let painter = ui.painter();
+        if let Some(galley) = kicker {
+            let h = galley.size().y;
+            let at = pos2(frame.left(), y);
+            if let Some(words) = &self.kicker {
+                read(
+                    &inside,
+                    view,
+                    id.with("kicker"),
+                    galley_rect(&galley, at),
+                    Role::Label,
+                    words,
+                );
+            }
+            painter.galley(at, galley, Color32::PLACEHOLDER);
             y += h + gap;
         }
         painter.galley(pos2(frame.left(), y), mark, Color32::PLACEHOLDER);
         y += mark_box + gap - canvas.px(16.0);
         let h = quote.size().y;
-        painter.galley(pos2(frame.left(), y), quote, Color32::PLACEHOLDER);
+        let at = pos2(frame.left(), y);
+        let rect = galley_rect(&quote, at);
+        let block = read(&inside, view, id.with("quote"), rect, Role::Blockquote, "");
+        let mut inside = inside;
+        let words = reading_in(&mut inside, block, "quote-words");
+        read(&words, view, id.with("words"), rect, Role::Label, &self.quote);
+        painter.galley(at, quote, Color32::PLACEHOLDER);
         y += h;
         if let Some(credit) = credit {
-            painter.galley(pos2(frame.left(), y + gap), credit, Color32::PLACEHOLDER);
+            let at = pos2(frame.left(), y + gap);
+            let rect = galley_rect(&credit, at);
+            let caption = read(&inside, view, id.with("credit"), rect, Role::FigureCaption, "");
+            let credited = reading_in(&mut inside, caption, "quote-credit");
+            for (key, said) in [("name", &self.name), ("role", &self.role)] {
+                if let Some(said) = said {
+                    read(&credited, view, id.with(key), rect, Role::Label, said);
+                }
+            }
+            painter.galley(at, credit, Color32::PLACEHOLDER);
         }
     }
 }
@@ -528,13 +625,36 @@ impl StepsSlide {
         let text_ink = ink(&t, "steps-slide.base.rest.text", Piece::Ink, "terminal-foreground");
         let radius = radius_at(&t, "surface", scale);
         let words_width = (frame.width() - tile - canvas.px(gap)).max(1.0);
-        let mut y = top;
-        for (index, (item, state)) in self.items.iter().zip(states).enumerate() {
-            let words =
+        let laid: Vec<Arc<Galley>> = self
+            .items
+            .iter()
+            .map(|item| {
                 Words::scale(&t, text, text_ink)
                     .weight(t.weight(Weight::Semibold))
-                    .lay(ui, item, scale, words_width);
+                    .lay(ui, item, scale, words_width)
+            })
+            .collect();
+        // a screen reader reads an ordered list, as the web's: each step its words (the tile's
+        // number is the list's own), the current one marked as the current step, and those to come
+        // hidden in their places left out
+        let rows: f32 = laid.iter().map(|words| words.size().y.max(tile)).sum();
+        let list_height = rows + canvas.px(between) * laid.len().saturating_sub(1) as f32;
+        let list_rect = Rect::from_min_size(pos2(frame.left(), top), vec2(frame.width(), list_height));
+        let list = read(ui, view, id.with("list"), list_rect, Role::List, "");
+        let items = reading_in(ui, list, "steps-slide-list");
+        let mut y = top;
+        for (index, ((item, state), words)) in self.items.iter().zip(states).zip(laid).enumerate() {
             let row = words.size().y.max(tile);
+            if !(state == StepState::Later && self.later == StepsLater::Hidden) {
+                let rect = Rect::from_min_size(pos2(frame.left(), y), vec2(frame.width(), row));
+                let said = read(&items, view, id.with(("item", index)), rect, Role::ListItem, item);
+                if let Some(said) = said
+                    && state == StepState::Current
+                {
+                    ui.ctx()
+                        .accesskit_node_builder(said, |node| node.set_aria_current(AriaCurrent::Step));
+                }
+            }
             let faded = match self.later {
                 StepsLater::Dimmed => 0.4,
                 StepsLater::Hidden => 0.0,
@@ -700,6 +820,39 @@ impl ComparisonSlide {
         let y = top + ((room - height) / 2.0).max(0.0);
         let ground = ink(&t, "comparison-slide.base.rest.panel", Piece::Ground, "terminal");
         let radius = radius_at(&t, "surface", scale);
+        let before_rect = Rect::from_min_size(pos2(frame.left(), y), vec2(panel, height));
+        let after_rect = Rect::from_min_size(pos2(frame.right() - panel, y), vec2(panel, height));
+        // a screen reader reads each side as a section, as the web's: its label as a heading over
+        // its words; the after side only once it shows, the arrow drawn for the eye alone
+        let id = ui.scope_id().with("comparison-slide");
+        let mut read_side =
+            |key: &str, rect: Rect, inset: f32, label: &str, said: &str, side: &(Arc<Galley>, Arc<Galley>)| {
+                let section = read(ui, view, id.with(key), rect, Role::Section, "");
+                let inside = reading_in(ui, section, key);
+                let left = rect.left() + inset + pad;
+                let label_at = pos2(left, rect.top() + pad);
+                let said_at = pos2(left, rect.top() + pad + side.0.size().y + canvas.px(16.0));
+                read_heading(
+                    &inside,
+                    view,
+                    id.with((key, "label")),
+                    galley_rect(&side.0, label_at),
+                    label,
+                    3,
+                );
+                read(
+                    &inside,
+                    view,
+                    id.with((key, "words")),
+                    galley_rect(&side.1, said_at),
+                    Role::Label,
+                    said,
+                );
+            };
+        read_side("before", before_rect, 0.0, &words.before, &self.before, &before);
+        if self.revealed.unwrap_or_else(|| view.second_step_shown()) {
+            read_side("after", after_rect, bar, &words.after, &self.after, &after);
+        }
         let painter = ui.painter();
         let paint_side = |painter: &Painter, rect: Rect, side: (Arc<Galley>, Arc<Galley>), inset: f32| {
             painter.rect_filled(rect, radius, ground);
@@ -712,14 +865,12 @@ impl ComparisonSlide {
                 Color32::PLACEHOLDER,
             );
         };
-        let before_rect = Rect::from_min_size(pos2(frame.left(), y), vec2(panel, height));
         paint_side(painter, before_rect, before, 0.0);
         if shown > 0.0 {
             let mut faded = painter.clone();
             faded.multiply_opacity(shown);
             let middle = Pos2::new(before_rect.right() + gap + arrow / 2.0, before_rect.center().y);
             icons::paint(&faded, middle, Icon::ArrowRight, arrow, accent);
-            let after_rect = Rect::from_min_size(pos2(frame.right() - panel, y), vec2(panel, height));
             paint_side(&faded, after_rect, after, bar);
             let mark = ink(&t, "comparison-slide.base.rest.bar", Piece::Mark, "terminal-accent");
             let edge = Rect::from_min_size(after_rect.min, vec2(bar, height));

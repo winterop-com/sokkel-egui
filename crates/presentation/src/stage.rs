@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use egui::text::LayoutJob;
 use egui::{
-    Align, Color32, CornerRadius, FontId, Galley, Id, Pos2, Rect, Response, Sense, TextFormat, Ui, UiBuilder, pos2,
-    vec2,
+    Align, Color32, CornerRadius, FontId, Galley, Id, Pos2, Rect, Response, Role, Sense, TextFormat, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
 };
 use sokkel_egui::{Tokens, Weight, cut_corners, scope, tabular_job, tokens};
 
@@ -178,9 +178,10 @@ impl Stage {
         content: impl FnOnce(&mut Ui, &SlideView) -> R,
     ) -> StageResponse<R> {
         let page = tokens(ui.ctx());
-        if !self.preview
-            && let Some(label) = &self.label
-        {
+        if self.preview {
+            // drawn for the eye alone: the stage and whatever the app draws on it are hidden
+            ui.ctx().accesskit_node_builder(response.id, |node| node.set_hidden());
+        } else if let Some(label) = &self.label {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, label));
         }
         let canvas = SlideCanvas::fit(rect);
@@ -201,7 +202,13 @@ impl Stage {
             };
             ui.painter()
                 .rect_filled(rect, radius, ink(&t, "deck.base.rest.stage", Piece::Ground, "terminal"));
-            let mut child = ui.new_child(UiBuilder::new().id_salt(self.id.with("canvas")).max_rect(canvas.rect));
+            // the slide's words are read as the stage's, in its group
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(self.id.with("canvas"))
+                    .max_rect(canvas.rect)
+                    .accessibility_parent(response.id),
+            );
             child.set_clip_rect(rect.intersect(ui.clip_rect()));
             content(&mut child, &view)
         });
@@ -215,6 +222,44 @@ impl Stage {
         }
         StageResponse { response, inner }
     }
+}
+
+/// Words painted on the stage, given to AccessKit where they are drawn, so a screen reader reads a
+/// slide in order as the web's markup reads it: `role` (a heading, a line of text, a list) and the
+/// words it says, as `id`. A preview, drawn for the eye alone, gives nothing. Answers the node's
+/// id, for what it holds (see [`reading_in`]).
+pub(crate) fn read(ui: &Ui, view: &SlideView, id: Id, rect: Rect, role: Role, words: &str) -> Option<Id> {
+    if view.preview {
+        return None;
+    }
+    let response = ui.interact(rect, id, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(role, true, words));
+    Some(id)
+}
+
+/// A heading painted on the stage, at `level` as the web's `h2` and `h3`.
+pub(crate) fn read_heading(ui: &Ui, view: &SlideView, id: Id, rect: Rect, words: &str, level: usize) {
+    if let Some(id) = read(ui, view, id, rect, Role::Heading, words) {
+        ui.ctx().accesskit_node_builder(id, |node| node.set_level(level));
+    }
+}
+
+/// A `Ui` over `ui`'s room whose nodes [`read`] gives are read inside `parent` (a list's items, a
+/// figure's quote), or where `ui`'s are without one. It draws nothing of its own.
+pub(crate) fn reading_in(ui: &mut Ui, parent: Option<Id>, salt: &str) -> Ui {
+    let mut builder = UiBuilder::new().id_salt(salt).max_rect(ui.max_rect());
+    if let Some(parent) = parent {
+        builder = builder.accessibility_parent(parent);
+    }
+    let clip = ui.clip_rect();
+    let mut child = ui.new_child(builder);
+    child.set_clip_rect(clip);
+    child
+}
+
+/// Where a galley painted at `pos` stands on the screen.
+pub(crate) fn galley_rect(galley: &Galley, pos: Pos2) -> Rect {
+    galley.rect.translate(pos.to_vec2())
 }
 
 /// Which of a paint's colors a piece reads.
