@@ -1126,6 +1126,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_stacked_card,
     },
     Story {
+        path: "Patterns/Data table stacked free title",
+        doc: "Exports stacked as labeled cards and as a compact list, each title free (StackTitle::Free): a name wraps over as many lines as it takes with its code under it, never cut, and the card grows with it; a cover the app draws (a Cell::Slot lead) stands at its own height before it; the state and the menu stand at the top of the title's line.",
+        show: table::data_table_stacked_free_title,
+    },
+    Story {
         path: "Patterns/Data table loading and failed",
         doc: "The table's own loading and failed looks: placeholder rows under the heads while the first rows come, the bar keeping its search and counting nothing; three after the last row while more come; and a failed read in place of the rows, headed by what the server answered, its diagnostic and problem under it, Try again showing the placeholder rows while it reads.",
         show: table::data_table_loading,
