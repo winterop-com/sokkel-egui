@@ -163,6 +163,14 @@ What an app must change to build against this release, each from a change listed
   text node's marks left as words, its `yaml` the frontmatter, and its nodes' `position` the lines
   `line` opens at.
 - A mermaid fence is drawn as its source in a code block with its copy (proposal f91).
+- `Markdown::allow_html` draws in markdown's own looks every element markdown has one for, as
+  sokkel-design's decision 13 settles proposal f93: `br` a line break, `blockquote` a quote, `pre`
+  a code block (its `lang` the fence's language), `table` a table (its first row the head, a cell's
+  `align` its column's, a caption a paragraph above), an `input` checkbox a task's box and `mark`
+  highlighted. A block element's words are a block of their own wherever its tags stand, so
+  `<p>a</p><p>b</p>` on one line is two paragraphs; each block keeps the line it was written on.
+- `Markdown` draws markdown's hard break, two spaces or a backslash ending a line, and a tree's
+  `break`, as a new line of the sentence rather than a space.
 - `Markdown::frontmatter_mode` takes the web's three: `MarkdownFrontmatter::Hide` (the default),
   `Show` (as `frontmatter(true)`) and `Markdown`, which reads the block as CommonMark does, a rule
   and a heading.
