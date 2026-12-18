@@ -547,7 +547,8 @@ pub const ROOMY_STEPS: usize = 4;
 /// Numbered steps revealed one by one, after sokkel-ui's `StepsSlide`: each step's number in a
 /// square tile and its words large beside it, the current step's tile in the accent and the others
 /// raised, the steps done in full and those to come dimmed or hidden in their places. In a deck it
-/// follows the slide's step; outside one, or without `step`, every step shows.
+/// follows the slide's step; outside one, or without `step`, every step shows. The list is centered
+/// in the rest of the slide, under the header.
 #[must_use = "show it with `.show(ui, view)`"]
 pub struct StepsSlide {
     items: Vec<String>,
@@ -639,6 +640,9 @@ impl StepsSlide {
         // hidden in their places left out
         let rows: f32 = laid.iter().map(|words| words.size().y.max(tile)).sum();
         let list_height = rows + canvas.px(between) * laid.len().saturating_sub(1) as f32;
+        // the list centered in the rest of the slide, as the web's flex-1 justify-center; one too
+        // tall for it starts at the top
+        let top = top + ((frame.bottom() - top - list_height) / 2.0).max(0.0);
         let list_rect = Rect::from_min_size(pos2(frame.left(), top), vec2(frame.width(), list_height));
         let list = read(ui, view, id.with("list"), list_rect, Role::List, "");
         let items = reading_in(ui, list, "steps-slide-list");
