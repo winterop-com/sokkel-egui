@@ -1010,3 +1010,6 @@ An element markdown does have a look for is drawn in it, since its words alone g
 besides the looks drawn here, `br` a line break (markdown's hard break, not a space), `blockquote` a
 quote, `pre` a code block, `table` a table, an `input` checkbox a task's box and `mark` highlighted
 (`options.allowHtml`). Until those are drawn the markdown view stays partial.
+
+Drawn so in PR 132: `Markdown::allow_html` draws each of them in its look, a block element's
+words a block of their own wherever its tags stand, and the markdown view is built.
