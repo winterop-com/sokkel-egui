@@ -48,28 +48,79 @@ pub(super) struct Reading<'p> {
 
 /// The runs of a sentence: `**bold**`, `*italic*` or `_italic_`, `~~struck~~`, `` `code` ``, and
 /// links written `[words](address)`, `<address>` or as a bare `https://` or `www.` address; a mark
-/// left open is read as written.
+/// left open is read as written; a link whose scheme the web keeps from being live is its words.
+#[cfg(test)]
 pub fn runs(text: &str) -> Vec<Run> {
-    read(text, Reading::default())
+    let mut read = read(text, Reading::default());
+    for run in &mut read {
+        if matches!(&run.link, Some(RunLink::Url(address)) if !link_allowed(address, None)) {
+            run.link = None;
+        }
+    }
+    read
 }
 
-/// The schemes a link may have to be live, as react-markdown keeps them; any other is its words.
-fn allowed(href: &str) -> bool {
-    let bare: String = href.chars().filter(|c| !c.is_control() && *c != ' ').collect();
-    if bare.is_empty() {
+/// The schemes a link may have when the app lists none, as react-markdown keeps them, relative
+/// links among them.
+const DEFAULT_SCHEMES: [&str; 7] = ["http", "https", "irc", "ircs", "mailto", "xmpp", "relative"];
+
+/// The scheme an address names, lowercased, as a browser reads it once it has dropped spaces and
+/// control characters: `relative` for a path, a query or a fragment, and `//` for an address that
+/// takes only the page's scheme.
+fn scheme_of(href: &str) -> String {
+    let bare: String = href.chars().filter(|c| *c > ' ' && *c != '\u{7f}').collect();
+    if bare.starts_with("//") || bare.starts_with("\\\\") || bare.starts_with("/\\") || bare.starts_with("\\/") {
+        return "//".into();
+    }
+    bare.split_once(':')
+        .map(|(s, _)| s)
+        .filter(|s| {
+            s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+        })
+        .map_or_else(|| "relative".into(), str::to_ascii_lowercase)
+}
+
+/// Whether an address runs code or carries a document of its own where it opens: a
+/// `javascript:`, `vbscript:` or `data:` one, never live.
+pub(super) fn never_live(href: &str) -> bool {
+    matches!(scheme_of(href).as_str(), "javascript" | "vbscript" | "data")
+}
+
+/// Whether a link with this address is live under the app's `schemes`, as sokkel-ui's
+/// `linkAllowed`: its scheme is listed, or it is relative and `relative` is listed; without a list,
+/// react-markdown's safe schemes and relative links are. An empty address, and a `javascript:`,
+/// `vbscript:` or `data:` one, never is; one starting with `//` only without a list.
+pub(super) fn link_allowed(href: &str, schemes: Option<&[&str]>) -> bool {
+    if href.trim().is_empty() {
         return false;
     }
-    if bare.starts_with("//") {
-        return true;
+    if never_live(href) {
+        return false;
     }
-    let scheme = bare.split_once(':').map(|(s, _)| s).filter(|s| {
-        s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-    });
-    match scheme {
-        None => true,
-        Some(s) => ["http", "https", "irc", "ircs", "mailto", "xmpp"].contains(&s.to_ascii_lowercase().as_str()),
+    let scheme = scheme_of(href);
+    if scheme == "//" {
+        return schemes.is_none();
     }
+    match schemes {
+        Some(listed) => listed.iter().any(|s| s.eq_ignore_ascii_case(&scheme)),
+        None => DEFAULT_SCHEMES.contains(&scheme.as_str()),
+    }
+}
+
+/// The `)` closing a link's address that starts at `from`, past any parentheses balanced inside
+/// it, as CommonMark reads `[words](a(b))`.
+fn closing_paren(chars: &[char], from: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (j, c) in chars.iter().enumerate().skip(from) {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(j),
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The marks that may stand before a `#tag`.
@@ -280,7 +331,7 @@ impl Reader<'_> {
                 && chars.get(i + 2) != Some(&'[')
                 && let Some(close) = (i + 2..n).find(|j| chars[*j] == ']')
                 && chars.get(close + 1) == Some(&'(')
-                && let Some(end) = (close + 2..n).find(|j| chars[*j] == ')')
+                && let Some(end) = closing_paren(chars, close + 2)
             {
                 let alt: String = chars[i + 2..close].iter().collect();
                 let inside: String = chars[close + 2..end].iter().collect();
@@ -319,7 +370,7 @@ impl Reader<'_> {
                 }
                 if let Some(close) = close
                     && chars.get(close + 1) == Some(&'(')
-                    && let Some(end) = (close + 2..n).find(|j| chars[*j] == ')')
+                    && let Some(end) = closing_paren(chars, close + 2)
                 {
                     let words: String = chars[i + 1..close].iter().collect();
                     let inside: String = chars[close + 2..end].iter().collect();
@@ -327,8 +378,7 @@ impl Reader<'_> {
                     // a title after the address is left out
                     let address = inside.split_once([' ', '\t']).map_or(inside, |(a, _)| a);
                     let address = address.trim_start_matches('<').trim_end_matches('>');
-                    let link = allowed(address).then(|| RunLink::Url(address.to_owned()));
-                    self.link(&words, link);
+                    self.link(&words, Some(RunLink::Url(address.to_owned())));
                     i = end + 1;
                     continue;
                 }
@@ -342,7 +392,6 @@ impl Reader<'_> {
                     && scheme.is_some_and(|s| {
                         s.len() >= 2 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
                     })
-                    && allowed(&inside)
                 {
                     self.link(&inside.clone(), Some(RunLink::Url(inside)));
                     i = end + 1;
@@ -601,6 +650,12 @@ mod tests {
     fn a_link_to_a_script_is_its_words() {
         let read = runs("[run](javascript:alert(1))");
         assert!(read.iter().all(|r| r.link.is_none()));
+        // the address's parentheses are its own, balanced inside it
+        assert_eq!(read.iter().map(|r| r.text.as_str()).collect::<String>(), "run");
+        assert_eq!(
+            runs("[docs](https://example.org/a_(b)) after")[0].link,
+            Some(RunLink::Url("https://example.org/a_(b)".into()))
+        );
     }
 
     #[test]

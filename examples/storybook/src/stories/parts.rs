@@ -1454,6 +1454,111 @@ pub fn markdown_footnotes(_: &mut State, ui: &mut Ui) {
         .show(ui);
 }
 
+/// A reply written by someone else, held to the app's rules.
+const UNTRUSTED: &str = "# Retry notes
+
+Run `tidevann runs retry` after [the fix](https://example.org/docs/runs), not [a script](javascript:alert(1)) or [a mail](mailto:ops@example.org).
+
+![Runs of the week by state](bytes://runs-by-state.svg)
+
+## What failed
+
+The `upload` step, twice.";
+
+pub fn markdown_untrusted(_: &mut State, ui: &mut Ui) {
+    use sokkel_egui::MarkdownInlineCode;
+    ui.ctx().include_bytes(
+        "bytes://runs-by-state.svg",
+        eframe::egui::load::Bytes::Static(RUNS_BY_STATE.as_bytes()),
+    );
+    ui.set_max_width(448.0);
+    section(ui, "As written");
+    Markdown::new(UNTRUSTED).show(ui);
+    ui.add_space(16.0);
+    section(ui, "Images off, only https live, headings two down, code on a wash");
+    Markdown::new(UNTRUSTED)
+        .images(false)
+        .link_schemes(&["https"])
+        .heading_offset(2)
+        .inline_code(MarkdownInlineCode::Wash)
+        .show(ui);
+}
+
+/// A note as a server reads it into its tree, for the view to draw with nothing read again.
+fn hand_over_tree() -> serde_json::Value {
+    serde_json::json!({"type": "root", "children": [
+        {"type": "heading", "depth": 3, "children": [{"type": "text", "value": "Hand-over"}]},
+        {"type": "paragraph", "children": [
+            {"type": "text", "value": "The person on call keeps an eye on "},
+            {"type": "strong", "children": [{"type": "text", "value": "Recent failures"}]},
+            {"type": "text", "value": " and hands over at "},
+            {"type": "emphasis", "children": [{"type": "text", "value": "09:00"}]},
+            {"type": "text", "value": ", after "},
+            {"type": "inlineCode", "value": "nightly-export"},
+            {"type": "text", "value": " is done. A * and a # stay words."}
+        ]},
+        {"type": "callout", "kind": "warning", "marker": "warning", "children": [
+            {"type": "calloutTitle", "children": [{"type": "text", "value": "Before a rerun"}]},
+            {"type": "paragraph", "children": [
+                {"type": "text", "value": "Read "},
+                {"type": "wikiLink", "target": "Retry a run", "heading": "Steps", "children": [{"type": "text", "value": "Retry a run \u{203a} Steps"}]},
+                {"type": "text", "value": " first. "},
+                {"type": "tag", "tag": "on-call"}
+            ]}
+        ]},
+        {"type": "list", "ordered": true, "start": 1, "children": [
+            {"type": "listItem", "checked": null, "children": [{"type": "paragraph", "children": [{"type": "text", "value": "Read the log of the worker"}]}]},
+            {"type": "listItem", "checked": null, "children": [{"type": "paragraph", "children": [{"type": "highlight", "children": [{"type": "text", "value": "Retry what failed overnight"}]}]}]}
+        ]}
+    ]})
+}
+
+pub fn markdown_tree(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(448.0);
+    let tree = hand_over_tree();
+    let exists = |_: &str| true;
+    Markdown::new("").tree(&tree).links(&exists).tags(true).show(ui);
+}
+
+pub fn markdown_streaming(_: &mut State, ui: &mut Ui) {
+    let runs = |ui: &mut Ui| {
+        Banner::new(BannerTone::Info, "nightly-export: 3 runs, 1 failed").show(ui);
+    };
+    let state = |ui: &mut Ui| {
+        Banner::new(BannerTone::Critical, "Failed at upload, twice.").show(ui);
+    };
+    let parts: [(&str, sokkel_egui::MarkdownPart<'_>); 2] = [("runs", &runs), ("state", &state)];
+    ui.set_max_width(448.0);
+    section(ui, "A part on its own line, and one in a sentence");
+    Markdown::new("The last night's runs:\n\n<!-- part:runs -->\n\nThe export is <!-- part:state --> again.")
+        .parts(&parts)
+        .show(ui);
+    ui.add_space(16.0);
+    section(ui, "Streaming, with the caret after the last words");
+    Markdown::new(
+        "Retry nightly-export from its failed step, then\n\n- read the log\n- write down what is left in the",
+    )
+    .streaming(true)
+    .caret(true)
+    .show(ui);
+}
+
+/// A reply holding raw HTML.
+const RAW_HTML: &str = "Press <kbd>Ctrl</kbd> and <b>Retry</b>, then see <a href=\"https://example.org/runs\">the runs</a>.<script>alert(1)</script>
+
+<div align=\"center\">
+Kept in a <span>block</span>
+</div>";
+
+pub fn markdown_html(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(448.0);
+    section(ui, "As typed");
+    Markdown::new(RAW_HTML).show(ui);
+    ui.add_space(16.0);
+    section(ui, "Allowed and sanitized");
+    Markdown::new(RAW_HTML).allow_html(true).show(ui);
+}
+
 pub fn inline_code(_: &mut State, ui: &mut Ui) {
     use sokkel_egui::{InlineCode, InlineCodeTone};
     section(ui, "Tones");

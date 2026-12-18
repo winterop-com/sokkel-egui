@@ -317,8 +317,9 @@ pub use log_view::{
     shown_log_lines,
 };
 pub use markdown::{
-    Markdown, MarkdownEmbed, MarkdownResponse, MarkdownScale, MarkdownWords, MeasureAlign, frontmatter_properties,
-    heading_id, markdown_section, split_frontmatter,
+    Markdown, MarkdownEmbed, MarkdownInlineCode, MarkdownPart, MarkdownResolveUrl, MarkdownResponse, MarkdownScale,
+    MarkdownUrlUse, MarkdownWords, MeasureAlign, frontmatter_properties, heading_id, markdown_section,
+    split_frontmatter,
 };
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
