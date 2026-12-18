@@ -369,6 +369,9 @@ impl ChartAxis {
 /// `aggregate` and split the rows into series by `series`.
 #[derive(Clone, Default)]
 pub struct ChartSpec {
+    /// What the chart shows, for a screen reader: the chart is one image node named by it, as the
+    /// web's `label` names its `role="img"`.
+    pub label: String,
     pub rows: Vec<Row>,
     /// The field along the category axis, or the first number of a scatter.
     pub x: Option<String>,
@@ -750,6 +753,12 @@ impl ChartSpec {
     /// This series emphasized and the others blurred, as a legend's hovered entry.
     pub fn hovered(mut self, name: Option<impl Into<String>>) -> Self {
         self.hovered = name.map(Into::into);
+        self
+    }
+
+    /// What the chart shows, for a screen reader, as the web's `label`.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
         self
     }
 
@@ -1179,6 +1188,8 @@ pub struct Chart<'a> {
     kind: ChartKind,
     spec: &'a ChartSpec,
     height: f32,
+    /// The name a screen reader hears where the spec's `label` is empty: a panel's title.
+    named: Option<&'a str>,
 }
 
 impl<'a> Chart<'a> {
@@ -1187,6 +1198,7 @@ impl<'a> Chart<'a> {
             kind,
             spec,
             height: 240.0,
+            named: None,
         }
     }
 
@@ -1194,10 +1206,31 @@ impl<'a> Chart<'a> {
         self.height = height;
         self
     }
+
+    /// The name a screen reader hears where the spec gives no `label`, as a panel's title names
+    /// its chart.
+    pub(crate) fn named(mut self, name: &'a str) -> Self {
+        self.named = Some(name);
+        self
+    }
 }
 
 impl Widget for Chart<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
+        let response = self.draw(ui);
+        // the chart is one node to a screen reader, an image named by its label, as the web's
+        // `role="img"` with `aria-label`; its tooltip and legend are nodes of their own
+        let label = match self.named {
+            Some(name) if self.spec.label.is_empty() => name.to_owned(),
+            _ => self.spec.label.clone(),
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
+        response
+    }
+}
+
+impl Chart<'_> {
+    fn draw(&self, ui: &mut Ui) -> Response {
         let (kind, spec, height) = (self.kind, self.spec, self.height);
         let t = tokens(ui.ctx());
         match kind {
@@ -1930,11 +1963,13 @@ impl<'a> ChartPanel<'a> {
             subtitle: self.subtitle.as_deref(),
             info: self.info.as_deref(),
             empty: self.empty.then_some(self.words.empty.as_str()),
+            words: Some(&self.words),
             ..Head::new(&self.title)
         };
         let (kind, spec, height, legend) = (self.kind, self.spec, self.height, self.legend);
         // the frame keeps what its legend hides and emphasizes, as the web's `ChartFrame`
         let id = ui.scope_id().with(("chart-legend", self.title.as_str()));
+        let title = self.title.clone();
         chart_frame(ui, head, |ui| {
             let height = fill_height(ui, height);
             let mut state = LegendState::load(ui, id);
@@ -1949,7 +1984,9 @@ impl<'a> ChartPanel<'a> {
                     ..spec.clone()
                 })
             };
-            ui.add(Chart::new(kind, &drawn).height(height));
+            // a chart the app names nothing is named by its panel's title, as the web's panel
+            // passes its title as `label`
+            ui.add(Chart::new(kind, &drawn).height(height).named(&title));
             let under = ui.min_rect().bottom();
             if legend {
                 let t = tokens(ui.ctx());

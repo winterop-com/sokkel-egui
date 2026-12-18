@@ -13,6 +13,25 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ### Frame
 
+- A frame with no foot, as sokkel-design's shell has it: `Shell::foot(false)` says the app gives
+  no status line, so there is no strip and no foot row; the rail's foot cell (the account) stands
+  at the rail's own foot, the page (or the bottom strip) reaches the window's bottom edge, and
+  `ShellPart::Foot` is not asked for. Each part is drawn under an id of its own, so the page keeps
+  its place as the foot comes and goes.
+- `Shell::rail_mode` takes the web's `railMode`: `RailMode::Hidden` leaves the rail out of the
+  frame at every width, a menu button at the top bar's start opening it as the drawer, and
+  `RailMode::Collapsed` narrows it to its icons until its mark widens it for the reader, again
+  narrowed once the mode comes back; `RailMode::None` is `Shell::rail(false)`.
+- `Shell::phone_nav(PhoneNav::Tabs)` stands the rail's first places that have an icon
+  (`Shell::phone_tabs`, four by default) as a tab bar along a phone's foot, under the status line
+  and the panel's strip: each its icon in a 48 by 28 tile over its label, the place shown on
+  `sidebar-accent`, a count or the unread dot at the icon's corner, the bar named by
+  `ShellWords::places` ("Places"). The rail drawn in `ShellPart::Rail` hands the shell its places,
+  so the app names them once, and takes the tab pressed: its place, or a press handed to
+  `Rail::presses`. The whole rail, the account with it, stays in the drawer.
+- A rail's places taller than the window scroll under its head, as the web's list does: the head
+  stays, a strip's foot stays under them, and over a body they take at most half the rail.
+
 - The rail lists an app's own things, as sokkel-design's parts/rail gives its four options: a
   group's `RailTitleStyle::Sentence` sets its title as written at the label's size, 20 from the
   rail's start; a parent's `RailEntry::open_icon` stands in its icon's place while it is unfolded,
@@ -109,6 +128,19 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   lines of their own as a code block without a copy; `Markdown::math(false)` makes every `$` a
   dollar. A link's address closes past balanced parentheses.
 
+### Tables and lists
+
+- A stacked row's lead stands at its own height, at least the title's line: a name over its code
+  or two lines of words keep both their lines. On a labeled card the title's line grows to the
+  tallest lead and the title, the box, the grip and the menu stand on its middle, the card as tall
+  as its values take; in the compact layout the lead stands from the line's top and the row grows
+  when it is taller than the title and its facts.
+- `StackPlace::End` puts a column at the end of a stacked row's title line, before its menu, such
+  as a state or an amount: each value as wide as it is, 8 apart, together at most half the line,
+  the title giving way 8 before them. The title is now the first column that is neither a lead nor
+  an end value.
+- A stacked card's line puts its value 12 after the column of names, not 8.
+
 ### Messaging, media and walls
 
 - `CameraControl` takes the spec's keys: two arrows held together on the pad move the camera
@@ -152,6 +184,28 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   8); a swipe sooner drags nothing. A layout remembered under a name asks every other window of the
   app that draws it to draw again when it changes, so it follows there. The drop edge's word is in
   `muted-foreground`, not `faint`.
+- `sokkel-egui-charts`: `ChartSpec::label` names the chart for a screen reader, as the web's
+  `label`: a chart is one image node (AccessKit) named by it, its tooltip and legend nodes of their
+  own; a `ChartPanel` whose spec names none is named by its title, as the time series panel is. A
+  sunburst names every slice of 18 degrees or more along its ring, as ECharts' `minAngle` does, a
+  long name running over the slice's edges, and fades the names with their slices.
+- `sokkel-egui-charts`: `TimeSeriesPanel` takes the frame's states: `figure` (a `PanelFigure` 4
+  after the title, dropping to a line of its own under it when the two do not fit), `stale` and
+  `stale_since` (the clock and since when in `warning-ink` after the title, none once failed),
+  `failed` and `error` with `technical` and `retry` (the failure with its technical details and
+  Retry in the chart's place, the legend left out), and the data view (`data`, on by default, and
+  `default_data`: Data in the head, seen while the pointer is over the frame, shows each series'
+  figure at each time as a table in the chart's place under `words.category`, `words.series` and
+  `words.value`, and Chart brings the chart back); `show_response` draws it and answers a
+  `ChartPanelResponse` whose `retry` says Retry was pressed. `view` holds the data view from the
+  app, as the frame's `view` with `onViewChange`: the answer's `view` says what Data or Chart asked
+  for. A legend table's names are buttons, as the list's entries are: a
+  press, Enter or Space hides the series (its name struck through in the muted ink, its swatch
+  hollow, its figures muted), hover or focus emphasizes it. `PanelWords` gains `failed`, `retry`,
+  `stale`, `loading`, `data`, `chart`, `category`, `series` and `value`. A legend table writes a
+  missing figure as the dash, `—`.
+- The core lends a chart's frame the dashboard panel's pieces: `PanelFigure::size` and
+  `PanelFigure::paint_at`, `StaleMark`, and `panel_failure`.
 - `sokkel-egui-presentation`: `StepsSlide` centers its list in the rest of the slide under the
   header, as sokkel-ui's does now (its list is `flex-1 justify-center`), where it stood 32 under it.
 - `sokkel-egui-presentation`: a slide's words are read by a screen reader, in the order the web's

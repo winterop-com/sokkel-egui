@@ -33,8 +33,8 @@ pub use look::{
     status_token,
 };
 pub use panel::{
-    BarGauge, BarPanel, BoxPlotPanel, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel, LegendStat, LegendWords,
-    PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
+    BarGauge, BarPanel, BoxPlotPanel, ChartPanelResponse, DonutPanel, FunnelPanel, GaugePanel, HeatmapPanel,
+    LegendStat, LegendWords, PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
 pub use radial::{RingFigure, dial_splits, gauge_figure, ring_figures};
 pub use stacked::{Candle, LinkedPanel, Ohlc, PanelMark, Scales, Zoom, candles_of, moving_average};

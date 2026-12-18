@@ -1116,6 +1116,11 @@ pub const STORIES: &[Story] = &[
         show: table::data_table_tree_stacked,
     },
     Story {
+        path: "Patterns/Data table stacked card",
+        doc: "Jobs stacked as labeled cards and as a compact list: each led by its project over its code, a lead taller than the title's line that stands at its own height, the job the title on the line's middle, its state and its rows at the line's end before the menu, and on a card each line's value 12 after the column of names.",
+        show: table::data_table_stacked_card,
+    },
+    Story {
         path: "Patterns/Data table loading and failed",
         doc: "The table's own loading and failed looks: placeholder rows under the heads while the first rows come, the bar keeping its search and counting nothing; three after the last row while more come; and a failed read in place of the rows, headed by what the server answered, its diagnostic and problem under it, Try again showing the placeholder rows while it reads.",
         show: table::data_table_loading,
@@ -1184,6 +1189,16 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Shell",
         doc: "The frame every app has: the rail of its places, the top bar with the trail, the page, and the status line across the bottom. Press a place to go there.",
         show: frame::shell,
+    },
+    Story {
+        path: "Patterns/Shell/No foot",
+        doc: "A frame whose app reports no live state gives no foot: there is no strip and no foot row, the account stands at the rail's own foot and the page reaches the bottom edge. Then the rail narrowed to its icons by the shell's rail mode, its mark widening it.",
+        show: frame::shell_no_foot,
+    },
+    Story {
+        path: "Patterns/Shell/Rail hidden",
+        doc: "The rail hidden by the shell's rail mode, for a work page with panes of its own: out of the frame at every width, the menu button at the top bar's start opening it as the drawer.",
+        show: frame::shell_rail_hidden,
     },
     Story {
         path: "Patterns/Shell/Stated trail",
@@ -1499,6 +1514,11 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Time series",
         doc: "A time series panel's threshold scale drawn as dashed lines with their figures at their ends, a target with its label, steps held flat until the next reading on a fixed scale from 0 to 16, and one still reading, dimmed under a sliding bar. Each legend entry hides its series when pressed and emphasizes it while the pointer is over it.",
         show: time_series::time_series,
+    },
+    Story {
+        path: "Charts/Time series frame",
+        doc: "A time series panel's frame: a headline figure after the title, a stale mark with since when, a failed read with its technical details and Retry in the chart's place, the data view showing each series' figure at each time in the chart's place with Chart in the head to bring it back, and a legend as a table of each series' figures, each name a button that hides its series when pressed and emphasizes it while the pointer is over it.",
+        show: time_series::time_series_frame,
     },
     Story {
         path: "Charts/Threshold legend",

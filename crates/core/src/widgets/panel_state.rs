@@ -81,14 +81,15 @@ pub fn loading_bar(ui: &Ui, id: Id, rect: Rect, label: &str) {
 }
 
 /// A stale panel's mark laid out: a 12 clock, 4, and since when in `text.xs`, cut short to
-/// `max` wide.
-pub(crate) struct StaleMark {
+/// `max` wide; drawn with [`StaleMark::paint`] in `warning-ink`, as the web's `StaleMark`, by a
+/// frame of its own, such as a chart's.
+pub struct StaleMark {
     words: Arc<Galley>,
     said: String,
 }
 
 impl StaleMark {
-    pub(crate) fn lay(ui: &Ui, t: &Tokens, said: &str, max: f32) -> Self {
+    pub fn lay(ui: &Ui, t: &Tokens, said: &str, max: f32) -> Self {
         let words = WidgetText::from(TextRole::Help.rich(t, said)).into_galley(
             ui,
             Some(TextWrapMode::Truncate),
@@ -101,13 +102,13 @@ impl StaleMark {
         }
     }
 
-    pub(crate) fn size(&self) -> egui::Vec2 {
+    pub fn size(&self) -> egui::Vec2 {
         vec2(16.0 + self.words.size().x, self.words.size().y.max(12.0))
     }
 
     /// Paints it with its left middle at `at`, in `ink` (`warning-ink`), its whole words said and
     /// in a tooltip.
-    pub(crate) fn paint(self, ui: &Ui, painter: &Painter, id: Id, at: egui::Pos2, ink: egui::Color32) {
+    pub fn paint(self, ui: &Ui, painter: &Painter, id: Id, at: egui::Pos2, ink: egui::Color32) {
         let size = self.size();
         let rect = Rect::from_min_size(pos2(at.x, at.y - size.y / 2.0), size);
         icons::paint(painter, pos2(at.x + 6.0, at.y), Icon::Clock, 12.0, ink);

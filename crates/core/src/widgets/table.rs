@@ -60,8 +60,12 @@ pub fn sum_aggregate(rows: &[Vec<Cell>], group: &[usize], column: usize) -> Stri
 /// Where a column's cells go in a stacked row, as sokkel-ui's column `stack`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StackPlace {
-    /// Before the title, such as a box that marks a row done.
+    /// Before the title, such as a box that marks a row done, a mark of its kind or a cover: at its
+    /// own height, at least the title's line.
     Lead,
+    /// At the end of the title's line, before the menu, such as a state or an amount: as wide as it
+    /// is up to half the line, the title giving way.
+    End,
     /// A line of its own; in the compact layout, one of the quiet facts under the title.
     #[default]
     Line,
@@ -125,7 +129,8 @@ impl Column {
         self
     }
 
-    /// Where the column's cells go when the rows stack: `StackPlace::Lead` before the title.
+    /// Where the column's cells go when the rows stack: `StackPlace::Lead` before the title,
+    /// `StackPlace::End` at the end of its line. The title is the first column that is neither.
     pub fn stack(mut self, stack: StackPlace) -> Self {
         self.stack = stack;
         self
@@ -1557,7 +1562,8 @@ impl<'a> DataTable<'a> {
         )
     }
 
-    /// A row stacked in the compact layout: its grip, its leads and its title on a 24 line, and
+    /// A row stacked in the compact layout: its grip, its leads (each at its own height from the
+    /// line's top) and its title on a 24 line with its `End` values at the line's end, and
     /// under the title one 20 line of the other columns' values, small and quiet, a faint dot
     /// between them. True when a lead's box was pressed.
     fn stacked_row(
@@ -1576,7 +1582,7 @@ impl<'a> DataTable<'a> {
         let table_id = self.id;
         let editor_id = |c: usize| table_id.with(("editor", editing.keys[index], c));
         // `lead`: the room a select box takes at the start
-        let title = self.columns.iter().position(|c| c.stack != StackPlace::Lead);
+        let title = self.columns.iter().position(|c| is_title_place(c.stack));
         // the title's line, a control tall while its field is open
         let line_height = if open.is_some() && open == title {
             t.density("control")
@@ -1625,8 +1631,10 @@ impl<'a> DataTable<'a> {
         let row = &rows[index];
         for (c, column) in self.columns.iter().enumerate() {
             if column.stack == StackPlace::Lead {
+                // at its own height from the line's top, at least the line, as the web's `min-h-6`
                 let width = lead_width(ui, t, &row[c], column.width);
-                let place = Rect::from_min_size(pos2(x, line.top()), vec2(width, line.height()));
+                let tall = lead_height(ui, t, &row[c], width).max(line.height());
+                let place = Rect::from_min_size(pos2(x, line.top()), vec2(width, tall));
                 if paint_cell(ui, t, &row[c], place, false, self.id.with(("cell", index, c)), false).is_some() {
                     toggled = true;
                 }
@@ -1641,8 +1649,29 @@ impl<'a> DataTable<'a> {
         };
         let end = rect.right() - pad - if self.actions.is_some() { 24.0 + 8.0 + own } else { 0.0 };
         let columns = self.columns;
+        // the end values at the title's line's end, together at most half of it, the title giving
+        // way to them 8 before; the title's open field takes the whole line
+        let title_end = if open.is_some() && open == title {
+            end
+        } else {
+            let ends: Vec<(&Cell, Id)> = columns
+                .iter()
+                .enumerate()
+                .filter(|(_, column)| column.stack == StackPlace::End)
+                .map(|(c, _)| (&row[c], self.id.with(("cell", index, c))))
+                .collect();
+            let at = paint_ends(
+                ui,
+                t,
+                &ends,
+                (line.top(), line.height()),
+                end,
+                (end - line.left()) / 2.0,
+            );
+            if at < end { at - 8.0 } else { end }
+        };
         if let Some(c) = title {
-            let place = Rect::from_min_max(pos2(x, line.top()), pos2(end, line.bottom()));
+            let place = Rect::from_min_max(pos2(x, line.top()), pos2(title_end, line.bottom()));
             match (&columns[c].edit, open == Some(c)) {
                 // the open editor from the title's line down, a control tall, a finger tall on a
                 // phone, over the facts it hides
@@ -2185,8 +2214,9 @@ impl<'a> DataTable<'a> {
     }
 
     /// The rows as labeled cards (`StackLayout::Labeled`), 16 in and 16 apart: each card 12 across
-    /// and 8 down, its title on a 24 line with the menu at its end, a 20 line for each `Line`
-    /// column with a value, its name before it as wide as the widest name, and the `Secondary`
+    /// and 8 down, its title on a 24 line (or as tall as its tallest lead, the title on its middle)
+    /// with its `End` values and the menu at its end, a 20 line for each `Line` column with a value,
+    /// its name before it as wide as the widest name and the value 12 after, and the `Secondary`
     /// columns on one 24 line of facts. A card's height follows its lines, so every card is drawn.
     /// A line whose column edits is always drawn, a field that opens its editor on a press in its
     /// place, a control tall (36 in a card); a line's name is its band before its own. Grouped rows
@@ -2213,7 +2243,7 @@ impl<'a> DataTable<'a> {
         } else {
             36.0
         };
-        let title = self.columns.iter().position(|c| c.stack != StackPlace::Lead);
+        let title = self.columns.iter().position(|c| is_title_place(c.stack));
         let lines: Vec<usize> = (0..self.columns.len())
             .filter(|c| Some(*c) != title && self.columns[*c].stack == StackPlace::Line)
             .collect();
@@ -2362,11 +2392,20 @@ impl<'a> DataTable<'a> {
                 } else {
                     24.0
                 };
+                // the title's line: 24, or as tall as its tallest lead, as the web's `min-h-6` line
+                // whose leads stand at their own height
+                let title_line = columns
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, column)| column.stack == StackPlace::Lead)
+                    .map(|(c, column)| lead_height(ui, t, &row[c], lead_width(ui, t, &row[c], column.width)))
+                    .fold(24.0, f32::max);
+                let mid = title_line / 2.0;
                 // 22 a primary line, 20 a labeled one
                 let parts = primaries.len() + shown.len() + usize::from(has_facts);
                 let height = 1.0
                     + pad
-                    + 24.0
+                    + title_line
                     + 22.0 * primary_lines
                     + shown.iter().map(|c| line_height(*c)).sum::<f32>()
                     + if has_facts { facts_line } else { 0.0 }
@@ -2444,7 +2483,7 @@ impl<'a> DataTable<'a> {
                 // the grip before the title, dragged to move the card
                 let mut title_left = left;
                 if self.reorder {
-                    let grip = Rect::from_min_size(pos2(left, y), vec2(GRIP, 24.0));
+                    let grip = Rect::from_min_size(pos2(left, y + mid - 12.0), vec2(GRIP, 24.0));
                     let hold = ui.interact(grip, self.id.with(("card-grip", index)), Sense::drag());
                     hold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Move"));
                     if hold.hovered() || hold.dragged() {
@@ -2461,7 +2500,7 @@ impl<'a> DataTable<'a> {
                     }
                     icons::paint(
                         ui.painter(),
-                        pos2(left + 6.0, y + 12.0),
+                        pos2(left + 6.0, y + mid),
                         Icon::GripVertical,
                         14.0,
                         t.color("muted-foreground"),
@@ -2472,7 +2511,7 @@ impl<'a> DataTable<'a> {
                 // press on it selects the row alone, as the web's stacked `boxFor`
                 if self.selectable {
                     let mut checked = selected;
-                    let place = Rect::from_min_size(pos2(title_left, y + 12.0 - 8.0), vec2(16.0, 16.0));
+                    let place = Rect::from_min_size(pos2(title_left, y + mid - 8.0), vec2(16.0, 16.0));
                     if put_at(
                         ui,
                         place,
@@ -2486,18 +2525,17 @@ impl<'a> DataTable<'a> {
                     title_left += 16.0 + 8.0;
                 }
                 if let Some(tree) = tree {
-                    let control =
-                        Rect::from_min_size(pos2(title_left + tree.indent, y + 12.0 - 10.0), vec2(20.0, 20.0));
+                    let control = Rect::from_min_size(pos2(title_left + tree.indent, y + mid - 10.0), vec2(20.0, 20.0));
                     self.tree_control(ui, t, control, index, tree.branch, tree.waiting);
                     title_left += tree.indent + 24.0;
                 }
                 let left = left + indent;
-                // the leads before the title on its line, 8 apart, as the web's `leadsOf`; the
-                // lines under them start at the card's start
+                // the leads before the title on its line, 8 apart, each at its own height on the
+                // line's middle, as the web's `leadsOf`; the lines under them start at the card's start
                 for (c, column) in columns.iter().enumerate() {
                     if column.stack == StackPlace::Lead {
                         let width = lead_width(ui, t, &row[c], column.width);
-                        let place = Rect::from_min_size(pos2(title_left, y), vec2(width, 24.0));
+                        let place = Rect::from_min_size(pos2(title_left, y), vec2(width, title_line));
                         paint_cell(ui, t, &row[c], place, false, self.id.with(("cell", index, c)), false);
                         title_left += width + 8.0;
                     }
@@ -2510,11 +2548,25 @@ impl<'a> DataTable<'a> {
                     0.0
                 };
                 let menu = if items.is_empty() { 0.0 } else { 28.0 + 8.0 + own };
+                // the end values at the line's end before the menu, together at most half the
+                // line, the title giving way to them 8 before
+                let ends: Vec<(&Cell, Id)> = columns
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, column)| column.stack == StackPlace::End)
+                    .map(|(c, _)| (&row[c], self.id.with(("cell", index, c))))
+                    .collect();
+                let ends_at = paint_ends(ui, t, &ends, (y, title_line), right - menu, (right - left) / 2.0);
+                let menu = if ends_at < right - menu {
+                    right - ends_at + 8.0
+                } else {
+                    menu
+                };
                 if let Some(c) = title
                     && matches!(row[c], Cell::Chip(..) | Cell::ChipNote { .. })
                 {
                     // a state as the title keeps its chip
-                    let place = Rect::from_min_max(pos2(title_left, y), pos2(right - menu, y + 24.0));
+                    let place = Rect::from_min_max(pos2(title_left, y), pos2(right - menu, y + title_line));
                     paint_cell(ui, t, &row[c], place, false, self.id.with(("cell", index, c)), false);
                 } else if let Some(c) = title {
                     let words = row[c].draft();
@@ -2535,13 +2587,13 @@ impl<'a> DataTable<'a> {
                         TextRole::Action.font(t),
                     );
                     ui.painter().galley(
-                        pos2(title_left, y + 12.0 - galley.size().y / 2.0),
+                        pos2(title_left, y + mid - galley.size().y / 2.0),
                         galley,
                         t.color("card-foreground"),
                     );
                 }
                 if !items.is_empty() {
-                    let button = Rect::from_center_size(pos2(right - 14.0, y + 12.0), vec2(28.0, 24.0));
+                    let button = Rect::from_center_size(pos2(right - 14.0, y + mid), vec2(28.0, 24.0));
                     let trigger = ui.interact(button, self.id.with(("actions", index)), Sense::click());
                     trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Actions"));
                     if trigger.hovered() {
@@ -2571,7 +2623,7 @@ impl<'a> DataTable<'a> {
                         out.action = Some((index, at));
                     }
                 }
-                y += 24.0 + gap;
+                y += title_line + gap;
                 // the primary values, as laid out above
                 for galley in primary_galleys {
                     // the lines it takes, which the card's height counted
@@ -2593,7 +2645,8 @@ impl<'a> DataTable<'a> {
                         name,
                         t.color("muted-foreground"),
                     );
-                    let x = left + name_width + 8.0;
+                    // the value 12 after the column of names, as the web's `cardLabelGap`
+                    let x = left + name_width + 12.0;
                     let place = Rect::from_min_max(pos2(x, y), pos2(right, y + height));
                     match &columns[c].edit {
                         Some(editor) => {
@@ -3668,7 +3721,7 @@ impl<'a> DataTable<'a> {
                 let dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));
                 let mut row_rects: Vec<Rect> = Vec::new();
                 // a stacked row grows to hold its open field: 8 for the title's, 12 for a fact's
-                let title_column = self.columns.iter().position(|c| c.stack != StackPlace::Lead);
+                let title_column = self.columns.iter().position(|c| is_title_place(c.stack));
                 let grown = |state: &TableState, index: usize| -> f32 {
                     match state.open.as_ref().filter(|o| stacked && o.row == index) {
                         Some(o) if Some(o.column) == title_column => 8.0,
@@ -3692,7 +3745,30 @@ impl<'a> DataTable<'a> {
                 let refusals = self.state.refusals.clone();
                 let refused_under = |index: usize| refusals.contains(&index);
                 let refused_lines = order.iter().filter(|i| refused_under(**i)).count();
-                let free = (!stacked && (self.auto || self.detail.is_some() || groups.is_some())) || refused_lines > 0;
+                // a stacked row whose lead stands taller than its title's line and its facts' line
+                // grows to hold it, as the web's lead at its own height
+                let lead_over: Vec<f32> = if stacked {
+                    (0..self.rows.len())
+                        .map(|index| {
+                            self.columns
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, column)| column.stack == StackPlace::Lead)
+                                .map(|(c, column)| {
+                                    let cell = &self.rows[index][c];
+                                    lead_height(ui, &t, cell, lead_width(ui, &t, cell, column.width))
+                                })
+                                .fold(0.0, f32::max)
+                        })
+                        .map(|tall| (tall - (24.0 + 20.0)).max(0.0))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let tall_leads = lead_over.iter().any(|over| *over > 0.0);
+                let free = (!stacked && (self.auto || self.detail.is_some() || groups.is_some()))
+                    || refused_lines > 0
+                    || tall_leads;
                 // a listed row's refusal: its words padded 8 over and under, as the web's `py-2`
                 let refused_item = TextRole::Body.line_height(&t) + 16.0 + 1.0;
                 let refused_height = if stacked { refused_item } else { row_height };
@@ -3725,6 +3801,8 @@ impl<'a> DataTable<'a> {
                             (content + 16.0 + 1.0).max(row_height)
                         })
                         .collect()
+                } else if tall_leads {
+                    lead_over.iter().map(|over| row_height + over).collect()
                 } else {
                     vec![row_height; self.rows.len()]
                 };
@@ -3887,7 +3965,7 @@ impl<'a> DataTable<'a> {
                         let height = if free && !stacked {
                             heights[index]
                         } else {
-                            row_height + grown(self.state, index)
+                            heights[index] + grown(self.state, index)
                         };
                         let sense = if self.drag_rows {
                             Sense::click_and_drag()
@@ -5477,21 +5555,112 @@ fn code_rich(ui: &Ui, t: &crate::Tokens, text: &str, role: TextRole) -> egui::Ri
         .line_height(Some(role.line_height(t)))
 }
 
+/// Whether a column stacked at `place` may be a stacked row's title: the title is the first column
+/// that is neither a lead nor an end value.
+fn is_title_place(place: StackPlace) -> bool {
+    !matches!(place, StackPlace::Lead | StackPlace::End)
+}
+
 /// How wide a lead stands before a stacked row's title: a mark (a dot, a check, an icon) 16, and
-/// words, such as a version's `v3`, as wide as they are, at most their column's width.
+/// words, such as a version's `v3` or a name over its code, as wide as they are, at most their
+/// column's width.
 fn lead_width(ui: &Ui, t: &crate::Tokens, cell: &Cell, most: f32) -> f32 {
-    let rich = match cell {
-        Cell::Text(label) | Cell::Strong(label) | Cell::Muted(label) => TextRole::Body.rich(t, label),
-        Cell::Mono(label) | Cell::MutedCode(label) => code_rich(ui, t, label, TextRole::Body),
-        Cell::Code(label) => code_rich(ui, t, label, TextRole::Body),
-        Cell::SmallCode(label) => code_rich(ui, t, label, TextRole::Help),
+    let wide = |rich: egui::RichText| {
+        WidgetText::from(rich)
+            .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Body.font(t))
+            .size()
+            .x
+    };
+    let width = match cell {
+        Cell::Text(label) | Cell::Strong(label) | Cell::Muted(label) => wide(TextRole::Body.rich(t, label)),
+        Cell::Mono(label) | Cell::MutedCode(label) => wide(code_rich(ui, t, label, TextRole::Body)),
+        Cell::Code(label) => wide(code_rich(ui, t, label, TextRole::Body)),
+        Cell::SmallCode(label) => wide(code_rich(ui, t, label, TextRole::Help)),
+        // a name over a line of small words, as wide as the wider of the two
+        Cell::Lines { title, detail, .. } => wide(
+            TextRole::Body
+                .rich(t, title)
+                .variation("wght", t.weight(crate::Weight::Medium)),
+        )
+        .max(wide(TextRole::Help.rich(t, detail))),
+        Cell::NamedCode { name, code, .. } => wide(
+            TextRole::Body
+                .rich(t, name)
+                .variation("wght", t.weight(crate::Weight::Medium)),
+        )
+        .max(wide(code_rich(ui, t, code, TextRole::Help))),
+        Cell::CodeLines { code, detail } => {
+            wide(code_rich(ui, t, code, TextRole::Body)).max(wide(TextRole::Help.rich(t, detail)))
+        }
         _ => return 16.0,
     };
-    let width = WidgetText::from(rich)
-        .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Body.font(t))
-        .size()
-        .x;
     width.ceil().min(most.max(16.0))
+}
+
+/// How tall a lead `width` wide stands before a stacked row's title: its own height, at least the
+/// title's 24 line, as the web's `min-h-6` lead, so a name over its code takes both its lines.
+fn lead_height(ui: &Ui, t: &crate::Tokens, cell: &Cell, width: f32) -> f32 {
+    cell_height(ui, t, cell, width.max(1.0)).max(24.0).ceil()
+}
+
+/// How wide an end value stands at the end of a stacked row's title line, as it is drawn there:
+/// a chip or a badge with its padding, words in the body's type.
+fn end_width(ui: &Ui, t: &crate::Tokens, cell: &Cell) -> f32 {
+    let wide = |rich: egui::RichText, role: TextRole| {
+        WidgetText::from(rich)
+            .into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, role.font(t))
+            .size()
+            .x
+    };
+    let chip = |label: &str| wide(TextRole::Badge.rich(t, label), TextRole::Badge) + 12.0;
+    let width = match cell {
+        Cell::Chip(label, _) => chip(label),
+        Cell::ChipNote { label, note, .. } => chip(label) + 8.0 + wide(TextRole::Body.rich(t, note), TextRole::Body),
+        Cell::Badge(label) => {
+            let font = crate::mono_font(
+                ui.ctx(),
+                crate::mono_size(t, TextRole::Badge.font(t).size),
+                t.text(TextRole::Badge.key()).weight,
+            );
+            wide(egui::RichText::new(label).font(font), TextRole::Badge) + 12.0
+        }
+        Cell::Mono(label) | Cell::MutedCode(label) | Cell::Code(label) => {
+            wide(code_rich(ui, t, label, TextRole::Body), TextRole::Body)
+        }
+        Cell::SmallCode(label) => wide(code_rich(ui, t, label, TextRole::Help), TextRole::Help),
+        Cell::Dot(..) => 8.0,
+        Cell::Check(_) => 16.0,
+        Cell::Empty => 0.0,
+        other => wide(TextRole::Body.rich(t, other.draft()), TextRole::Body),
+    };
+    width.ceil()
+}
+
+/// Draws a stacked row's end values on its title line `line` (its top and height), ending at
+/// `end`, 8 apart, together at most `most` wide, each as wide as it is and the last giving way; the
+/// start of the first, where the title gives way to them, or `end` with none.
+fn paint_ends(ui: &mut Ui, t: &crate::Tokens, values: &[(&Cell, Id)], line: (f32, f32), end: f32, most: f32) -> f32 {
+    let drawn: Vec<(&Cell, Id, f32)> = values
+        .iter()
+        .map(|(cell, id)| (*cell, *id, end_width(ui, t, cell)))
+        .filter(|(_, _, width)| *width > 0.0)
+        .collect();
+    if drawn.is_empty() {
+        return end;
+    }
+    let whole = (drawn.iter().map(|(_, _, w)| w).sum::<f32>() + 8.0 * (drawn.len() - 1) as f32).min(most.max(0.0));
+    let start = end - whole;
+    let mut x = start;
+    for (cell, id, width) in drawn {
+        let width = width.min(end - x).max(0.0);
+        if width <= 0.0 {
+            break;
+        }
+        let place = Rect::from_min_size(pos2(x, line.0), vec2(width, line.1));
+        paint_cell(ui, t, cell, place, false, id, false);
+        x += width + 8.0;
+    }
+    start
 }
 
 /// How tall `cell` stands with its words wrapped onto lines `room` wide, for a row that grows to
