@@ -55,6 +55,23 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 - A tree row's words fading under its menu's button are drawn again: the faded glyphs kept their
   places in the font atlas in texels, where a mesh takes them over the atlas's size.
 
+### Pages
+
+- `Section` is a region labelled by its heading, boxed or flat, as sokkel-design's parts/section
+  has it: a screen reader hears the region named by the title, the title a heading at level 2,
+  and the section's controls inside the region. `Section::heading_id` names the heading's id, as
+  the web's `headingId`, for something else to point at. No picture moves.
+
+### Overlays
+
+- `Dialog::initial_focus` and `DialogShell::initial_focus` give the focus on opening to one of
+  the app's own controls, by the id it is drawn with, as the web's `initialFocus` given a ref, in
+  place of the body's first control (or the confirm, which it goes before).
+- A dropdown menu's label is stepped in 28 on its own, as the web's label `inset`:
+  `MenuItem::label(..).inset(true)` makes a `MenuItem::InsetLabel`, its words level with inset
+  rows' and icon rows' in a menu holding no check. `MenuItem::Label` steps in only while the menu
+  holds a check or radio row, as before. Storybook: Primitives/Menus/Dropdown menu/Inset.
+
 ### Fields and forms
 
 - `OneTimeCodeField`: a paste leaves out the separators a code is written with, any space, the

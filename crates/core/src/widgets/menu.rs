@@ -112,6 +112,9 @@ pub enum MenuItem {
     },
     /// A label over the items after it.
     Label(String),
+    /// A label stepped in 28 on its own, as the web's `DropdownMenuLabel` `inset`, lining its words
+    /// up with inset rows in a menu that holds no check: `MenuItem::label(..).inset(true)`.
+    InsetLabel(String),
     Separator,
     /// A row that opens its own menu beside the menu, as the web's `DropdownMenuSub`: its label and
     /// icon, a chevron at its end, and its items. A menu numbers the items depth first: the row
@@ -222,10 +225,24 @@ impl MenuItem {
         self
     }
 
-    /// Step the row in 28, past where a check stands, as the web's `inset`.
+    /// A label over the items after it, as [`MenuItem::Label`].
+    pub fn label(label: impl Into<String>) -> Self {
+        MenuItem::Label(label.into())
+    }
+
+    /// Step the row or the label in 28, past where a check stands, as the web's `inset`.
     pub fn inset(mut self, on: bool) -> Self {
-        if let MenuItem::Action { inset, .. } | MenuItem::Submenu { inset, .. } = &mut self {
-            *inset = on;
+        match &mut self {
+            MenuItem::Action { inset, .. } | MenuItem::Submenu { inset, .. } => *inset = on,
+            MenuItem::Label(label) | MenuItem::InsetLabel(label) => {
+                let label = std::mem::take(label);
+                self = if on {
+                    MenuItem::InsetLabel(label)
+                } else {
+                    MenuItem::Label(label)
+                };
+            }
+            MenuItem::Separator => {}
         }
         self
     }
@@ -260,7 +277,7 @@ impl MenuItem {
     }
 
     /// The words the row starts with, for typing to find it.
-    fn label(&self) -> Option<&str> {
+    fn typed_words(&self) -> Option<&str> {
         match self {
             MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => Some(label),
             _ => None,
@@ -1468,7 +1485,7 @@ fn level_rows(items: &[MenuItem], menu: Id, first: usize) -> Vec<(Id, &str)> {
     let mut index = first;
     for item in items {
         if item.reachable() {
-            rows.push((menu.with(index), item.label().unwrap_or_default()));
+            rows.push((menu.with(index), item.typed_words().unwrap_or_default()));
         }
         index += item.span();
     }
@@ -1519,7 +1536,7 @@ fn menu_height(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
         .iter()
         .map(|item| match item {
             MenuItem::Separator => 9.0,
-            MenuItem::Label(_) => 8.0 + TextRole::Badge.line_height(t),
+            MenuItem::Label(_) | MenuItem::InsetLabel(_) => 8.0 + TextRole::Badge.line_height(t),
             _ => row,
         })
         .sum()
@@ -1584,6 +1601,7 @@ fn menu_width(ctx: &Context, t: &Tokens, items: &[MenuItem]) -> f32 {
                     + 22.0
             }
             MenuItem::Label(label) => 12.0 + measure(label, TextRole::Badge) + if gutter { 22.0 } else { 0.0 },
+            MenuItem::InsetLabel(label) => 12.0 + measure(label, TextRole::Badge) + 22.0,
             MenuItem::Separator => 0.0,
         })
         .fold(0.0, f32::max)
@@ -1616,10 +1634,12 @@ pub(crate) fn menu_body(
                 );
                 ui.add_space(5.0);
             }
-            MenuItem::Label(label) => {
+            MenuItem::Label(label) | MenuItem::InsetLabel(label) => {
+                // past the gutter while the menu holds a check, or stepped in on its own
+                let inset = gutter || matches!(item, MenuItem::InsetLabel(_));
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(if gutter { 28.0 } else { 6.0 });
+                    ui.add_space(if inset { 28.0 } else { 6.0 });
                     ui.label(TextRole::Badge.rich(t, label).color(t.color("muted-foreground")));
                 });
                 ui.add_space(4.0);
