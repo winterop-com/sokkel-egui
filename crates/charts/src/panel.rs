@@ -311,6 +311,7 @@ pub struct TimeSeriesPanel {
     retry: bool,
     data: bool,
     default_data: bool,
+    view: Option<bool>,
     words: PanelWords,
     chart: LineChart,
     series: Vec<Series>,
@@ -335,6 +336,7 @@ impl TimeSeriesPanel {
             retry: false,
             data: true,
             default_data: false,
+            view: None,
             words: PanelWords::default(),
             chart: LineChart::new(x).fill(Fill::Gradient),
             series: Vec::new(),
@@ -408,6 +410,14 @@ impl TimeSeriesPanel {
     /// Shows the rows at first rather than the chart, as the frame's `defaultView: 'data'`.
     pub fn default_data(mut self, shown: bool) -> Self {
         self.default_data = shown;
+        self
+    }
+
+    /// Whether the rows show in the chart's place, held by the app, as the frame's `view` with
+    /// `onViewChange`: the panel shows what this says, and
+    /// [`show_response`](Self::show_response) answers the view Data or Chart asks for.
+    pub fn view(mut self, shown: bool) -> Self {
+        self.view = Some(shown);
         self
     }
 
@@ -567,6 +577,10 @@ impl TimeSeriesPanel {
         let legend_id = ui.scope_id().with(("time-series-legend", &self.title));
         let view_id = legend_id.with("data-view");
         let tabled = std::cell::Cell::new(ui.data(|d| d.get_temp::<bool>(view_id)).unwrap_or(self.default_data));
+        if let Some(held) = self.view {
+            tabled.set(held);
+        }
+        let shown = tabled.get();
         let stale = self
             .stale
             .as_ref()
@@ -649,7 +663,10 @@ impl TimeSeriesPanel {
         });
         state.store(ui, legend_id);
         ui.data_mut(|d| d.insert_temp(view_id, tabled.get()));
-        ChartPanelResponse { retry: retried.get() }
+        ChartPanelResponse {
+            retry: retried.get(),
+            view: (tabled.get() != shown).then_some(tabled.get()),
+        }
     }
 }
 
@@ -658,6 +675,9 @@ impl TimeSeriesPanel {
 pub struct ChartPanelResponse {
     /// Retry was pressed under a failure: the app reads the figures again.
     pub retry: bool,
+    /// Data or Chart was pressed: whether the rows are to show now, for an app that holds the
+    /// view.
+    pub view: Option<bool>,
 }
 
 /// A chart's height: `height`, or in its panel's window all the window has less what was drawn

@@ -11,6 +11,8 @@ pub struct Run {
     /// Highlighted, written `==words==`.
     pub marked: bool,
     pub code: bool,
+    /// A formula, `$...$` or `\(...\)`, drawn as its source in the code face (proposal f62).
+    pub math: bool,
     /// Where the run goes when pressed, if it is a link or a tag.
     pub link: Option<RunLink>,
 }
@@ -44,6 +46,8 @@ pub(super) struct Reading<'p> {
     pub tags: bool,
     /// `@handle`s of these people.
     pub people: &'p [crate::mentions::MentionPerson],
+    /// `$...$` and `\(...\)` formulas.
+    pub math: bool,
 }
 
 /// The runs of a sentence: `**bold**`, `*italic*` or `_italic_`, `~~struck~~`, `` `code` ``, and
@@ -106,6 +110,38 @@ pub(super) fn link_allowed(href: &str, schemes: Option<&[&str]>) -> bool {
         Some(listed) => listed.iter().any(|s| s.eq_ignore_ascii_case(&scheme)),
         None => DEFAULT_SCHEMES.contains(&scheme.as_str()),
     }
+}
+
+/// A formula at `i`: `$...$` as Pandoc reads it (a non-space after the opening `$`, a non-space
+/// before the closing one and no digit after it, so prices stay prices), `$$...$$` inside a
+/// sentence, or `\(...\)`; the formula and where the text goes on after it.
+fn formula_at(chars: &[char], i: usize) -> Option<(String, usize)> {
+    let n = chars.len();
+    if chars[i] == '\\' && chars.get(i + 1) == Some(&'(') {
+        let end = (i + 2..n.saturating_sub(1)).find(|j| chars[*j] == '\\' && chars[*j + 1] == ')')?;
+        return Some((chars[i + 2..end].iter().collect(), end + 2));
+    }
+    if chars[i] != '$' || (i > 0 && chars[i - 1] == '\\') {
+        return None;
+    }
+    let ticks = if chars.get(i + 1) == Some(&'$') { 2 } else { 1 };
+    let from = i + ticks;
+    if chars.get(from).is_none_or(|c| c.is_whitespace() || *c == '$') {
+        return None;
+    }
+    let mut j = from + 1;
+    while j + ticks <= n {
+        let closes = chars[j..j + ticks].iter().all(|c| *c == '$')
+            && !chars[j - 1].is_whitespace()
+            && chars[j - 1] != '\\'
+            && !chars.get(j + ticks).is_some_and(char::is_ascii_digit)
+            && !(ticks == 1 && chars.get(j + 1) == Some(&'$'));
+        if closes {
+            return Some((chars[from..j].iter().collect(), j + ticks));
+        }
+        j += 1;
+    }
+    None
 }
 
 /// The `)` closing a link's address that starts at `from`, past any parentheses balanced inside
@@ -180,6 +216,7 @@ impl Reader<'_> {
                 strike: self.strike,
                 marked: self.marked,
                 code: false,
+                math: false,
                 link: None,
             });
         }
@@ -216,6 +253,24 @@ impl Reader<'_> {
         let mut i = 0;
         while i < n {
             let c = chars[i];
+            // a formula, as Pandoc reads a `$`, or `\(...\)`
+            if reading.math
+                && let Some((formula, end)) = formula_at(chars, i)
+            {
+                self.push();
+                self.out.push(Run {
+                    text: formula,
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    marked: false,
+                    code: false,
+                    math: true,
+                    link: None,
+                });
+                i = end;
+                continue;
+            }
             // an escaped mark is its character
             if c == '\\' && chars.get(i + 1).is_some_and(|next| next.is_ascii_punctuation()) {
                 self.current.push(chars[i + 1]);
@@ -251,6 +306,7 @@ impl Reader<'_> {
                         strike: false,
                         marked: false,
                         code: true,
+                        math: false,
                         link: None,
                     });
                     i = close + ticks;
@@ -293,6 +349,7 @@ impl Reader<'_> {
                             strike: self.strike,
                             marked: self.marked,
                             code: false,
+                            math: false,
                             link: Some(RunLink::Note {
                                 target: target.to_owned(),
                                 heading: heading.map(str::to_owned),
@@ -320,6 +377,7 @@ impl Reader<'_> {
                     strike: false,
                     marked: false,
                     code: false,
+                    math: false,
                     link: Some(RunLink::Footnote(label)),
                 });
                 i = end + 1;
@@ -346,6 +404,7 @@ impl Reader<'_> {
                     strike: false,
                     marked: false,
                     code: false,
+                    math: false,
                     link: Some(RunLink::Image(address.to_owned())),
                 });
                 i = end + 1;
@@ -433,6 +492,7 @@ impl Reader<'_> {
                         strike: self.strike,
                         marked: self.marked,
                         code: false,
+                        math: false,
                         link: Some(RunLink::Url(address)),
                     });
                     i = end;
@@ -450,6 +510,7 @@ impl Reader<'_> {
                     strike: self.strike,
                     marked: self.marked,
                     code: false,
+                    math: false,
                     link: Some(RunLink::Mention(span.id)),
                 });
                 i = span.end;
@@ -467,6 +528,7 @@ impl Reader<'_> {
                         strike: self.strike,
                         marked: self.marked,
                         code: false,
+                        math: false,
                         link: Some(RunLink::Tag(tag)),
                     });
                     i += 1 + len;
@@ -656,6 +718,23 @@ mod tests {
             runs("[docs](https://example.org/a_(b)) after")[0].link,
             Some(RunLink::Url("https://example.org/a_(b)".into()))
         );
+    }
+
+    #[test]
+    fn formulas_are_read_as_pandoc_reads_a_dollar() {
+        let math = Reading {
+            math: true,
+            ..Reading::default()
+        };
+        let text = "A share, $f = \\frac{n_\\text{failed}}{n}$, and \\(x^2\\); \"costs $5 and $10\" stays prices.";
+        let read = read(text, math);
+        let formulas: Vec<&str> = read.iter().filter(|r| r.math).map(|r| r.text.as_str()).collect();
+        assert_eq!(formulas, ["f = \\frac{n_\\text{failed}}{n}", "x^2"]);
+        assert!(
+            read.iter()
+                .any(|r| r.text.contains("\"costs $5 and $10\" stays prices."))
+        );
+        assert!(super::read("a $x$ b", Reading::default()).iter().all(|r| !r.math));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The blocks of a markdown text, as GitHub-flavored markdown reads them: headings (`#` and
 //! underlined), paragraphs, bullet, numbered and task lists whose items hold blocks of their own,
-//! quotes and the callouts written as quotes, fenced code, rules and tables. Math is read as
-//! paragraphs, and raw HTML too unless the app allows it. Linked notes are read as their vaults write them: a YAML frontmatter block at
+//! quotes and the callouts written as quotes, fenced code, display math, rules and tables. Raw HTML
+//! is read as paragraphs unless the app allows it. Linked notes are read as their vaults write them: a YAML frontmatter block at
 //! the top and every HTML or `%%` comment are left out, a callout's marker may carry a title and
 //! fold, and a `![[Note]]` alone on its lines embeds the note.
 
@@ -25,6 +25,10 @@ pub enum Block {
     /// A footnote's definition, `[^label]: words`: its label and its blocks, drawn with the notes
     /// at the text's end rather than where it is written.
     Footnote(String, Vec<Block>),
+    /// A display formula, `$$`, `\[` or a `math` fence on lines of their own: the formula, and the
+    /// text as written (its lines joined by spaces), read as a paragraph where math is off; a
+    /// fence's is empty, as it is a code block then.
+    Math(String, String),
     /// `<!-- part:ID -->` on a line of its own between blank lines: the app's own part by its ID,
     /// read when the app gives parts.
     Part(String),
@@ -297,9 +301,14 @@ pub fn markdown_section(text: &str, heading: &str) -> Option<String> {
 
 /// The lines with the frontmatter and every comment (`<!-- ... -->`, `%% ... %%`) blanked outside
 /// fenced code, keeping each line where it stood.
-fn uncommented(text: &str, parts: Option<&str>) -> Vec<String> {
+fn uncommented(text: &str, parts: Option<&str>, frontmatter: bool) -> Vec<String> {
     let (yaml, _) = split_frontmatter(text);
-    let skip = yaml.map_or(0, |yaml| yaml.lines().count() + 2);
+    // read as markdown, the frontmatter's lines are the text's own
+    let skip = if frontmatter {
+        0
+    } else {
+        yaml.map_or(0, |yaml| yaml.lines().count() + 2)
+    };
     let mut out = Vec::new();
     let mut fence: Option<(char, usize)> = None;
     // the comment open across lines: its closing mark
@@ -390,13 +399,14 @@ pub struct Lines {
 
 /// The blocks of a markdown text and the lines each was written on.
 pub fn lined(text: &str) -> (Vec<Block>, Vec<Lines>) {
-    lined_with(text, None, false)
+    lined_with(text, None, false, false)
 }
 
 /// The blocks and their lines, each `<!-- word:ID -->` read as the app's part where `parts` gives
-/// the word, and raw HTML outside code read where `html` allows it.
-pub(super) fn lined_with(text: &str, parts: Option<&str>, html: bool) -> (Vec<Block>, Vec<Lines>) {
-    let lines: Vec<String> = uncommented(text, parts)
+/// the word, raw HTML outside code read where `html` allows it, and a frontmatter read as
+/// markdown where `frontmatter` says so.
+pub(super) fn lined_with(text: &str, parts: Option<&str>, html: bool, frontmatter: bool) -> (Vec<Block>, Vec<Lines>) {
+    let lines: Vec<String> = uncommented(text, parts, frontmatter)
         .into_iter()
         .map(|line| line.replace('\t', "    "))
         .collect();
@@ -772,6 +782,30 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
             i += 1;
             continue;
         }
+        // a display formula: `$$` or `\[` alone on a line, to its closing line or the end
+        if let Some(close) = match line.trim() {
+            "$$" => Some("$$"),
+            "\\[" => Some("\\]"),
+            _ => None,
+        } {
+            flush(&mut paragraph, &mut out, &mut spans, from);
+            let opened = i;
+            let mut body = Vec::new();
+            i += 1;
+            while i < lines.len() && lines[i].trim() != close {
+                body.push(lines[i].trim().to_owned());
+                i += 1;
+            }
+            let mut written = vec![line.trim().to_owned()];
+            written.extend(body.iter().cloned());
+            if i < lines.len() {
+                written.push(close.to_owned());
+            }
+            spans.push(span(opened, i.min(lines.len() - 1)));
+            i += 1;
+            out.push(Block::Math(body.join("\n"), written.join(" ")));
+            continue;
+        }
         if let Some((at, mark, count, language)) = fence_open(line) {
             flush(&mut paragraph, &mut out, &mut spans, from);
             let opened = i;
@@ -786,7 +820,13 @@ fn parse(lines: &[String], base: usize) -> (Vec<Block>, Vec<Lines>) {
             // the closing fence, when there is one, is the block's last line
             spans.push(span(opened, i.min(lines.len() - 1)));
             i += 1;
-            out.push(Block::Code(language, body.join("\n")));
+            let code = body.join("\n");
+            // a math fence is a formula, written as nothing else: where math is off it is code
+            out.push(if language == "math" {
+                Block::Math(code, String::new())
+            } else {
+                Block::Code(language, code)
+            });
             continue;
         }
         if let Some((level, text)) = atx(line) {
@@ -1156,6 +1196,32 @@ mod tests {
         assert_eq!(
             markdown_section("# A\n\n## Steps\n\n1. one\n\n## After\n\nno", "Steps").as_deref(),
             Some("1. one")
+        );
+    }
+
+    #[test]
+    fn a_frontmatter_read_as_markdown_is_a_rule_and_a_heading() {
+        let text = "---\ntitle: Hand-over\n---\nThe person on call.";
+        assert_eq!(blocks(text), vec![Block::Paragraph("The person on call.".into())]);
+        assert_eq!(
+            lined_with(text, None, false, true).0,
+            vec![
+                Block::Rule,
+                Block::Heading(2, "title: Hand-over".into()),
+                Block::Paragraph("The person on call.".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn display_formulas_are_read_on_lines_of_their_own() {
+        assert_eq!(
+            blocks("$$\n\\bar{t} = t_i\n$$\n\n\\[\n\\sigma^2\n\\]\n\n```math\nx^2\n```"),
+            vec![
+                Block::Math("\\bar{t} = t_i".into(), "$$ \\bar{t} = t_i $$".into()),
+                Block::Math("\\sigma^2".into(), "\\[ \\sigma^2 \\]".into()),
+                Block::Math("x^2".into(), String::new()),
+            ]
         );
     }
 

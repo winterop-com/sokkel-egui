@@ -2,7 +2,7 @@ use eframe::egui::{Id, Sense, Stroke, Ui, UiBuilder, vec2};
 use sokkel_egui::{
     Badge, BoardChecklist, BoardItemPanel, Button, ButtonSize, ButtonVariant, ChecklistStep, Chip, ChipTone,
     DescriptionList, DetailPane, DetailSection, DiffView, Icon, IconButton, MenuItem, Rail, RailEntry, RailGroup,
-    Shell, ShellPart, SidePanel, SoleTab, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar,
+    RailMode, Shell, ShellPart, SidePanel, SoleTab, StatusLine, StatusTone, TextRole, Timeline, TimelineEvent, TopBar,
     panel_section, panel_section_last, tokens,
 };
 
@@ -26,6 +26,17 @@ fn places() -> Vec<RailGroup> {
 
 /// One app frame at `size`: the rail, the top bar with the trail, a page of runs and the foot.
 fn frame(state: &mut State, ui: &mut Ui, size: eframe::egui::Vec2, collapsed: bool) {
+    frame_with(state, ui, size, collapsed, |shell| shell.collapsed(collapsed));
+}
+
+/// One app frame at `size`, the shell laid out as `shell` says: with a foot, the status line in it.
+fn frame_with(
+    state: &mut State,
+    ui: &mut Ui,
+    size: eframe::egui::Vec2,
+    collapsed: bool,
+    shell: impl FnOnce(Shell) -> Shell,
+) {
     let t = tokens(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let groups = places();
@@ -34,65 +45,62 @@ fn frame(state: &mut State, ui: &mut Ui, size: eframe::egui::Vec2, collapsed: bo
         .flat_map(|g| &g.entries)
         .find(|e| e.id == state.place)
         .map_or("Runs".to_owned(), |e| e.label.clone());
-    Shell::new()
-        .collapsed(collapsed)
-        .framed(true)
-        .show(ui, rect, |part, ui| match part {
-            ShellPart::Rail => {
-                ui.add(Rail::new("Tidevann", &groups, &mut state.place).collapsed(collapsed));
-            }
-            ShellPart::RailFoot => {
-                sokkel_egui::AccountMenu::new("ada")
-                    .place("tidevann.example.org")
-                    .show(ui);
-            }
-            ShellPart::Top => {
-                TopBar::new(&["Tidevann", &place]).show(ui, |ui| {
-                    ui.add(Button::new("New").icon(Icon::Plus).size(ButtonSize::Sm));
-                    ui.add(
-                        Button::new("Search")
-                            .icon(Icon::Search)
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm),
-                    );
-                });
-            }
-            ShellPart::Page => {
-                let inset = t.density("page-inset-wide");
-                ui.add_space(t.density("page-top"));
-                ui.horizontal(|ui| {
-                    ui.add_space(inset);
-                    ui.vertical(|ui| {
-                        ui.label(TextRole::PageTitle.rich(&t, &place).color(t.color("foreground")));
-                        ui.add_space(12.0);
-                        eframe::egui::Grid::new(("runs", collapsed))
-                            .num_columns(2)
-                            .spacing(vec2(32.0, 12.0))
-                            .show(ui, |ui| {
-                                for (job, word, tone) in [
-                                    ("nightly-export", "succeeded", ChipTone::Good),
-                                    ("sync-inventory", "running", ChipTone::Info),
-                                    ("rebuild-index", "failed", ChipTone::Critical),
-                                    ("send-digest", "queued", ChipTone::Neutral),
-                                ] {
-                                    ui.label(TextRole::Body.rich(&t, job).color(t.color("foreground")));
-                                    ui.add(Chip::new(word).tone(tone));
-                                    ui.end_row();
-                                }
-                            });
-                    });
-                });
-            }
-            ShellPart::Foot => {
+    shell(Shell::new().framed(true)).show(ui, rect, |part, ui| match part {
+        ShellPart::Rail => {
+            ui.add(Rail::new("Tidevann", &groups, &mut state.place).collapsed(collapsed));
+        }
+        ShellPart::RailFoot => {
+            sokkel_egui::AccountMenu::new("ada")
+                .place("tidevann.example.org")
+                .show(ui);
+        }
+        ShellPart::Top => {
+            TopBar::new(&["Tidevann", &place]).show(ui, |ui| {
+                ui.add(Button::new("New").icon(Icon::Plus).size(ButtonSize::Sm));
                 ui.add(
-                    StatusLine::new("sync-inventory is running")
-                        .tone(StatusTone::Live)
-                        .live(true)
-                        .fact("api, worker, scheduler")
-                        .fact("v2.4.0"),
+                    Button::new("Search")
+                        .icon(Icon::Search)
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Sm),
                 );
-            }
-        });
+            });
+        }
+        ShellPart::Page => {
+            let inset = t.density("page-inset-wide");
+            ui.add_space(t.density("page-top"));
+            ui.horizontal(|ui| {
+                ui.add_space(inset);
+                ui.vertical(|ui| {
+                    ui.label(TextRole::PageTitle.rich(&t, &place).color(t.color("foreground")));
+                    ui.add_space(12.0);
+                    eframe::egui::Grid::new(("runs", collapsed, size.y as i32))
+                        .num_columns(2)
+                        .spacing(vec2(32.0, 12.0))
+                        .show(ui, |ui| {
+                            for (job, word, tone) in [
+                                ("nightly-export", "succeeded", ChipTone::Good),
+                                ("sync-inventory", "running", ChipTone::Info),
+                                ("rebuild-index", "failed", ChipTone::Critical),
+                                ("send-digest", "queued", ChipTone::Neutral),
+                            ] {
+                                ui.label(TextRole::Body.rich(&t, job).color(t.color("foreground")));
+                                ui.add(Chip::new(word).tone(tone));
+                                ui.end_row();
+                            }
+                        });
+                });
+            });
+        }
+        ShellPart::Foot => {
+            ui.add(
+                StatusLine::new("sync-inventory is running")
+                    .tone(StatusTone::Live)
+                    .live(true)
+                    .fact("api, worker, scheduler")
+                    .fact("v2.4.0"),
+            );
+        }
+    });
 }
 
 /// One side panel `width` wide and 200 tall, its tabs `tabs` with `icons`, the shown tab held in
@@ -356,6 +364,28 @@ pub fn shell(state: &mut State, ui: &mut Ui) {
     frame(state, ui, vec2(width, 440.0), false);
     section(ui, "The rail collapsed");
     frame(state, ui, vec2(width, 360.0), true);
+}
+
+/// A frame whose app gives no foot: no strip and no foot row, the account at the rail's own foot
+/// and the page to the frame's bottom edge; then the rail narrowed by the shell's rail mode.
+pub fn shell_no_foot(state: &mut State, ui: &mut Ui) {
+    let width = ui.available_width();
+    section(ui, "No foot");
+    frame_with(state, ui, vec2(width, 320.0), false, |shell| shell.foot(false));
+    section(ui, "No foot, the rail narrowed by its mode");
+    frame_with(state, ui, vec2(width, 260.0), false, |shell| {
+        shell.foot(false).rail_mode(RailMode::Collapsed)
+    });
+}
+
+/// The rail hidden by the shell's rail mode: out of the frame at every width, the top bar's menu
+/// button at its start opening it as the drawer.
+pub fn shell_rail_hidden(state: &mut State, ui: &mut Ui) {
+    let width = ui.available_width();
+    section(ui, "The rail hidden behind the menu button");
+    frame_with(state, ui, vec2(width, 360.0), false, |shell| {
+        shell.rail_mode(RailMode::Hidden)
+    });
 }
 
 /// A shell whose page states its trail for the top bar: the bar draws the places above the page,

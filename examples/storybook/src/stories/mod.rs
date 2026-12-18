@@ -1196,6 +1196,16 @@ pub const STORIES: &[Story] = &[
         show: frame::shell,
     },
     Story {
+        path: "Patterns/Shell/No foot",
+        doc: "A frame whose app reports no live state gives no foot: there is no strip and no foot row, the account stands at the rail's own foot and the page reaches the bottom edge. Then the rail narrowed to its icons by the shell's rail mode, its mark widening it.",
+        show: frame::shell_no_foot,
+    },
+    Story {
+        path: "Patterns/Shell/Rail hidden",
+        doc: "The rail hidden by the shell's rail mode, for a work page with panes of its own: out of the frame at every width, the menu button at the top bar's start opening it as the drawer.",
+        show: frame::shell_rail_hidden,
+    },
+    Story {
         path: "Patterns/Shell/Stated trail",
         doc: "A page in the shell states its trail for the top bar, which draws the places above the page, each a link and a chevron after the last; a bar's own trail ending at the place above.",
         show: frame::shell_stated_trail,

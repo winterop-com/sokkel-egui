@@ -286,10 +286,10 @@ pub use form_fields::{
     RepeatedOutcome, YesNoField, YesNoFieldWords,
 };
 pub use frame::{
-    AppBar, Crumb, DesktopWindow, Rail, RailAction, RailActions, RailActiveStyle, RailBody, RailCollapse, RailDrop,
-    RailEntry, RailGroup, RailReorder, RailTitleStyle, RailWords, Shell, ShellPanel, ShellPanelResponse,
-    ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusServer, StatusTone, TopBar, desktop_viewport, is_phone,
-    state_shell_trail,
+    AppBar, Crumb, DesktopWindow, PhoneNav, Rail, RailAction, RailActions, RailActiveStyle, RailBody, RailCollapse,
+    RailDrop, RailEntry, RailGroup, RailMode, RailReorder, RailTitleStyle, RailWords, Shell, ShellPanel,
+    ShellPanelResponse, ShellPanelWords, ShellPart, ShellWords, StatusLine, StatusServer, StatusTone, TopBar,
+    desktop_viewport, is_phone, state_shell_trail,
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
@@ -317,9 +317,9 @@ pub use log_view::{
     shown_log_lines,
 };
 pub use markdown::{
-    Markdown, MarkdownEmbed, MarkdownInlineCode, MarkdownPart, MarkdownResolveUrl, MarkdownResponse, MarkdownScale,
-    MarkdownUrlUse, MarkdownWords, MeasureAlign, frontmatter_properties, heading_id, markdown_section,
-    split_frontmatter,
+    Markdown, MarkdownEmbed, MarkdownFrontmatter, MarkdownInlineCode, MarkdownPart, MarkdownResolveUrl,
+    MarkdownResponse, MarkdownScale, MarkdownUrlUse, MarkdownWords, MeasureAlign, frontmatter_properties, heading_id,
+    markdown_section, split_frontmatter,
 };
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,

@@ -4,8 +4,8 @@
 //! their `#tags`. Two scales: `message` (the default), whose headings stay within a reply, and
 //! `document`, from a page title down. Images stand at their own size (an image inside a sentence
 //! is its alt text and address), and footnotes are numbered references with their notes at the
-//! end. Math and diagrams are not read; their text shows as written, a diagram's fence as a code
-//! block (proposals f62 and f91). Text other people wrote is held to what the app allows (images,
+//! end. Math is drawn as its source in the code face, a display formula as a code block without a
+//! copy (proposal f62), and a diagram's fence as a code block (proposal f91). Text other people wrote is held to what the app allows (images,
 //! link schemes, addresses, headings moved down, raw HTML), the app's own parts stand where the text
 //! marks them, a streaming answer has its caret, and a text already read into its tree is drawn as
 //! its text would be.
@@ -99,6 +99,33 @@ impl std::str::FromStr for MarkdownInlineCode {
             "plain" => Ok(Self::Plain),
             "wash" => Ok(Self::Wash),
             _ => Err(format!("no inline code look `{name}`")),
+        }
+    }
+}
+
+/// What becomes of a YAML frontmatter block at the top of a text, as the web's `frontmatter`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarkdownFrontmatter {
+    /// Left out (the default).
+    #[default]
+    Hide,
+    /// Shown above the text as YAML code.
+    Show,
+    /// Read as markdown, as CommonMark reads it: a rule, and its last line a heading. A tree's
+    /// frontmatter is its `yaml` node, so with a tree it is left out.
+    Markdown,
+}
+
+impl std::str::FromStr for MarkdownFrontmatter {
+    type Err = String;
+
+    /// The mode by the web's name for it: `hide`, `show` or `markdown`.
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "hide" => Ok(Self::Hide),
+            "show" => Ok(Self::Show),
+            "markdown" => Ok(Self::Markdown),
+            _ => Err(format!("no frontmatter mode `{name}`")),
         }
     }
 }
@@ -209,7 +236,7 @@ pub struct Markdown<'a> {
     me: Option<&'a str>,
     mention_opens: bool,
     embed: Option<MarkdownEmbed<'a>>,
-    frontmatter: bool,
+    frontmatter: MarkdownFrontmatter,
     images: bool,
     heading_offset: u8,
     inline_code: MarkdownInlineCode,
@@ -221,6 +248,7 @@ pub struct Markdown<'a> {
     part_marker: &'a str,
     allow_html: bool,
     tree: Option<&'a serde_json::Value>,
+    math: bool,
 }
 
 impl<'a> Markdown<'a> {
@@ -244,7 +272,7 @@ impl<'a> Markdown<'a> {
             me: None,
             mention_opens: false,
             embed: None,
-            frontmatter: false,
+            frontmatter: MarkdownFrontmatter::Hide,
             images: true,
             heading_offset: 0,
             inline_code: MarkdownInlineCode::Chip,
@@ -256,7 +284,16 @@ impl<'a> Markdown<'a> {
             part_marker: "part",
             allow_html: false,
             tree: None,
+            math: true,
         }
+    }
+
+    /// Reads `$...$`, `\(...\)`, `$$` and `\[` blocks and `math` fences as formulas, drawn as their
+    /// source in the code face, a display formula as a code block without a copy, egui having no TeX
+    /// layout (proposal f62); off, every `$` is a dollar, as the web's `math`. On by default.
+    pub fn math(mut self, math: bool) -> Self {
+        self.math = math;
+        self
     }
 
     /// The text already read into its tree, as the web's `tree` (sokkel-design's
@@ -366,7 +403,18 @@ impl<'a> Markdown<'a> {
     /// Draws the YAML frontmatter as code above the text, as the web's `frontmatter="show"`; it is
     /// left out by default.
     pub fn frontmatter(mut self, shown: bool) -> Self {
-        self.frontmatter = shown;
+        self.frontmatter = if shown {
+            MarkdownFrontmatter::Show
+        } else {
+            MarkdownFrontmatter::Hide
+        };
+        self
+    }
+
+    /// What becomes of the YAML frontmatter, as the web's `frontmatter`: left out (the default),
+    /// shown as YAML code above the text, or read as markdown.
+    pub fn frontmatter_mode(mut self, mode: MarkdownFrontmatter) -> Self {
+        self.frontmatter = mode;
         self
     }
 
@@ -493,6 +541,7 @@ impl<'a> Markdown<'a> {
                     self.text,
                     (!self.parts.is_empty()).then_some(self.part_marker),
                     self.allow_html,
+                    self.frontmatter == MarkdownFrontmatter::Markdown,
                 );
                 (read, spans, split_frontmatter(self.text).0.map(str::to_owned))
             }
@@ -519,6 +568,7 @@ impl<'a> Markdown<'a> {
             notes: self.exists.is_some() || !self.live,
             tags: self.tags && self.live,
             people: if self.live { self.people } else { &[] },
+            math: self.math,
         };
         let mut draw = Draw {
             metrics: Metrics::of(self.scale, &t),
@@ -570,7 +620,7 @@ impl<'a> Markdown<'a> {
                 } else {
                     let pane = ui.available_width();
                     let mut read = read;
-                    if self.frontmatter
+                    if self.frontmatter == MarkdownFrontmatter::Show
                         && let Some(yaml) = yaml
                     {
                         read.insert(0, Block::Code("yaml".into(), yaml));
@@ -672,7 +722,7 @@ fn flat(read: &[Block]) -> String {
             Block::List(_, items) => out.extend(items.iter().map(|item| flat(&item.blocks))),
             Block::Quote(_, inner) => out.push(flat(inner)),
             Block::Embed(note, _) => out.push(note.clone()),
-            Block::Code(_, code) => out.push(format!("`{}`", code.replace('`', ""))),
+            Block::Code(_, code) | Block::Math(code, _) => out.push(format!("`{}`", code.replace('`', ""))),
             Block::Rule | Block::Footnote(..) | Block::Part(_) => {}
             Block::Table(_, head, rows) => {
                 out.extend(
@@ -916,7 +966,7 @@ impl Draw<'_> {
             Block::Embed(..) => EMBED,
             Block::Quote(None, _) => QUOTE,
             Block::Quote(Some(_), _) => CALLOUT,
-            Block::Code(..) | Block::Table(..) => CODE,
+            Block::Code(..) | Block::Table(..) | Block::Math(..) => CODE,
             Block::Rule => RULE,
             Block::Part(_) => PART,
             Block::Footnote(..) => (0.0, 0.0),
@@ -952,7 +1002,13 @@ impl Draw<'_> {
             // code and tables keep the pane's width, unless the column stands in the middle
             // the column the block was drawn in, when it was held to the measure
             let mut column = None;
-            match measure.filter(|_| center || !matches!(block, Block::Code(..) | Block::Table(..) | Block::Part(_))) {
+            match measure.filter(|_| {
+                center
+                    || !matches!(
+                        block,
+                        Block::Code(..) | Block::Table(..) | Block::Math(..) | Block::Part(_)
+                    )
+            }) {
                 Some(measure) => {
                     let mut rect = ui.available_rect_before_wrap();
                     let width = measure.min(rect.width());
@@ -1061,7 +1117,19 @@ impl Draw<'_> {
             }
             Block::Quote(Some(head), inner) => self.callout(ui, head, inner),
             Block::Embed(note, heading) => self.embed(ui, note, heading.as_deref(), ink),
-            Block::Code(language, code) => self.code(ui, language, code),
+            Block::Code(language, code) => self.code(ui, language, code, true),
+            // a formula as its source, a code block without a copy (proposal f62)
+            Block::Math(formula, _) if self.md.math => self.code(ui, "", formula, false),
+            Block::Math(formula, written) if written.is_empty() => self.code(ui, "math", formula, true),
+            Block::Math(_, written) => {
+                let style = Style {
+                    role: TextRole::Body,
+                    wght: 0.0,
+                    ink,
+                    line_height: Some(self.metrics.relaxed),
+                };
+                self.sentence(ui, written, &style);
+            }
             Block::Rule => {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, t.color("border"));
@@ -1457,7 +1525,7 @@ impl Draw<'_> {
 
     /// Fenced code in the code face on the editor's ground, framed, scrolled sideways when wide,
     /// with a copy button over its corner under the pointer.
-    fn code(&mut self, ui: &mut Ui, language: &str, code: &str) {
+    fn code(&mut self, ui: &mut Ui, language: &str, code: &str, copy: bool) {
         let t = self.t.clone();
         self.count += 1;
         let id = self.base.with(("code", self.count));
@@ -1522,7 +1590,7 @@ impl Draw<'_> {
             .data(|d| d.get_temp::<f64>(copied_id))
             .is_some_and(|at| now - at < 1.5);
         let hovered = ui.rect_contains_pointer(rect);
-        if hovered || copied {
+        if copy && (hovered || copied) {
             let side = t.density("control-xs");
             let spot = Rect::from_min_size(pos2(rect.right() - 8.0 - side, rect.top() + 8.0), vec2(side, side));
             let radius = t.radius("control");
@@ -1662,6 +1730,7 @@ impl Draw<'_> {
                     strike: false,
                     marked: false,
                     code: false,
+                    math: false,
                     link: Some(RunLink::FootnoteBack(number)),
                 });
                 if !after.is_empty() {
@@ -1733,7 +1802,7 @@ impl Draw<'_> {
         let mut pad = std::mem::take(&mut self.lead);
         let mut after_note = false;
         for run in self.drawn_runs(text) {
-            let pieces = if run.code || self.md.highlight.trim().is_empty() {
+            let pieces = if run.code || run.math || self.md.highlight.trim().is_empty() {
                 vec![(run.text.clone(), false)]
             } else {
                 inline::marks(&run.text, self.md.highlight)
@@ -1758,7 +1827,8 @@ impl Draw<'_> {
                 if missing {
                     ink = ink.gamma_multiply(0.6);
                 }
-                let rich = if run.code {
+                // code, and a formula as its source (proposal f62), in the code face
+                let rich = if run.code || run.math {
                     RichText::new(&piece)
                         .font(mono_font(ui.ctx(), mono_size(&t, size), 400.0))
                         .color(ink)
