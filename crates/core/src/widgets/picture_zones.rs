@@ -2,9 +2,10 @@
 //! as tinted shapes and tripwires as lines, each in its tone with its name at its first point; a
 //! press picks one, the picked one's corners drag, and new zones are drawn point by point.
 
+use egui::accesskit::Live;
 use egui::{
-    Color32, CursorIcon, Id, Key, Mesh, Modifiers, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Id, Key, Mesh, Modifiers, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use crate::{Tokens, Weight, tokens};
@@ -67,15 +68,20 @@ impl PictureZone {
     }
 }
 
-/// The words the layer says. `{zone}` and `{place}` stand for a zone's name and a corner's place.
+/// The words the layer says. `{zone}` and `{place}` stand for a zone's name and a corner's place,
+/// `{across}` and `{down}` for where the drawing cursor stands in whole percent of the picture.
 #[derive(Clone, Debug)]
 pub struct PictureZonesWords {
-    /// What the layer is called to a screen reader.
+    /// What the layer is called to a screen reader, and the zones' names as a list.
     pub zones: String,
     /// A corner's handle.
     pub point: String,
     /// What drawing asks of the viewer.
     pub drawing: String,
+    /// Where the drawing cursor stands, said as it moves.
+    pub cursor: String,
+    /// Said once Enter places a point at the cursor, by its place in the zone drawn.
+    pub placed: String,
 }
 
 impl Default for PictureZonesWords {
@@ -83,8 +89,22 @@ impl Default for PictureZonesWords {
         Self {
             zones: "Zones".into(),
             point: "Point {place} of {zone}".into(),
-            drawing: "Click to add points, then press Enter to finish".into(),
+            drawing: "Click or press Enter to add points; Enter on the last point finishes".into(),
+            cursor: "Cursor at {across}% across, {down}% down".into(),
+            placed: "Point {place} placed".into(),
         }
+    }
+}
+
+impl PictureZonesWords {
+    fn cursor_at(&self, [x, y]: PicturePoint) -> String {
+        self.cursor
+            .replace("{across}", &((x * 100.0).round() as i32).to_string())
+            .replace("{down}", &((y * 100.0).round() as i32).to_string())
+    }
+
+    fn placed(&self, place: usize) -> String {
+        self.placed.replace("{place}", &place.to_string())
     }
 }
 
@@ -101,14 +121,35 @@ pub struct PictureZonesResponse {
     pub cancelled: bool,
 }
 
-/// How far an arrow key moves a corner, as a share of the picture; Shift moves five times as far.
+/// How far an arrow key moves a corner or the drawing cursor, as a share of the picture; Shift
+/// moves five times as far.
 const NUDGE: f32 = 0.01;
+
+/// Where the drawing cursor starts: the middle of the picture.
+const MIDDLE: PicturePoint = [0.5, 0.5];
+
+/// Points nearer than this, as a share of the picture, are one: a double press is two presses at
+/// one point.
+const SAME: f32 = 0.005;
+
+/// What drawing holds between frames: the points placed, the cursor, what was last said, and the
+/// kind being drawn, so a new drawing starts afresh.
+#[derive(Clone, Debug)]
+struct Drawing {
+    kind: ZoneKind,
+    drawn: Vec<PicturePoint>,
+    cursor: PicturePoint,
+    said: String,
+}
 
 /// The parts of a picture a finder watches: each region filled in its tone at 12 percent and
 /// stroked 2 wide, each line 2 wide dashed 6 and 4, the picked one heavier (25 percent, 3 wide,
-/// solid), each with its name over its first point. With `selectable` a press on a zone picks it;
-/// with `editable` the picked zone's corners are handles to drag or move with the arrow keys; with
-/// `draw` each press adds a point of a new zone, and Enter or a double press finishes it.
+/// solid), each with its name over its first point. With `selectable` a press on a zone picks it,
+/// and the zones' names are a list of one tab stop that the arrows, Home and End move through and
+/// Enter or Space picks from; with `editable` the picked zone's corners are handles to drag or move
+/// with the arrow keys; with `draw` each press adds a point of a new zone, or the arrows move a
+/// cursor (its place said) and Enter places a point at it, and a double press or Enter at the last
+/// point finishes it, Escape giving it up.
 ///
 /// `show` lays it over the rect the picture is drawn in; `paint` draws it alone, as inside a
 /// `VideoPlayer`'s picture, where it moves with the view.
@@ -209,6 +250,90 @@ impl<'a> PictureZones<'a> {
 
         self.paint_zones(&painter, &t, picture);
 
+        // the zones' names as a list of one tab stop: on the zone the keys last reached, else the
+        // picked one, else the first; the arrows, Home and End move along it, Enter or Space picks
+        if self.selectable && self.draw.is_none() && !self.zones.is_empty() {
+            let focused_key = id.with("focused");
+            let last: Option<String> = ui.data(|d| d.get_temp(focused_key));
+            let ids: Vec<Id> = self.zones.iter().map(|zone| id.with(("name", &zone.id))).collect();
+            let place_of = |key: Option<&str>| key.and_then(|key| self.zones.iter().position(|zone| zone.id == key));
+            let current = place_of(last.as_deref())
+                .or_else(|| place_of(self.selected))
+                .unwrap_or(0);
+            let list = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(picture)
+                    .id_salt(id.with("list"))
+                    .accessibility_role(Role::ListBox)
+                    .accessibility_label(self.words.zones.clone()),
+            );
+            let mut move_to = None;
+            for (index, zone) in self.zones.iter().enumerate() {
+                let Some((ground, _)) = name_chip(&painter, &t, zone, picture) else {
+                    continue;
+                };
+                let sense = if index == current { Sense::click() } else { Sense::CLICK };
+                let name = list.interact(ground, ids[index], sense);
+                let picked = self.selected == Some(zone.id.as_str());
+                name.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, true, &zone.name));
+                // an option is chosen, as the web's `aria-selected`, not pressed
+                ui.ctx()
+                    .accesskit_node_builder(name.id, |node| node.set_selected(picked));
+                if name.hovered() {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                if name.clicked() {
+                    out.select = Some(if picked { None } else { Some(zone.id.clone()) });
+                }
+                if !name.has_focus() {
+                    continue;
+                }
+                ui.data_mut(|d| d.insert_temp(focused_key, zone.id.clone()));
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        name.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+                let last_place = self.zones.len() - 1;
+                let to = ui.input_mut(|i| {
+                    let mut to = None;
+                    for (key, place) in [
+                        (Key::ArrowDown, (index + 1).min(last_place)),
+                        (Key::ArrowRight, (index + 1).min(last_place)),
+                        (Key::ArrowUp, index.saturating_sub(1)),
+                        (Key::ArrowLeft, index.saturating_sub(1)),
+                        (Key::Home, 0),
+                        (Key::End, last_place),
+                    ] {
+                        if i.consume_key(Modifiers::NONE, key) {
+                            to = Some(place);
+                        }
+                    }
+                    to
+                });
+                if let Some(to) = to.filter(|&to| to != index) {
+                    move_to = Some(to);
+                }
+                painter.rect_stroke(
+                    ground,
+                    t.radius("mini"),
+                    Stroke::new(t.length("focus-ring-width"), t.color("ring")),
+                    StrokeKind::Outside,
+                );
+            }
+            // the focus moves once every name has stood: the one it goes to is the stop from the
+            // next frame
+            if let Some(to) = move_to {
+                ui.data_mut(|d| d.insert_temp(focused_key, self.zones[to].id.clone()));
+                ui.memory_mut(|m| m.request_focus(ids[to]));
+            }
+        }
+
         // the picked zone's corners as handles
         if self.editable
             && self.draw.is_none()
@@ -276,12 +401,22 @@ impl<'a> PictureZones<'a> {
             }
         }
 
-        // drawing: a layer over the whole picture, each press a point
+        // drawing: a layer over the whole picture, each press a point, or the arrows moving a
+        // cursor and Enter placing a point at it, what the keys did said in a live region
+        let held = id.with("drawn");
         if let Some(kind) = self.draw {
-            let held = id.with("drawn");
-            let mut drawn: Vec<PicturePoint> = ui.data(|d| d.get_temp(held)).unwrap_or_default();
+            // a new drawing starts afresh, its cursor in the middle
+            let mut drawing: Drawing = ui
+                .data(|d| d.get_temp::<Drawing>(held))
+                .filter(|drawing| drawing.kind == kind)
+                .unwrap_or(Drawing {
+                    kind,
+                    drawn: Vec::new(),
+                    cursor: MIDDLE,
+                    said: String::new(),
+                });
             let press = ui.interact(picture, id.with("draw"), Sense::click());
-            press.widget_info(|| WidgetInfo::labeled(egui::Role::Canvas, true, &self.words.drawing));
+            press.widget_info(|| WidgetInfo::labeled(Role::Application, true, &self.words.drawing));
             if press.hovered() {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             }
@@ -292,18 +427,63 @@ impl<'a> PictureZones<'a> {
                 && let Some(pointer) = press.interact_pointer_pos()
             {
                 press.request_focus();
-                drawn.push(point_at(pointer));
+                let point = point_at(pointer);
+                drawing.drawn.push(point);
+                drawing.cursor = point;
             }
             if press.has_focus() {
-                ui.input_mut(|i| {
-                    if i.consume_key(Modifiers::NONE, Key::Enter) {
-                        finish = true;
-                    }
-                    if i.consume_key(Modifiers::NONE, Key::Escape) {
-                        drawn.clear();
-                        out.cancelled = true;
-                    }
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        press.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                            ..Default::default()
+                        },
+                    );
                 });
+                let (moved, enter, escape) = ui.input_mut(|i| {
+                    let mut moved = [0.0, 0.0];
+                    // Shift first: a key with Shift held also matches a plain binding
+                    for (modifiers, step) in [(Modifiers::SHIFT, NUDGE * 5.0), (Modifiers::NONE, NUDGE)] {
+                        for (key, [x, y]) in [
+                            (Key::ArrowLeft, [-1.0, 0.0]),
+                            (Key::ArrowRight, [1.0, 0.0]),
+                            (Key::ArrowUp, [0.0, -1.0]),
+                            (Key::ArrowDown, [0.0, 1.0]),
+                        ] {
+                            if i.consume_key(modifiers, key) {
+                                moved[0] += x * step;
+                                moved[1] += y * step;
+                            }
+                        }
+                    }
+                    (
+                        moved,
+                        i.consume_key(Modifiers::NONE, Key::Enter),
+                        i.consume_key(Modifiers::NONE, Key::Escape),
+                    )
+                });
+                if moved != [0.0, 0.0] {
+                    let [x, y] = drawing.cursor;
+                    drawing.cursor = [clamp(x + moved[0]), clamp(y + moved[1])];
+                    drawing.said = self.words.cursor_at(drawing.cursor);
+                }
+                if enter {
+                    // Enter where the last point stands finishes, as a double press does;
+                    // elsewhere it places a point
+                    if drawing.drawn.last().is_some_and(|last| same(*last, drawing.cursor)) {
+                        finish = true;
+                    } else {
+                        drawing.drawn.push(drawing.cursor);
+                        drawing.said = self.words.placed(drawing.drawn.len());
+                    }
+                }
+                if escape {
+                    drawing.drawn.clear();
+                    out.cancelled = true;
+                }
                 painter.rect_stroke(
                     picture,
                     0.0,
@@ -314,11 +494,8 @@ impl<'a> PictureZones<'a> {
             if finish {
                 // a double press is two presses too: points on top of the one before are dropped
                 let mut kept: Vec<PicturePoint> = Vec::new();
-                for point in drawn.drain(..) {
-                    if kept
-                        .last()
-                        .is_none_or(|last| (point[0] - last[0]).hypot(point[1] - last[1]) > 0.005)
-                    {
+                for point in drawing.drawn.drain(..) {
+                    if kept.last().is_none_or(|last| !same(point, *last)) {
                         kept.push(point);
                     }
                 }
@@ -327,8 +504,8 @@ impl<'a> PictureZones<'a> {
                     out.drawn = Some(kept);
                 }
             }
-            if drawn.len() > 1 {
-                let points: Vec<Pos2> = drawn.iter().map(|point| at(picture, *point)).collect();
+            if drawing.drawn.len() > 1 {
+                let points: Vec<Pos2> = drawing.drawn.iter().map(|point| at(picture, *point)).collect();
                 painter.extend(Shape::dashed_line(
                     &points,
                     Stroke::new(2.0, t.color("primary")),
@@ -336,15 +513,30 @@ impl<'a> PictureZones<'a> {
                     3.0,
                 ));
             }
-            for point in &drawn {
+            for point in &drawing.drawn {
                 painter.circle_filled(at(picture, *point), 4.0, t.color("primary"));
             }
+            // the cursor: a ring in primary edged in the terminal ground
+            let cursor = at(picture, drawing.cursor);
+            painter.circle_stroke(cursor, 9.0, Stroke::new(2.0, t.color("terminal")));
+            painter.circle_stroke(cursor, 7.0, Stroke::new(2.0, t.color("primary")));
             let hint = chip(&painter, &t, &self.words.drawing, None);
             let size = vec2(hint.size().x + 12.0, hint.size().y + 4.0);
             let ground = Rect::from_min_size(pos2(picture.left() + 8.0, picture.bottom() - 8.0 - size.y), size);
             painter.rect_filled(ground, t.radius("mini"), t.color_at("terminal", 0.8));
             painter.galley(ground.min + vec2(6.0, 2.0), hint, Color32::PLACEHOLDER);
-            ui.data_mut(|d| d.insert_temp(held, drawn));
+            // what the keys did, said politely
+            let live = ui.interact(
+                Rect::from_min_size(picture.min, vec2(0.0, 0.0)),
+                id.with("said"),
+                Sense::hover(),
+            );
+            live.widget_info(|| WidgetInfo::labeled(Role::Label, true, &drawing.said));
+            ui.ctx()
+                .accesskit_node_builder(live.id, |node| node.set_live(Live::Polite));
+            ui.data_mut(|d| d.insert_temp(held, drawing));
+        } else {
+            ui.data_mut(|d| d.remove::<Drawing>(held));
         }
         out
     }
@@ -370,13 +562,9 @@ impl<'a> PictureZones<'a> {
             }
         }
         for zone in self.zones {
-            let Some(first) = zone.points.first() else {
+            let Some((ground, name)) = name_chip(painter, t, zone, picture) else {
                 continue;
             };
-            let name = chip(painter, t, &zone.name, Some(Weight::Medium));
-            let size = vec2(name.size().x + 8.0, name.size().y);
-            let anchor = at(picture, *first);
-            let ground = Rect::from_min_size(pos2(anchor.x, anchor.y - 4.0 - size.y), size);
             painter.rect_filled(ground, t.radius("mini"), t.color_at("terminal", 0.8));
             painter.galley(ground.min + vec2(4.0, 0.0), name, Color32::PLACEHOLDER);
         }
@@ -409,6 +597,25 @@ impl<'a> PictureZones<'a> {
             })
             .collect()
     }
+}
+
+/// A zone's name over its first point: the ground it stands on and its words.
+fn name_chip(
+    painter: &Painter,
+    t: &Tokens,
+    zone: &PictureZone,
+    picture: Rect,
+) -> Option<(Rect, std::sync::Arc<egui::Galley>)> {
+    let first = zone.points.first()?;
+    let name = chip(painter, t, &zone.name, Some(Weight::Medium));
+    let size = vec2(name.size().x + 8.0, name.size().y);
+    let anchor = at(picture, *first);
+    Some((Rect::from_min_size(pos2(anchor.x, anchor.y - 4.0 - size.y), size), name))
+}
+
+/// Whether two points are one, as a double press puts two.
+fn same(a: PicturePoint, b: PicturePoint) -> bool {
+    (a[0] - b[0]).hypot(a[1] - b[1]) <= SAME
 }
 
 fn clamp(value: f32) -> f32 {

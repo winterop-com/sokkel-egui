@@ -4,7 +4,8 @@
 
 use egui::accesskit::Role;
 use egui::{Rect, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{Appearance, PicturePoint, PictureZone, PictureZones, ZoneKind, ZoneTone, install, tokens};
 
 fn zones() -> Vec<PictureZone> {
@@ -97,7 +98,7 @@ fn at(x: f32, y: f32) -> egui::Pos2 {
 #[test]
 fn zones_in_their_tones_with_their_names() {
     let mut harness = watch(None, false);
-    assert!(harness.query_by_label("Zones").is_some());
+    assert!(harness.query_by_role_and_label(Role::Group, "Zones").is_some());
     harness.snapshot("picture_zones");
 }
 
@@ -142,4 +143,112 @@ fn a_region_is_drawn_point_by_point() {
     harness.run_steps(2);
     assert_eq!(harness.state().drawn.len(), 1);
     assert_eq!(harness.state().drawn[0].len(), 3);
+}
+
+/// What the drawing's live region says now.
+fn said(harness: &Harness<'static, Watch>) -> String {
+    harness
+        .get_all_by_role(Role::Label)
+        .find(|node| node.accesskit_node().live() == egui::accesskit::Live::Polite)
+        .and_then(|node| node.accesskit_node().value())
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_names_are_a_list_of_one_tab_stop() {
+    let mut harness = watch(None, false);
+    assert!(harness.query_by_role_and_label(Role::ListBox, "Zones").is_some());
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    let focused = |harness: &Harness<'static, Watch>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .accesskit_node()
+            .is_focused()
+    };
+    assert!(focused(&harness, "Quay edge"), "Tab reaches the first zone's name");
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run_steps(2);
+    assert!(focused(&harness, "Gate line"));
+    harness.key_press(egui::Key::End);
+    harness.run_steps(2);
+    assert!(focused(&harness, "Road"));
+    // the last stays the last
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert!(focused(&harness, "Road"));
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected.as_deref(), Some("road"));
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Road")
+            .accesskit_node()
+            .is_selected(),
+        Some(true)
+    );
+    harness.key_press(egui::Key::Home);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Space);
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected.as_deref(), Some("quay"));
+    // Tab leaves the list for the picked zone's first handle
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Point 1 of Quay edge")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+#[test]
+fn a_region_is_drawn_from_the_keyboard() {
+    let mut harness = watch(None, false);
+    harness.state_mut().drawing = true;
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(
+            Role::Application,
+            "Click or press Enter to add points; Enter on the last point finishes",
+        )
+        .focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowRight);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Cursor at 55% across, 49% down");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Point 1 placed");
+    for _ in 0..3 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+        harness.run_steps(1);
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(said(&harness), "Point 2 placed");
+    for _ in 0..3 {
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+        harness.run_steps(1);
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    harness.snapshot("picture_zones_drawing_keys");
+    // Enter where the last point stands finishes
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().drawn.len(), 1);
+    let drawn = &harness.state().drawn[0];
+    assert_eq!(drawn.len(), 3);
+    assert!(
+        (drawn[0][0] - 0.55).abs() < 1e-4 && (drawn[0][1] - 0.49).abs() < 1e-4,
+        "{drawn:?}"
+    );
+    assert!(
+        (drawn[2][0] - 0.4).abs() < 1e-4 && (drawn[2][1] - 0.64).abs() < 1e-4,
+        "{drawn:?}"
+    );
 }

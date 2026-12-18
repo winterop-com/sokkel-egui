@@ -2,7 +2,7 @@
 //! around home, a zoom in and out, and the places the camera keeps as presets. A direction or a
 //! zoom turns the camera while it is held and stops it once it is let go.
 
-use egui::{Id, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Event, Id, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2};
 
 use super::{Button, ButtonSize, ButtonVariant, IconButton};
 use crate::{Icon, tokens};
@@ -81,19 +81,79 @@ pub struct CameraControlResponse {
     pub preset: Option<String>,
 }
 
-/// What is held now: a direction or a zoom, by its key, so one is held at a time.
+/// What the pointer or a zoom button's key holds now, so one is held at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
     Way(i8, i8),
     Zoom(i8),
-    Key(Key),
+    /// Enter or Space held on a zoom button.
+    ZoomKey(i8),
+}
+
+/// The arrows held on the pad, in the order pressed, and the move they last told the camera.
+#[derive(Clone, Debug, Default)]
+struct Arrows {
+    keys: Vec<Key>,
+    told: Option<CameraMove>,
+}
+
+impl Arrows {
+    /// The move the arrows held add up to (opposites cancel), told once it changes.
+    fn tell(&mut self, out: &mut CameraControlResponse) {
+        let sum = |way: fn(Key) -> (i8, i8)| -> (i8, i8) {
+            self.keys.iter().fold((0, 0), |(pan, tilt), &key| {
+                let (p, t) = way(key);
+                (pan + p, tilt + t)
+            })
+        };
+        let (pan, tilt) = sum(arrow_way);
+        let next = (pan != 0 || tilt != 0).then(|| CameraMove {
+            pan: pan.signum(),
+            tilt: tilt.signum(),
+        });
+        if next != self.told {
+            self.told = next;
+            out.moving = Some(next);
+        }
+    }
+}
+
+/// Which way an arrow key turns the camera: pan and tilt.
+fn arrow_way(key: Key) -> (i8, i8) {
+    match key {
+        Key::ArrowUp => (0, -1),
+        Key::ArrowDown => (0, 1),
+        Key::ArrowLeft => (-1, 0),
+        Key::ArrowRight => (1, 0),
+        _ => (0, 0),
+    }
+}
+
+/// The key presses and releases this frame, each with whether it is a press, repeats left out.
+fn key_moves(ui: &Ui) -> Vec<(Key, bool)> {
+    ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|event| match *event {
+                Event::Key {
+                    key,
+                    pressed,
+                    repeat: false,
+                    ..
+                } => Some((key, pressed)),
+                _ => None,
+            })
+            .collect()
+    })
 }
 
 /// A camera's controls: a pad of three by three buttons on muted/60 (the eight directions, each
 /// turning the camera while held, around home), a zoom in over a zoom out beside it with `zoom`,
-/// and the presets under both, the one the camera stands at as secondary. The pad takes the arrow
-/// keys while it has the focus, turning the camera while one is held. `enabled(false)` turns
-/// every control off.
+/// and the presets under both, the one the camera stands at as secondary and pressed. Tab reaches
+/// the pad, home, the zoom and each preset; the directions are the pointer's, the pad taking the
+/// arrow keys while it has the focus, turning the camera while they are held (two together on the
+/// diagonal between them) and Home sending it home. Enter or Space held on a zoom button zooms.
+/// `enabled(false)` turns every control off.
 pub struct CameraControl<'a> {
     id_salt: Id,
     zoom: bool,
@@ -151,6 +211,8 @@ impl<'a> CameraControl<'a> {
         let id = ui.make_persistent_id(self.id_salt);
         let held_id = id.with("held");
         let mut held: Option<Held> = ui.data(|d| d.get_temp(held_id)).flatten();
+        let arrows_id = id.with("arrows");
+        let mut arrows: Arrows = ui.data(|d| d.get_temp(arrows_id)).unwrap_or_default();
         let mut out = CameraControlResponse::default();
         let side = super::finger_tall(ui.ctx(), &t, t.density("control"));
         let pad_side = 6.0 + side * 3.0 + 4.0 * 2.0 + 6.0;
@@ -194,12 +256,21 @@ impl<'a> CameraControl<'a> {
                         let home = child.add(IconButton::new(icon, said).md().enabled(self.enabled && self.home));
                         out.home |= home.clicked();
                     } else {
-                        let way = child.add(IconButton::new(icon, said).md().secondary().enabled(self.enabled));
+                        // the directions are the pointer's: the keyboard turns the camera on the pad
+                        let way = child.add(
+                            IconButton::new(icon, said)
+                                .md()
+                                .secondary()
+                                .enabled(self.enabled)
+                                .focusable(false),
+                        );
                         hold(&way, Held::Way(pan, tilt), &mut held, &mut out);
                     }
                 }
                 // the arrow keys while the pad has the focus, kept from moving the focus away:
-                // down starts, up stops
+                // each held adds its way, two together a diagonal, and the move is told as it
+                // changes; a press of the pointer holds the camera on its own, the keys waiting
+                // for it to be let go. Home sends the camera home.
                 if focus.has_focus() {
                     ui.memory_mut(|m| {
                         m.set_focus_lock_filter(
@@ -211,20 +282,27 @@ impl<'a> CameraControl<'a> {
                             },
                         );
                     });
-                    for (key, pan, tilt) in [
-                        (Key::ArrowUp, 0, -1),
-                        (Key::ArrowDown, 0, 1),
-                        (Key::ArrowLeft, -1, 0),
-                        (Key::ArrowRight, 1, 0),
-                    ] {
-                        let (pressed, released) = ui.input(|i| (i.key_pressed(key), i.key_released(key)));
-                        if pressed && held.is_none() {
-                            held = Some(Held::Key(key));
-                            out.moving = Some(Some(CameraMove { pan, tilt }));
-                        } else if released && held == Some(Held::Key(key)) {
-                            held = None;
-                            out.moving = Some(None);
+                    for (key, pressed) in key_moves(ui) {
+                        if key == Key::Home {
+                            if pressed && self.enabled && self.home {
+                                out.home = true;
+                            }
+                            continue;
                         }
+                        if arrow_way(key) == (0, 0) {
+                            continue;
+                        }
+                        if pressed {
+                            if !self.enabled || held.is_some() || arrows.keys.contains(&key) {
+                                continue;
+                            }
+                            arrows.keys.push(key);
+                        } else if arrows.keys.contains(&key) {
+                            arrows.keys.retain(|&one| one != key);
+                        } else {
+                            continue;
+                        }
+                        arrows.tell(&mut out);
                     }
                     ui.painter().rect_stroke(
                         pad,
@@ -232,10 +310,10 @@ impl<'a> CameraControl<'a> {
                         Stroke::new(t.length("focus-ring-width"), t.color_at("ring", 0.5)),
                         StrokeKind::Outside,
                     );
-                } else if let Some(Held::Key(_)) = held {
-                    // the focus gone, the key held stops
-                    held = None;
-                    out.moving = Some(None);
+                } else if !arrows.keys.is_empty() {
+                    // the focus gone, the arrows held are let go
+                    arrows.keys.clear();
+                    arrows.tell(&mut out);
                 }
                 if self.zoom {
                     ui.vertical(|ui| {
@@ -246,36 +324,64 @@ impl<'a> CameraControl<'a> {
                         ] {
                             let zoom = ui.add(IconButton::new(icon, said).md().secondary().enabled(self.enabled));
                             hold(&zoom, Held::Zoom(by), &mut held, &mut out);
+                            // Enter or Space held on it zooms as a press does, until let go
+                            if zoom.has_focus() {
+                                for (key, pressed) in key_moves(ui) {
+                                    if !matches!(key, Key::Enter | Key::Space) {
+                                        continue;
+                                    }
+                                    if pressed && self.enabled && held.is_none() {
+                                        held = Some(Held::ZoomKey(by));
+                                        out.zoom = Some(by);
+                                    } else if !pressed && held == Some(Held::ZoomKey(by)) {
+                                        held = None;
+                                        out.zoom = Some(0);
+                                    }
+                                }
+                            } else if held == Some(Held::ZoomKey(by)) {
+                                held = None;
+                                out.zoom = Some(0);
+                            }
                         }
                     });
                 }
             });
             if !self.presets.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                    for one in self.presets {
-                        let at = self.preset == Some(one.id.as_str());
-                        let variant = if at {
-                            ButtonVariant::Secondary
-                        } else {
-                            ButtonVariant::Outline
-                        };
-                        let pressed = ui
-                            .add(
-                                Button::new(&one.name)
-                                    .variant(variant)
-                                    .size(ButtonSize::Sm)
-                                    .enabled(self.enabled),
-                            )
-                            .clicked();
-                        if pressed {
-                            out.preset = Some(one.id.clone());
+                // the presets' group, named for a screen reader
+                let presets = UiBuilder::new()
+                    .accessibility_role(egui::Role::Group)
+                    .accessibility_label(self.words.presets.clone());
+                ui.scope_builder(presets, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                        for one in self.presets {
+                            let at = self.preset == Some(one.id.as_str());
+                            let variant = if at {
+                                ButtonVariant::Secondary
+                            } else {
+                                ButtonVariant::Outline
+                            };
+                            let pressed = ui
+                                .add(
+                                    Button::new(&one.name)
+                                        .variant(variant)
+                                        .size(ButtonSize::Sm)
+                                        .pressed_quietly(at)
+                                        .enabled(self.enabled),
+                                )
+                                .clicked();
+                            if pressed {
+                                out.preset = Some(one.id.clone());
+                            }
                         }
-                    }
+                    })
                 });
             }
         });
-        ui.data_mut(|d| d.insert_temp(held_id, held));
+        ui.data_mut(|d| {
+            d.insert_temp(held_id, held);
+            d.insert_temp(arrows_id, arrows);
+        });
         out
     }
 }
@@ -295,14 +401,13 @@ fn hold(response: &Response, key: Held, held: &mut Option<Held>, out: &mut Camer
 fn start(key: Held, out: &mut CameraControlResponse) {
     match key {
         Held::Way(pan, tilt) => out.moving = Some(Some(CameraMove { pan, tilt })),
-        Held::Zoom(by) => out.zoom = Some(by),
-        Held::Key(_) => {}
+        Held::Zoom(by) | Held::ZoomKey(by) => out.zoom = Some(by),
     }
 }
 
 fn stop(key: Held, out: &mut CameraControlResponse) {
     match key {
-        Held::Way(..) | Held::Key(_) => out.moving = Some(None),
-        Held::Zoom(_) => out.zoom = Some(0),
+        Held::Way(..) => out.moving = Some(None),
+        Held::Zoom(_) | Held::ZoomKey(_) => out.zoom = Some(0),
     }
 }
