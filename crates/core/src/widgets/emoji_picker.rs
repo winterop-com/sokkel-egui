@@ -6,8 +6,8 @@
 //! keeps its few one-glyph flags).
 
 use egui::{
-    CursorIcon, Id, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder,
-    WidgetInfo, WidgetText, pos2, vec2,
+    CursorIcon, Id, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, TextWrapMode, Ui, UiBuilder, WidgetInfo,
+    WidgetText, pos2, vec2,
 };
 
 use super::SearchField;
@@ -135,9 +135,11 @@ pub fn recent_after(recent: &[String], emoji: &str, limit: usize) -> Vec<String>
         .collect()
 }
 
-/// Where a picker that is not given its recent emoji keeps them, under its store key.
-fn store_id(key: &str) -> Id {
-    Id::unique(("sokkel-emoji-store", key, "recent"))
+/// Where a picker that is not given its recent emoji keeps them in egui's persisted memory, which
+/// eframe saves between runs in the app's storage: its store key and `.recent`, as the web's
+/// storage key after the app's prefix.
+pub fn emoji_recent_storage_id(store_key: &str) -> Id {
+    Id::unique(format!("{store_key}.recent"))
 }
 
 /// The box's height (`layout.boxHeight`): the head, the grid and the tabs.
@@ -183,8 +185,9 @@ impl<'a> EmojiPicker<'a> {
     }
 
     /// The emoji picked lately, newest first, held by the app: a Recent section and tab ahead of
-    /// the groups. Not given, the picker keeps them itself under `store_key` for as long as the app
-    /// runs; either way a pick answers the new list ([`EmojiPickerResponse::recent`]).
+    /// the groups. Not given, the picker keeps them itself under `store_key` in egui's persisted
+    /// memory ([`emoji_recent_storage_id`]), which eframe saves between runs in the app's storage;
+    /// either way a pick answers the new list ([`EmojiPickerResponse::recent`]).
     pub fn recent(mut self, recent: &'a [String]) -> Self {
         self.recent = Some(recent);
         self
@@ -196,7 +199,8 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`).
+    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`, kept as
+    /// `emoji.recent`).
     pub fn store_key(mut self, key: impl Into<String>) -> Self {
         self.store_key = key.into();
         self
@@ -226,10 +230,10 @@ impl<'a> EmojiPicker<'a> {
             .words
             .clone()
             .unwrap_or_else(|| EmojiPickerWords::from_catalog(ui.ctx()));
-        let store = store_id(&self.store_key);
+        let store = emoji_recent_storage_id(&self.store_key);
         let recent: Vec<String> = match self.recent {
             Some(recent) => recent.to_vec(),
-            None => ui.data(|d| d.get_temp(store)).unwrap_or_default(),
+            None => ui.data_mut(|d| d.get_persisted(store)).unwrap_or_default(),
         };
         let id = ui.make_persistent_id(self.id_salt);
         let list = emoji_list(ui.ctx());
@@ -240,6 +244,9 @@ impl<'a> EmojiPicker<'a> {
             .unwrap_or_else(|| self.default_query.clone().unwrap_or_default());
         let cursor_id = id.with("cursor");
         let mut cursor: Option<usize> = ui.data(|d| d.get_temp(cursor_id)).flatten();
+        // the cursor moved by a key on the frame before: its cell takes the focus now
+        let reach_id = id.with("reach");
+        let reach: bool = ui.data_mut(|d| d.remove_temp(reach_id)).unwrap_or(false);
         let width = 320.0;
         let cell = (width - 16.0) / COLUMNS as f32;
 
@@ -303,12 +310,13 @@ impl<'a> EmojiPicker<'a> {
                 search.request_focus();
                 ui.data_mut(|d| d.insert_temp(id.with("focused"), true));
             }
-            if search.has_focus() {
-                ui.input_mut(|i| {
-                    if i.consume_key(Modifiers::NONE, Key::ArrowDown) && !cells.is_empty() {
-                        cursor = Some(0);
-                    }
-                });
+            if search.has_focus()
+                && !cells.is_empty()
+                && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown))
+            {
+                // down from the search, to the grid's first cell
+                cursor = Some(0);
+                ui.data_mut(|d| d.insert_temp(reach_id, true));
             }
             // a one-line field gives up the focus on Enter and Escape: read them as it does
             if search.lost_focus() {
@@ -384,30 +392,27 @@ impl<'a> EmojiPicker<'a> {
                             grid.min + vec2(8.0 + (index % COLUMNS) as f32 * cell, (index / COLUMNS) as f32 * cell),
                             vec2(cell, cell),
                         );
-                        let press = ui.interact(rect, id.with(("cell", at)), Sense::click());
+                        // only the cell last reached is a tab stop, as the web's roving tabIndex
+                        let stop = cursor.unwrap_or(0) == at;
+                        let sense = if stop { Sense::click() } else { Sense::CLICK };
+                        let press = ui.interact(rect, id.with(("cell", at)), sense);
                         press.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &item.name));
                         let current = cursor == Some(at);
-                        if current && !press.has_focus() {
+                        if current && reach && !press.has_focus() {
                             press.request_focus();
                             // clear of the heading that sticks over the grid's top
                             ui.scroll_to_rect(rect.with_min_y(rect.top() - head), None);
                         }
                         // a cell reached by Tab or a press takes the cursor
-                        if press.gained_focus() && !current {
+                        if (press.gained_focus() || press.clicked()) && !current {
                             cursor = Some(at);
                         }
                         if press.hovered() || press.has_focus() {
                             ui.painter().rect_filled(rect, t.radius("md"), t.color("hover"));
                             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                         }
-                        if press.has_focus() {
-                            ui.painter().rect_stroke(
-                                rect,
-                                t.radius("md"),
-                                Stroke::new(t.length("focus-ring-width"), t.color_at("ring", 0.5)),
-                                StrokeKind::Inside,
-                            );
-                        }
+                        // the focus outline inside the cell, which the grid's edge would cut
+                        super::focus_ring_inset(ui.painter(), &t, rect, t.radius("md"), &press);
                         ui.painter().text(
                             rect.center(),
                             egui::Align2::CENTER_CENTER,
@@ -448,7 +453,7 @@ impl<'a> EmojiPicker<'a> {
             ui.data_mut(|d| d.remove::<Option<EmojiGroup>>(id.with("tab")));
 
             // the keys in the grid: across, by rows in the same column, to the ends
-            if let Some(now) = cursor.filter(|_| ui.memory(|m| m.focused()).is_some_and(|f| f != search.id)) {
+            if let Some(now) = cursor.filter(|now| ui.memory(|m| m.has_focus(id.with(("cell", *now))))) {
                 let place = place_of(&sections, now);
                 let mut next = None;
                 ui.input_mut(|i| {
@@ -485,6 +490,7 @@ impl<'a> EmojiPicker<'a> {
                 });
                 if let Some(next) = next {
                     cursor = Some(next);
+                    ui.data_mut(|d| d.insert_temp(reach_id, true));
                 }
                 // the arrows stay in the grid rather than moving the focus
                 if let Some(focused) = ui.memory(|m| m.focused()) {
@@ -527,6 +533,19 @@ impl<'a> EmojiPicker<'a> {
                     .map(Some)
                     .collect();
             }
+            // one tab stop along the tabs, the current one (the first while searching), and the
+            // tab the arrows have reached; the arrows stop at the first and the last
+            let tab_cursor_id = id.with("tab-cursor");
+            let mut tab_cursor: Option<usize> = ui.data(|d| d.get_temp(tab_cursor_id)).flatten();
+            // the tab an arrow went to on the frame before, which takes the focus now
+            let tab_refocus: Option<usize> = ui.data_mut(|d| d.remove_temp(id.with("tab-refocus")));
+            let stop = if searching {
+                0
+            } else {
+                tabs.iter().position(|group| current == Some(*group)).unwrap_or(0)
+            };
+            let mut tab_focused = false;
+            let mut tab_step: Option<usize> = None;
             for (index, group) in tabs.iter().enumerate() {
                 let rect = Rect::from_min_size(
                     pos2(foot.left() + 6.0 + index as f32 * 30.0, foot.top() + 4.0),
@@ -534,8 +553,41 @@ impl<'a> EmojiPicker<'a> {
                 );
                 let name = group.map_or(words.recent.as_str(), |group| words.group(group));
                 let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("emoji-tab", index)));
-                let (rect, press) = child.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+                let sense = if index == stop || tab_cursor == Some(index) {
+                    Sense::click()
+                } else {
+                    Sense::CLICK
+                };
+                let (rect, press) = child.allocate_exact_size(vec2(28.0, 28.0), sense);
                 press.widget_info(|| WidgetInfo::labeled(egui::Role::Tab, true, name));
+                if tab_refocus == Some(index) {
+                    press.request_focus();
+                }
+                if press.has_focus() {
+                    tab_focused = true;
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            press.id,
+                            egui::EventFilter {
+                                horizontal_arrows: true,
+                                ..Default::default()
+                            },
+                        );
+                    });
+                    let (left, right) = ui.input_mut(|i| {
+                        (
+                            i.consume_key(Modifiers::NONE, Key::ArrowLeft),
+                            i.consume_key(Modifiers::NONE, Key::ArrowRight),
+                        )
+                    });
+                    if left {
+                        tab_step = Some(index.saturating_sub(1));
+                    } else if right {
+                        tab_step = Some((index + 1).min(tabs.len() - 1));
+                    } else {
+                        tab_cursor = Some(index);
+                    }
+                }
                 let is_current = !searching && current == Some(*group);
                 if press.hovered() {
                     ui.painter().rect_filled(rect, t.radius("md"), t.color("hover"));
@@ -558,18 +610,19 @@ impl<'a> EmojiPicker<'a> {
                         t.color("primary"),
                     );
                 }
-                if press.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect,
-                        t.radius("md"),
-                        Stroke::new(t.length("focus-ring-width"), t.color_at("ring", 0.5)),
-                        StrokeKind::Outside,
-                    );
-                }
+                super::focus_ring_inset(ui.painter(), &t, rect, t.radius("md"), &press);
                 if press.clicked() {
                     shown_tab = Some(*group);
                 }
             }
+            if let Some(step) = tab_step {
+                tab_cursor = Some(step);
+                ui.data_mut(|d| d.insert_temp(id.with("tab-refocus"), step));
+                ui.ctx().request_repaint();
+            } else if !tab_focused && tab_refocus.is_none() {
+                tab_cursor = None;
+            }
+            ui.data_mut(|d| d.insert_temp(tab_cursor_id, tab_cursor));
         });
         if let Some(group) = shown_tab {
             query.clear();
@@ -583,7 +636,7 @@ impl<'a> EmojiPicker<'a> {
         if let Some((emoji, _)) = &out.select {
             let next = recent_after(&recent, emoji, self.recent_limit);
             if self.recent.is_none() {
-                ui.data_mut(|d| d.insert_temp(store, next.clone()));
+                ui.data_mut(|d| d.insert_persisted(store, next.clone()));
             }
             out.recent = Some(next);
         }
@@ -725,7 +778,8 @@ impl<'a> EmojiPickerPopover<'a> {
         self
     }
 
-    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`).
+    /// Where the picker keeps its recent emoji when the app does not hold them (`emoji`, kept as
+    /// `emoji.recent`).
     pub fn store_key(mut self, key: impl Into<String>) -> Self {
         self.store_key = key.into();
         self

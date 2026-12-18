@@ -5,7 +5,8 @@
 
 use egui_kittest::{Harness, kittest::Queryable};
 use sokkel_egui::{
-    Appearance, EmojiPicker, RepeatedGroup, RepeatedOutcome, TreeNode, TreeSelect, install, recent_after,
+    Appearance, EmojiPicker, RepeatedGroup, RepeatedOutcome, TreeNode, TreeSelect, emoji_recent_storage_id, install,
+    recent_after,
 };
 
 struct Group {
@@ -150,4 +151,9 @@ fn a_picker_not_given_its_recent_emoji_keeps_them() {
         harness.query_all_by_label("Recent").next().is_some(),
         "the kept emoji head the list"
     );
+    // kept in egui's persisted memory, which eframe saves between runs
+    let kept = harness
+        .ctx
+        .data_mut(|d| d.get_persisted::<Vec<String>>(emoji_recent_storage_id("story")));
+    assert_eq!(kept.as_deref(), Some(&["\u{1F600}".to_owned()][..]));
 }

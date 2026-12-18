@@ -67,6 +67,11 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   cancels, the cursor and each point said in a polite live region (`words.cursor`, `words.placed`).
 - `IconButton::focusable(false)`: a button the pointer presses that the Tab order passes by.
   `spinner` is public, for an add-on's busy state.
+- `EmojiPicker`: without `recent`, the recent emoji are kept in egui's persisted memory under
+  `<store_key>.recent` (`emoji_recent_storage_id`), which eframe saves between runs, no longer in
+  temporary data. The grid and the tabs are one Tab stop each, the cell last reached and the current
+  tab, as the web's roving stops; the arrows walk the tabs, stopping at the first and the last; a
+  cell's or a tab's focus outline is drawn inside it in `ring`.
 
 ### Add-ons
 
