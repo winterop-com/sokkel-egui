@@ -951,6 +951,12 @@ button lifts as the hold ends; a docked tab is egui_dock's, which starts its dra
 pointer moves, so a held tab lifts with the finger's first move after the hold rather than under a
 finger still at rest. The contract could allow a held tab to lift with its first move.
 
+Answered in sokkel-design ac60d13 (#466), decision 13: accepted, both. Where the drag engine starts
+a drag only on a move, the hold still gates it and the tab lifts with the finger's first move after
+it (`states.dragging`); a native renderer's remembered layout follows the app's own windows, and two
+running copies of a native app read each other's at their next start (`options.id`). The dock
+layout is recorded built.
+
 ## (f, continued) The markdown view's diagrams, parts and raw HTML
 
 ### (f91) A diagram is its source, as a code block
@@ -965,6 +971,10 @@ and the expand are left out, as a fence that does not parse shows its source on 
 contract could let a renderer without a diagram engine draw a diagram as its source in a code block
 with its copy, and say so under `rendererSpecific`, as it says the web's Mermaid.
 
+Answered in sokkel-design ac60d13 (#466), decision 13: accepted. A renderer with no diagram engine
+draws a mermaid fence as its source, a code block with its copy and no toggle or expand
+(`anatomy.diagram`).
+
 ### (f92) A part in a sentence is drawn under its block
 
 `markdown-view.json`'s `part` draws `<!-- part:ID -->` inside a sentence inline, on the sentence's
@@ -975,6 +985,10 @@ spec says, and a part whose marker stands in a sentence under the block that sen
 paragraph, a list item, a table), 12 below it, the sentence's words closing over the marker. The
 contract could say that a renderer which cannot set a part in a line of text draws it under its
 block.
+
+Answered in sokkel-design ac60d13 (#466), decision 13: accepted. A renderer that cannot set a part
+among a line's words draws one in a sentence under that sentence's block, 12 below it
+(`anatomy.part`).
 
 ### (f93) Allowed HTML draws as markdown's looks, the rest as its words
 
@@ -988,3 +1002,11 @@ image, `h1` to `h6` and `hr` at a line's start a heading and a rule, `li` in `ul
 item, `br` a space), and every other element is its words alone; a line of tags alone parts the
 blocks around it. Off, HTML is shown as typed, and a comment is never drawn, as the spec says. The
 contract could let a renderer with no HTML layout draw allowed HTML so.
+
+Answered in sokkel-design ac60d13 (#466), decision 13: accepted in part. A script and a style are
+dropped with their content in every renderer, and an element markdown has no look for (sup, sub,
+ins, q, details, dl, div, span and the like) is its words, a block element's a block of their own.
+An element markdown does have a look for is drawn in it, since its words alone give a reader less:
+besides the looks drawn here, `br` a line break (markdown's hard break, not a space), `blockquote` a
+quote, `pre` a code block, `table` a table, an `input` checkbox a task's box and `mark` highlighted
+(`options.allowHtml`). Until those are drawn the markdown view stays partial.
