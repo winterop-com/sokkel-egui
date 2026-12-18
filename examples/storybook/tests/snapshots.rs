@@ -1,4 +1,4 @@
-//! Every story in tidevann light, the foundations and the scene in tidevann dark, and the sample in
+//! Every story in tidevann light, the foundations, the scene and the sections in tidevann dark, and the sample in
 //! steel.
 
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
@@ -55,7 +55,10 @@ fn every_story() {
         results.add(harness.try_snapshot(slug(story.path)));
     }
     for story in STORIES.iter().filter(|story| {
-        (story.path.starts_with("Foundations/") || story.path.starts_with("Patterns/Scene")) && chosen(story.path)
+        (story.path.starts_with("Foundations/")
+            || story.path.starts_with("Patterns/Scene")
+            || story.path.starts_with("Patterns/Sections/"))
+            && chosen(story.path)
     }) {
         let mut harness = render("tidevann", Scheme::Dark, story.path);
         results.add(harness.try_snapshot(format!("{}_dark", slug(story.path))));
