@@ -9,7 +9,7 @@ use egui::{
 use super::panes::PanelSizing;
 use super::server_menu::{Said, server_said, server_state_name};
 use super::shortcuts::{KeyBinding, ShortcutGroup, ShortcutsDialog, ShortcutsDialogWords, shortcut_pressed};
-use crate::{Icon, ServerMenuWords, ServerOwnState, ServerState, TextRole, icons, tokens};
+use crate::{DropdownMenu, Icon, MenuItem, ServerMenuWords, ServerOwnState, ServerState, TextRole, icons, tokens};
 
 /// One place in the rail: an id the app routes by, a label, a Lucide icon and an optional count.
 #[derive(Clone, Debug)]
@@ -37,6 +37,17 @@ pub struct RailEntry {
     /// Something new there without a number, as the web's `unread`: a small dot where a count
     /// would stand. A count, when given, wins.
     pub unread: bool,
+    /// A parent's icon while it is unfolded, as the web's entry `openIcon` (a folder that opens):
+    /// drawn in its icon's place, and no chevron is drawn.
+    pub open_icon: Option<Icon>,
+    /// Whether a parent is a place of its own (the default), as the web's parent with an `href`:
+    /// its row chooses it and its chevron, or with an open icon its icon, folds it. Without, a press
+    /// anywhere on its row folds and unfolds it.
+    pub page: bool,
+    /// Whether the entry has a mark (its icon or its dot); without, as the web's entry with no
+    /// icon in a rail of text, its label stands at the row's start, and collapsed its initial
+    /// stands in the icon's place.
+    pub marked: bool,
 }
 
 impl RailEntry {
@@ -52,7 +63,36 @@ impl RailEntry {
             entries: Vec::new(),
             pressed: None,
             unread: false,
+            open_icon: None,
+            page: true,
+            marked: true,
         }
+    }
+
+    /// An entry with no mark, as the web's entry without an `icon` in a rail of text, such as a
+    /// conversation in a chat app's list: expanded, its label stands at the row's start (under a
+    /// parent without a mark, 22 in); collapsed or in a strip, its initial stands in the icon's
+    /// place.
+    pub fn text(id: impl Into<String>, label: impl Into<String>) -> Self {
+        let mut entry = Self::new(id, label, Icon::Circle);
+        entry.marked = false;
+        entry
+    }
+
+    /// The parent's icon while it is unfolded, as the web's `openIcon`: a folder that opens,
+    /// drawn in place of the chevron. On a parent with a page of its own the icon is the button
+    /// that folds it (28 square, 6 from the row's start), named by the label.
+    pub fn open_icon(mut self, icon: Icon) -> Self {
+        self.open_icon = Some(icon);
+        self
+    }
+
+    /// Whether a parent is a place of its own (the default). `false` makes it a folder alone, as
+    /// the web's parent without an `href`: a press anywhere on its row folds and unfolds it, and it
+    /// is never the place shown.
+    pub fn page(mut self, page: bool) -> Self {
+        self.page = page;
+        self
     }
 
     /// Something new there without a number: a dot at the row's end, or at the icon's corner in a
@@ -111,7 +151,44 @@ pub struct RailGroup {
     /// The reader puts the group's entries in another order, as the web's group `onReorder`
     /// inside `RailDrops`: inside a rail with [`Rail::reorders`].
     pub reorder: bool,
+    /// How the title is set, as the web's group `titleStyle`.
+    pub title_style: RailTitleStyle,
 }
+
+/// How a rail group's title is set, as the web's `titleStyle`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RailTitleStyle {
+    /// Small, upper case and tracked, over the app's sections.
+    #[default]
+    Caps,
+    /// As written, at the size of an entry's label (`text.label`) in `muted-foreground`, 20 from
+    /// the rail's start, level with the entries' marks: over a list of the app's own things, such
+    /// as pinned items or projects. Collapsed, the same rule as a small title.
+    Sentence,
+}
+
+/// How the rail marks the place shown, as the web's `activeStyle`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RailActiveStyle {
+    /// The accent bar at the row's start over the wash.
+    #[default]
+    Bar,
+    /// The wash alone, no bar (its room kept), every corner `radius-md`, for a list of the app's
+    /// own things.
+    Wash,
+}
+
+/// An item chosen from an entry's menu ([`Rail::actions`]): the entry's id, and the item's index
+/// in the menu's depth-first order, as [`DropdownMenu::show`] numbers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RailAction {
+    pub entry: String,
+    pub item: usize,
+}
+
+/// An entry's menu items, as the web's rail `actions(entry)`; `None`, or only separators, for no
+/// menu.
+pub type RailActions<'a> = &'a dyn Fn(&RailEntry) -> Option<Vec<MenuItem>>;
 
 impl RailGroup {
     pub fn new(title: Option<&str>, entries: impl IntoIterator<Item = RailEntry>) -> Self {
@@ -119,7 +196,14 @@ impl RailGroup {
             title: title.map(Into::into),
             entries: entries.into_iter().collect(),
             reorder: false,
+            title_style: RailTitleStyle::Caps,
         }
+    }
+
+    /// How the title is set: small upper case (the default), or as written at the label's size.
+    pub fn title_style(mut self, style: RailTitleStyle) -> Self {
+        self.title_style = style;
+        self
     }
 
     /// The reader drags the group's entries into another order by their rows, and moves the
@@ -163,6 +247,8 @@ pub struct Rail<'a> {
     labels: bool,
     foot: Option<ShellBanner<'a>>,
     reorders: Option<&'a mut Option<RailReorder>>,
+    active_style: RailActiveStyle,
+    actions: Option<(RailActions<'a>, &'a mut Option<RailAction>)>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -208,6 +294,8 @@ pub struct RailWords {
     pub resize: String,
     /// Said once an entry is moved: `{item}`, `{place}` and `{count}` filled in.
     pub placed: String,
+    /// The name of an entry's more button, `{item}` its label filled in (`rail.actions`).
+    pub actions: String,
 }
 
 impl Default for RailWords {
@@ -219,6 +307,7 @@ impl Default for RailWords {
             unread: "Unread".into(),
             resize: "Resize the navigation".into(),
             placed: "{item} was dropped at {place} of {count}.".into(),
+            actions: "Actions for {item}".into(),
         }
     }
 }
@@ -243,7 +332,30 @@ impl<'a> Rail<'a> {
             body: None,
             drops: None,
             presses: None,
+            active_style: RailActiveStyle::Bar,
+            actions: None,
         }
+    }
+
+    /// How the place shown is marked: the bar over the wash (the default), or the wash alone, as
+    /// the web's `activeStyle`.
+    pub fn active_style(mut self, style: RailActiveStyle) -> Self {
+        self.active_style = style;
+        self
+    }
+
+    /// A menu on each entry `actions` gives items for, as the web's rail `actions`: a more button
+    /// (a ghost `xs` square with the ellipsis) at the expanded row's end, 4 in (32 beside a
+    /// chevron), seen while the row is pointed at, holds the focus or its menu is open, and a Tab
+    /// stop after the entry either way, named `words.actions`; while it shows the row's count or
+    /// dot hides and its words fade out under it. Enter, Space or ArrowDown on it opens the menu
+    /// (192 wide, its end at the button's), its first item focused, and Escape closes it, the focus
+    /// back on the button; a secondary click anywhere on the row opens the same items at the
+    /// pointer. The item chosen lands in `chosen`. Expanded rows and their children only: not a
+    /// collapsed rail, a strip or a flyout.
+    pub fn actions(mut self, actions: RailActions<'a>, chosen: &'a mut Option<RailAction>) -> Self {
+        self.actions = Some((actions, chosen));
+        self
     }
 
     /// Where a press entry's id ([`RailEntry::press`]) lands when it is chosen, as the web's entry
@@ -538,16 +650,24 @@ impl Rail<'_> {
                         hit.widget_info(|| {
                             egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &child.label)
                         });
+                        // with the wash alone, every corner `radius-md` and no bar
+                        let wash = self.active_style == RailActiveStyle::Wash;
                         let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
-                        let corners = CornerRadius {
-                            nw: sm,
-                            sw: sm,
-                            ne: md,
-                            se: md,
+                        let corners = if wash {
+                            t.radius("md")
+                        } else {
+                            CornerRadius {
+                                nw: sm,
+                                sw: sm,
+                                ne: md,
+                                se: md,
+                            }
                         };
                         let painter = ui.painter();
                         if active {
                             painter.rect_filled(bounds, corners, t.color("sidebar-accent"));
+                        }
+                        if active && !wash {
                             painter.rect_filled(
                                 Rect::from_min_size(bounds.min, vec2(2.0, bounds.height())),
                                 CornerRadius {
@@ -558,7 +678,7 @@ impl Rail<'_> {
                                 },
                                 t.color("sidebar-primary"),
                             );
-                        } else if hit.hovered() {
+                        } else if !active && hit.hovered() {
                             painter.rect_filled(bounds, corners, t.color("hover"));
                         }
                         super::focus_ring(painter, t, bounds, t.radius("md"), &hit);
@@ -575,22 +695,29 @@ impl Rail<'_> {
                             Some(token) => {
                                 painter.circle_filled(pos2(bounds.left() + 12.0 + 8.0, line), 5.0, t.color(token));
                             }
-                            None => icons::paint(
+                            None if child.marked => icons::paint(
                                 painter,
                                 pos2(bounds.left() + 12.0 + 8.0, line),
                                 child.icon,
                                 16.0,
                                 mark_ink,
                             ),
+                            None => {}
                         }
+                        // without a mark the words stand at the row's start
+                        let words_x = if child.marked || child.dot.is_some() {
+                            40.0
+                        } else {
+                            12.0
+                        };
                         let role = if active || pressed {
                             TextRole::Action
                         } else {
                             TextRole::Body
                         };
-                        let words = galley(ui, role, &child.label, widest - 52.0);
+                        let words = galley(ui, role, &child.label, widest - words_x - 12.0);
                         ui.painter()
-                            .galley(pos2(bounds.left() + 40.0, line - words.size().y / 2.0), words, ink);
+                            .galley(pos2(bounds.left() + words_x, line - words.size().y / 2.0), words, ink);
                         if child.count.is_some_and(|count| count > 0) || child.unread {
                             let center = pos2(bounds.right() - 12.0 - 4.0, line);
                             if let Some(count) = child.count.filter(|count| *count > 0) {
@@ -728,7 +855,8 @@ impl Rail<'_> {
                     Some(token) => {
                         painter.circle_filled(tile.center(), 5.0, t.color(token));
                     }
-                    None => icons::paint(&painter, tile.center(), entry.icon, 20.0, ink),
+                    None if entry.marked => icons::paint(&painter, tile.center(), entry.icon, 20.0, ink),
+                    None => paint_initial(ui, &painter, t, tile.center(), &entry.label, ink),
                 }
                 // a count at the tile's corner, or else the unread dot
                 if let Some(count) = entry.count.filter(|count| *count > 0) {
@@ -1090,9 +1218,23 @@ impl Widget for Rail<'_> {
             if let Some(title) = &group.title {
                 // a title stands 16 under the entries before (`pt-4`), its line as tall as
                 // `text-xs` has it, then 6 (`pb-1.5`) and the group's 4 to its entries
-                let title_line = t.text("xs").line_height;
+                let sentence = group.title_style == RailTitleStyle::Sentence && !narrow;
+                let title_line = if sentence {
+                    TextRole::Label.line_height(&t)
+                } else {
+                    t.text("xs").line_height
+                };
                 y += 16.0;
-                if narrow {
+                if sentence {
+                    // as written at the label's size, 20 from the rail's start (the group's 8 and
+                    // `px-3`), level with the entries' marks
+                    let label = galley(ui, TextRole::Label, title, rect.width() - 40.0);
+                    painter.galley(
+                        pos2(rect.left() + 20.0, y + (title_line - label.size().y) / 2.0),
+                        label,
+                        t.color("muted-foreground"),
+                    );
+                } else if narrow {
                     // the title's room kept, its rule centered in the title's line
                     painter.hline(
                         rect.left() + 16.0..=rect.right() - 16.0,
@@ -1125,10 +1267,56 @@ impl Widget for Rail<'_> {
                 if moved_in {
                     ui.data_mut(|d| d.insert_temp(open_id, true));
                 }
-                let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
+                let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(reached);
+                if !narrow {
+                    // the keys, as the web's `RailParent`: ArrowRight on the parent's row (or its
+                    // chevron or fold button) unfolds it, ArrowLeft folds it, and from one of its
+                    // entries folds it and gives its row the focus
+                    let row_id = response.id.with(&entry.id);
+                    let fold_id = response.id.with(("fold", &entry.id));
+                    let more_id = response.id.with(("actions", &entry.id));
+                    // the left and right arrows are the parent's, not egui's to move the focus by
+                    let arrows = egui::EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    };
+                    ui.memory_mut(|m| {
+                        for id in [row_id, fold_id, more_id] {
+                            m.set_focus_lock_filter(id, arrows);
+                        }
+                        if open {
+                            for child in &entry.entries {
+                                m.set_focus_lock_filter(response.id.with(&child.id), arrows);
+                            }
+                        }
+                    });
+                    let on_parent = ui.memory(|m| m.has_focus(row_id) || m.has_focus(fold_id) || m.has_focus(more_id));
+                    let on_child = open
+                        && entry
+                            .entries
+                            .iter()
+                            .any(|child| ui.memory(|m| m.has_focus(response.id.with(&child.id))));
+                    let fold_to = if on_parent && !open {
+                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                            .then_some(true)
+                    } else if (on_parent && open) || on_child {
+                        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                            .then_some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(to) = fold_to {
+                        open = to;
+                        ui.data_mut(|d| d.insert_temp(open_id, to));
+                        if on_child {
+                            ui.memory_mut(|m| m.request_focus(row_id));
+                        }
+                    }
+                }
                 drawn.push((entry, Nested::Parent { open, holds }));
                 if open && !narrow {
-                    drawn.extend(entry.entries.iter().map(|child| (child, Nested::Child)));
+                    let marked = entry.marked || entry.dot.is_some();
+                    drawn.extend(entry.entries.iter().map(|child| (child, Nested::Child { marked })));
                 }
             }
             for (entry, nested) in drawn {
@@ -1137,6 +1325,24 @@ impl Widget for Rail<'_> {
                 // `text-pretty` wraps them
                 let (label_line, help_line) = (TextRole::Body.line_height(&t), TextRole::Help.line_height(&t));
                 let described = !narrow && entry.description.is_some();
+                let parent = matches!(nested, Nested::Parent { .. });
+                let unfolded = matches!(nested, Nested::Parent { open: true, .. });
+                // a parent with an open icon draws no chevron; one that is no place of its own folds
+                // on a press anywhere on its row
+                let opens = parent && entry.open_icon.is_some();
+                let folds_by_row = parent && !entry.page && !narrow;
+                let marked = entry.marked || entry.dot.is_some();
+                // where the words start: after the mark, at the row's start without one, and under
+                // the parent's label as one of its entries
+                let words_x = match nested {
+                    Nested::Child { marked: false } => 24.0,
+                    Nested::Child { .. } => 40.0,
+                    _ if marked => 40.0,
+                    _ => 12.0,
+                };
+                // what waits at the row's end: a count or a dot, a parent's only with an open icon,
+                // which stands in its chevron's place
+                let shows_end = !parent || opens;
                 let count_room = entry.count.filter(|count| *count > 0).map_or(0.0, |count| {
                     let rich = TextRole::Badge
                         .rich(&t, count.to_string())
@@ -1147,11 +1353,10 @@ impl Widget for Rail<'_> {
                         .x
                         + 12.0
                 });
-                let words = entry
-                    .description
-                    .as_deref()
-                    .filter(|_| described)
-                    .map(|d| pretty_lines(ui, TextRole::Help, d, rect.width() - 17.0 - 52.0 - count_room));
+                let words =
+                    entry.description.as_deref().filter(|_| described).map(|d| {
+                        pretty_lines(ui, TextRole::Help, d, rect.width() - 17.0 - words_x - 12.0 - count_room)
+                    });
                 let lines = words.as_ref().map_or(1, Vec::len) as f32;
                 let height = if described {
                     6.0 + label_line + help_line * lines + 6.0
@@ -1169,7 +1374,7 @@ impl Widget for Rail<'_> {
                     bounds.center().y
                 };
                 // in a group the reader orders, a top-level row drags, and Alt with the arrows moves it
-                let place = (sorting && nested != Nested::Child)
+                let place = (sorting && !matches!(nested, Nested::Child { .. }))
                     .then(|| group.entries.iter().position(|e| std::ptr::eq(e, entry)))
                     .flatten();
                 let sense = if place.is_some() {
@@ -1218,23 +1423,95 @@ impl Widget for Rail<'_> {
                 // a press that is on wears the accent on its icon alone, never the place's wash and bar
                 let pressed = entry.pressed == Some(true);
                 let active = entry.pressed.is_none() && (*self.active == entry.id || folded_over);
-                // the chevron at a parent's end folds and unfolds its entries, drawn over the row
+                // the ink the row's words and mark take, before the pointer
+                let row_ink = if active {
+                    t.color("sidebar-accent-foreground")
+                } else if holding || pressed {
+                    t.color("foreground")
+                } else {
+                    t.color("muted-foreground")
+                };
+                let open_id = response.id.with(("open", &entry.id));
+                // the chevron at a parent's end folds and unfolds its entries, drawn over the row; a
+                // parent with an open icon and a page of its own folds by its icon instead, a button
+                // of its own over the icon's place
                 let mut chevron_drawn = None;
-                if let Nested::Parent { open, .. } = nested
-                    && !narrow
-                {
-                    let chevron = Rect::from_center_size(pos2(bounds.right() - 4.0 - 14.0, line), vec2(28.0, 28.0));
-                    let fold = ui.interact(chevron, response.id.with(("fold", &entry.id)), Sense::click());
-                    fold.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, &entry.label));
-                    chevron_drawn = Some((chevron, open, fold.hovered()));
+                let mut fold_drawn = None;
+                let mut fold_focused = false;
+                if parent && !narrow && entry.page {
+                    let button = if opens {
+                        let top = if described {
+                            bounds.top() + 4.0
+                        } else {
+                            bounds.center().y - 14.0
+                        };
+                        Rect::from_min_size(pos2(bounds.left() + 6.0, top), vec2(28.0, 28.0))
+                    } else {
+                        Rect::from_center_size(pos2(bounds.right() - 4.0 - 14.0, line), vec2(28.0, 28.0))
+                    };
+                    let fold = ui.interact(button, response.id.with(("fold", &entry.id)), Sense::click());
+                    fold.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, unfolded, &entry.label));
+                    ui.ctx()
+                        .accesskit_node_builder(fold.id, |node| node.set_expanded(unfolded));
+                    fold_focused = fold.has_focus();
+                    if opens {
+                        fold_drawn = Some((button, fold.clone()));
+                    } else {
+                        chevron_drawn = Some((button, unfolded, fold.hovered()));
+                    }
+                    super::focus_ring(&painter, &t, button, t.radius("md"), &fold);
                     if fold.clicked() {
-                        ui.data_mut(|d| d.insert_temp(response.id.with(("open", &entry.id)), !open));
+                        ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
                     }
                 }
-                hit.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                if folds_by_row {
+                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.label));
+                    ui.ctx()
+                        .accesskit_node_builder(hit.id, |node| node.set_expanded(unfolded));
+                } else {
+                    hit.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                    });
+                }
+                // the entry's menu: its more button at the row's end, a Tab stop after the entry (and
+                // after its chevron or fold button), and the same items on a secondary click on the row
+                let menu = if narrow {
+                    None
+                } else {
+                    self.actions
+                        .as_ref()
+                        .and_then(|(actions, _)| actions(entry))
+                        .filter(|items| items.iter().any(|item| !matches!(item, MenuItem::Separator)))
+                };
+                let more = menu.as_ref().map(|_| {
+                    let side = t.density("control-xs");
+                    // 4 from the row's end, 32 beside a chevron
+                    let end = bounds.right() - if parent && !opens { 32.0 } else { 4.0 };
+                    let top = if described {
+                        bounds.top() + 8.0
+                    } else {
+                        bounds.center().y - side / 2.0
+                    };
+                    let button = Rect::from_min_size(pos2(end - side, top), vec2(side, side));
+                    let trigger = ui.interact(button, response.id.with(("actions", &entry.id)), Sense::click());
+                    let word = self.words.actions.replace("{item}", &entry.label);
+                    trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
+                    (button, trigger)
                 });
-                let flies = narrow && matches!(nested, Nested::Parent { .. });
+                // the menu shows its button while the row is pointed at, holds the focus or its menu
+                // is open: then the row's count or dot hides and its words fade out under it
+                let menu_open = more.as_ref().is_some_and(|(_, trigger)| {
+                    egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"))
+                        || egui::Popup::is_id_open(ui.ctx(), hit.id.with("context-menu"))
+                });
+                let menu_shows = more.as_ref().is_some_and(|(_, trigger)| {
+                    ui.rect_contains_pointer(bounds)
+                        || hit.has_focus()
+                        || fold_focused
+                        || trigger.has_focus()
+                        || menu_open
+                });
+                let flies = narrow && parent;
                 if flies && flyout.as_deref() == Some(entry.id.as_str()) {
                     flyout_at = Some((entry, bounds));
                 }
@@ -1243,6 +1520,9 @@ impl Widget for Rail<'_> {
                     let open = flyout.as_deref() == Some(entry.id.as_str());
                     flyout = (!open).then(|| entry.id.clone());
                     flyout_at = (!open).then_some((entry, bounds));
+                } else if hit.clicked() && folds_by_row {
+                    // a parent that is no place of its own folds and unfolds on a press on its row
+                    ui.data_mut(|d| d.insert_temp(open_id, !unfolded));
                 } else if hit.clicked() && entry.pressed.is_some() {
                     // a press changes no route: its id goes to the app, which keeps the pressed state
                     if let Some(pressed) = self.presses.as_deref_mut() {
@@ -1263,18 +1543,24 @@ impl Widget for Rail<'_> {
                 } else {
                     hit
                 };
-                // the start corners `radius-sm`, the end `radius-md`, in every state
+                // the start corners `radius-sm`, the end `radius-md`, in every state; with the wash
+                // alone every corner `radius-md`
+                let wash = self.active_style == RailActiveStyle::Wash;
                 let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
-                let row_corners = CornerRadius {
-                    nw: sm,
-                    sw: sm,
-                    ne: md,
-                    se: md,
+                let row_corners = if wash {
+                    t.radius("md")
+                } else {
+                    CornerRadius {
+                        nw: sm,
+                        sw: sm,
+                        ne: md,
+                        se: md,
+                    }
                 };
                 if active {
                     let corners = if narrow { t.radius("md") } else { row_corners };
                     painter.rect_filled(bounds, corners, t.color("sidebar-accent"));
-                    if !narrow {
+                    if !narrow && !wash {
                         let edge = Rect::from_min_size(bounds.min, vec2(2.0, bounds.height()));
                         painter.rect_filled(
                             edge,
@@ -1328,20 +1614,26 @@ impl Widget for Rail<'_> {
                 }
                 // the frame's one keyboard focus look, the button's
                 super::focus_ring(&painter, &t, bounds, t.radius("md"), &hit);
-                let ink = if active {
-                    t.color("sidebar-accent-foreground")
-                } else if hit.hovered() || holding || pressed {
+                let ink = if !active && hit.hovered() {
                     t.color("foreground")
                 } else {
-                    t.color("muted-foreground")
+                    row_ink
                 };
                 let mark_ink = if pressed { t.color("sidebar-primary") } else { ink };
-                // the entry's mark: its color dot (10 across), or its icon
+                // an unfolded parent's open icon in its icon's place
+                let icon = match entry.open_icon {
+                    Some(open) if unfolded && !narrow => open,
+                    _ => entry.icon,
+                };
+                // the entry's mark: its color dot (10 across), its icon, or none in a rail of text
+                // (collapsed, its initial)
                 let mark = |at: egui::Pos2| match &entry.dot {
                     Some(token) => {
                         painter.circle_filled(at, 5.0, t.color(token));
                     }
-                    None => icons::paint(&painter, at, entry.icon, 16.0, mark_ink),
+                    None if entry.marked => icons::paint(&painter, at, icon, 16.0, mark_ink),
+                    None if narrow => paint_initial(ui, &painter, &t, at, &entry.label, mark_ink),
+                    None => {}
                 };
                 if narrow {
                     mark(bounds.center());
@@ -1364,8 +1656,9 @@ impl Widget for Rail<'_> {
                         );
                     }
                 } else {
-                    // an entry under a parent has no mark: its label lines up under the parent's
-                    if nested != Nested::Child {
+                    // an entry under a parent has no mark: its label lines up under the parent's;
+                    // a parent's fold button draws its icon itself
+                    if !matches!(nested, Nested::Child { .. }) && fold_drawn.is_none() {
                         mark(pos2(bounds.left() + 12.0 + 8.0, line));
                     }
                     let role = if active || holding || pressed {
@@ -1373,8 +1666,32 @@ impl Widget for Rail<'_> {
                     } else {
                         TextRole::Body
                     };
-                    let label = galley(ui, role, &entry.label, bounds.width() - 80.0);
-                    painter.galley(pos2(bounds.left() + 40.0, line - label.size().y / 2.0), label, ink);
+                    // with a menu the words run to the row's end (before its count, its dot or its
+                    // chevron) and fade out over their last 32 while the menu's button shows
+                    let words_end = if menu.is_some() {
+                        let chevron_room = if parent && !opens && entry.page {
+                            36.0
+                        } else if parent && !opens {
+                            12.0 + 16.0 + 12.0
+                        } else {
+                            12.0
+                        };
+                        let end_room = if !shows_end {
+                            0.0
+                        } else if count_room > 0.0 {
+                            count_room
+                        } else if entry.unread {
+                            8.0 + 12.0
+                        } else {
+                            0.0
+                        };
+                        bounds.right() - chevron_room - end_room
+                    } else {
+                        bounds.right() - 40.0
+                    };
+                    let words_from = painter.add(egui::Shape::Noop);
+                    let label = galley(ui, role, &entry.label, words_end - bounds.left() - words_x);
+                    painter.galley(pos2(bounds.left() + words_x, line - label.size().y / 2.0), label, ink);
                     if let Some(lines) = &words {
                         let quiet = if active {
                             t.color("sidebar-accent-foreground").gamma_multiply(0.75)
@@ -1382,15 +1699,30 @@ impl Widget for Rail<'_> {
                             t.color("muted-foreground")
                         };
                         for (index, line) in lines.iter().enumerate() {
-                            let words = galley(ui, TextRole::Help, line, bounds.width() - 52.0);
+                            let words = galley(ui, TextRole::Help, line, bounds.width() - words_x - 12.0);
                             let middle = bounds.top() + 6.0 + label_line + help_line * (index as f32 + 0.5);
-                            painter.galley(pos2(bounds.left() + 40.0, middle - words.size().y / 2.0), words, quiet);
+                            painter.galley(
+                                pos2(bounds.left() + words_x, middle - words.size().y / 2.0),
+                                words,
+                                quiet,
+                            );
                         }
                     }
-                    if let Some(count) = entry
-                        .count
-                        .filter(|count| *count > 0 && !matches!(nested, Nested::Parent { .. }))
-                    {
+                    if menu_shows {
+                        let words_to = painter.add(egui::Shape::Noop);
+                        super::tree::fade_out(
+                            ui.ctx(),
+                            &painter,
+                            (words_from, words_to),
+                            egui::Rangef::new(words_end - 32.0, words_end - 20.0),
+                        );
+                    }
+                    // the count or the dot, hidden under the menu's button while it shows
+                    let mut end_painter = painter.clone();
+                    if menu_shows {
+                        end_painter.set_opacity(0.0);
+                    }
+                    if let Some(count) = entry.count.filter(|count| *count > 0 && shows_end) {
                         // the count at 600
                         let rich = TextRole::Badge
                             .rich(&t, count.to_string())
@@ -1402,13 +1734,13 @@ impl Widget for Rail<'_> {
                             TextRole::Badge.font(&t),
                         );
                         let at = pos2(bounds.right() - 12.0 - figure.size().x, line - figure.size().y / 2.0);
-                        painter.galley(at, figure, t.color("foreground"));
-                    } else if entry.unread && !matches!(nested, Nested::Parent { .. }) {
+                        end_painter.galley(at, figure, t.color("foreground"));
+                    } else if entry.unread && shows_end {
                         // the unread dot at the row's end, level with the label
                         let center = pos2(bounds.right() - 12.0 - 4.0, line);
                         unread_dot(
                             ui,
-                            &painter,
+                            &end_painter,
                             &t,
                             hit.id.with("unread"),
                             center,
@@ -1428,6 +1760,64 @@ impl Widget for Rail<'_> {
                         16.0,
                         t.color("muted-foreground"),
                     );
+                } else if folds_by_row && !opens {
+                    // a folder's chevron at the row's end, part of the row that folds it
+                    icons::paint(
+                        &painter,
+                        pos2(bounds.right() - 12.0 - 8.0, line),
+                        if unfolded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        16.0,
+                        t.color("muted-foreground"),
+                    );
+                }
+                if let Some((button, fold)) = &fold_drawn {
+                    // the fold button: the icon in the row's ink, the hover ground and foreground under
+                    // the pointer
+                    let fold_ink = if fold.hovered() {
+                        painter.rect_filled(*button, t.radius("md"), t.color("hover"));
+                        t.color("foreground")
+                    } else {
+                        row_ink
+                    };
+                    match &entry.dot {
+                        Some(token) => {
+                            painter.circle_filled(button.center(), 5.0, t.color(token));
+                        }
+                        None if entry.marked => icons::paint(&painter, button.center(), icon, 16.0, fold_ink),
+                        None => paint_initial(ui, &painter, &t, button.center(), &entry.label, fold_ink),
+                    }
+                }
+                if let (Some(items), Some((button, trigger))) = (&menu, &more) {
+                    // a ghost `xs` square: the ellipsis, the hover ground under the pointer and
+                    // while its menu is open
+                    let radius = CornerRadius::same(t.length("radius-control").min(10.0).floor() as u8);
+                    if menu_shows {
+                        let own_open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
+                        if trigger.hovered() || own_open {
+                            painter.rect_filled(*button, radius, t.color("hover"));
+                        }
+                        let more_ink = if trigger.hovered() || own_open {
+                            t.color("foreground")
+                        } else {
+                            t.color("muted-foreground")
+                        };
+                        icons::paint(&painter, button.center(), Icon::Ellipsis, 12.0, more_ink);
+                    }
+                    super::focus_ring(&painter, &t, *button, radius, trigger);
+                    let from_button = DropdownMenu::new(items).end(true).width(192.0).show(trigger);
+                    let from_row = DropdownMenu::new(items).width(192.0).context(true).show(&hit);
+                    if let Some(item) = from_button.or(from_row)
+                        && let Some((_, chosen)) = self.actions.as_mut()
+                    {
+                        **chosen = Some(RailAction {
+                            entry: entry.id.clone(),
+                            item,
+                        });
+                    }
                 }
                 y += if narrow { row } else { height } + 4.0;
             }
@@ -1530,8 +1920,14 @@ impl Widget for Rail<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Nested {
     Plain,
-    Parent { open: bool, holds: bool },
-    Child,
+    Parent {
+        open: bool,
+        holds: bool,
+    },
+    /// Under an open parent; `marked` whether the parent has a mark its label stands after.
+    Child {
+        marked: bool,
+    },
 }
 
 /// A rail body's heading, its search and its content, scrolling, from `y` down the rail.
@@ -2184,6 +2580,20 @@ fn unread_dot(
     let place = Rect::from_center_size(center, vec2(8.0, 8.0));
     ui.interact(place, id, Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, said));
+}
+
+/// An entry without a mark, where its icon would stand (collapsed, in a strip, or as a fold
+/// button): its label's first letter in `text-xs` at 600, as the web's `EntryMark` with `initial`.
+fn paint_initial(ui: &Ui, painter: &egui::Painter, t: &crate::Tokens, at: egui::Pos2, label: &str, ink: egui::Color32) {
+    let Some(first) = label.chars().next() else {
+        return;
+    };
+    let rich = TextRole::Badge
+        .rich(t, first.to_string())
+        .variation("wght", t.weight(crate::Weight::Semibold));
+    let letter =
+        WidgetText::from(rich).into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextRole::Badge.font(t));
+    painter.galley(at - letter.size() / 2.0, letter, ink);
 }
 
 /// The palette's button: 224 wide, a control tall, a field's ground and edge, a magnifier, the word

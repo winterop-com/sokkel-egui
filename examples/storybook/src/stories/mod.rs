@@ -43,6 +43,7 @@ mod portraits;
 mod presentation;
 mod primitives;
 mod radial_kinds;
+mod rail;
 mod reactions;
 mod runner;
 mod scene;
@@ -1998,6 +1999,31 @@ pub const STORIES: &[Story] = &[
         path: "Patterns/Rail strip/Without labels",
         doc: "A strip without labels at the collapsed rail's size, each place an icon named in a tooltip, the account's compact face in its foot; beside it a labeled strip's larger face, and More's flyout open.",
         show: watching::rail_strip_bare,
+    },
+    Story {
+        path: "Patterns/Rail/Sentence titles",
+        doc: "Group titles as written, at the size of an entry's label, for a rail of the app's own things; beside it the default small upper-case titles, and the rail collapsed, each title the same rule.",
+        show: rail::sentence_titles,
+    },
+    Story {
+        path: "Patterns/Rail/Open icons",
+        doc: "Projects as folders that open: harbor holds the place shown and starts open, its open folder in place of a chevron; juniper has a page of its own, so its folder is the button that folds it; larkspur folds on a press anywhere on its row.",
+        show: rail::open_icons,
+    },
+    Story {
+        path: "Patterns/Rail/Entry menus",
+        doc: "A menu on each entry: a more button at the row's end while the row is pointed at or has the focus, standing over its count, and the same menu on a right-click. Tab reaches the button after its entry, named for it.",
+        show: rail::entry_menus,
+    },
+    Story {
+        path: "Patterns/Rail/Active wash",
+        doc: "The place shown on its wash alone, without the bar at its start, its corners rounded all round; beside it the default bar over the wash.",
+        show: rail::active_wash,
+    },
+    Story {
+        path: "Patterns/Rail/Chat sidebar",
+        doc: "A chat app's sidebar: places, then pinned, projects as folders and recent conversations, the one shown on its wash, each with its menu.",
+        show: rail::chat_sidebar,
     },
     Story {
         path: "Primitives/Chat/Bubble",
