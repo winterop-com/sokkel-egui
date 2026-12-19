@@ -136,7 +136,8 @@ pub fn flow_graph(seed: i64, columns: usize, rows: (usize, usize)) -> (Vec<FlowN
     (nodes, edges)
 }
 
-/// Whether motion is off for this app (`Motion::Off` sets egui's animation time to nothing).
+/// Whether motion is off for this app: `Motion::Off`, or `Motion::System` with the system asking for
+/// less motion, sets egui's animation time to nothing.
 pub(crate) fn still(ui: &Ui) -> bool {
     ui.style().animation_time <= 0.0
 }

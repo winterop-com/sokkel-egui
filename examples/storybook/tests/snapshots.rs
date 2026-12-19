@@ -31,7 +31,14 @@ fn render_with(
     let mut harness = Harness::builder()
         .with_size(size)
         .renderer(WgpuTestRenderer::from_render_state(render_state))
-        .build_ui_state(move |ui, book: &mut Storybook| show(ui, book), book);
+        .build_ui_state(
+            move |ui, book: &mut Storybook| {
+                // the same pictures whatever the machine's reduced-motion setting
+                sokkel_egui::set_system_reduced_motion(ui.ctx(), Some(false));
+                show(ui, book)
+            },
+            book,
+        );
     // the first frame installs the fonts and the theme, the next ones lay out with them
     harness.run_steps(3);
     harness

@@ -132,8 +132,8 @@ struct Kept {
 /// one), its icon, its words cut with an ellipsis, when it happened, and its place among the
 /// alerts at the end. It moves to the next alert every `interval`, the new one sliding in from 8
 /// below and fading in over `motion-base` eased by `motion-ease`, and starts over after the last.
-/// With motion off it still moves on every interval, the new alert swapped in place without the
-/// slide. It holds still only while `paused`, while the pointer is over it or focus is in it, with
+/// With motion off, or left to a system that asks for less, it still moves on every interval, the
+/// new alert swapped in place without the slide. It holds still only while `paused`, while the pointer is over it or focus is in it, with
 /// one alert or none, and with an interval of 0 or less.
 ///
 /// The strip is 40 tall on `card` with a `border-strong` edge, rounded by `radius-surface`, padded

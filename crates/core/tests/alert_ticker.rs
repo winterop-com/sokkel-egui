@@ -1,7 +1,8 @@
 //! The alert ticker: which alert it shows and which comes next, a strip 40 tall with when and the
-//! place at its end, moving on each interval (with motion off too, swapped in place) and holding
-//! while paused, under the pointer, with focus in it or with one alert; the alert shown as a button that Tab reaches
-//! and Enter and Space press; and what a screen reader hears.
+//! place at its end, moving on each interval (with motion off or the system asking for less too,
+//! swapped in place) and holding while paused, under the pointer, with focus in it or with one
+//! alert; the alert shown as a button that Tab reaches and Enter and Space press; and what a screen
+//! reader hears.
 
 use egui::accesskit::Role;
 use egui::{Key, Rect};
@@ -9,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{
     AlertTicker, AlertTickerItem, AlertTickerWords, AlertTone, Appearance, Motion, alert_ticker_next,
-    alert_ticker_shown, install,
+    alert_ticker_shown, install, set_system_reduced_motion,
 };
 
 fn alerts() -> Vec<AlertTickerItem> {
@@ -60,8 +61,21 @@ fn harness(
     motion: Motion,
     paused: bool,
 ) -> Harness<'static, App> {
+    harness_on(items, interval, selectable, motion, paused, Some(false))
+}
+
+/// The harness, the system taken to ask for less motion or not (`None` reads the machine's own).
+fn harness_on(
+    items: Vec<AlertTickerItem>,
+    interval: f32,
+    selectable: bool,
+    motion: Motion,
+    paused: bool,
+    system_reduced: Option<bool>,
+) -> Harness<'static, App> {
     let mut harness = Harness::builder().with_size([480.0, 120.0]).build_ui_state(
         move |ui, app: &mut App| {
+            set_system_reduced_motion(ui.ctx(), system_reduced);
             install(
                 ui.ctx(),
                 &Appearance {
@@ -140,6 +154,46 @@ fn with_motion_off_it_still_moves_on_each_interval_swapping_in_place() {
     assert!(still.query_by_label("nightly-export is slow").is_some());
     until(&mut still, 9.3);
     assert_eq!(still.state().moves, vec![1, 2, 0]);
+}
+
+/// The top of the words `text` as the last frame painted them.
+fn painted_top(harness: &Harness<'static, App>, text: &str) -> f32 {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => Some(shape.pos.y),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is painted"))
+}
+
+/// Where the app leaves motion to the system and the system asks for less, the ticker moves on
+/// every interval as with motion off, the next alert swapped in place; where the system asks for
+/// nothing, it slides in from 8 below.
+#[test]
+fn with_motion_from_a_system_asking_for_less_it_swaps_in_place() {
+    // where the new alert's words are painted on the first frame they are drawn, and once settled
+    let moved = |system_reduced: bool| {
+        let mut harness = harness_on(alerts(), 3000.0, false, Motion::System, false, Some(system_reduced));
+        while harness.state().moves.is_empty() {
+            harness.step();
+        }
+        harness.step();
+        let still = harness.ctx.global_style().animation_time == 0.0;
+        let first = painted_top(&harness, "nightly-export is slow");
+        harness.run_steps(3);
+        let settled = painted_top(&harness, "nightly-export is slow");
+        assert_eq!(harness.state().moves, vec![1]);
+        (still, first - settled)
+    };
+    let (still, lift) = moved(true);
+    assert!(still, "a system asking for less motion holds every part still");
+    assert!(lift.abs() < 0.5, "swapped in place, not {lift} below");
+    let (still, lift) = moved(false);
+    assert!(!still);
+    assert!((lift - 8.0).abs() < 0.5, "slides up from 8 below, not {lift}");
 }
 
 #[test]

@@ -4810,10 +4810,13 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "lucide-icons",
+ "objc2-app-kit 0.3.2",
  "png",
  "serde",
  "serde_json",
  "unicode-general-category",
+ "web-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

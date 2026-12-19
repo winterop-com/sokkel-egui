@@ -139,6 +139,19 @@ What an app must change to build against this release, each from a change listed
   commands where no result is listed. The commands stay within reach while the search is out.
 - A search's results mark the query's words in their title and second line, as `Search` does.
 
+### Drift closed (area B): the system's reduced motion
+
+- `Motion::System` follows the system's reduced-motion setting, as the web's
+  `prefers-reduced-motion` does: macOS's `accessibilityDisplayShouldReduceMotion`, Windows' client
+  area animations, GNOME's `enable-animations` (through `gsettings`, best effort) and the browser's
+  media query on wasm. `install` reads it where it sets egui's animation time, when first
+  installed and at most every five seconds after, so every part that holds still with motion off
+  (the alert ticker's slide and pulse among them) holds still when the system asks for less.
+  `set_system_reduced_motion` pins it (for tests, or an app that reads it itself),
+  `refresh_system_motion` reads it again at the next install, `system_reduced_motion` says what was
+  read. New dependencies, each only on its platform and the version eframe already carries:
+  `objc2-app-kit` (macOS), `windows-sys` (Windows), `web-sys` (wasm).
+
 ## 0.44.0 (2026-12-18)
 
 ### Breaking

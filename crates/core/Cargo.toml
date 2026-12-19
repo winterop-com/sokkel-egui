@@ -16,6 +16,16 @@ serde.workspace = true
 serde_json.workspace = true
 unicode-general-category = "1.1"
 
+# The system's reduced-motion setting (src/motion.rs), each the version eframe already carries.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+web-sys = { version = "0.3", features = ["MediaQueryList", "Window"] }
+
 [dev-dependencies]
 eframe.workspace = true
 egui_kittest.workspace = true
