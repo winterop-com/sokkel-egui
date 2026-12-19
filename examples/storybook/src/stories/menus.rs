@@ -1,7 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
     Button, ButtonVariant, CommandGroup, CommandPalette, DropdownMenu, Icon, MenuItem, PaletteFoot, PaletteSearch,
-    PaletteTone, SearchGroup, SearchResult, TextRole, tokens,
+    PaletteTone, PaletteWords, SearchGroup, SearchResult, TextRole, tokens,
 };
 
 use super::{State, TIDEVANN_MARK, section};
@@ -305,8 +305,9 @@ pub fn palette_two_lines(state: &mut State, ui: &mut Ui) {
 
 /// A pasted run id no command holds: the app's search finds the run, listed under the commands as a
 /// search lists it, as the web's `Search results`.
-pub fn palette_search_results(state: &mut State, ui: &mut Ui) {
-    let search = |query: &str| -> Vec<SearchGroup> {
+/// Tidevann's own search as the palette stories ask it: runs by their id, title or place, and jobs.
+fn tidevann_search(query: &str) -> Vec<SearchGroup> {
+    {
         let runs = [
             ("01a1a5b9", "nightly-export #482", "harbor · failed 02:00", "4m 12s"),
             ("01a1a5c6", "sync-inventory #1290", "juniper · succeeded 01:30", "38s"),
@@ -355,7 +356,11 @@ pub fn palette_search_results(state: &mut State, ui: &mut Ui) {
             });
         }
         groups
-    };
+    }
+}
+
+pub fn palette_search_results(state: &mut State, ui: &mut Ui) {
+    let search = tidevann_search;
     let groups = commands();
     let (query, highlight) = state
         .palettes
@@ -368,6 +373,47 @@ pub fn palette_search_results(state: &mut State, ui: &mut Ui) {
         .show(ui.ctx());
     if let Some((_, id)) = outcome.opened {
         state.last_command = id;
+    }
+}
+
+/// The app's search with a full results page, as the web's `SeeAll`: the list ends in a row that
+/// goes there with what was typed.
+pub fn palette_see_all(state: &mut State, ui: &mut Ui) {
+    let search = tidevann_search;
+    let groups = commands();
+    let (query, highlight) = state
+        .palettes
+        .entry("story-palette-see-all")
+        .or_insert_with(|| ("nightly".into(), 0));
+    let outcome = CommandPalette::new("story-palette-see-all", &groups, query, highlight)
+        .filter(sokkel_egui::PaletteFilter::Terms)
+        .search(PaletteSearch::new(&search).see_all(true))
+        .show(ui.ctx());
+    if let Some(query) = outcome.see_all {
+        state.last_command = format!("see all {query}");
+    }
+}
+
+/// The search for juniper failed, as the web's `SearchFailed`: the palette says so in the server's
+/// words over a Retry row, never that no command matches, and no result is listed.
+pub fn palette_search_failed(state: &mut State, ui: &mut Ui) {
+    let search = tidevann_search;
+    let groups = commands();
+    let reason = "The search for \u{201c}juniper\u{201d} did not answer.";
+    let (query, highlight) = state
+        .palettes
+        .entry("story-palette-search-failed")
+        .or_insert_with(|| ("juniper".into(), 0));
+    let outcome = CommandPalette::new("story-palette-search-failed", &groups, query, highlight)
+        .filter(sokkel_egui::PaletteFilter::Terms)
+        .words(PaletteWords {
+            failed: reason.into(),
+            ..Default::default()
+        })
+        .search(PaletteSearch::new(&search).failed(Some(reason)))
+        .show(ui.ctx());
+    if outcome.retry {
+        state.last_command = "retry".into();
     }
 }
 
