@@ -2085,20 +2085,11 @@ impl<'a> Composer<'a> {
                 .is_none_or(|at| held.rect.is_none_or(|rect| rect.contains(at)))
         };
         let over = takes && ui.input(|i| !i.raw.hovered_files.is_empty()) && pointer_in(ui);
-        if takes && pointer_in(ui) {
-            let dropped: Vec<PickedFile> = ui.input(|i| {
-                i.raw
-                    .dropped_files
-                    .iter()
-                    .map(|file| PickedFile::from_dropped(file.as_ref()))
-                    .collect()
-            });
-            for file in dropped {
-                if self.accept.accepts(&file) {
-                    out.dropped.push(file);
-                } else {
-                    out.refused.push(file);
-                }
+        for file in super::file_field::dropped_files(ui.ctx(), id, takes && pointer_in(ui)) {
+            if self.accept.accepts(&file) {
+                out.dropped.push(file);
+            } else {
+                out.refused.push(file);
             }
         }
 
