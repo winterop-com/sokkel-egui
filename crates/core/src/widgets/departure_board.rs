@@ -532,7 +532,7 @@ impl<'a> DepartureBoard<'a> {
             .unwrap_or(t.color("primary-foreground"));
         let rule = paint("row").and_then(|p| p.rule).unwrap_or(t.color("border"));
         let warning_ink = paint("status").and_then(|p| p.ink).unwrap_or(t.color("warning-ink"));
-        let mark_ground = paint("mark").and_then(|p| p.ground).unwrap_or(t.color("warning"));
+        let mark_ground = paint("mark").and_then(|p| p.ground).unwrap_or(t.color("warning-ink"));
         let mark_ink = paint("mark").and_then(|p| p.ink).unwrap_or(t.color("background"));
         let critical_ink = t
             .paint("departure-board.base.critical.status")
@@ -977,9 +977,10 @@ impl<'a> DepartureBoard<'a> {
                 painter.galley(pos2(at(columns.x[0]), y), g.clone(), row.own);
             }
 
-            if let Some((badge, size)) = &row.badge {
-                badge.paint_at(&rows_ui, pos2(at(columns.x[1]), middle(size.y)));
-            }
+            let badge_rect = row
+                .badge
+                .as_ref()
+                .map(|(badge, size)| badge.paint_at(&rows_ui, pos2(at(columns.x[1]), middle(size.y))));
 
             // the destination, and in a narrow room the stops or note under it
             let under = if wide { None } else { laid.aside.as_ref() };
@@ -1032,8 +1033,15 @@ impl<'a> DepartureBoard<'a> {
                 }
             }
 
-            let said = row_said(&self.words, &row);
-            say(&rows_ui, ("row", i), row_rect, egui::Role::ListItem, &said);
+            let said = row_said(&row);
+            let response = say(&rows_ui, ("row", i), row_rect, egui::Role::ListItem, &said);
+            // the line's name on hover over its badge, as the badge shows it standing alone
+            if let (Some(rect), Some(name)) = (badge_rect, row.departure.line.as_ref().and_then(|l| l.name.as_ref()))
+                && response.hovered()
+                && rows_ui.rect_contains_pointer(rect)
+            {
+                response.on_hover_text(name);
+            }
         }
         // the line saying how many more, a rule over it after the rows
         if let Some(g) = more {
@@ -1058,17 +1066,23 @@ impl<'a> DepartureBoard<'a> {
     }
 }
 
-/// What a row says to a screen reader, in the order sokkel-ui's row reads: the time, the line,
-/// the destination, the track after its word, the stops or note, the operator, and the status.
-fn row_said(words: &DepartureBoardWords, row: &Row) -> String {
+/// What a row says to a screen reader, in the order sokkel-ui's row reads: the time (a late one's
+/// planned time, then its new one), the line, the destination, the track, the stops or note, the
+/// operator, and the status.
+fn row_said(row: &Row) -> String {
     let departure = row.departure;
     let mut parts = vec![departure.time.clone()];
+    if departure.late()
+        && let Some(expected) = &departure.expected
+    {
+        parts.push(expected.clone());
+    }
     if let Some((badge, _)) = &row.badge {
         parts.push(badge.said());
     }
     parts.push(departure.destination.clone());
     if let Some(track) = &departure.track {
-        parts.push(format!("{} {track}", words.track));
+        parts.push(track.clone());
     }
     if let Some((aside, _)) = &row.aside {
         parts.push(aside.clone());
@@ -1097,7 +1111,8 @@ fn node(ui: &Ui, role: egui::accesskit::Role, label: &str, rect: Rect) {
 }
 
 /// A piece a screen reader reads as `role` with `label`, over `rect`.
-fn say(ui: &Ui, salt: (&str, usize), rect: Rect, role: egui::Role, label: &str) {
+fn say(ui: &Ui, salt: (&str, usize), rect: Rect, role: egui::Role, label: &str) -> Response {
     let response = ui.interact(rect, ui.unique_id().with(salt), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(role, true, label));
+    response
 }

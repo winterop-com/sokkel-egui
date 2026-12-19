@@ -80,9 +80,9 @@ fn the_board_is_a_region_under_its_heading_with_one_list_item_a_departure() {
     assert_eq!(
         rows_said(&harness),
         [
-            "11:59, H1 Harbor – Larkspur, Larkspur, Track 3, via North quay · Old town",
-            "12:05, H2, Airport, Track 5, Cancelled between Juniper and the airport, Cancelled",
-            "12:09, J4, Old town, Track 4, via Juniper · Market, New time 12:16",
+            "11:59, H1 Harbor – Larkspur, Larkspur, 3, via North quay · Old town",
+            "12:05, H2, Airport, 5, Cancelled between Juniper and the airport, Cancelled",
+            "12:09, 12:16, J4, Old town, 4, via Juniper · Market, New time 12:16",
         ]
     );
 }
@@ -157,7 +157,7 @@ fn the_words_are_its_own() {
     board.get_by_role_and_label(Role::Label, "Spor");
     assert!(row_said(&board, "12:05").ends_with("Innstilt"));
     assert!(row_said(&board, "12:09").ends_with("Ny tid 12:16"));
-    assert!(row_said(&board, "11:59").contains("Spor 3"));
+    assert!(row_said(&board, "11:59").contains(", 3,"));
     let empty = harness(600.0, Vec::new(), words, DepartureBoardSize::Md);
     empty.get_by_label("Ingen avganger");
 }
@@ -322,4 +322,22 @@ fn fit_draws_the_rows_that_fit_the_height_then_how_many_more() {
     harness.run_steps(3);
     assert_eq!(rows_said(&harness).last().map(String::as_str), Some("and 7 more"));
     assert_eq!(rows_said(&harness).len(), 4);
+}
+
+#[test]
+fn a_badge_shows_its_lines_name_on_hover() {
+    let mut harness = harness(900.0, departures(), Default::default(), DepartureBoardSize::Md);
+    let row = harness.get_all_by_role(Role::ListItem).next().expect("a row").rect();
+    // across the row's start, the pointer reaches the badge, which says its line's name
+    let mut shown = false;
+    for step in 0..40 {
+        let x = row.min.x + 4.0 * step as f32;
+        harness.event(egui::Event::PointerMoved(egui::pos2(x, (row.min.y + row.max.y) / 2.0)));
+        harness.run_steps(8);
+        if harness.query_by_label("Harbor – Larkspur").is_some() {
+            shown = true;
+            break;
+        }
+    }
+    assert!(shown, "the badge never showed its line's name");
 }

@@ -478,6 +478,42 @@ impl Cell {
     }
 }
 
+/// Two words in the order the web's `Intl.Collator` at base sensitivity with numeric figures puts
+/// them: without case, and a run of figures by its value, so "Contact 9" comes before "Contact 14".
+fn collate(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let run = |chars: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut digits = String::new();
+                    while let Some(c) = chars.peek().copied().filter(char::is_ascii_digit) {
+                        digits.push(c);
+                        chars.next();
+                    }
+                    digits.trim_start_matches('0').to_owned()
+                };
+                let (x, y) = (run(&mut a), run(&mut b));
+                let order = x.len().cmp(&y.len()).then_with(|| x.cmp(&y));
+                if order.is_ne() {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                if x != y {
+                    return x.cmp(&y);
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
 impl From<&str> for Cell {
     fn from(text: &str) -> Self {
         Cell::Text(text.to_owned())
@@ -609,8 +645,14 @@ pub struct TableWords {
     pub rows: String,
     pub row: String,
     pub empty: String,
-    /// The bar's sort button while the rows stand in their own order.
+    /// The bar's sort button while the rows stand in their own order, and the sort menu's title.
     pub sort: String,
+    /// The sort menu's choice of the rows' own order (`dataTable.unsorted`).
+    pub unsorted: String,
+    /// The sort menu's choice of the order up (`dataTable.ascending`).
+    pub ascending: String,
+    /// The sort menu's choice of the order down (`dataTable.descending`).
+    pub descending: String,
     /// The bar's menu of the columns to show, and its button's label.
     pub columns: String,
     /// A row's control that opens its branch or its detail (`dataTable.expand`), and closes it
@@ -648,6 +690,9 @@ impl Default for TableWords {
             row: "{count} row".into(),
             empty: "Nothing to show".into(),
             sort: "Sort".into(),
+            unsorted: "As given".into(),
+            ascending: "Ascending".into(),
+            descending: "Descending".into(),
             columns: "Columns".into(),
             expand: "Expand".into(),
             collapse: "Collapse".into(),
@@ -906,6 +951,7 @@ pub struct DataTable<'a> {
     search_placeholder: Option<String>,
     bar: bool,
     keep_bar: bool,
+    total: Option<usize>,
     heads: bool,
     toolbar: Option<Toolbar<'a>>,
     foot: Option<String>,
@@ -1104,6 +1150,7 @@ impl<'a> DataTable<'a> {
             search: None,
             bar: false,
             keep_bar: false,
+            total: None,
             heads: true,
             auto: false,
             detail: None,
@@ -1449,6 +1496,12 @@ impl<'a> DataTable<'a> {
     /// hold only the Columns button draws none; `keep_bar` keeps it there too.
     pub fn bar(mut self, bar: bool) -> Self {
         self.bar = bar;
+        self
+    }
+
+    /// The count the bar shows, when the rows given are not all there are, as the web's `total`.
+    pub fn total(mut self, total: usize) -> Self {
+        self.total = Some(total);
         self
     }
 
@@ -2152,18 +2205,35 @@ impl<'a> DataTable<'a> {
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm),
             );
-            let items: Vec<MenuItem> = sortable
-                .iter()
-                .map(|c| MenuItem::action(self.columns[*c].title.clone()))
-                .collect();
-            if let Some(chosen) = DropdownMenu::new(&items).show(&trigger) {
-                let picked = sortable[chosen];
-                // the column it sorts by turns the other way; another starts ascending
-                self.state.sort = Some(if picked == column {
-                    (picked, !ascending)
-                } else {
-                    (picked, true)
-                });
+            // as the web's SortChoices: its title, As given and each column as radio rows, then
+            // while one sorts, Ascending and Descending as radio rows after a separator
+            let sorted = self.state.sort.map(|(c, _)| c);
+            let mut items = vec![
+                MenuItem::label(self.words.sort.clone()),
+                MenuItem::action(self.words.unsorted.clone()).checked(sorted.is_none()),
+            ];
+            items.extend(
+                sortable
+                    .iter()
+                    .map(|c| MenuItem::action(self.columns[*c].title.clone()).checked(sorted == Some(*c))),
+            );
+            let directions = items.len() + 1;
+            if sorted.is_some() {
+                items.push(MenuItem::Separator);
+                items.push(MenuItem::action(self.words.ascending.clone()).checked(ascending));
+                items.push(MenuItem::action(self.words.descending.clone()).checked(!ascending));
+            }
+            if let Some(chosen) = DropdownMenu::new(&items).width(192.0).end(true).show(&trigger) {
+                self.state.sort = match chosen {
+                    1 => None,
+                    // another column keeps the direction it sorts in
+                    i if i >= 2 && i < 2 + sortable.len() => {
+                        Some((sortable[i - 2], if sorted.is_some() { ascending } else { true }))
+                    }
+                    i if i == directions => Some((column, true)),
+                    i if i == directions + 1 => Some((column, false)),
+                    _ => self.state.sort,
+                };
             }
         }
         // a failed read, the first rows on their way, or no rows at all (the table says so in its
@@ -2171,7 +2241,7 @@ impl<'a> DataTable<'a> {
         if self.failing() || self.rows.is_empty() {
             return;
         }
-        let count = self.rows.len();
+        let count = self.total.unwrap_or(self.rows.len());
         let words = if count == 1 { &self.words.row } else { &self.words.rows };
         let mono = crate::mono_font(ui.ctx(), crate::mono_small_size(t, TextRole::Help.font(t).size), 400.0);
         child.label(
@@ -3083,7 +3153,8 @@ impl<'a> DataTable<'a> {
                     };
                     parse(&x).total_cmp(&parse(&y))
                 } else {
-                    x.cmp(&y)
+                    // as the web's collator: without case, figures by their value; ties keep their order
+                    collate(&x, &y)
                 };
                 if ascending { ordering } else { ordering.reverse() }
             });
@@ -4593,13 +4664,15 @@ impl<'a> DataTable<'a> {
                                 child.visuals_mut().panel_fill = t.color("card").blend(ground);
                                 slot(&mut child, index, c);
                                 if self.auto {
-                                    // rows as tall as their cells: what the slot drew is measured for the next frame
+                                    // rows as tall as their cells: what the slot drew is measured, and a
+                                    // change is drawn again in the same frame
                                     let drawn = child.min_rect().height();
                                     let id = self.id.with(("slot-height", keys[index], c));
                                     let was = ui.ctx().data(|d| d.get_temp::<f32>(id));
                                     if was.is_none_or(|was| (was - drawn).abs() > 0.5) {
                                         self.state.measuring = true;
                                         ui.ctx().data_mut(|d| d.insert_temp(id, drawn));
+                                        ui.ctx().request_discard("a row measured as tall as its cells");
                                         ui.ctx().request_repaint();
                                     }
                                 }
@@ -6375,4 +6448,16 @@ fn next_editable(
         here.checked_sub(1)?
     };
     cells.get(next).map(|(p, c)| (order[*p], *c))
+}
+
+#[cfg(test)]
+mod collation {
+    use super::collate;
+
+    #[test]
+    fn words_sort_without_case_and_figures_by_their_value() {
+        let mut names = vec!["contact 14", "Pilot 2", "Contact 9", "alpha", "Bravo"];
+        names.sort_by(|a, b| collate(a, b));
+        assert_eq!(names, ["alpha", "Bravo", "Contact 9", "contact 14", "Pilot 2"]);
+    }
 }

@@ -213,3 +213,49 @@ fn the_arrows_move_between_the_controls_and_stop_at_the_ends() {
             .is_focused()
     );
 }
+
+#[test]
+fn bound_keys_are_listed_for_the_shortcuts_dialog_and_said_to_a_screen_reader() {
+    let mut harness = bar(900.0, true);
+    harness.run_steps(2);
+    let offered = sokkel_egui::offered_bindings(&harness.ctx);
+    let mic = offered
+        .iter()
+        .find(|b| b.id == "call-microphone")
+        .expect("the microphone's key");
+    assert_eq!(mic.label.as_deref(), Some("Mute or unmute"));
+    assert_eq!(mic.group.as_deref(), Some("Call"));
+    assert!(mic.command && mic.key == "d");
+    assert!(offered.iter().any(|b| b.id == "call-camera"));
+    let said = harness
+        .get_by_label("Mute")
+        .accesskit_node()
+        .data()
+        .keyboard_shortcut()
+        .map(str::to_owned);
+    assert!(
+        matches!(said.as_deref(), Some("Meta+D" | "Control+D")),
+        "aria-keyshortcuts: {said:?}"
+    );
+
+    // unbound, nothing is listed
+    let mut harness = bar(900.0, false);
+    harness.run_steps(2);
+    assert!(sokkel_egui::offered_bindings(&harness.ctx).is_empty());
+}
+
+#[test]
+fn controls_wrap_only_where_the_narrow_room_cannot_hold_them() {
+    let row_tops = |width: f32| {
+        let mut harness = bar(width, false);
+        harness.run_steps(2);
+        let mut tops: Vec<i64> = ["Mute", "Turn on camera", "Leave"]
+            .iter()
+            .map(|label| harness.get_by_label(label).rect().min.y.round() as i64)
+            .collect();
+        tops.dedup();
+        tops.len()
+    };
+    assert_eq!(row_tops(380.0), 1, "one row while the room holds it");
+    assert_eq!(row_tops(200.0), 2, "two rows where it cannot");
+}

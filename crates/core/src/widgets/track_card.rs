@@ -280,7 +280,8 @@ impl<'a> TrackCard<'a> {
         if let Some(cover) = &cover {
             pressed = cover.clicked();
         }
-        let hovered = cover.as_ref().is_some_and(|c| c.hovered() || c.contains_pointer());
+        // washed while the pointer is anywhere over the card, its affiliation chip included
+        let hovered = cover.is_some() && ui.rect_contains_pointer(rect);
         let focused = cover.as_ref().is_some_and(egui::Response::has_focus);
         ui.ctx().accesskit_node_builder(article_id, |node| {
             node.set_role(egui::accesskit::Role::Article);
@@ -377,9 +378,8 @@ impl<'a> TrackCard<'a> {
             && self.framed
             && !self.selected
             && ui
-                .ctx()
-                .read_response(self.id.with("cover"))
-                .is_some_and(|r| r.hovered() || r.contains_pointer());
+                .data(|d| d.get_temp::<Rect>(self.id.with("rect")))
+                .is_some_and(|rect| ui.rect_contains_pointer(rect));
         if hovered {
             grounds = vec![t.color("background")];
             if let Some(wash) = t.paint("track-card.base.hover.container").and_then(|p| p.ground) {

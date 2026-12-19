@@ -49,6 +49,7 @@ pub struct ReactionBar<'a> {
     size: ReactionBarSize,
     framed: bool,
     picker_offset: f32,
+    picker_corners: Option<f32>,
     focus_first: bool,
     words: ReactionBarWords,
 }
@@ -67,6 +68,7 @@ impl<'a> ReactionBar<'a> {
             size: ReactionBarSize::Md,
             framed: true,
             picker_offset: 8.0,
+            picker_corners: None,
             focus_first: false,
             words: ReactionBarWords::default(),
         }
@@ -117,6 +119,12 @@ impl<'a> ReactionBar<'a> {
         self
     }
 
+    /// The full list's corners in place of `radius-surface`, as a call bar's tray corners its own.
+    pub fn picker_corners(mut self, radius: f32) -> Self {
+        self.picker_corners = Some(radius);
+        self
+    }
+
     /// Give the first reaction the focus this frame, as a bar opened from the keyboard does.
     pub fn focus_first(mut self, focus: bool) -> Self {
         self.focus_first = focus;
@@ -148,6 +156,10 @@ impl<'a> ReactionBar<'a> {
             .align(PopoverAlign::End)
             .side_offset(self.picker_offset)
             .words(self.words.picker.clone());
+        let popover = match self.picker_corners {
+            Some(radius) => popover.corners(radius),
+            None => popover,
+        };
         let open = popover.is_open(ui.ctx());
         let (side, text) = match self.size {
             ReactionBarSize::Md => (36.0, t.text("emoji").size),

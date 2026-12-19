@@ -32,7 +32,7 @@ pub use coverage::{CoverageLayer, CoverageSweep, RangeRings, SensorCone};
 pub use follow::{MapFollow, MapFollowWords};
 pub use geodesy::DistanceUnit;
 pub use go_to::{MapGoTo, MapGoToState, MapGoToWords, parse_coordinates};
-pub use layer::{LayerFrame, MapLayer, id_phase};
+pub use layer::{LabelRank, LabelRegistry, LayerFrame, MapLayer, id_phase};
 pub use link::{ARC_HEIGHT, LinkLayer, LinkPath, LinkWords, MapLink, SayMeasured};
 pub use note::MapNote;
 pub use popup::{MapPopup, MapPopupResponse, MapPopupRow, MapPopupWords};
@@ -921,6 +921,11 @@ impl MapView {
                                 .find(|a| a.holds(at.x(), at.y()))
                                 .map(|a| a.id.clone());
                         }
+                        let labels_id = response.id.with("labels");
+                        let labels = LabelRegistry::after(
+                            ui.data(|d| d.get_temp::<Vec<(LabelRank, Rect)>>(labels_id))
+                                .unwrap_or_default(),
+                        );
                         let frame = LayerFrame {
                             ui,
                             painter: &painter,
@@ -928,6 +933,7 @@ impl MapView {
                             projector,
                             pointer: response.hover_pos().filter(|_| !response.dragged()),
                             selected: selected.as_deref(),
+                            labels: &labels,
                         };
                         // the last layer drawn is the top one, which answers the pointer first
                         for layer in layers.iter_mut() {
@@ -939,6 +945,7 @@ impl MapView {
                         for layer in layers.iter_mut() {
                             layer.paint_over(&frame);
                         }
+                        ui.data_mut(|d| d.insert_temp(labels_id, labels.into_written()));
                         // where a popup stands for each area: the middle of its largest outline
                         anchors = self
                             .areas

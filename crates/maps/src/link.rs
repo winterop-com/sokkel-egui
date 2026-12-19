@@ -11,7 +11,7 @@ use crate::geodesy::{
     DistanceUnit, bearing, distance, format_bearing, format_distance, great_circle, rhumb_bearing, rhumb_distance,
     rhumb_middle, run_on,
 };
-use crate::layer::{LayerFrame, MapLayer, id_phase};
+use crate::layer::{LabelRank, LayerFrame, MapLayer, id_phase};
 use crate::tone::{MapTone, ToneColors};
 
 /// How a link runs: straight on the map (the rhumb line), or along the great circle, the shortest
@@ -647,9 +647,10 @@ impl MapLayer for LinkLayer {
         };
         format.coords.push("wght", spec.weight);
         // the selected link's chip first, and always; the rest in order, each left out where it
-        // would cover one placed before it
+        // would cover one placed before it, or a track's or a zone's name
         let mut order: Vec<&Prepared> = links.iter().filter(|link| link.measure.is_some()).collect();
         order.sort_by_key(|link| frame.selected != Some(link.id.as_str()));
+        let others = frame.labels.taken_before(LabelRank::Link);
         let mut placed: Vec<Rect> = Vec::new();
         for link in order {
             let Some((text, at)) = &link.measure else {
@@ -664,7 +665,7 @@ impl MapLayer for LinkLayer {
             let size = galley.size() + vec2(12.0, 4.0);
             let chip = Rect::from_min_size(pos2(middle.x - size.x / 2.0, middle.y - CHIP_LIFT - size.y), size);
             let first = frame.selected == Some(link.id.as_str());
-            if !first && placed.iter().any(|other| other.intersects(chip)) {
+            if !first && placed.iter().chain(&others).any(|other| other.intersects(chip)) {
                 continue;
             }
             placed.push(chip);
@@ -681,6 +682,7 @@ impl MapLayer for LinkLayer {
                 .painter
                 .galley(chip.min + vec2(6.0, 2.0), galley, t.color("foreground"));
         }
+        frame.labels.take(LabelRank::Link, placed);
     }
 
     fn holds(&self, id: &str) -> bool {
