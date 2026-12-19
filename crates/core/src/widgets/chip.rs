@@ -21,10 +21,11 @@ pub enum ChipTone {
     Outline,
     /// A value that is not there: dashed in `border-strong` around muted words.
     Absent,
-    /// A state as sokkel-ui's `StatusChip` colors it, 22 tall in a cell: a run state's status
-    /// token (`Status("waiting")` draws `status-waiting` behind `status-waiting-ink`), or one of
-    /// the colors an app's own state takes (`good`, `critical`, `warning`, `info`: that color's
-    /// wash behind its ink; `neutral`: `faint` behind the muted ink).
+    /// A state as sokkel-ui's `StatusChip` colors it, 22 tall in a cell, from sokkel-design's
+    /// status chip paints: a run state's own variant (`Status("waiting")` wears
+    /// `chip.status-waiting`, `skipped` a dashed edge), or one of the colors an app's own state
+    /// takes (`good`, `critical`, `warning`, `info`, `neutral`: that tone's variant), as
+    /// `index.json`'s `statuses` names them.
     Status(&'static str),
     /// A kind color, the same as [`Chip::hue`] with that kind: `Kind("teal")` is `ChipHue::Teal`.
     Kind(&'static str),
@@ -579,31 +580,20 @@ struct Look {
 }
 
 /// The chip's paint from sokkel-design's `chip.<variant>.<state>.container`, by tone or hue and
-/// whether a toggle is on; a status tone reads the status tokens, which the spec does not name.
+/// whether a toggle is on; a status tone wears its status's variant, a state no map knows
+/// `neutral`'s.
 fn look(t: &Tokens, tone: ChipTone, hue: Option<ChipHue>, selected: bool) -> Look {
     let hue = hue.or(match tone {
         ChipTone::Kind(name) => ChipHue::kind(name),
         _ => None,
     });
     let none = Color32::TRANSPARENT;
-    if let ChipTone::Status(key) = tone
-        && hue.is_none()
-    {
-        let (wash, ink) = match key {
-            "good" | "critical" | "warning" | "info" => (key.to_owned(), t.color(&format!("{key}-ink"))),
-            "neutral" => ("faint".to_owned(), t.color("muted-foreground")),
-            _ => (format!("status-{key}"), t.color(&format!("status-{key}-ink"))),
-        };
-        return Look {
-            fill: t.color_at(&wash, if selected { 0.3 } else { 0.15 }),
-            ink,
-            edge: if selected { ink } else { none },
-            dashed: false,
-        };
-    }
-    let variant = match hue {
-        Some(hue) => format!("hue-{}", hue.key()),
-        None => tone.key().unwrap_or("neutral").to_owned(),
+    let variant = match (hue, tone) {
+        (Some(hue), _) => format!("hue-{}", hue.key()),
+        (None, ChipTone::Status(key)) => Some(status_variant(key))
+            .filter(|one| t.paint(&format!("chip.{one}.rest.container")).is_some())
+            .unwrap_or_else(|| "neutral".to_owned()),
+        (None, _) => tone.key().unwrap_or("neutral").to_owned(),
     };
     let chosen = selected
         .then(|| t.paint(&format!("chip.{variant}.selected.container")))
@@ -614,14 +604,23 @@ fn look(t: &Tokens, tone: ChipTone, hue: Option<ChipHue>, selected: bool) -> Loo
         fill: paint.ground.unwrap_or(none),
         ink,
         edge: paint.edge.unwrap_or(none),
-        dashed: tone == ChipTone::Absent && hue.is_none(),
+        dashed: hue.is_none() && (tone == ChipTone::Absent || variant == "status-skipped"),
     };
-    // absent has no chosen paint of its own: a toggle on is edged in its ink, as the web's
-    // `border-current`
+    // absent and a run state have no chosen paint of their own: a toggle on is edged in its ink,
+    // as the web's `border-current`
     if selected && chosen.is_none() {
         look.edge = ink;
     }
     look
+}
+
+/// A status's chip variant, as `index.json`'s `statuses` names it (`chip`): a tone's for a tone's
+/// color, else the run color's own (`completed_with_errors` wears `status-completed-with-errors`).
+fn status_variant(key: &str) -> String {
+    match key {
+        "good" | "critical" | "warning" | "info" | "neutral" => key.to_owned(),
+        _ => format!("status-{}", key.replace('_', "-")),
+    }
 }
 
 /// Paint a chip at rest in `rect` with its words laid out in `galley`, 6 in from its start.
@@ -737,6 +736,44 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_status_chip_wears_its_resolved_status_paint() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let appearance = Appearance {
+                scheme,
+                ..Default::default()
+            };
+            let ctx = egui::Context::default();
+            crate::install(&ctx, &appearance);
+            let t = tokens(&ctx);
+            for (key, variant) in [
+                ("pending", "status-pending"),
+                ("running", "status-running"),
+                ("completed_with_errors", "status-completed-with-errors"),
+                ("good", "good"),
+                ("neutral", "neutral"),
+                ("draft", "neutral"),
+            ] {
+                let paint = t
+                    .paint(&format!("chip.{variant}.rest.container"))
+                    .expect("a status chip's paint");
+                let drawn = look(&t, ChipTone::Status(key), None, false);
+                assert_eq!(Some(drawn.fill), paint.ground, "{scheme:?} {key}");
+                assert_eq!(Some(drawn.ink), paint.ink, "{scheme:?} {key}");
+                assert!(!drawn.dashed, "{scheme:?} {key}");
+            }
+            // skipped: no wash, a dashed edge in its paint's edge
+            let paint = t.paint("chip.status-skipped.rest.container").expect("skipped's paint");
+            let drawn = look(&t, ChipTone::Status("skipped"), None, false);
+            assert_eq!(drawn.fill, Color32::TRANSPARENT);
+            assert_eq!(Some(drawn.edge), paint.edge);
+            assert!(drawn.dashed);
+            // a run state has no chosen paint: a toggle on is edged in its ink
+            let chosen = look(&t, ChipTone::Status("pending"), None, true);
+            assert_eq!(chosen.edge, chosen.ink);
+        }
     }
 
     #[test]
