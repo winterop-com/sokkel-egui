@@ -311,6 +311,13 @@ impl<'a> FilterChip<'a> {
         Id::unique(id).with("popup")
     }
 
+    /// Whether a picker of the editor's own is open over it after this frame (a date's calendar),
+    /// told by the editor: a press on it, outside the popover's own layer, then closes the picker
+    /// and leaves the editor open, as a press elsewhere closes only the picker.
+    pub(crate) fn hold_editor(ctx: &egui::Context, popup_id: Id, held: bool) {
+        ctx.data_mut(|d| d.insert_temp(popup_id.with("held"), held));
+    }
+
     pub fn show(self, ui: &mut Ui) -> FilterChipResponse {
         let FilterChip {
             id,
@@ -563,6 +570,13 @@ impl<'a> FilterChip<'a> {
 
         // the menu, the popover with a search, or the editor, under the chip from its start
         let label = editor_label.unwrap_or_else(|| facet.clone());
+        // a picker open over the editor last frame takes the presses that would close it
+        let held = ctx.data(|d| d.get_temp::<bool>(popup_id.with("held")).unwrap_or(false));
+        let close_behavior = if held {
+            PopupCloseBehavior::IgnoreClicks
+        } else {
+            PopupCloseBehavior::CloseOnClickOutside
+        };
         let popup = |width: Option<f32>, margin: i8| {
             let popup = Popup::new(popup_id, ctx.clone(), chip, ui.layer_id())
                 .open_memory(None)
@@ -570,7 +584,7 @@ impl<'a> FilterChip<'a> {
                 .frame(popup_frame(&t).inner_margin(margin))
                 .gap(4.0)
                 .accessible_name(label.clone())
-                .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+                .close_behavior(close_behavior);
             match width {
                 Some(width) => popup.width(width),
                 None => popup,
