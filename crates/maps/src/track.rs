@@ -8,7 +8,7 @@ use egui::{Color32, Galley, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use sokkel_egui::{Tokens, TrackAffiliation, TrackKind, Weight};
 
 use crate::geodesy::{EARTH_RADIUS, bearing, distance, run_on};
-use crate::layer::{LayerFrame, MapLayer};
+use crate::layer::{LabelRank, LayerFrame, MapLayer};
 use crate::mix;
 
 /// One moving thing on the map, as the web's `Track`.
@@ -376,7 +376,7 @@ impl TrackLayer {
 
     /// Takes the tracks as they are reported now and moves each to where it is drawn at `now`:
     /// new ones appear, gone ones leave, and each changed one is set on its new course.
-    fn report(&mut self, tracks: &[Track], now: f64, still: bool) -> bool {
+    fn report(&mut self, tracks: &[Track], now: f64, still: bool, hidden: bool) -> bool {
         let first = self.started.is_none();
         let started = *self.started.get_or_insert(now);
         let moving = self.motion.is_some() && !still;
@@ -407,7 +407,8 @@ impl TrackLayer {
                     mover.at = now;
                 }
                 None => {
-                    let ripples = !first && now > started && self.effects.ripple && !still;
+                    // none with motion reduced, nor while the window is out of sight
+                    let ripples = !first && now > started && self.effects.ripple && !still && !hidden;
                     let course = plot_course(track, None, pace);
                     let drawn = follow(&course, 0.0, pace.coast);
                     self.movers.insert(
@@ -442,7 +443,7 @@ impl TrackLayer {
         let now = frame.time();
         let still = frame.still();
         let tracks = std::mem::take(&mut self.tracks);
-        let busy = self.report(&tracks, now, still);
+        let busy = self.report(&tracks, now, still, frame.hidden());
         self.tracks = tracks;
         self.places.clear();
         self.over.clear();
@@ -632,7 +633,7 @@ impl TrackLayer {
         }
 
         // the clusters, each a circle of its count
-        let cluster_ground = mix(t.color("foreground"), t.color("card"), 0.78);
+        let cluster_ground = mix(t.color("foreground"), t.color("card"), 0.86);
         let mut cluster_hit = None;
         for cluster in &clusters {
             let n = cluster.members.len();
@@ -708,6 +709,8 @@ impl TrackLayer {
                 self.over
                     .extend(label_chip(t, galley, pos2(point.x + offset, point.y), false, chosen));
             }
+            // for the zones' names and the links' measures to keep clear of
+            frame.labels.take(LabelRank::Track, taken);
         }
 
         // where each track is drawn, so the map keeps its selection and a popup finds it

@@ -172,6 +172,17 @@ fn the_filters_and_the_search_keep_only_theirs() {
     assert_eq!(rows(&harness), ["Contact 14", "Contact 9"]);
     harness.get_by_label("2 rows");
 
+    // the count is the filtered tracks', before the search, as the web's
+    let mut state = TrackRosterState::default().filtered([Filter::new(
+        "affiliation",
+        FilterOperator::OneOf,
+        ["unknown", "hostile"],
+    )]);
+    state.search = "9".into();
+    let harness = self::harness(seen(state, None));
+    assert_eq!(rows(&harness), ["Contact 9"]);
+    harness.get_by_label("2 rows");
+
     let mut state = TrackRosterState::default();
     state.search = "CONTACT 9".into();
     let harness = self::harness(seen(state, None));

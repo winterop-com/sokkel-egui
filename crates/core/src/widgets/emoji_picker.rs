@@ -746,6 +746,7 @@ pub struct EmojiPickerPopover<'a> {
     side_offset: f32,
     close_on_pick: bool,
     default_open: bool,
+    corners: Option<f32>,
     words: Option<EmojiPickerWords>,
 }
 
@@ -761,8 +762,15 @@ impl<'a> EmojiPickerPopover<'a> {
             side_offset: 4.0,
             close_on_pick: true,
             default_open: false,
+            corners: None,
             words: None,
         }
+    }
+
+    /// Its corners in place of `radius-surface`, as a call bar's corners its open bar's.
+    pub fn corners(mut self, radius: f32) -> Self {
+        self.corners = Some(radius);
+        self
     }
 
     /// The emoji picked lately, newest first, heading the list; kept by the picker under
@@ -880,7 +888,11 @@ impl<'a> EmojiPickerPopover<'a> {
                 .order(egui::Order::Foreground)
                 .fixed_pos(at)
                 .show(&ctx, |ui| {
-                    super::popup_frame(&t)
+                    let mut frame = super::popup_frame(&t);
+                    if let Some(radius) = self.corners {
+                        frame = frame.corner_radius(egui::CornerRadius::same(radius.round() as u8));
+                    }
+                    frame
                         .show(ui, |ui| {
                             let mut picker = EmojiPicker::new(self.id.with(("picker", count)))
                                 .recent_limit(limit)

@@ -5,7 +5,7 @@ use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextWrapMode,
 
 use crate::{Icon, TextRole, icons, tokens};
 
-use super::time_axis::{Axis, MINUTE, paint_time_grid, paint_time_ticks, timeline_ticks};
+use super::time_axis::{Axis, Clock, MINUTE, paint_time_grid, paint_time_ticks, timeline_ticks};
 
 /// One run on a lane: where it starts and, when it has one, where it ends, in milliseconds; its
 /// state's name and color, or `None` for a run still to come, drawn hollow.
@@ -249,7 +249,7 @@ impl<'a> RunTimeline<'a> {
             axis.y_range(),
             &ticks,
             step,
-            self.offset,
+            &Clock::fixed(self.offset),
             Some((self.now, &self.words.now)),
         );
         y = axis.bottom();

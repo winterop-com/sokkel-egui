@@ -267,6 +267,8 @@ impl<'a> CallStage<'a> {
             let height = bar_ui.min_rect().height();
             if (height - bar_height).abs() > 0.5 {
                 ui.ctx().data_mut(|d| d.insert_temp(bar_height_id, height));
+                // the tiles' room under their last row follows in the same frame
+                ui.ctx().request_discard("the call bar's height changed");
                 ui.ctx().request_repaint();
             }
             inner = Some(drawn);

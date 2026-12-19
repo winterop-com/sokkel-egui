@@ -5,7 +5,7 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use super::{QUICK_REACTIONS, ReactionBar, ReactionBarWords};
+use super::{KeyBinding, QUICK_REACTIONS, ReactionBar, ReactionBarWords};
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
 /// One input or output a call can use: a microphone, a camera, a speaker.
@@ -135,7 +135,7 @@ pub struct CallBarWords {
     pub raise_hand: String,
     pub more: String,
     pub leave: String,
-    /// The shortcuts' heading and rows, for an app's list of its keys.
+    /// The shortcuts dialog's heading and rows for the bound keys (`offer_bindings`).
     pub shortcut_group: String,
     pub shortcut_microphone: String,
     pub shortcut_camera: String,
@@ -235,6 +235,52 @@ pub fn call_bar_keys(ctx: &egui::Context, shortcut: &KeyboardShortcut) -> String
     let key = shortcut.logical_key.symbol_or_name();
     parts.push(key);
     parts.join(if mac { "" } else { " " })
+}
+
+/// A key as the shortcuts dialog lists it: the letter or the key's name, with what is held.
+fn key_binding(id: &str, shortcut: &KeyboardShortcut) -> KeyBinding {
+    let name = shortcut.logical_key.name();
+    let key = if name.chars().count() == 1 {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    };
+    let m = shortcut.modifiers;
+    let mut binding = KeyBinding::new(id, key);
+    binding.command = m.command || m.mac_cmd || m.ctrl;
+    binding.shift = m.shift;
+    binding.alt = m.alt;
+    binding
+}
+
+/// A shortcut as `aria-keyshortcuts` names it: Meta on a Mac and Control elsewhere for the command
+/// key, then Alt and Shift, then the key, joined by plus signs.
+fn aria_keys(ctx: &egui::Context, shortcut: &KeyboardShortcut) -> String {
+    let m = shortcut.modifiers;
+    let mut held: Vec<String> = Vec::new();
+    if m.command || m.mac_cmd || m.ctrl {
+        held.push(
+            if super::shortcuts::apple(ctx) {
+                "Meta"
+            } else {
+                "Control"
+            }
+            .into(),
+        );
+    }
+    if m.alt {
+        held.push("Alt".into());
+    }
+    if m.shift {
+        held.push("Shift".into());
+    }
+    let name = shortcut.logical_key.name();
+    held.push(if name.chars().count() == 1 {
+        name.to_uppercase()
+    } else {
+        name.to_owned()
+    });
+    held.join("+")
 }
 
 /// How a control looks: its paint's piece and state.
@@ -392,8 +438,9 @@ impl<'a> CallBar<'a> {
     }
 
     /// Binds the microphone's and the camera's keys while the bar is drawn: `CallBarShortcuts::default()`
-    /// for Mod+D and Mod+E, or the app's own. A bound key is said in its control's tooltip and heard
-    /// in a text field too.
+    /// for Mod+D and Mod+E, or the app's own. A bound key is said in its control's tooltip and to a
+    /// screen reader, listed in the shortcuts dialog under `words.shortcut_group`, and heard in a text
+    /// field too.
     pub fn shortcuts(mut self, shortcuts: CallBarShortcuts) -> Self {
         self.shortcuts = Some(shortcuts);
         self
@@ -432,6 +479,32 @@ impl<'a> CallBar<'a> {
         });
         let mic_key = keys.microphone.filter(|_| self.shortcuts.is_some());
         let camera_key = keys.camera.filter(|_| self.shortcuts.is_some());
+        // listed in the shortcuts dialog under the call's group, as the web's useShortcuts
+        let offered: Vec<KeyBinding> = [
+            (
+                mic_key.filter(|_| self.muted.is_some()),
+                "call-microphone",
+                &self.words.shortcut_microphone,
+            ),
+            (
+                camera_key.filter(|_| self.camera_off.is_some()),
+                "call-camera",
+                &self.words.shortcut_camera,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, binding, label)| {
+            key.map(|key| {
+                key_binding(binding, &key)
+                    .label(label)
+                    .group(&self.words.shortcut_group)
+                    .in_fields(true)
+            })
+        })
+        .collect();
+        if !offered.is_empty() {
+            super::shortcuts::offer_bindings(&ctx, offered);
+        }
         if let (Some(key), Some(muted)) = (mic_key, self.muted)
             && ctx.input_mut(|i| i.consume_shortcut(&key))
         {
@@ -500,17 +573,29 @@ impl<'a> CallBar<'a> {
                 None => side,
             });
         }
-        let row_width = widths.iter().sum::<f32>() + GAP * (widths.len().saturating_sub(1)) as f32;
+        // the controls in rows 8 apart, wrapping only where the room cannot hold them in one
+        let floating = self.placement == CallBarPlacement::Floating;
+        let inset = if floating { PAD + 1.0 } else { 0.0 };
+        let frame_pad_x = if floating { 0.0 } else { DOCK_X };
+        let room_for_row = frame_width - 2.0 * frame_pad_x - 2.0 * inset;
+        let mut lines: Vec<(usize, f32)> = Vec::new();
+        for (i, width) in widths.iter().enumerate() {
+            match lines.last_mut() {
+                Some((_, line)) if *line + GAP + width <= room_for_row + 0.5 => *line += GAP + width,
+                _ => lines.push((i, *width)),
+            }
+        }
+        let row_width = lines.iter().map(|(_, w)| *w).fold(0.0, f32::max);
+        let rows = lines.len().max(1) as f32;
+        let rows_height = rows * side + (rows - 1.0) * GAP;
         let quick: Vec<(&str, &str)> = self.reactions.map_or_else(|| QUICK_REACTIONS.to_vec(), <[_]>::to_vec);
         let tray_width = (quick.len() + 1) as f32 * REACTION + quick.len() as f32 * REACTION_GAP;
 
         // the frame, the bar's surface and the rows in it
-        let floating = self.placement == CallBarPlacement::Floating;
-        let inset = if floating { PAD + 1.0 } else { 0.0 };
         let content_width = if reacting { row_width.max(tray_width) } else { row_width };
-        let content_height = side + if reacting { REACTION + PAD } else { 0.0 };
+        let content_height = rows_height + if reacting { REACTION + PAD } else { 0.0 };
         let bar_size = vec2(content_width + 2.0 * inset, content_height + 2.0 * inset);
-        let (frame_pad_x, frame_pad_y) = if floating { (0.0, 0.0) } else { (DOCK_X, DOCK_Y) };
+        let frame_pad_y = if floating { 0.0 } else { DOCK_Y };
         let rule = if floating { 0.0 } else { 1.0 };
         let (frame, _) =
             ui.allocate_exact_size(vec2(frame_width, bar_size.y + 2.0 * frame_pad_y + rule), Sense::hover());
@@ -544,7 +629,7 @@ impl<'a> CallBar<'a> {
 
         // the tray: the reaction bar over the controls
         let content = bar.shrink(inset);
-        let row_top = content.bottom() - side;
+        let rows_top = content.bottom() - rows_height;
         let mut tray_rect = None;
         if reacting {
             let tray = Rect::from_center_size(
@@ -572,6 +657,7 @@ impl<'a> CallBar<'a> {
                 .recent(self.recent)
                 .framed(false)
                 .picker_offset(MENU_OFFSET)
+                .picker_corners(tray_corners)
                 .focus_first(opened_by_keys)
                 .words(words)
                 .show(&mut tray_ui);
@@ -581,10 +667,18 @@ impl<'a> CallBar<'a> {
         }
 
         // the controls, centered on the row
-        let mut x = content.center().x - row_width / 2.0;
+        let mut x = 0.0;
+        let mut row_top = rows_top - side - GAP;
+        let mut taken = 0;
         let mut controls: Vec<Response> = Vec::new();
         let mut reactions_toggle = None;
         let mut take = |width: f32| {
+            // each row centered on its own
+            if let Some((_, line)) = lines.iter().find(|(start, _)| *start == taken) {
+                x = content.center().x - line / 2.0;
+                row_top += side + GAP;
+            }
+            taken += 1;
             let rect = Rect::from_min_size(pos2(x, row_top), vec2(width, side));
             x += width + GAP;
             rect
@@ -627,6 +721,11 @@ impl<'a> CallBar<'a> {
             let toggle_rect = Rect::from_min_size(whole.min, vec2(side, side));
             let toggle = ui.interact(toggle_rect, id.with((which as u8, "toggle")), Sense::click());
             toggle.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, label));
+            // its key said to a screen reader, as the web's aria-keyshortcuts
+            if let Some(key) = key {
+                let said = aria_keys(&ctx, &key);
+                ctx.accesskit_node_builder(toggle.id, |node| node.set_keyboard_shortcut(said));
+            }
             let look = if off { Look::Off } else { Look::Rest };
             let joined = with_devices.then_some(whole);
             paint_control(ui, &t, &toggle, "control", look, joined, true);
@@ -811,7 +910,7 @@ impl<'a> CallBar<'a> {
                     at += 1;
                     let config = egui::containers::menu::MenuConfig::new()
                         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                        .style(sub_style(&t));
+                        .style(sub_style(&t, tray_corners));
                     egui::containers::menu::SubMenu::new()
                         .config(config)
                         .show(ui, &row, |ui| {
@@ -1115,7 +1214,7 @@ fn menu_popup(
         .gap(MENU_OFFSET)
         .frame(frame)
         .width(width)
-        .style(sub_style(t))
+        .style(sub_style(t, corners))
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(width);
@@ -1125,11 +1224,12 @@ fn menu_popup(
     Popup::is_id_open(ctx, popup_id)
 }
 
-/// The submenus' look: the popup's ground and edge, padded 8, as the menu over them.
-fn sub_style(t: &Tokens) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
+/// The submenus' look: the popup's ground and edge, padded 8, cornered as the open bar, as the
+/// menu over them.
+fn sub_style(t: &Tokens, corners: f32) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
     let ground = super::ground(t, "dropdown-menu.base.rest.popup", "popover");
     let edge = super::edge(t, "dropdown-menu.base.rest.popup", "border-strong");
-    let radius = t.radius("surface");
+    let radius = CornerRadius::same(corners.round() as u8);
     let shadow = t.shadow("elevation-pop");
     move |style: &mut egui::Style| {
         style.visuals.window_fill = ground;

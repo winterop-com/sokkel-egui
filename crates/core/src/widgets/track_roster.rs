@@ -414,6 +414,8 @@ impl<'a> TrackRoster<'a> {
         let names = &words.card.names;
         let fields = track_filter_fields(self.tracks, words);
         let kept = filter_rows(self.tracks, &self.state.filters, &fields);
+        // the count, as the web's: the filtered tracks before the search while a filter keeps fewer
+        let total = (kept.len() != self.tracks.len()).then_some(kept.len());
         let shown = searched(kept, &self.state.search);
 
         // the columns: the card, then three only the sort menu reads, hidden
@@ -550,6 +552,9 @@ impl<'a> TrackRoster<'a> {
             });
         if let Some(height) = self.height {
             table = table.height(height);
+        }
+        if let Some(total) = total {
+            table = table.total(total);
         }
         let out = table.show(ui);
         let pressed = self

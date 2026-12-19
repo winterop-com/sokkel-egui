@@ -79,6 +79,9 @@ pub struct Camera {
     /// Facts about its health, as chips at the tile's foot after its name; they give way whole,
     /// from the end, before the name does.
     pub facts: Vec<CameraFact>,
+    /// Its poster, the picture an asleep camera shows in place of its feed, as an image's uri
+    /// (egui's image loaders read it); without one an asleep camera shows what its feed draws.
+    pub poster: Option<String>,
 }
 
 impl Camera {
@@ -108,6 +111,13 @@ impl Camera {
 
     pub fn facts(mut self, facts: impl IntoIterator<Item = CameraFact>) -> Self {
         self.facts = facts.into_iter().collect();
+        self
+    }
+
+    /// The picture it shows while asleep, contained in its tile at 60 percent, as the web's
+    /// `poster`: an image's uri, read by egui's image loaders.
+    pub fn poster(mut self, uri: impl Into<String>) -> Self {
+        self.poster = Some(uri.into());
         self
     }
 }
@@ -198,11 +208,11 @@ const ROOM_FOR_LARGE: f32 = 672.0;
 /// packed around it. Each tile is 16:9 on `terminal`, its feed drawn by the app (`show`'s `feed`),
 /// its state at the top start (a dot, or a spinner while connecting), the count of what the finder
 /// sees at the top end, its name at the foot on a fade with the camera's facts after it. Offline,
-/// it draws no feed but a camera-off icon; asleep, its last picture at 60 percent under a button
-/// that wakes it (`wakeable`), or a moon. A player in a tile's feed leaves out its own controls,
-/// since the tile names and states the feed itself. With `focusable` each tile is a button that
-/// takes it large, or puts the large one back; a tile whose feed takes its own presses carries a
-/// small button instead.
+/// it draws no feed but a camera-off icon; asleep, its poster (or else the picture its feed draws)
+/// at 60 percent under a button that wakes it (`wakeable`), or a moon. A player in a tile's feed
+/// leaves out its own controls, since the tile names and states the feed itself. With `focusable`
+/// each tile is a button that takes it large, or puts the large one back; a tile whose feed takes
+/// its own presses carries a small button instead.
 pub struct CameraWall<'a> {
     id_salt: Id,
     cameras: &'a [Camera],
@@ -346,10 +356,21 @@ impl<'a> CameraWall<'a> {
         } else {
             let mut child = ui.new_child(UiBuilder::new().max_rect(tile).id_salt(("camera-feed", &camera.id)));
             child.set_clip_rect(tile.intersect(ui.clip_rect()));
-            // the tile names and states the feed itself, so a player in it leaves out its controls
-            super::with_video_controls(&mut child, false, |ui| feed(ui, camera, tile));
+            match camera.poster.as_deref().filter(|_| asleep) {
+                // asleep, its poster contained in the tile
+                Some(uri) => {
+                    child.put(
+                        tile,
+                        egui::Image::new(uri.to_owned())
+                            .maintain_aspect_ratio(true)
+                            .fit_to_exact_size(tile.size()),
+                    );
+                }
+                // the tile names and states the feed itself, so a player in it leaves out its controls
+                None => super::with_video_controls(&mut child, false, |ui| feed(ui, camera, tile)),
+            }
             if asleep {
-                // its last picture at 60 percent over the tile's ground
+                // its poster or last picture at 60 percent over the tile's ground
                 painter.rect_filled(tile, radius, t.color_at("terminal", 0.4));
             }
         }

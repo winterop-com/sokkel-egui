@@ -8,7 +8,7 @@ use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sokkel_egui::{PlaybackTimeline, PlaybackTimelineWords, install, playback_readout};
+use sokkel_egui::{PlaybackTimeline, PlaybackTimelineWords, Zone, install, playback_readout};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -167,10 +167,43 @@ fn the_words_are_the_apps() {
         step_back: "Steg tilbake".into(),
         step_forward: "Steg frem".into(),
         position: "Tid vist".into(),
+        months: [
+            "jan.", "feb.", "mar.", "apr.", "mai", "jun.", "jul.", "aug.", "sep.", "okt.", "nov.", "des.",
+        ]
+        .map(String::from),
+        day: "{day}. {month}".into(),
     };
-    let (harness, _) = harness(None, words);
+    let (harness, _) = harness(Some(NOW - HOUR), words);
     harness.get_by_label("Steg tilbake");
     harness.get_by_label("Spill");
     harness.get_by_label("Steg frem");
     harness.get_by_role_and_label(Role::Button, "Direkte");
+    // the day in the app's words, in its order
+    harness.get_by_role_and_label(Role::Label, "20. nov., 13:30:00");
+}
+
+/// A zone an hour ahead of UTC until 2026-11-20T12:00:00Z, two after: its clock changes inside
+/// the axis.
+fn shifting_zone() -> Zone {
+    Zone::with_rules("Test/Shift", |at| if at < NOW - 150 * MINUTE { HOUR } else { 2 * HOUR })
+}
+
+#[test]
+fn the_readout_follows_a_zones_clock_across_a_change_of_its_offset() {
+    let held = Arc::new(Mutex::new(Some(NOW - 5 * HOUR)));
+    let inside = held.clone();
+    let mut harness = Harness::builder().with_size([800.0, 200.0]).build_ui(move |ui| {
+        install(ui.ctx(), &Default::default());
+        let value = *inside.lock().unwrap();
+        PlaybackTimeline::new("watch", (FROM, NOW), value)
+            .zone(shifting_zone())
+            .show(ui);
+    });
+    harness.run_steps(3);
+    // 09:30 UTC, an hour ahead
+    harness.get_by_role_and_label(Role::Label, "Nov 20, 10:30:00");
+    *held.lock().unwrap() = Some(NOW - HOUR);
+    harness.run_steps(3);
+    // 13:30 UTC, two hours ahead
+    harness.get_by_role_and_label(Role::Label, "Nov 20, 15:30:00");
 }

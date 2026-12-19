@@ -4,7 +4,7 @@ use egui::epaint::Mesh;
 use egui::{Color32, Pos2, Rect, Shape, Stroke, pos2};
 
 use crate::hatch_lines;
-use crate::layer::{LayerFrame, MapLayer};
+use crate::layer::{LabelRank, LayerFrame, MapLayer};
 use crate::tone::{MapTone, ToneColors};
 use crate::track::{label_chip, small_galley};
 
@@ -401,6 +401,8 @@ impl ZoneLayer {
                 .filter_map(|(zone, _)| Some((*zone, at(zone.center()?))))
                 .collect();
             named.sort_by_key(|(zone, _)| selected.as_deref() != Some(zone.id.as_str()));
+            // clear of the tracks' names, as the web's label registry ranks them
+            let others = frame.labels.taken_before(LabelRank::Zone);
             let mut taken: Vec<Rect> = Vec::new();
             for (zone, point) in named {
                 let chosen = selected.as_deref() == Some(zone.id.as_str());
@@ -408,12 +410,13 @@ impl ZoneLayer {
                 let galley = small_galley(&ctx, t, text, true, t.color("foreground"), false);
                 let size = galley.size() + egui::vec2(8.0, 0.0);
                 let chip = Rect::from_center_size(point, egui::vec2(size.x, size.y.max(16.0)));
-                if !chosen && taken.iter().any(|other| other.intersects(chip)) {
+                if !chosen && taken.iter().chain(&others).any(|other| other.intersects(chip)) {
                     continue;
                 }
                 taken.push(chip);
                 self.over.extend(label_chip(t, galley, point, true, chosen));
             }
+            frame.labels.take(LabelRank::Zone, taken);
         }
         // where each zone's card stands, so the map keeps its selection and a popup finds it
         self.places = drawn

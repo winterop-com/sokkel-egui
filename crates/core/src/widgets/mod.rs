@@ -417,7 +417,7 @@ pub use settings::{
 pub use sheet::{DetailSheet, DetailSheetWords};
 pub use shortcuts::{
     KeyBinding, PressPlace, SEQUENCE_TIMEOUT, Shortcut, ShortcutGroup, ShortcutsDialog, ShortcutsDialogWords,
-    key_labels, shortcut_groups, shortcut_pressed,
+    key_labels, offer_bindings, offered_bindings, shortcut_groups, shortcut_pressed,
 };
 pub use show_more::{ShowMore, ShowMoreWords};
 pub use sign_in::{SignIn, SignInFact, SignInValues, SignInWords};

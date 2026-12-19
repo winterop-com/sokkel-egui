@@ -5,7 +5,7 @@
 
 use egui::{Rangef, Rect, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
-use crate::{Day, Tokens, mono_font, mono_small_size};
+use crate::{Day, Tokens, Zone, mono_font, mono_small_size};
 
 pub(crate) const MINUTE: i64 = 60_000;
 pub(crate) const HOUR: i64 = 60 * MINUTE;
@@ -31,9 +31,53 @@ const TICK_ROOM: f32 = 64.0;
 /// How far a tick's label stays from the mark's, so the two never overlap.
 const MARK_ROOM: f32 = 40.0;
 
+/// The clock an axis reads: a zone's, whose offset may change inside the axis, or a fixed offset
+/// ahead of UTC; and how it writes a day, with the month's short name.
+pub(crate) struct Clock<'a> {
+    pub zone: Option<&'a Zone>,
+    pub offset: i64,
+    /// The months' short names, January first, and the day's form (`{month} {day}`).
+    pub day: Option<(&'a [String; 12], &'a str)>,
+}
+
+impl<'a> Clock<'a> {
+    /// A clock `offset` ahead of UTC, writing a day in English.
+    pub fn fixed(offset: i64) -> Self {
+        Self {
+            zone: None,
+            offset,
+            day: None,
+        }
+    }
+
+    /// How far the clock runs ahead of UTC at `at`.
+    pub fn offset_at(&self, at: i64) -> i64 {
+        self.zone.map_or(self.offset, |zone| zone.offset_at(at))
+    }
+
+    /// The day `at` falls on, on this clock: `Nov 20`.
+    pub fn day_of(&self, at: i64) -> String {
+        let day = Day((at + self.offset_at(at)).div_euclid(DAY) as i32);
+        match self.day {
+            Some((months, form)) => {
+                let (_, month, date) = day.ymd();
+                form.replace("{month}", &months[month as usize - 1])
+                    .replace("{day}", &date.to_string())
+            }
+            None => day.short(),
+        }
+    }
+}
+
 /// The ticks along an axis from `from` to `to` that fit `width`: the step and each tick's time,
 /// on a clock `offset` ahead of UTC.
 pub fn timeline_ticks(from: i64, to: i64, width: f32, offset: i64) -> (i64, Vec<i64>) {
+    ticks_on(from, to, width, &Clock::fixed(offset))
+}
+
+/// The ticks on `clock`, as the web's `timelineTicks`: stepped from the clock's offset at `from`,
+/// a step of a day or more landing on the clock's midnight even across a change of its offset.
+pub(crate) fn ticks_on(from: i64, to: i64, width: f32, clock: &Clock) -> (i64, Vec<i64>) {
     let span = (to - from).max(1);
     let most = ((width / TICK_ROOM).floor() as i64).max(2);
     let step = STEPS
@@ -41,10 +85,15 @@ pub fn timeline_ticks(from: i64, to: i64, width: f32, offset: i64) -> (i64, Vec<
         .copied()
         .find(|candidate| span as f64 / *candidate as f64 <= most as f64)
         .unwrap_or(STEPS[STEPS.len() - 1]);
+    let offset = clock.offset_at(from);
     let mut ticks = Vec::new();
     let mut at = ((from + offset) as f64 / step as f64).ceil() as i64 * step - offset;
     while at <= to {
-        ticks.push(at);
+        ticks.push(if step >= DAY {
+            at + offset - clock.offset_at(at)
+        } else {
+            at
+        });
         at += step;
     }
     (step, ticks)
@@ -57,10 +106,16 @@ pub(crate) fn axis_share(at: i64, from: i64, to: i64) -> f32 {
 
 /// A tick's label: the day (`Nov 17`) at the clock's midnight or for a step of a day or more, else
 /// the time (`14:00`) on a 24-hour clock.
+#[cfg(test)]
 pub(crate) fn tick_label(at: i64, step: i64, offset: i64) -> String {
-    let wall = at + offset;
+    label_on(at, step, &Clock::fixed(offset))
+}
+
+/// A tick's label on `clock`.
+pub(crate) fn label_on(at: i64, step: i64, clock: &Clock) -> String {
+    let wall = at + clock.offset_at(at);
     if wall.rem_euclid(DAY) == 0 || step >= DAY {
-        Day(wall.div_euclid(DAY) as i32).short()
+        clock.day_of(at)
     } else {
         let minutes = wall.rem_euclid(DAY) / MINUTE;
         format!("{:02}:{:02}", minutes / 60, minutes % 60)
@@ -93,7 +148,7 @@ pub(crate) fn paint_time_ticks(
     row: Rangef,
     ticks: &[i64],
     step: i64,
-    offset: i64,
+    clock: &Clock,
     mark: Option<(i64, &str)>,
 ) {
     let tiny = t.text("2xs");
@@ -126,7 +181,7 @@ pub(crate) fn paint_time_ticks(
         painter.text(
             pos2(axis.x_of(*tick), middle),
             egui::Align2::CENTER_CENTER,
-            tick_label(*tick, step, offset),
+            label_on(*tick, step, clock),
             label_font.clone(),
             muted,
         );
@@ -186,6 +241,27 @@ mod tests {
         assert_eq!(tick_label(14 * HOUR, HOUR, 0), "14:00");
         assert_eq!(tick_label(14 * HOUR, DAY, 0), "Jan 1");
         assert_eq!(tick_label(23 * HOUR, HOUR, HOUR), "Jan 2");
+    }
+
+    #[test]
+    fn a_days_ticks_land_on_the_zones_midnight_across_a_change_of_its_offset() {
+        // an hour ahead of UTC until the third day, two after
+        let zone = Zone::with_rules("Test/Shift", |at| if at < 2 * DAY { HOUR } else { 2 * HOUR });
+        let clock = Clock {
+            zone: Some(&zone),
+            offset: 0,
+            day: None,
+        };
+        let (step, ticks) = ticks_on(0, 5 * DAY, 150.0, &clock);
+        assert!(step >= DAY);
+        for tick in ticks {
+            assert_eq!(
+                (tick + clock.offset_at(tick)).rem_euclid(DAY),
+                0,
+                "a tick at the zone's midnight"
+            );
+        }
+        assert_eq!(label_on(2 * DAY - HOUR, HOUR, &clock), "Jan 3");
     }
 
     #[test]
