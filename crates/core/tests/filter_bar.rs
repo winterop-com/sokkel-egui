@@ -1,14 +1,14 @@
 //! The filter chip and the filter bar: their words looked up by id in the app's catalog, the
 //! remove, the bar's name and the operator choice said, a number said in its unit, a search over
-//! more than eight fields or values, Enter in a value's field closing the editor (and an empty one
+//! the fields and a set's values however few, the focus after a removal by the keys, Enter in a value's field closing the editor (and an empty one
 //! taking its filter away), and the standalone chip's single choice headed by Any.
 
 use egui::Key;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use sokkel_egui::{
-    Catalog, Filter, FilterBar, FilterBarWords, FilterChip, FilterField, FilterOperator, FilterType, FilterValue,
-    install, said_filter,
+    Catalog, Filter, FilterBar, FilterBarWords, FilterChip, FilterChipOrder, FilterField, FilterOperator, FilterType,
+    FilterValue, install, said_filter,
 };
 
 struct Bar {
@@ -128,7 +128,7 @@ fn enter_in_a_value_closes_the_editor_and_an_empty_one_takes_its_filter_away() {
 }
 
 #[test]
-fn a_set_past_eight_values_and_more_than_eight_fields_hold_a_search() {
+fn the_fields_and_a_sets_values_always_hold_a_search() {
     let mut harness = bar(Bar {
         filters: vec![Filter::new("region", FilterOperator::OneOf, ["Kenya"])],
         editing: Some("region"),
@@ -153,7 +153,7 @@ fn a_set_past_eight_values_and_more_than_eight_fields_hold_a_search() {
         "nothing left: words.empty is said"
     );
 
-    // three fields: a menu with no search
+    // three fields: a menu with its search all the same, as the web's
     let mut harness = bar(Bar {
         filters: Vec::new(),
         editing: None,
@@ -162,7 +162,10 @@ fn a_set_past_eight_values_and_more_than_eight_fields_hold_a_search() {
     });
     harness.get_by_label("Filter").click();
     harness.run_steps(3);
-    assert!(harness.query_by_role(egui::accesskit::Role::TextInput).is_none());
+    assert!(harness.query_by_role(egui::accesskit::Role::TextInput).is_some());
+    harness.event(egui::Event::Text("dur".into()));
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Region").is_none());
     harness.get_by_label("Duration").click();
     harness.run_steps(3);
     assert_eq!(harness.state().filters[0].field, "duration");
@@ -207,4 +210,67 @@ fn a_single_choice_is_headed_by_any_and_a_pick_closes_it() {
     harness.get_by_label("Clear Status").click();
     harness.run_steps(2);
     assert!(harness.state().is_empty());
+}
+
+#[test]
+fn a_chip_removed_by_its_keys_gives_the_focus_to_the_next_chip_or_add() {
+    let mut harness = bar(Bar {
+        filters: vec![
+            Filter::new("region", FilterOperator::OneOf, ["Kenya"]),
+            Filter::new("run", FilterOperator::Contains, ["export"]),
+        ],
+        editing: None,
+        many: false,
+        catalog: None,
+    });
+    harness.get_by_label("Remove Region").focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().filters.len(), 1);
+    assert!(
+        harness.get_by_label("Run contains export").is_focused(),
+        "the next chip's face takes the focus"
+    );
+    harness.get_by_label("Remove Run").focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.state().filters.is_empty());
+    assert!(harness.get_by_label("Filter").is_focused(), "Add after the last");
+}
+
+#[test]
+fn picked_order_keeps_the_values_in_the_order_they_were_ticked() {
+    let options: Vec<(String, String)> = [("failed", "Failed"), ("queued", "Queued"), ("running", "Running")]
+        .map(|(v, l)| (v.to_owned(), l.to_owned()))
+        .to_vec();
+    let drawn = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = drawn.clone();
+    let mut harness = Harness::builder().with_size([400.0, 300.0]).build_ui_state(
+        move |ui, chosen: &mut Vec<String>| {
+            install(ui.ctx(), &Default::default());
+            let seen = seen.clone();
+            FilterChip::new("chip", "Status")
+                .options(&options, chosen)
+                .multiple(true)
+                .order(FilterChipOrder::Picked)
+                .option_row(move |_, _, value, _| seen.lock().unwrap().push(value.to_owned()))
+                .show(ui);
+        },
+        Vec::new(),
+    );
+    harness.run_steps(3);
+    harness.get_by_label("Status").click();
+    harness.run_steps(3);
+    // the app's rows are drawn in place of the labels, which still name the rows
+    assert!(drawn.lock().unwrap().contains(&"queued".to_owned()));
+    harness.get_by_label("Running").click();
+    harness.run_steps(2);
+    harness.get_by_label("Failed").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state(), &vec!["running".to_owned(), "failed".to_owned()]);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    harness.get_by_label("Status Running, Failed");
 }

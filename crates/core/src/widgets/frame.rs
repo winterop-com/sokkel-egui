@@ -249,6 +249,8 @@ pub struct Rail<'a> {
     reorders: Option<&'a mut Option<RailReorder>>,
     active_style: RailActiveStyle,
     actions: Option<(RailActions<'a>, &'a mut Option<RailAction>)>,
+    expanded: Option<&'a mut Vec<String>>,
+    home: Option<&'a mut bool>,
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -334,7 +336,27 @@ impl<'a> Rail<'a> {
             presses: None,
             active_style: RailActiveStyle::Bar,
             actions: None,
+            expanded: None,
+            home: None,
         }
+    }
+
+    /// The unfolded parents held from outside, as the web's `expanded` with `onExpandedChange`:
+    /// the ids of the parents that stand unfolded. The rail reads them each frame and writes back
+    /// what changes, a parent folded or unfolded by the reader, or unfolded as the active entry
+    /// moves to or into it (a parent that is or holds the active entry starts unfolded, as
+    /// without them). Ids that name no parent are kept.
+    pub fn expanded(mut self, expanded: &'a mut Vec<String>) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
+    /// Makes the expanded head's mark and name (the name alone with [`RailCollapse::Mark`]), and a
+    /// strip's tile, a link to the app's home, as the web's `markHref`: a press sets `home`, and the
+    /// app goes home.
+    pub fn home(mut self, home: &'a mut bool) -> Self {
+        self.home = Some(home);
+        self
     }
 
     /// How the place shown is marked: the bar over the wash (the default), or the wash alone, as
@@ -833,6 +855,17 @@ impl Rail<'_> {
         let mark = Rect::from_center_size(tile_center, vec2(36.0, 36.0));
         painter.rect_filled(mark, t.radius("md"), t.color("primary"));
         paint_mark(ui, &painter, t, mark, self.mark, &self.name, 20.0);
+        // the workspace's tile goes home
+        if self.home.is_some() {
+            let hit = ui.interact(mark, response.id.with("home"), Sense::click());
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &self.name));
+            super::focus_ring(&painter, t, mark, t.radius("md"), &hit);
+            if hit.clicked()
+                && let Some(home) = self.home.as_deref_mut()
+            {
+                *home = true;
+            }
+        }
         // the entries' column: 4 in across, 8 down
         let column = rect.shrink2(vec2(4.0, 0.0));
         y += 8.0;
@@ -1082,6 +1115,18 @@ impl Widget for Rail<'_> {
         let narrow = self.collapsed && !in_drawer;
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::hover());
+        // the unfolded parents held from outside stand as given
+        if let Some(expanded) = self.expanded.as_deref() {
+            for parent in self
+                .groups
+                .iter()
+                .flat_map(|g| &g.entries)
+                .filter(|e| !e.entries.is_empty())
+            {
+                let open = expanded.contains(&parent.id);
+                ui.data_mut(|d| d.insert_temp(response.id.with(("open", &parent.id)), open));
+            }
+        }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::ZERO, t.color("sidebar"));
         if !in_drawer {
@@ -1155,6 +1200,17 @@ impl Widget for Rail<'_> {
         } else {
             paint_mark(ui, &painter, &t, mark, self.mark, &self.name, 16.0);
         }
+        // a strip without labels: its tile goes home
+        if narrow && bare && toggle_hit.is_none() && self.home.is_some() {
+            let hit = ui.interact(mark, response.id.with("home"), Sense::click());
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &self.name));
+            super::focus_ring(&painter, &t, mark, t.radius("md"), &hit);
+            if hit.clicked()
+                && let Some(home) = self.home.as_deref_mut()
+            {
+                *home = true;
+            }
+        }
         // open and collapsible, a button at the head's end narrows the rail (in the drawer, the
         // drawer's close stands there instead; with mark_toggles, none does)
         let collapse = (!narrow && !in_drawer && togglable && !mark_toggles)
@@ -1181,11 +1237,26 @@ impl Widget for Rail<'_> {
                 (collapse.map_or(head.right() - 12.0, |b| b.left() - 8.0) - mark.right() - 8.0).max(1.0),
                 TextRole::DetailTitle.font(&t),
             );
-            painter.galley(
+            let name_rect = Rect::from_min_size(
                 pos2(mark.right() + 8.0, head.center().y - name.size().y / 2.0),
-                name,
-                t.color("sidebar-foreground"),
+                name.size(),
             );
+            painter.galley(name_rect.min, name, t.color("sidebar-foreground"));
+            // the mark and the name a link home; the name alone where the mark collapses the rail
+            if self.home.is_some() {
+                let link = if mark_toggles { name_rect } else { mark.union(name_rect) };
+                let hit = ui.interact(link, response.id.with("home"), Sense::click());
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &self.name));
+                if hit.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                super::focus_ring(&painter, &t, link.expand(2.0), t.radius("md"), &hit);
+                if hit.clicked()
+                    && let Some(home) = self.home.as_deref_mut()
+                {
+                    *home = true;
+                }
+            }
         }
 
         if in_drawer {
@@ -2036,6 +2107,38 @@ impl Widget for Rail<'_> {
             && let Some(body) = self.body.take()
         {
             draw_rail_body(ui, &t, rect, response.id, y, body);
+        }
+        // the unfolded parents back to the app, those it holds kept in their order and the newly
+        // unfolded after them
+        if let Some(expanded) = self.expanded.as_deref_mut() {
+            let parents: Vec<&str> = self
+                .groups
+                .iter()
+                .flat_map(|g| &g.entries)
+                .filter(|e| !e.entries.is_empty())
+                .map(|e| e.id.as_str())
+                .collect();
+            let open: Vec<&str> = parents
+                .iter()
+                .copied()
+                .filter(|id| {
+                    ui.data(|d| d.get_temp::<bool>(response.id.with(("open", *id))))
+                        .unwrap_or(false)
+                })
+                .collect();
+            let mut next: Vec<String> = expanded
+                .iter()
+                .filter(|id| open.contains(&id.as_str()) || !parents.contains(&id.as_str()))
+                .cloned()
+                .collect();
+            for id in open {
+                if !next.iter().any(|kept| kept == id) {
+                    next.push(id.to_owned());
+                }
+            }
+            if next != *expanded {
+                *expanded = next;
+            }
         }
         response
     }

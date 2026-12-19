@@ -6,7 +6,7 @@ use egui::{
     Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
 };
 
-use super::{OptionMark, choice_row_height, edge, ground, ink, popup_frame};
+use super::{OptionMark, OptionRow, choice_row_height, edge, ground, ink, popup_frame};
 use crate::words::{Catalog, say};
 use crate::{Icon, TextRole, Tokens, icons, tokens};
 
@@ -18,6 +18,20 @@ type ChipEditor<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
 /// Paints a row's mark into a 16 square, given its value.
 pub(crate) type RowMark<'r> = &'r (dyn Fn(&egui::Painter, Rect, &str) + 'r);
+
+/// What a row of a chip's list draws in place of its icon and label: the painter, the room left
+/// for it, the value and the row's ink.
+pub(crate) type RowPaint<'r> = &'r (dyn Fn(&egui::Painter, Rect, &str, Color32) + 'r);
+
+/// The order of a chip's chosen values, as the web's `order`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FilterChipOrder {
+    /// The options' order.
+    #[default]
+    Options,
+    /// The order they were ticked in: the ones kept stay where they were and a new one goes last.
+    Picked,
+}
 
 /// More values than this hold a search over them, as the web's `SEARCH_PAST`.
 pub const SEARCH_PAST: usize = 8;
@@ -73,11 +87,33 @@ impl FilterChipWords {
 /// The chosen values said for a chip, in the options' order: one or two labels, or the first and
 /// how many more (`more`, naming `{count}`); `None` with nothing chosen.
 pub fn said_options(options: &[(String, String)], chosen: &[String], more: &str) -> Option<String> {
-    let labels: Vec<&str> = options
-        .iter()
-        .filter(|(value, _)| chosen.contains(value))
-        .map(|(_, label)| label.as_str())
-        .collect();
+    said_options_in(options, chosen, more, FilterChipOrder::Options)
+}
+
+/// The chosen values said for a chip in `order`: the options' order, or the order they were
+/// picked in (`chosen`'s own).
+pub fn said_options_in(
+    options: &[(String, String)],
+    chosen: &[String],
+    more: &str,
+    order: FilterChipOrder,
+) -> Option<String> {
+    let labels: Vec<&str> = match order {
+        FilterChipOrder::Options => options
+            .iter()
+            .filter(|(value, _)| chosen.contains(value))
+            .map(|(_, label)| label.as_str())
+            .collect(),
+        FilterChipOrder::Picked => chosen
+            .iter()
+            .filter_map(|value| {
+                options
+                    .iter()
+                    .find(|(v, _)| v == value)
+                    .map(|(_, label)| label.as_str())
+            })
+            .collect(),
+    };
     match labels.len() {
         0 => None,
         1 | 2 => Some(labels.join(", ")),
@@ -126,6 +162,8 @@ pub struct FilterChip<'a> {
     value: Option<String>,
     options: Option<Choice<'a>>,
     option_mark: Option<OptionMark<'a>>,
+    option_row: Option<OptionRow<'a>>,
+    order: FilterChipOrder,
     multiple: bool,
     search: Option<bool>,
     editor: Option<ChipEditor<'a>>,
@@ -147,6 +185,8 @@ impl<'a> FilterChip<'a> {
             value: None,
             options: None,
             option_mark: None,
+            option_row: None,
+            order: FilterChipOrder::Options,
             multiple: false,
             search: None,
             editor: None,
@@ -175,6 +215,21 @@ impl<'a> FilterChip<'a> {
     /// A search over the values; on past eight values when not set.
     pub fn search(mut self, search: bool) -> Self {
         self.search = Some(search);
+        self
+    }
+
+    /// What each value's row in the menu draws in place of its label, as the web's option `row`,
+    /// such as a colored label: painted into the row's room after its tick or check, given the
+    /// value and the row's ink. The label still names the row to a screen reader.
+    pub fn option_row(mut self, paint: impl Fn(&egui::Painter, Rect, &str, egui::Color32) + 'a) -> Self {
+        self.option_row = Some(Box::new(paint));
+        self
+    }
+
+    /// The order of the chosen values, in the vector the chip holds and on the chip, as the web's
+    /// `order`: the options' order (the default) or the order they were ticked in.
+    pub fn order(mut self, order: FilterChipOrder) -> Self {
+        self.order = order;
         self
     }
 
@@ -265,6 +320,8 @@ impl<'a> FilterChip<'a> {
             value,
             mut options,
             option_mark,
+            option_row,
+            order,
             multiple,
             search,
             editor,
@@ -281,7 +338,7 @@ impl<'a> FilterChip<'a> {
         let shown = value.or_else(|| {
             options
                 .as_ref()
-                .and_then(|(options, chosen)| said_options(options, chosen, &words.more))
+                .and_then(|(options, chosen)| said_options_in(options, chosen, &words.more, order))
         });
         let set = shown.is_some();
         let removable = set && (options.is_some() || removable);
@@ -528,6 +585,7 @@ impl<'a> FilterChip<'a> {
             });
         } else if let Some((options, chosen)) = options.as_mut() {
             let mark = option_mark.as_deref();
+            let paint_row = option_row.as_deref();
             if searched {
                 let any = [(String::new(), words.any.clone())];
                 let rows: Vec<ListRow<'_>> = if multiple { &[][..] } else { &any[..] }
@@ -538,6 +596,7 @@ impl<'a> FilterChip<'a> {
                         label,
                         icon: None,
                         mark: mark.filter(|_| !value.is_empty()),
+                        row: paint_row.filter(|_| !value.is_empty()),
                     })
                     .collect();
                 popup(Some(288.0), 0).show(|ui| {
@@ -559,7 +618,7 @@ impl<'a> FilterChip<'a> {
                     if let Some(picked) = list.show(ui) {
                         changed = true;
                         if multiple {
-                            toggle(chosen, options, &picked);
+                            toggle(chosen, options, &picked, order);
                         } else {
                             **chosen = if picked.is_empty() { Vec::new() } else { vec![picked] };
                             close = true;
@@ -604,6 +663,16 @@ impl<'a> FilterChip<'a> {
                             );
                         }
                         let mut at = rect.left() + 28.0;
+                        if let Some(paint) = paint_row.filter(|_| !value.is_empty()) {
+                            // the app's row in place of the mark and the label
+                            paint(
+                                ui.painter(),
+                                Rect::from_min_max(pos2(at, rect.top()), pos2(rect.right() - 6.0, rect.bottom())),
+                                value,
+                                color,
+                            );
+                            return hit.clicked();
+                        }
                         if let Some(paint) = mark.filter(|_| !value.is_empty()) {
                             paint(
                                 ui.painter(),
@@ -624,7 +693,7 @@ impl<'a> FilterChip<'a> {
                     if multiple {
                         for (value, label) in options.iter() {
                             if row(ui, value, label, chosen.contains(value), false) {
-                                toggle(chosen, options, value);
+                                toggle(chosen, options, value, order);
                                 changed = true;
                             }
                         }
@@ -676,10 +745,13 @@ impl<'a> FilterChip<'a> {
     }
 }
 
-/// A value ticked or unticked, the chosen kept in the options' order.
-fn toggle(chosen: &mut Vec<String>, options: &[(String, String)], value: &str) {
+/// A value ticked or unticked, the chosen kept in the options' order, or with
+/// [`FilterChipOrder::Picked`] in the order they were ticked in.
+fn toggle(chosen: &mut Vec<String>, options: &[(String, String)], value: &str, order: FilterChipOrder) {
     if chosen.iter().any(|v| v == value) {
         chosen.retain(|v| v != value);
+    } else if order == FilterChipOrder::Picked {
+        chosen.push(value.to_owned());
     } else {
         let mut next: Vec<String> = options
             .iter()
@@ -715,6 +787,8 @@ pub(crate) struct ListRow<'r> {
     pub label: &'r str,
     pub icon: Option<Icon>,
     pub mark: Option<RowMark<'r>>,
+    /// The app's row, drawn in place of the icon, the mark and the label.
+    pub row: Option<RowPaint<'r>>,
 }
 
 /// What an [`OptionList`]'s rows draw for the chosen.
@@ -900,30 +974,40 @@ impl OptionList<'_> {
                             );
                             x += 16.0 + 8.0;
                         }
-                        if let Some(icon) = row.icon {
-                            icons::paint(ui.painter(), pos2(x + 7.0, y), icon, 14.0, t.color("muted-foreground"));
-                            x += 14.0 + 8.0;
-                        }
-                        if let Some(paint) = row.mark {
-                            paint(
-                                ui.painter(),
-                                Rect::from_min_size(pos2(x, y - 8.0), vec2(16.0, 16.0)),
-                                row.value,
-                            );
-                            x += 16.0 + 8.0;
-                        }
                         let end = if self.marks == Marks::Check {
                             rect.right() - 32.0
                         } else {
                             rect.right() - 8.0
                         };
-                        let galley = WidgetText::from(TextRole::Body.rich(&t, row.label)).into_galley(
-                            ui,
-                            Some(TextWrapMode::Truncate),
-                            (end - x).max(0.0),
-                            TextRole::Body.font(&t),
-                        );
-                        ui.painter().galley(pos2(x, y - galley.size().y / 2.0), galley, color);
+                        if let Some(paint) = row.row {
+                            // the app's row in place of the icon, the mark and the label
+                            paint(
+                                ui.painter(),
+                                Rect::from_min_max(pos2(x, rect.top()), pos2(end, rect.bottom())),
+                                row.value,
+                                color,
+                            );
+                        } else if let Some(icon) = row.icon {
+                            icons::paint(ui.painter(), pos2(x + 7.0, y), icon, 14.0, t.color("muted-foreground"));
+                            x += 14.0 + 8.0;
+                        }
+                        if row.row.is_none() {
+                            if let Some(paint) = row.mark {
+                                paint(
+                                    ui.painter(),
+                                    Rect::from_min_size(pos2(x, y - 8.0), vec2(16.0, 16.0)),
+                                    row.value,
+                                );
+                                x += 16.0 + 8.0;
+                            }
+                            let galley = WidgetText::from(TextRole::Body.rich(&t, row.label)).into_galley(
+                                ui,
+                                Some(TextWrapMode::Truncate),
+                                (end - x).max(0.0),
+                                TextRole::Body.font(&t),
+                            );
+                            ui.painter().galley(pos2(x, y - galley.size().y / 2.0), galley, color);
+                        }
                         if self.marks == Marks::Check && on {
                             icons::paint(
                                 ui.painter(),

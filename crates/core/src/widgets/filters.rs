@@ -7,7 +7,7 @@ use egui::{
     vec2,
 };
 
-use super::filter_chip::{ListRow, Marks, OptionList, SEARCH_PAST};
+use super::filter_chip::{ListRow, Marks, OptionList};
 use super::{Button, ButtonSize, ButtonVariant, FilterChip, Input, Segmented, popup_frame};
 use crate::words::{Catalog, say};
 use crate::{Icon, TextRole, icons, tokens};
@@ -213,6 +213,9 @@ pub struct FilterField<'a, T> {
 
 /// Paints a set's option's mark into a 16 square, given the option's value.
 pub type OptionMark<'a> = Box<dyn Fn(&egui::Painter, egui::Rect, &str) + 'a>;
+
+/// What a chip's menu row draws in place of its label: the painter, the room, the value and the ink.
+pub type OptionRow<'a> = Box<dyn Fn(&egui::Painter, egui::Rect, &str, egui::Color32) + 'a>;
 
 impl<'a, T> FilterField<'a, T> {
     pub fn new(id: &str, label: &str, kind: FilterType, value: impl Fn(&T) -> FilterValue + 'a) -> Self {
@@ -731,6 +734,9 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let mut remove = None;
             let mut focus_add = false;
+            // each chip's face, by its filter's place, for the focus a removal by the keys moves on to
+            let mut faces: Vec<Option<Response>> = vec![None; self.filters.len()];
+            let mut keyed_removal = false;
             for index in 0..self.filters.len() {
                 let Some(field) = self.fields.iter().find(|f| f.id == self.filters[index].field) else {
                     continue;
@@ -757,12 +763,13 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
                     chip = chip.icon(icon);
                 }
                 let chip = chip.show(ui);
+                faces[index] = Some(chip.face.clone());
                 if !chip.open {
                     ctx.data_mut(|d| d.insert_temp(chip_id.with("editor-shown"), false));
                 }
                 if chip.cleared {
                     remove = Some(index);
-                    focus_add = chip.remove.as_ref().is_some_and(Response::has_focus);
+                    keyed_removal = chip.remove.as_ref().is_some_and(Response::has_focus);
                 }
                 let mine = editing.as_deref() == Some(field.id.as_str());
                 if chip.open && !mine && !done {
@@ -781,6 +788,13 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
             }
             if let Some(index) = remove {
                 self.filters.remove(index);
+                if keyed_removal {
+                    // removed by its keys: the focus goes on to the next chip, or Add after the last
+                    match faces.get(index + 1..).and_then(|rest| rest.iter().flatten().next()) {
+                        Some(next) => next.request_focus(),
+                        None => focus_add = true,
+                    }
+                }
             }
 
             // Filter, or plus once some are set, and Clear all: one piece that wraps together
@@ -859,6 +873,7 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
                             label: &field.label,
                             icon: field.icon,
                             mark: None,
+                            row: None,
                         })
                         .collect();
                     picked = OptionList {
@@ -866,7 +881,8 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
                         rows: &rows,
                         chosen: &[],
                         marks: Marks::None,
-                        search: (self.fields.len() > SEARCH_PAST).then_some((&words.fields, &words.no_field)),
+                        // the web's fields menu always holds its search
+                        search: Some((&words.fields, &words.no_field)),
                         width: 256.0,
                         fresh,
                     }
@@ -1004,6 +1020,7 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
                     label,
                     icon: None,
                     mark,
+                    row: None,
                 })
                 .collect();
             if rows.is_empty() {
@@ -1018,7 +1035,8 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
                 rows: &rows,
                 chosen: &filter.values,
                 marks: Marks::Tick,
-                search: (rows.len() > SEARCH_PAST).then_some((&words.search, &words.empty)),
+                // the web's set always holds its search
+                search: Some((&words.search, &words.empty)),
                 width: 320.0,
                 fresh,
             }

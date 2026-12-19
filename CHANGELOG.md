@@ -100,6 +100,19 @@ What an app must change to build against this release, each from a change listed
 - `DescriptionList` is said as a description list: each term and each value it draws a node of its
   own, so a screen reader reaches a `TaskCard`'s facts; no picture moves.
 
+### Drift closed (area B): filters and the rail
+
+- `FilterBar`'s menu of fields and a set's values always hold their search, as the web's
+  `OptionList` does, the values ticked when it opens leading it; a chip removed by its keys gives
+  the focus to the next chip's face, or to Add after the last.
+- `FilterChip::order(FilterChipOrder::Picked)`, the web's `order="picked"`: the values kept in the
+  order they were ticked, said in that order; `FilterChip::option_row`, the web's option `row`:
+  the app draws a row in place of its icon and label.
+- `Rail::expanded`, the web's `expanded` and `onExpandedChange`: the parents unfolded held by the
+  app, a change written back; `Rail::home`, the web's `markHref`: the head's mark and name are one
+  link home, said by the rail's name (the name alone where the mark folds the rail), a press
+  setting the flag the app passes.
+
 ## 0.44.0 (2026-12-18)
 
 ### Breaking
