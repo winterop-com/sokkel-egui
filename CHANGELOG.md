@@ -6,10 +6,12 @@ minor; anything else raises the patch. Each release's tag names the sokkel-desig
 Consumers take a release by its tag:
 
 ```toml
-sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.45.0" }
+sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.46.0" }
 ```
 
 ## Unreleased
+
+## 0.46.0 (2026-12-19)
 
 - The core builds for the web again: a file dropped on a page is read in the background, as the
   browser hands its bytes over, and taken by a `FileField` or a `Composer` with its bytes and no

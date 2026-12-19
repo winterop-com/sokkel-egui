@@ -14,7 +14,7 @@ and its example apps ported one to one. The tokens come from
 [sokkel-design](https://winterop-com.github.io/sokkel-design/), the contract both renderers read,
 so a theme, a scheme or a density reaches the web and the desktop alike.
 
-It meets contract **0.45.0**, on one release train with sokkel-ui and sokkel-tui (they share the
+It meets contract **0.46.0**, on one release train with sokkel-ui and sokkel-tui (they share the
 contract's minor): its tokens are that contract's, and the parts it draws follow their specs there.
 Each spec says whether egui draws its part yet (`renderers.sokkel-egui`: missing, partial or
 built).
