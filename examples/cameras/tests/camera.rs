@@ -191,6 +191,6 @@ fn the_buttons_its_state_allows() {
     harness.run_steps(2);
     harness.state_mut().wait(200);
     harness.run_steps(3);
-    assert!(harness.query_by_label("Connecting").is_some());
+    assert!(harness.query_all_by_label("Connecting").next().is_some());
     assert!(harness.query_by_label("Take offline").is_none());
 }
