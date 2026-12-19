@@ -806,6 +806,16 @@ pub const STORIES: &[Story] = &[
         show: menus::palette_search_results,
     },
     Story {
+        path: "Patterns/Command palette/See all",
+        doc: "The app's search with a full results page: the list ends in a row that goes there with what was typed, standing at the list's foot.",
+        show: menus::palette_see_all,
+    },
+    Story {
+        path: "Patterns/Command palette/Search failed",
+        doc: "The search for juniper failed: the palette says so in the server's words over a Retry row that Enter takes, never that no command matches, and no result is listed.",
+        show: menus::palette_search_failed,
+    },
+    Story {
         path: "Patterns/Command palette/Summaries",
         doc: "A summary at each row's end in the code face: how long a job last ran, how many jobs a project holds; one saying something is missing in the critical ink.",
         show: menus::palette_summaries,

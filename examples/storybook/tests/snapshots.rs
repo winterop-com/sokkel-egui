@@ -974,3 +974,24 @@ fn the_presenter_window_opens_beside_the_deck() {
     // the renderer is the thread's: leave none for the next test on it
     eframe::egui::Context::set_immediate_viewport_renderer(|_, _| {});
 }
+
+/// The text field's stories in tidevann dark, as sokkel-ui's Storybook draws them beside light:
+/// the field, its issues, the text area, and the text field's options, notes and states.
+#[test]
+fn the_text_fields_in_dark() {
+    let mut results = SnapshotResults::new();
+    for path in [
+        "Primitives/Inputs/Field",
+        "Primitives/Inputs/Field issues",
+        "Primitives/Inputs/Text area",
+        "Primitives/Inputs/Text field options",
+        "Primitives/Inputs/Text field notes",
+        "Primitives/Inputs/Text field states",
+    ]
+    .into_iter()
+    .filter(|path| chosen(path))
+    {
+        let mut harness = render("tidevann", Scheme::Dark, path);
+        results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
+    }
+}
