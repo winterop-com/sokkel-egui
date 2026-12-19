@@ -163,6 +163,21 @@ fn nice_step(max: f64, ticks: usize) -> f64 {
     nice * power
 }
 
+/// `step` widened to `least` where one is given (a positive, finite step), as ECharts'
+/// `minInterval` keeps a value axis' interval from falling under it.
+pub(crate) fn at_least(step: f64, least: Option<f64>) -> f64 {
+    match least {
+        Some(least) if least > 0.0 && least.is_finite() => step.max(least),
+        _ => step,
+    }
+}
+
+/// The least step a value axis takes for figures written to `decimals` places: one step of the
+/// last place, 1 for none as counts are, 0.1 for one, as the web's `minStepOf`.
+pub fn min_step_of(decimals: usize) -> f64 {
+    format!("1e-{decimals}").parse().unwrap_or(1.0)
+}
+
 /// How a value axis writes its values: a unit after each, and a fixed number of decimals, or the
 /// chart's own writer.
 #[derive(Clone, Default)]
@@ -287,6 +302,8 @@ struct Axes {
     room: Option<f32>,
     /// Where the value axis starts and ends where the chart fixes them, as the web's `min` and `max`.
     bounds: (Option<f64>, Option<f64>),
+    /// The least step between the value axis' ticks, as the web's `minStep`.
+    least: Option<f64>,
 }
 
 impl Frame {
@@ -296,10 +313,10 @@ impl Frame {
         let ink = t.color("muted-foreground");
         let rule = t.color("border");
         let (low, top, step) = match axes.fit {
-            Some(min) => crate::kinds::value_ticks_in(min, max, true, steps_for(rect.height())),
+            Some(min) => crate::kinds::value_ticks_in(min, max, true, steps_for(rect.height()), axes.least),
             None => {
                 let max = if max > 0.0 { max } else { 1.0 };
-                let step = nice_step(max, steps_for(rect.height()));
+                let step = at_least(nice_step(max, steps_for(rect.height())), axes.least);
                 (0.0, (max / step - 1e-9).ceil().max(1.0) * step, step)
             }
         };
@@ -310,7 +327,7 @@ impl Frame {
             (from, to) => {
                 let low = from.unwrap_or(low);
                 let span = to.map_or(max - low, |to| to - low).max(f64::MIN_POSITIVE);
-                let step = nice_step(span, steps_for(rect.height()));
+                let step = at_least(nice_step(span, steps_for(rect.height())), axes.least);
                 let top = to.unwrap_or_else(|| low + (span / step - 1e-9).ceil().max(1.0) * step);
                 (low, top.max(low + f64::MIN_POSITIVE), step)
             }
@@ -594,6 +611,8 @@ pub struct LineChart {
     fit: bool,
     step: bool,
     bounds: (Option<f64>, Option<f64>),
+    /// The least step between the value axis' ticks.
+    least: Option<f64>,
     /// Dashed lines across whose color is a token, taken when drawn.
     tokened: Vec<(look::Across, String)>,
 }
@@ -626,6 +645,7 @@ impl LineChart {
             fit: false,
             step: false,
             bounds: (None, None),
+            least: None,
             tokened: Vec::new(),
         }
     }
@@ -659,6 +679,13 @@ impl LineChart {
     /// Where the value axis starts, as the web's `min`; the figures past it are cut off.
     pub fn min(mut self, min: f64) -> Self {
         self.bounds.0 = Some(min);
+        self
+    }
+
+    /// The least step between the value axis' ticks, as the web's `minStep`: 1 for counts, so 0
+    /// to 1 ticks at 0 and 1, never at 0.2 and 0.4.
+    pub fn min_step(mut self, step: f64) -> Self {
+        self.least = Some(step);
         self
     }
 
@@ -855,6 +882,7 @@ impl Widget for LineChart {
             fit: fit.filter(|min| min.is_finite()),
             room: Some(look::mark_room(&t, &self.downs)),
             bounds: self.bounds,
+            least: self.least,
         };
         let frame = Frame::draw(ui, rect, &t, &self.categories, max, &axes);
         let x = |i: usize| frame.x(i);
@@ -1044,6 +1072,8 @@ pub struct BarChart {
     reach: Vec<f64>,
     /// The series emphasized from outside, as a legend's hovered entry: the others are blurred.
     hovered: Option<String>,
+    /// The least step between the value axis' ticks.
+    least: Option<f64>,
 }
 
 impl BarChart {
@@ -1058,6 +1088,7 @@ impl BarChart {
             parted: false,
             reach: Vec::new(),
             hovered: None,
+            least: None,
         }
     }
 
@@ -1125,6 +1156,13 @@ impl BarChart {
         self
     }
 
+    /// The least step between the value axis' ticks, as the web's `minStep`: 1 for counts, so 0
+    /// to 1 ticks at 0 and 1, never at 0.2 and 0.4.
+    pub fn min_step(mut self, step: f64) -> Self {
+        self.least = Some(step);
+        self
+    }
+
     /// Writes each figure under the pointer, and the axis' ticks short, as the web's `format`.
     pub fn format(mut self, format: Format) -> Self {
         self.writing.format = Some(format);
@@ -1166,6 +1204,7 @@ impl Widget for BarChart {
         }
         let axes = Axes {
             writing: self.writing.clone(),
+            least: self.least,
             ..Default::default()
         };
         let frame = Frame::draw(ui, rect, &t, &self.categories, max, &axes);
@@ -1304,7 +1343,7 @@ impl BarChart {
         let ink = t.color("muted-foreground");
         let rule = t.color("border");
         let max = if max > 0.0 { max } else { 1.0 };
-        let step = nice_step(max, 5);
+        let step = at_least(nice_step(max, 5), self.least);
         let top = (max / step - 1e-9).ceil().max(1.0) * step;
         let ticks = (top / step).round() as usize;
         let names = self

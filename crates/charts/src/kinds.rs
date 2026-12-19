@@ -328,13 +328,15 @@ pub struct ChartLayer {
     pub axis: Option<AxisSide>,
 }
 
-/// One value axis of a two-axis chart, as the web's `ChartAxis`: its name written over it, a unit
-/// and a format in place of the spec's, and its range.
+/// One value axis of a two-axis chart, as the web's `ChartAxis`: its name written over it, a unit,
+/// a format and a least step in place of the spec's, and its range.
 #[derive(Clone, Default)]
 pub struct ChartAxis {
     pub name: Option<String>,
     pub unit: Option<String>,
     pub format: Option<Format>,
+    /// The least step between its ticks, in place of the spec's `min_step`.
+    pub min_step: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
 }
@@ -354,6 +356,12 @@ impl ChartAxis {
 
     pub fn format(mut self, format: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
         self.format = Some(Arc::new(format));
+        self
+    }
+
+    /// The least step between its ticks, in place of the spec's: 1 for counts.
+    pub fn min_step(mut self, step: f64) -> Self {
+        self.min_step = Some(step);
         self
     }
 
@@ -408,6 +416,11 @@ pub struct ChartSpec {
     pub show_scale: bool,
     /// A scatter's axes, or a line's value axis, fitted to the values rather than starting at zero.
     pub fit: bool,
+    /// The least step between the value axis' ticks and grid lines (a scatter's y axis), as the
+    /// web's `minStep` (ECharts' `minInterval`): 1 for counts, so whole figures from 0 to 1 tick at
+    /// 0 and 1, never at 0.2 and 0.4. A two-axis chart's axes each take their own in `left_axis`
+    /// and `right_axis`, this where they set none; left out, the round steps however fine.
+    pub min_step: Option<f64>,
     /// A ring's total written in its middle, with this word under it.
     pub total: Option<String>,
     /// The color tokens a heatmap's scale runs through: one shades from the card to it, several
@@ -591,6 +604,12 @@ impl ChartSpec {
 
     pub fn fit(mut self, fit: bool) -> Self {
         self.fit = fit;
+        self
+    }
+
+    /// The least step between the value axis' ticks: 1 for counts, so 0 to 1 ticks at 0 and 1.
+    pub fn min_step(mut self, step: f64) -> Self {
+        self.min_step = Some(step);
         self
     }
 
@@ -928,6 +947,17 @@ impl ChartSpec {
             Some(format) => format(value),
             None => format_number(value),
         }
+    }
+
+    /// The least step of a value axis: `axis`' own, else the spec's, as the web's
+    /// `axes.left.minStep ?? minStep`.
+    pub(crate) fn least_step(&self, axis: Option<&ChartAxis>) -> Option<f64> {
+        axis.and_then(|axis| axis.min_step).or(self.min_step)
+    }
+
+    /// The least step of a chart of one value axis: `left_axis`' own, else the spec's.
+    pub(crate) fn value_step(&self) -> Option<f64> {
+        self.least_step(self.left_axis.as_ref())
     }
 
     /// A value axis' tick: by `format`, its figure short, then `unit`, as the web's `tickWriter`.
@@ -1278,6 +1308,7 @@ impl Chart<'_> {
                         .hovered(hovered);
                     chart.writing.unit = unit;
                     chart.writing.format = format;
+                    chart.least = spec.value_step();
                     for series in painted {
                         chart = chart.series(series);
                     }
@@ -1297,6 +1328,7 @@ impl Chart<'_> {
                         .hovered(hovered);
                     chart.writing.unit = unit;
                     chart.writing.format = format;
+                    chart.least = spec.value_step();
                     for line in spec.across(&t) {
                         chart = chart.across(line);
                     }
@@ -1707,11 +1739,12 @@ fn heatmap_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
 /// A value axis' ticks: from a round start to a round end about five steps apart, reaching zero
 /// unless `fit`, as ECharts' value axis with `scale`.
 pub(crate) fn value_ticks(low: f64, high: f64, fit: bool) -> (f64, f64, f64) {
-    value_ticks_in(low, high, fit, 5)
+    value_ticks_in(low, high, fit, 5, None)
 }
 
-/// The ticks of a value axis of about `steps` steps.
-pub(crate) fn value_ticks_in(low: f64, high: f64, fit: bool, steps: usize) -> (f64, f64, f64) {
+/// The ticks of a value axis of about `steps` steps, the step never less than `least` where one
+/// is given, as ECharts' `minInterval`: counts with a least step of 1 tick at whole figures.
+pub(crate) fn value_ticks_in(low: f64, high: f64, fit: bool, steps: usize, least: Option<f64>) -> (f64, f64, f64) {
     let (mut low, mut high) = (low, high);
     if !fit {
         low = low.min(0.0);
@@ -1726,7 +1759,7 @@ pub(crate) fn value_ticks_in(low: f64, high: f64, fit: bool, steps: usize) -> (f
             high += pad;
         }
     }
-    let step = crate::nice_step(high - low, steps);
+    let step = crate::at_least(crate::nice_step(high - low, steps), least);
     let start = (low / step + 1e-9).floor() * step;
     let end = (high / step - 1e-9).ceil() * step;
     (start, end.max(start + step), step)
@@ -1781,7 +1814,7 @@ fn scatter_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
     let (x0, x1) = extent(&xs).unwrap_or((0.0, 1.0));
     let (y0, y1) = extent(&ys).unwrap_or((0.0, 1.0));
     let (xa, xb, xs_step) = value_ticks(x0, x1, spec.fit);
-    let (ya, yb, ys_step) = value_ticks_in(y0, y1, spec.fit, crate::steps_for(height));
+    let (ya, yb, ys_step) = value_ticks_in(y0, y1, spec.fit, crate::steps_for(height), spec.value_step());
     let painter = ui.painter();
     let font = axis_font(t);
     let ink = t.color("muted-foreground");

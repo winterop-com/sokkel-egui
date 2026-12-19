@@ -582,7 +582,7 @@ fn stacked(
         .iter()
         .map(|l| {
             let (low, high) = extent(l.figures.iter().copied()).unwrap_or((0.0, 1.0));
-            value_ticks_in(low, high, l.fit, l.steps)
+            value_ticks_in(low, high, l.fit, l.steps, spec.value_step())
         })
         .collect();
     let widest = scales
