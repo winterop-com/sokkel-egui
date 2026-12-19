@@ -37,7 +37,22 @@ impl PickedFile {
         }
     }
 
-    /// A file dropped on the window, its bytes read as it lands.
+    /// A file that came with its bytes and no place on the disk: dropped on a web page, or made
+    /// by the app. Its size is its bytes'.
+    pub fn from_bytes(name: impl Into<String>, bytes: impl Into<Arc<[u8]>>) -> Self {
+        let bytes: Arc<[u8]> = bytes.into();
+        Self {
+            name: name.into(),
+            size: bytes.len() as u64,
+            path: None,
+            bytes: Some(bytes),
+        }
+    }
+
+    /// A file dropped on the window, its bytes read as it lands. Native only: a browser hands a
+    /// dropped file's bytes over later, so on the web [`FileField`] reads them itself and takes
+    /// the file once they are in, as [`PickedFile::from_bytes`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_dropped(file: &dyn egui::DroppedFile) -> Self {
         let path = file.path().to_path_buf();
         let name = path
@@ -173,6 +188,50 @@ impl FileLimits {
             None => line,
         }
     }
+}
+
+/// The files dropped on the window this frame, their bytes read from the disk as they land; none
+/// when `take` is false (the widget `id` takes no files now).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn dropped_files(ctx: &egui::Context, _id: egui::Id, take: bool) -> Vec<PickedFile> {
+    if !take {
+        return Vec::new();
+    }
+    ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .map(|file| PickedFile::from_dropped(file.as_ref()))
+            .collect()
+    })
+}
+
+/// The files dropped on the page whose bytes the browser has handed over since the last frame. A
+/// browser reads a dropped file only asynchronously and keeps its path to itself, so each file
+/// dropped while `take` holds is read in the background into the widget `id`'s inbox and handed
+/// back, with its bytes and no path, on the frame after it is in; a file the browser cannot read
+/// is not handed back.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn dropped_files(ctx: &egui::Context, id: egui::Id, take: bool) -> Vec<PickedFile> {
+    type Inbox = Arc<std::sync::Mutex<Vec<PickedFile>>>;
+    let inbox: Inbox = ctx.data_mut(|data| data.get_temp_mut_or_default::<Inbox>(id.with("dropped")).clone());
+    #[cfg(target_os = "unknown")]
+    for file in ctx.input(|i| if take { i.raw.dropped_files.clone() } else { Vec::new() }) {
+        let (ctx, inbox) = (ctx.clone(), inbox.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            let name = file.path().to_string_lossy().into_owned();
+            if let Ok(bytes) = file.bytes_async().await {
+                if let Ok(mut inbox) = inbox.lock() {
+                    inbox.push(PickedFile::from_bytes(name, bytes));
+                }
+                ctx.request_repaint();
+            }
+        });
+    }
+    inbox
+        .lock()
+        .map(|mut inbox| std::mem::take(&mut *inbox))
+        .unwrap_or_default()
 }
 
 /// A file's family by its extension, for an `image/*` in `accept`.
@@ -391,16 +450,8 @@ impl<'a> FileField<'a> {
         let mut out = FileFieldResponse::default();
         let many = self.limits.max_files != Some(1);
         // files dragged over the window, and those dropped on it, are the field's
-        let (over, dropped) = ui.input(|i| {
-            (
-                !i.raw.hovered_files.is_empty(),
-                i.raw
-                    .dropped_files
-                    .iter()
-                    .map(|file| PickedFile::from_dropped(file.as_ref()))
-                    .collect::<Vec<_>>(),
-            )
-        });
+        let over = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let dropped = dropped_files(ui.ctx(), self.id, true);
         if self.state.add(self.limits, dropped) {
             out.changed = true;
         }
@@ -790,6 +841,15 @@ mod tests {
         let words = FileFieldWords::default();
         assert_eq!(words.refusal(&refused[1], &limits), "too large: 5.0 KB, at most 1.0 KB");
         assert_eq!(limits.said(&words), "CSV or JSON \u{b7} up to 1.0 KB \u{b7} one file");
+    }
+
+    #[test]
+    fn a_file_with_bytes_is_sized_by_them_and_read_from_them() {
+        let file = PickedFile::from_bytes("runs.csv", b"job,state\n".to_vec());
+        assert_eq!(file.name, "runs.csv");
+        assert_eq!(file.size, 10);
+        assert_eq!(file.path, None);
+        assert_eq!(file.read().unwrap(), b"job,state\n");
     }
 
     #[test]
