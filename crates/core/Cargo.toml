@@ -25,6 +25,8 @@ windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-sys = { version = "0.3", features = ["MediaQueryList", "Window"] }
+# A file dropped on the page read in the background (src/widgets/file_field.rs).
+wasm-bindgen-futures = "0.4"
 
 [dev-dependencies]
 eframe.workspace = true

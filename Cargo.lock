@@ -4815,6 +4815,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-general-category",
+ "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
 ]

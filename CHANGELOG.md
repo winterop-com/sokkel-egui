@@ -11,6 +11,13 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- The core builds for the web again: a file dropped on a page is read in the background, as the
+  browser hands its bytes over, and taken by a `FileField` or a `Composer` with its bytes and no
+  path. `PickedFile::from_bytes` makes such a file; `PickedFile::from_dropped` is native only.
+  `make wasm-check`, run by `make all` and by CI, checks the library crates for
+  `wasm32-unknown-unknown` (all but `sokkel-egui-maps`, whose OpenFreeMap lookup is a blocking
+  request).
+
 ## 0.45.0 (2026-12-19)
 
 ### Breaking

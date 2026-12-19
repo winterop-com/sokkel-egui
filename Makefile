@@ -2,7 +2,7 @@
 # and sokkel-ui is read from .parity/sokkel-ui (scripts/sokkel.ts): clones fetched from GitHub on
 # every run, read and never written.
 
-.PHONY: help tokens tokens-check parity parity-web fmt fmt-check check test snapshots clean storybook runs tasks status logs planner storage dashboard scene-editor apps release all
+.PHONY: help tokens tokens-check parity parity-web fmt fmt-check check wasm-check test snapshots clean storybook runs tasks status logs planner storage dashboard scene-editor apps release all
 
 help:
 	@echo "make tokens        copy sokkel-design's resolved tokens, as GitHub has them, into the core crate"
@@ -11,6 +11,7 @@ help:
 	@echo "make parity-web    rebuild the web tasks example and shoot its screens"
 	@echo "make fmt           format the workspace"
 	@echo "make check         clippy with warnings denied"
+	@echo "make wasm-check    cargo check of the library crates for the web (wasm32-unknown-unknown)"
 	@echo "make test          every test, snapshots included"
 	@echo "make snapshots     record the snapshots again (look at them before committing)"
 	@echo "make storybook     run the storybook"
@@ -22,7 +23,7 @@ help:
 	@echo "make logs, make planner, make storage   run egui's own example apps"
 	@echo "make apps          build every example app in release and bundle each as a macOS .app in dist/apps/"
 	@echo "make release       cut release VERSION=X.Y.Z on the contract's minor: version, changelog, gates, signed commit and tag (pushes nothing)"
-	@echo "make all           fmt-check, check and test"
+	@echo "make all           fmt-check, check, wasm-check and test"
 	@echo "make clean         remove the build, the bundled apps and snapshot leftovers (keeps .parity)"
 
 # The sokkel-ui and sokkel-design clones in .parity stay: they are fetched again on every run anyway.
@@ -52,6 +53,14 @@ fmt-check:
 
 check:
 	cargo clippy --workspace --all-targets -- -D warnings
+
+# The library crates an app may build for the web. sokkel-egui-maps is not among them: its
+# OpenFreeMap lookup is a blocking request on a thread, which the web has neither of.
+WASM_CRATES := sokkel-egui sokkel-egui-charts sokkel-egui-graph sokkel-egui-dock sokkel-egui-media \
+	sokkel-egui-dhis2 sokkel-egui-fhir sokkel-egui-scene sokkel-egui-presentation
+
+wasm-check:
+	cargo check --target wasm32-unknown-unknown $(addprefix -p ,$(WASM_CRATES))
 
 test:
 	cargo test --workspace
@@ -92,4 +101,4 @@ apps:
 release:
 	scripts/release.sh "$(VERSION)"
 
-all: fmt-check check test
+all: fmt-check check wasm-check test
