@@ -985,7 +985,7 @@ pub(crate) fn parallel_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, hei
             }
             let values: Vec<f64> = spec.rows.iter().filter_map(|row| number_of(row.get(field))).collect();
             let (low, high) = crate::data::extent(&values).unwrap_or((0.0, 1.0));
-            value_ticks_in(low, high, true, 5)
+            value_ticks_in(low, high, true, 5, None)
         })
         .collect();
     let groups: Vec<String> = match &spec.series {

@@ -300,7 +300,7 @@ pub(crate) fn rose_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height:
             .sum()
     };
     let largest = (0..n).map(total).fold(0.0, f64::max);
-    let (_, end, step) = value_ticks_in(0.0, largest, false, 3);
+    let (_, end, step) = value_ticks_in(0.0, largest, false, 3, None);
     let center = pos2(rect.center().x, rect.top() + rect.height() * 0.52);
     let half = rect.width().min(rect.height()) / 2.0;
     let (r0, r1) = (half * 0.06, half * 0.8);

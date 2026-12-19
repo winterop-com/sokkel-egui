@@ -21,15 +21,23 @@ pub(crate) struct Scale {
 
 impl Scale {
     /// About `steps` round steps over `low` to `high`, reaching zero unless `fit`, its ends where
-    /// `min` and `max` fix them, as ECharts' value axis.
-    pub fn new(low: f64, high: f64, fit: bool, steps: usize, min: Option<f64>, max: Option<f64>) -> Self {
+    /// `min` and `max` fix them, each step at least `least` where one is given, as ECharts' value
+    /// axis with `minInterval`.
+    pub fn new(
+        low: f64,
+        high: f64,
+        fit: bool,
+        steps: usize,
+        (min, max): (Option<f64>, Option<f64>),
+        least: Option<f64>,
+    ) -> Self {
         let (low, high) = (min.unwrap_or(low), max.unwrap_or(high));
-        let (start, end, step) = crate::kinds::value_ticks_in(low, high, fit, steps);
+        let (start, end, step) = crate::kinds::value_ticks_in(low, high, fit, steps, least);
         match (min, max) {
             (Some(min), Some(max)) if max > min => Self {
                 low: min,
                 high: max,
-                step: crate::nice_step(max - min, steps),
+                step: crate::at_least(crate::nice_step(max - min, steps), least),
             },
             _ => Self {
                 low: min.unwrap_or(start),
@@ -40,12 +48,13 @@ impl Scale {
     }
 
     /// A scale of `count` steps from `low`, each a round step reaching `high`: a second axis'
-    /// ticks lined up with the first's, as ECharts' `alignTicks`.
-    pub fn aligned(low: f64, high: f64, count: usize) -> Self {
+    /// ticks lined up with the first's, as ECharts' `alignTicks`, the step at least `least` where
+    /// one is given (the end then reaching past `high`), as the web's `alignedExtent`.
+    pub fn aligned(low: f64, high: f64, count: usize, least: Option<f64>) -> Self {
         let low = low.min(0.0);
         let span = (high.max(0.0) - low).max(f64::MIN_POSITIVE);
         let count = count.max(1);
-        let mut step = crate::nice_step(span, count);
+        let mut step = crate::at_least(crate::nice_step(span, count), least);
         while step * (count as f64) < span - 1e-9 {
             step = crate::nice_step(step * 1.5 * count as f64, count);
         }
@@ -566,10 +575,36 @@ mod tests {
 
     #[test]
     fn a_second_axis_lines_up_with_the_first() {
-        let scale = Scale::aligned(0.0, 7.3, 4);
+        let scale = Scale::aligned(0.0, 7.3, 4, None);
         assert_eq!(scale.ticks().len(), 5);
         assert!(scale.high >= 7.3);
-        let fixed = Scale::new(0.0, 50.0, false, 5, Some(0.0), Some(120.0));
+        let fixed = Scale::new(0.0, 50.0, false, 5, (Some(0.0), Some(120.0)), None);
         assert_eq!((fixed.low, fixed.high), (0.0, 120.0));
+    }
+
+    #[test]
+    fn counts_tick_at_whole_figures_with_a_least_step_of_one() {
+        // round steps alone tick 0 to 1 at fifths
+        assert_eq!(Scale::new(0.0, 1.0, false, 5, (None, None), None).step, 0.2);
+        let counts = Scale::new(0.0, 1.0, false, 5, (None, None), Some(1.0));
+        assert_eq!(counts.ticks(), vec![0.0, 1.0]);
+        assert_eq!(
+            Scale::new(0.0, 3.0, false, 5, (None, None), Some(1.0)).ticks(),
+            vec![0.0, 1.0, 2.0, 3.0]
+        );
+        // a step already past the least is kept
+        let wide = Scale::new(0.0, 437.0, false, 5, (None, None), Some(1.0));
+        assert_eq!((wide.low, wide.high, wide.step), (0.0, 500.0, 100.0));
+        // tenths for one place
+        let tenths = Scale::new(0.0, 0.3, false, 5, (None, None), Some(0.1));
+        assert_eq!(tenths.step, 0.1);
+        // a fixed range keeps its ends, its step never under the least
+        let fixed = Scale::new(0.0, 1.0, false, 5, (Some(0.0), Some(2.0)), Some(1.0));
+        assert_eq!((fixed.low, fixed.high, fixed.step), (0.0, 2.0, 1.0));
+        // a second axis lined up with the first keeps its least step, reaching past its figures
+        let aligned = Scale::aligned(0.0, 1.0, 4, Some(1.0));
+        assert_eq!((aligned.low, aligned.high, aligned.step), (0.0, 4.0, 1.0));
+        // a least step that is not a positive figure is no least step
+        assert_eq!(Scale::new(0.0, 1.0, false, 5, (None, None), Some(0.0)).step, 0.2);
     }
 }

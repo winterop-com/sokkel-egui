@@ -221,19 +221,11 @@ pub(crate) fn histogram(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
     };
     let steps = crate::steps_for(height);
     let scale = if percent {
-        Scale::new(0.0, 100.0, false, steps, Some(0.0), Some(100.0))
+        Scale::new(0.0, 100.0, false, steps, (Some(0.0), Some(100.0)), spec.value_step())
     } else {
-        // counts are whole: a step of one at least, as `minInterval: 1`
-        let scale = Scale::new(0.0, top, false, steps, None, None);
-        if scale.step < 1.0 {
-            Scale {
-                low: 0.0,
-                high: top.ceil().max(1.0),
-                step: 1.0,
-            }
-        } else {
-            scale
-        }
+        // counts are whole: a step of one at least, as `minInterval: 1`, or the spec's if larger
+        let least = spec.value_step().map_or(1.0, |least| least.max(1.0));
+        Scale::new(0.0, top, false, steps, (None, None), Some(least))
     };
     let tick = |value: f64| crate::data::format_tick(value);
     let layout = Layout::new(&labels, scale, &tick);
@@ -347,7 +339,14 @@ pub(crate) fn boxplot(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f3
         .collect();
     let (low, high) = extent(&figures).unwrap_or((0.0, 1.0));
     let sideways = spec.horizontal == Some(true);
-    let scale = Scale::new(low, high, true, crate::steps_for(height), None, None);
+    let scale = Scale::new(
+        low,
+        high,
+        true,
+        crate::steps_for(height),
+        (None, None),
+        spec.value_step(),
+    );
     let tick = ticks_of(spec);
     let layout = Layout {
         sideways,
@@ -553,7 +552,14 @@ pub(crate) fn waterfall(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: 
         .flat_map(|(b, _)| [b.0, b.1])
         .collect();
     let (low, high) = extent(&ends).unwrap_or((0.0, 1.0));
-    let scale = Scale::new(low, high, false, crate::steps_for(height), None, None);
+    let scale = Scale::new(
+        low,
+        high,
+        false,
+        crate::steps_for(height),
+        (None, None),
+        spec.value_step(),
+    );
     let tick = ticks_of(spec);
     let layout = Layout::new(&names, scale, &tick);
     let painter = ui.painter();
@@ -944,8 +950,8 @@ pub(crate) fn bullet(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32
         figures.max,
         true,
         crate::steps_for(height),
-        Some(figures.min),
-        Some(figures.max),
+        (Some(figures.min), Some(figures.max)),
+        spec.value_step(),
     );
     let tick = ticks_of(spec);
     let layout = Layout {

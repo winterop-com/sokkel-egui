@@ -187,11 +187,11 @@ pub(crate) fn range_legend(t: &Tokens, spec: &ChartSpec) -> Vec<LegendItem> {
         .collect()
 }
 
-/// The values a value axis fitted to the figures reaches.
-fn fitted(values: impl Iterator<Item = f64>, height: f32) -> Scale {
+/// The values a value axis fitted to the figures reaches, its step at least `least`.
+fn fitted(values: impl Iterator<Item = f64>, height: f32, least: Option<f64>) -> Scale {
     let values: Vec<f64> = values.collect();
     let (low, high) = extent(&values).unwrap_or((0.0, 1.0));
-    Scale::new(low, high, true, crate::steps_for(height), None, None)
+    Scale::new(low, high, true, crate::steps_for(height), (None, None), least)
 }
 
 /// An area's opacity while `blur` holds: its own, or 4% where another series is emphasized, as the
@@ -239,6 +239,7 @@ pub(crate) fn range(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32)
             s.low.iter().chain(&s.middle).chain(&s.high).flatten().copied()
         }),
         height,
+        spec.value_step(),
     );
     let tick = |v: f64| spec.tick(v, &spec.unit);
     let layout = Layout {
@@ -608,7 +609,7 @@ pub(crate) fn fan(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) -
             .flatten()
             .copied()
     });
-    let scale = fitted(figures, height);
+    let scale = fitted(figures, height, spec.value_step());
     let tick = |v: f64| spec.tick(v, &spec.unit);
     let layout = Layout {
         edge: true,
@@ -996,14 +997,23 @@ pub(crate) fn dual(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) 
     let own_range = |axis: Option<&ChartAxis>| (axis.and_then(|a| a.min), axis.and_then(|a| a.max));
     let (left_min, left_max) = own_range(spec.left_axis.as_ref());
     let (low, high) = extent(&reach(false)).unwrap_or((0.0, 1.0));
-    let left = Scale::new(low, high, false, 4, left_min, left_max);
+    // each axis' least step its own, else the spec's
+    let left = Scale::new(
+        low,
+        high,
+        false,
+        4,
+        (left_min, left_max),
+        spec.least_step(spec.left_axis.as_ref()),
+    );
     let right = two.then(|| {
         let (min, max) = own_range(spec.right_axis.as_ref());
         let (low, high) = extent(&reach(true)).unwrap_or((0.0, 1.0));
+        let least = spec.least_step(spec.right_axis.as_ref());
         if min.is_none() && max.is_none() {
-            Scale::aligned(low, high, left.ticks().len().saturating_sub(1))
+            Scale::aligned(low, high, left.ticks().len().saturating_sub(1), least)
         } else {
-            Scale::new(low, high, false, 4, min, max)
+            Scale::new(low, high, false, 4, (min, max), least)
         }
     });
     let left_tick = |v: f64| sides[0].tick(spec, v);

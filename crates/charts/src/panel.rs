@@ -509,8 +509,11 @@ impl TimeSeriesPanel {
         self
     }
 
+    /// The places each figure is written with. The value axis never ticks closer than one step
+    /// of the last place, with or without `format` ([`crate::min_step_of`]): 0 ticks a panel of
+    /// counts at whole figures, as the web's `panelFormat` sets the chart's `minStep`.
     pub fn decimals(mut self, decimals: usize) -> Self {
-        self.chart = self.chart.decimals(decimals);
+        self.chart = self.chart.decimals(decimals).min_step(crate::min_step_of(decimals));
         self
     }
 

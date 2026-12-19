@@ -21,6 +21,8 @@ What an app must change to build against this release, each from a change listed
   `..PlaybackTimelineWords::default()`.
 - A `Camera` written as a struct literal needs the new `poster` field, or `..Camera::default()`.
 - `sokkel-egui-maps`: a `LayerFrame` written as a struct literal needs the new `labels` field.
+- `sokkel-egui-charts`: a `ChartSpec` or a `ChartAxis` written as a struct literal needs the new
+  `min_step` field, or `..Default::default()`.
 - A `PaletteWords` written as a struct literal needs the new `failed`, `retry` and `see_all`
   fields, or `..PaletteWords::default()`; a `PaletteOutcome` one the new `retry` and `see_all`.
 
@@ -75,6 +77,15 @@ What an app must change to build against this release, each from a change listed
   into `card`, and a new track does not ripple while the window is minimized or covered
   (`LayerFrame::hidden`).
 - `sokkel-egui-scene`: the axis gizmo's letters are in `on-fill`.
+- `sokkel-egui-charts`: `ChartSpec::min_step`, the least step between the value axis' ticks and
+  grid lines (sokkel-design's chart `minStep`), so counts from 0 to 1 with a least step of 1 tick at
+  0 and 1, never at 0.2 and 0.4: on bars and lines upright and lying down, a scatter's y axis, the
+  box plot, waterfall, bullet, range and fan, and linked panels sharing one scale. A two-axis
+  chart's `ChartAxis::min_step` each takes its own, the spec's where it sets none, the right axis
+  lined up with the left keeping its step. `LineChart::min_step` and `BarChart::min_step` on the
+  panels' charts. `TimeSeriesPanel::decimals` also sets the value axis' least step to one step of
+  the last place written (`min_step_of`: 1 for 0 places, 0.1 for 1), so a panel of counts ticks at
+  whole figures (sokkel-design's time-series-panel `decimals`).
 
 ### Drift closed (area B)
 
