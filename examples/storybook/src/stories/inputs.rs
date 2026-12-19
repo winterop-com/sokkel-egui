@@ -1,7 +1,7 @@
 use eframe::egui::Ui;
 use sokkel_egui::{
-    Checkbox, Icon, Input, Segmented, SegmentedSize, SegmentedVariant, SwatchOption, SwatchPicker, SwatchPicture,
-    SwatchSize, Tabs, TabsVariant, TextRole, tokens,
+    Checkbox, Icon, Input, Segmented, SegmentedOptionWidth, SegmentedSize, SegmentedVariant, SwatchOption,
+    SwatchPicker, SwatchPicture, SwatchSize, Tabs, TabsVariant, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -83,6 +83,12 @@ pub fn segmented_options(state: &mut State, ui: &mut Ui) {
             .size(SegmentedSize::Md)
             .fill(true)
             .label("Period"),
+    );
+    section(ui, "Each option as wide as its own label");
+    ui.add(
+        Segmented::new(hinted, ["All", "Failed", "Waiting for review"])
+            .option_width(SegmentedOptionWidth::Content)
+            .label("Show"),
     );
     section(ui, "Icons");
     ui.add(

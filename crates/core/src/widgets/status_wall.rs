@@ -178,6 +178,7 @@ pub struct StatusTile {
     value: Option<String>,
     unit: Option<String>,
     detail: Option<String>,
+    detail_lines: usize,
     series: Vec<f64>,
     series_label: Option<String>,
     flag: Option<String>,
@@ -201,6 +202,7 @@ impl StatusTile {
             value: None,
             unit: None,
             detail: None,
+            detail_lines: 1,
             series: Vec::new(),
             series_label: None,
             flag: None,
@@ -242,10 +244,43 @@ impl StatusTile {
         self
     }
 
-    /// One line under the figure, such as why the source is degraded.
+    /// A line under the figure, such as why the source is degraded.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self
+    }
+
+    /// How many lines the detail may take before it is cut with an ellipsis: one by default.
+    pub fn detail_lines(mut self, lines: usize) -> Self {
+        self.detail_lines = lines.max(1);
+        self
+    }
+
+    /// The detail wrapped to at most its lines at `width`, the last cut with an ellipsis.
+    fn detail_galley(&self, ui: &Ui, t: &Tokens, detail: &str, width: f32) -> Arc<Galley> {
+        if self.detail_lines <= 1 {
+            return text(ui, t, "help", detail, width, false);
+        }
+        let spec = t.text("help");
+        let rich = egui::RichText::new(detail)
+            .size(spec.size)
+            .line_height(Some(spec.line_height))
+            .extra_letter_spacing(spec.tracking * spec.size)
+            .variation("wght", spec.weight);
+        let mut job = (*WidgetText::from(rich).into_layout_job(
+            ui.style(),
+            egui::FontSelection::FontId(egui::FontId::proportional(spec.size)),
+            egui::Align::Min,
+        ))
+        .clone();
+        job.wrap.max_width = width;
+        job.wrap.max_rows = self.detail_lines;
+        ui.fonts_mut(|f| f.layout_job(job))
+    }
+
+    /// The width a tile `outer` wide gives its pieces: inside its 1 edge, padded 12.
+    fn inner_width(outer: f32) -> f32 {
+        (outer - 2.0 * (1.0 + PAD)).max(1.0)
     }
 
     /// Readings over time, oldest first, drawn along the tile's foot in the status's color.
@@ -316,7 +351,7 @@ impl StatusTile {
 
     /// The tile's own height: its pieces' lines, 8 apart, inside a 1 edge padded 12, the series
     /// standing flush with the foot in place of the bottom padding.
-    fn natural_height(&self, t: &Tokens) -> f32 {
+    fn natural_height(&self, ui: &Ui, t: &Tokens, width: f32) -> f32 {
         let line = |role: &str| t.text(role).line_height;
         let mut height = 1.0 + PAD;
         if self.head_line() {
@@ -327,8 +362,13 @@ impl StatusTile {
         if self.figure() {
             height += GAP + line("statistic").max(line("sm"));
         }
-        if self.detail.is_some() {
-            height += GAP + line("help");
+        if let Some(detail) = &self.detail {
+            let lines = if self.detail_lines > 1 {
+                self.detail_galley(ui, t, detail, Self::inner_width(width)).size().y
+            } else {
+                line("help")
+            };
+            height += GAP + lines;
         }
         if self.updated_at.is_some() {
             height += GAP + line("help");
@@ -579,13 +619,14 @@ impl StatusTile {
             y += line;
         }
 
-        // the detail: one line, cut with an ellipsis
+        // the detail: at most its lines, the last cut with an ellipsis
         if let Some(detail) = &self.detail {
             y += GAP;
             let detail_ink = paint("rest", "detail").and_then(|p| p.ink).unwrap_or(muted);
-            let galley = text(ui, t, "help", detail, width, false);
+            let galley = self.detail_galley(ui, t, detail, width);
+            let height = galley.size().y.max(t.text("help").line_height);
             ui.painter().galley(pos2(left, y), galley, detail_ink);
-            y += t.text("help").line_height;
+            y += height;
         }
         let _ = y;
 
@@ -632,7 +673,7 @@ impl StatusTile {
 impl Widget for StatusTile {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let height = self.natural_height(&t);
+        let height = self.natural_height(ui, &t, ui.available_width());
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         self.draw(ui, rect).0
     }
@@ -705,7 +746,11 @@ impl<'a> StatusWall<'a> {
         let heights: Vec<f32> = self
             .tiles
             .chunks(columns)
-            .map(|row| row.iter().map(|tile| tile.natural_height(&t)).fold(0.0, f32::max))
+            .map(|row| {
+                row.iter()
+                    .map(|tile| tile.natural_height(ui, &t, tile_width))
+                    .fold(0.0, f32::max)
+            })
             .collect();
         let total = heights.iter().sum::<f32>() + WALL_GAP * (heights.len().saturating_sub(1)) as f32;
         let (rect, response) = ui.allocate_exact_size(vec2(width, total), Sense::hover());

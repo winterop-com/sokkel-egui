@@ -233,7 +233,7 @@ fn the_wall_and_the_notices_whole_in_light_and_dark() {
                         "Patterns/Departure board" => 1380.0,
                         "Patterns/Task card" => 1260.0,
                         "Patterns/Board item panel" => 1000.0,
-                        "Patterns/Status wall/Fill and columns" => 1640.0,
+                        "Patterns/Status wall/Fill and columns" => 1900.0,
                         _ => 1320.0,
                     },
                 ])

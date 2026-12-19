@@ -9,8 +9,8 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sokkel_egui::{
-    Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
-    freshness_time, install,
+    Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, Zone, freshness_of, freshness_text, freshness_tick,
+    freshness_time, freshness_time_in, install,
 };
 
 /// 2026-11-20T14:30:00Z.
@@ -74,6 +74,41 @@ fn the_tooltip_spells_the_time_and_the_date_once_a_day_old() {
     assert_eq!(freshness_time(NOW - 1000, false), "2:29:59 PM");
     assert_eq!(freshness_time(NOW, true), "Nov 20, 2026, 2:30:00 PM");
     assert_eq!(freshness_time(NOW - 14 * 3_600_000 - 1_800_000, false), "12:00:00 AM");
+}
+
+#[test]
+fn the_tooltip_spells_the_time_in_the_locale_and_the_zone() {
+    let utc = Zone::utc();
+    let oslo = Zone::fixed("Europe/Oslo", 60);
+    assert_eq!(freshness_time_in(NOW, true, "en-US", &oslo), "Nov 20, 2026, 3:30:00 PM");
+    assert_eq!(freshness_time_in(NOW, true, "en-GB", &utc), "20 Nov 2026, 14:30:00");
+    assert_eq!(freshness_time_in(NOW, true, "nb-NO", &oslo), "20. nov. 2026, 15:30:00");
+    assert_eq!(freshness_time_in(NOW, true, "sv-SE", &utc), "20 nov. 2026 14:30:00");
+    assert_eq!(freshness_time_in(NOW, false, "da-DK", &utc), "14.30.00");
+    assert_eq!(freshness_time_in(NOW, true, "de-DE", &utc), "20.11.2026, 14:30:00");
+    assert_eq!(freshness_time_in(NOW, true, "fr-FR", &utc), "20 nov. 2026, 14:30:00");
+    assert_eq!(freshness_time_in(NOW, true, "ja-JP", &utc), "2026/11/20 14:30:00");
+    // a reading at 09:04:07 keeps its leading zero where the locale writes one
+    let morning = NOW - 5 * 3_600_000 - 25 * 60_000 - 53_000;
+    assert_eq!(freshness_time_in(morning, false, "en-GB", &utc), "09:04:07");
+    assert_eq!(freshness_time_in(morning, false, "ja-JP", &utc), "9:04:07");
+    assert_eq!(freshness_time_in(morning, false, "xx", &utc), "9:04:07 AM");
+}
+
+#[test]
+fn the_mark_writes_its_time_in_the_app_locale_and_its_zone() {
+    let mut harness = Harness::builder().with_size([320.0, 120.0]).build_ui(|ui| {
+        install(ui.ctx(), &Default::default());
+        sokkel_egui::install_locale(ui.ctx(), "nb-NO");
+        ui.add(
+            Freshness::new(Some(NOW - 120_000))
+                .now(NOW)
+                .zone(Zone::fixed("Europe/Oslo", 60)),
+        );
+    });
+    harness.run_steps(2);
+    let mark = harness.get_by_role_and_label(Role::Time, "2 min ago");
+    assert_eq!(mark.accesskit_node().description(), Some("Updated 15:28:00".to_owned()));
 }
 
 #[test]

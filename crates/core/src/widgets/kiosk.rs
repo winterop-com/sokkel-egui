@@ -246,7 +246,8 @@ impl<'a> Kiosk<'a> {
         }
     }
 
-    /// Names the region for a screen reader; without it the region is named by the title.
+    /// Names the region for a screen reader; without it the frame is no named region, as the web's
+    /// `section` without a name.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
@@ -340,10 +341,16 @@ impl<'a> Kiosk<'a> {
                 .layout(Layout::top_down(Align::Min)),
         );
         frame.set_clip_rect(rect.intersect(ui.clip_rect()));
-        let name = self.label.clone().unwrap_or_else(|| self.title.clone());
+        // a region named by label; without one, as the web's unnamed section, a plain group
+        let name = self.label.clone();
         frame.ctx().accesskit_node_builder(frame.unique_id(), |node| {
-            node.set_role(egui::accesskit::Role::Region);
-            node.set_label(name);
+            match name {
+                Some(name) => {
+                    node.set_role(egui::accesskit::Role::Region);
+                    node.set_label(name);
+                }
+                None => node.set_role(egui::accesskit::Role::GenericContainer),
+            }
             node.set_bounds(egui::accesskit::Rect {
                 x0: rect.min.x.into(),
                 y0: rect.min.y.into(),

@@ -440,8 +440,10 @@ impl<'a> PageHeader<'a> {
         } else {
             0.0
         };
+        // the back button is IconButton at sm: control-sm square, a finger square on a phone
+        let back_side = super::finger_tall(ui.ctx(), &t, t.density("control-sm"));
         let lines_x =
-            if self.back.is_some() { 28.0 + gap } else { 0.0 } + if beside { aside_width + 12.0 } else { 0.0 };
+            if self.back.is_some() { back_side + gap } else { 0.0 } + if beside { aside_width + 12.0 } else { 0.0 };
         // the lines' own width, for actions that take the room the title leaves: the title with
         // its count, the trail, the code, the description to its measure, and the rest as last drawn
         let own = |ui: &Ui, text: egui::RichText, font: egui::FontId| {
@@ -602,21 +604,25 @@ impl<'a> PageHeader<'a> {
             if let Some(label) = &back_label {
                 // beside an editable title, centered on its words below the 2 it is padded down
                 let line = TextRole::PageTitle.font(&t).size * 1.25 + if self.edit.is_some() { 4.0 } else { 0.0 };
-                let (slot, _) = ui.allocate_exact_size(egui::vec2(28.0, trail_height + line), egui::Sense::hover());
-                let button = egui::Rect::from_center_size(
-                    egui::pos2(slot.center().x, slot.top() + trail_height + line / 2.0),
-                    egui::vec2(28.0, 28.0),
+                let (slot, _) = ui.allocate_exact_size(
+                    egui::vec2(back_side, trail_height + line.max(back_side)),
+                    egui::Sense::hover(),
                 );
+                let button = egui::Rect::from_center_size(
+                    egui::pos2(slot.center().x, slot.top() + trail_height + line.max(back_side) / 2.0),
+                    egui::vec2(back_side, back_side),
+                );
+                let corner = t.radius("control").at_most(12);
                 let hit = ui.interact(button, ui.scope_id().with("page-back"), egui::Sense::click());
                 hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
                 let glyph = if hit.hovered() {
-                    ui.painter().rect_filled(button, t.radius("control"), t.color("hover"));
+                    ui.painter().rect_filled(button, corner, t.color("hover"));
                     t.color("foreground")
                 } else {
                     t.color("muted-foreground")
                 };
                 icons::paint(ui.painter(), button.center(), Icon::ChevronLeft, 16.0, glyph);
-                super::focus_ring(ui.painter(), &t, button, t.radius("control"), &hit);
+                super::focus_ring(ui.painter(), &t, button, corner, &hit);
                 answer.back = hit.clicked();
                 ui.add_space(gap);
             }
@@ -738,15 +744,16 @@ impl<'a> PageHeader<'a> {
                     ui.label(TextRole::Body.rich(&t, description).color(t.color("muted-foreground")));
                 }
                 if !self.chips.is_empty() || !self.meta.is_empty() {
-                    // the chips and the meta on one line, 8 down: 12 apart as the header's own
-                    // `gap-x-3`, or 6 where the app gives them as one `Row gap="xs"`
-                    ui.add_space(8.0);
+                    // the chips and the meta, 6 down (layout.metaTop): 12 apart as the header's
+                    // own `gap-x-3`, or 6 where the app gives them as one `Row gap="xs"`, wrapping
+                    // with 4 between their lines (layout.metaRowGap)
+                    ui.add_space(6.0);
                     // the line as tall as its chips, not a control's height: set before the row is made
                     let kept = ui.spacing().interact_size.y;
                     ui.spacing_mut().interact_size.y = 0.0;
-                    let row = ui.horizontal(|ui| {
+                    let row = ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().interact_size.y = kept;
-                        ui.spacing_mut().item_spacing.x = if self.meta_row { 6.0 } else { 12.0 };
+                        ui.spacing_mut().item_spacing = egui::vec2(if self.meta_row { 6.0 } else { 12.0 }, 4.0);
                         for (label, tone) in &self.chips {
                             ui.add(crate::Chip::new(label.clone()).tone(*tone));
                         }

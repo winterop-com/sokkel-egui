@@ -1189,7 +1189,7 @@ fn add_button(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool) -> Response {
     response.on_hover_text(label)
 }
 
-/// Send: 28 round, its arrow 16; on `primary` with something to send, `faint` with no ground and
+/// Send: 28 round, its arrow 16; on `primary` with something to send, `muted-foreground` with no ground and
 /// shut while empty. Beside the chevron, only its start is round.
 fn send_button(ui: &mut Ui, t: &Tokens, label: &str, shut: bool, paired: bool) -> Response {
     let sense = if shut { Sense::hover() } else { Sense::click() };
@@ -1206,7 +1206,7 @@ fn send_button(ui: &mut Ui, t: &Tokens, label: &str, shut: bool, paired: bool) -
         CornerRadius::same(14)
     };
     let ink = if shut {
-        t.color("faint")
+        t.color("muted-foreground")
     } else {
         let ground = if response.hovered() {
             t.color_at("primary", 0.9)
@@ -1222,7 +1222,7 @@ fn send_button(ui: &mut Ui, t: &Tokens, label: &str, shut: bool, paired: bool) -
 }
 
 /// The chevron beside Send: 28 tall, its end round, ruled from Send in `primary-foreground` at 25
-/// percent; `faint` with no ground while there is nothing to send.
+/// percent; `muted-foreground` with no ground while there is nothing to send.
 fn later_button(ui: &mut Ui, t: &Tokens, label: &str, empty: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(4.0 + 14.0 + 6.0, 28.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -1233,7 +1233,7 @@ fn later_button(ui: &mut Ui, t: &Tokens, label: &str, empty: bool) -> Response {
         se: 14,
     };
     let ink = if empty {
-        t.color("faint")
+        t.color("muted-foreground")
     } else {
         let ground = if response.hovered() {
             t.color_at("primary", 0.9)

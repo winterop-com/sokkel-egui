@@ -204,8 +204,8 @@ pub use chat::{
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};
 pub use choice::{
-    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedSize, SegmentedVariant, SwatchGroup, Tabs,
-    TabsVariant, checkbox_list,
+    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedOptionWidth, SegmentedSize, SegmentedVariant,
+    SwatchGroup, Tabs, TabsVariant, checkbox_list,
 };
 pub use clip_timeline::{
     CLIP_TIMELINE_FIT_PPS, CLIP_TIMELINE_FIT_ROOM, CLIP_TIMELINE_ZOOM_MAX, CLIP_TIMELINE_ZOOM_MIN, ClipChange,
@@ -293,7 +293,7 @@ pub use frame::{
 };
 pub use freshness::{
     Freshness, FreshnessState, FreshnessThresholds, FreshnessWords, freshness_of, freshness_text, freshness_tick,
-    freshness_time,
+    freshness_time, freshness_time_in,
 };
 pub use info::info_tip;
 pub use inline_code::{InlineCode, InlineCodeTone};
@@ -871,6 +871,39 @@ pub(crate) fn dialog_frame(tokens: &Tokens) -> egui::Frame {
     popup_frame(tokens).shadow(shadow)
 }
 
+/// `text` with line breaks put where CSS `text-wrap: pretty` puts them: in each paragraph that
+/// `lay` wraps onto two lines or more and whose last line is one word, the word before it goes
+/// down with it, when the two fit on a line, so no word stands alone at the end.
+pub(crate) fn pretty_breaks(text: &str, lay: impl Fn(&str) -> std::sync::Arc<egui::Galley>) -> String {
+    text.split('\n')
+        .map(|paragraph| pretty_paragraph(paragraph, &lay))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn pretty_paragraph(paragraph: &str, lay: &impl Fn(&str) -> std::sync::Arc<egui::Galley>) -> String {
+    let galley = lay(paragraph);
+    let rows: Vec<String> = galley.rows.iter().map(|row| row.text()).collect();
+    let count = rows.len();
+    if count < 2 || rows.concat() != paragraph {
+        return paragraph.to_owned();
+    }
+    let last = rows[count - 1].trim();
+    let before = rows[count - 2].trim_end();
+    if last.is_empty() || last.contains(char::is_whitespace) {
+        return paragraph.to_owned();
+    }
+    let Some(cut) = before.rfind(char::is_whitespace) else {
+        return paragraph.to_owned();
+    };
+    let tail = format!("{}{}", &rows[count - 2][cut..], rows[count - 1]);
+    let tail = tail.trim_start();
+    if lay(tail).rows.len() > 1 {
+        return paragraph.to_owned();
+    }
+    format!("{}{}\n{tail}", rows[..count - 2].concat(), before[..cut].trim_end())
+}
+
 /// A control's height on this window: `height`, and at least a finger on a phone, as the web's
 /// `max-md:min-h-finger` (buttons, inputs, search fields, a select's trigger).
 pub(crate) fn finger_tall(ctx: &egui::Context, tokens: &Tokens, height: f32) -> f32 {
@@ -928,3 +961,41 @@ pub fn spinner(ui: &Ui, painter: &Painter, center: egui::Pos2, radius: f32, colo
 }
 pub use time_range::{RefreshAsked, RefreshControl, RefreshWords, TimeRangePicker, TimeRangeWords, range_label};
 pub use variables::{variable_select, variable_toggle};
+
+#[cfg(test)]
+mod pretty_tests {
+    use super::pretty_breaks;
+
+    /// Lays `text` in the body font at every width from 120 to 400 and checks no paragraph of
+    /// two lines or more ends on a word alone, where its last two words fit on one line.
+    #[test]
+    fn no_word_stands_alone_on_the_last_line() {
+        let ctx = egui::Context::default();
+        let text = "Rebuild the index after the sync, then run the export again for harbor and juniper.";
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let font = egui::FontId::proportional(14.0);
+            for width in 120..400 {
+                let width = width as f32;
+                let lay = |text: &str| {
+                    egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Wrap), width, font.clone())
+                };
+                let pretty = pretty_breaks(text, lay);
+                assert_eq!(pretty.replace('\n', " "), text, "the words kept at {width}");
+                let galley = lay(&pretty);
+                let rows: Vec<String> = galley.rows.iter().map(|row| row.text()).collect();
+                if rows.len() >= 2 {
+                    let last = rows[rows.len() - 1].trim();
+                    let fits = lay(&format!(
+                        "{} {last}",
+                        rows[rows.len() - 2].split_whitespace().last().unwrap_or("")
+                    ))
+                    .rows
+                    .len()
+                        == 1;
+                    assert!(last.contains(' ') || !fits, "a word alone at {width}: {rows:?}");
+                }
+            }
+        });
+        out.textures_delta.clear();
+    }
+}

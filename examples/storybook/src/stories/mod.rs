@@ -927,7 +927,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Status wall/Fill and columns",
-        doc: "A few tiles in a wide room keep the empty places at the row's end, or with fill share the row; columns sets at most so many tiles to a row, each at least its share of it.",
+        doc: "A few tiles in a wide room keep the empty places at the row's end, or with fill share the row; columns sets at most so many tiles to a row, each at least its share of it; detail_lines lets a detail take more lines before it is cut.",
         show: wall::status_wall_fill,
     },
     Story {

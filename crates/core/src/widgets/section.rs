@@ -725,6 +725,18 @@ enum FactValue<'a> {
     Drawn(Tools<'a>, bool),
 }
 
+impl FactValue<'_> {
+    /// What a screen reader hears of a value the list draws itself; none for one the app draws,
+    /// which says itself.
+    fn said(&self) -> Option<String> {
+        match self {
+            Self::Text(text) | Self::Numeric(text) | Self::Code(text) => Some(text.clone()),
+            Self::Missing => Some("\u{2014}".to_owned()),
+            Self::Drawn(..) => None,
+        }
+    }
+}
+
 struct Fact<'a> {
     term: String,
     value: FactValue<'a>,
@@ -967,8 +979,19 @@ impl<'a> DescriptionList<'a> {
         let two = self.two && !super::is_phone(ui.ctx());
         let term_ink = self.term_ink.unwrap_or_else(|| t.color("muted-foreground"));
         let reaches = self.layout != DescriptionLayout::Row;
+        // what a screen reader hears, laid down once the list is drawn: each term and each value
+        // the list draws, as the web's dt and dd in a dl
+        let base = ui.next_auto_id();
+        let start = ui.cursor().min;
+        let mut said: Vec<(Rect, egui::Role, String)> = Vec::new();
         // draw a value at `at`, `room` wide; returns its height
-        let draw_value = |ui: &mut Ui, value: FactValue<'_>, at: egui::Pos2, room: f32| -> f32 {
+        let draw_value = |ui: &mut Ui,
+                          said: &mut Vec<(Rect, egui::Role, String)>,
+                          value: FactValue<'_>,
+                          at: egui::Pos2,
+                          room: f32|
+         -> f32 {
+            let words = value.said();
             match value {
                 FactValue::Drawn(draw, edited) => {
                     // an edited value's box reaches into the gap: its edge and padding, 11
@@ -986,9 +1009,12 @@ impl<'a> DescriptionList<'a> {
                 }
                 other => {
                     let (galley, color) = lay_value(ui, &other, room).expect("a laid value");
-                    let height = galley.size().y;
+                    let size = galley.size();
                     ui.painter().galley(at, galley, color);
-                    height
+                    if let Some(words) = words {
+                        said.push((Rect::from_min_size(at, size), egui::Role::Definition, words));
+                    }
+                    size.y
                 }
             }
         };
@@ -1020,12 +1046,17 @@ impl<'a> DescriptionList<'a> {
                     let at = pos2(left + x, top + y);
                     let term_width = term.size().x;
                     let term_height = term.size().y;
+                    said.push((
+                        Rect::from_min_size(at, term.size()),
+                        egui::Role::Term,
+                        fact.term.clone(),
+                    ));
                     ui.painter().galley(at, term, term_ink);
                     let room = match fact.value {
                         FactValue::Drawn(..) => (width - x - term_width - 6.0).max(1.0),
                         _ => value_width + 1.0,
                     };
-                    let height = draw_value(ui, fact.value, pos2(at.x + term_width + 6.0, at.y), room);
+                    let height = draw_value(ui, &mut said, fact.value, pos2(at.x + term_width + 6.0, at.y), room);
                     tallest = tallest.max(height).max(term_height);
                     x += pair + gap;
                 }
@@ -1065,8 +1096,13 @@ impl<'a> DescriptionList<'a> {
                         let x = left + index as f32 * (column + column_gap);
                         let term = lay_term(ui, &fact.term, room);
                         let term_height = term.size().y;
+                        said.push((
+                            Rect::from_min_size(pos2(x, y), term.size()),
+                            egui::Role::Term,
+                            fact.term.clone(),
+                        ));
                         ui.painter().galley(pos2(x, y), term, term_ink);
-                        let height = draw_value(ui, fact.value, pos2(x, y + term_height + 2.0), room);
+                        let height = draw_value(ui, &mut said, fact.value, pos2(x, y + term_height + 2.0), room);
                         tallest = tallest.max(term_height + 2.0 + height);
                     }
                     y += tallest;
@@ -1125,8 +1161,13 @@ impl<'a> DescriptionList<'a> {
                             // its value under its term, across the full width
                             let term = lay_term(ui, &fact.term, width);
                             let term_height = term.size().y;
+                            said.push((
+                                Rect::from_min_size(pos2(x, y), term.size()),
+                                egui::Role::Term,
+                                fact.term.clone(),
+                            ));
                             ui.painter().galley(pos2(x, y), term, term_ink);
-                            let height = draw_value(ui, fact.value, pos2(x, y + term_height + 2.0), width);
+                            let height = draw_value(ui, &mut said, fact.value, pos2(x, y + term_height + 2.0), width);
                             tallest = tallest.max(term_height + 2.0 + height);
                             continue;
                         }
@@ -1135,7 +1176,8 @@ impl<'a> DescriptionList<'a> {
                         let term_height = term.size().y;
                         let value_x = x + term_width + pair_gap;
                         let drawn = matches!(fact.value, FactValue::Drawn(..));
-                        let height = draw_value(ui, fact.value, pos2(value_x, y), value_width);
+                        let term_said = fact.term.clone();
+                        let height = draw_value(ui, &mut said, fact.value, pos2(value_x, y), value_width);
                         let term_top = if drawn {
                             // a control's first line: its middle, or a control's middle when taller
                             let middle = (height / 2.0).min(t.density("control") / 2.0);
@@ -1143,6 +1185,11 @@ impl<'a> DescriptionList<'a> {
                         } else {
                             y
                         };
+                        said.push((
+                            Rect::from_min_size(pos2(x, term_top), term.size()),
+                            egui::Role::Term,
+                            term_said,
+                        ));
                         ui.painter().galley(pos2(x, term_top), term, term_ink);
                         tallest = tallest.max(height).max(term_top - y + term_height);
                     }
@@ -1150,6 +1197,18 @@ impl<'a> DescriptionList<'a> {
                 }
                 let used = (y - ui.cursor().top()).max(0.0);
                 ui.allocate_space(vec2(width, used));
+            }
+        }
+        // the list a description list, its terms and its values under it in their order
+        if !said.is_empty() {
+            let area = Rect::from_min_max(start, pos2(start.x + width, ui.min_rect().bottom().max(start.y)));
+            let list = ui.new_child(egui::UiBuilder::new().id_salt(base).max_rect(area));
+            list.ctx().accesskit_node_builder(list.unique_id(), |node| {
+                node.set_role(egui::accesskit::Role::DescriptionList);
+            });
+            for (index, (rect, role, words)) in said.into_iter().enumerate() {
+                let response = list.interact(rect, base.with(("said", index)), egui::Sense::hover());
+                response.widget_info(|| egui::WidgetInfo::labeled(role, true, &words));
             }
         }
     }
