@@ -18,6 +18,15 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `wasm32-unknown-unknown` (all but `sokkel-egui-maps`, whose OpenFreeMap lookup is a blocking
   request).
 
+### Drift closed (area B): a menu trigger's finger
+
+- Every dropdown-menu trigger a part draws itself takes a finger square centered on it below 768,
+  as the web's `FINGER_HIT`, and keeps its drawn size: the board card's, the item card's and the
+  stat panel's menus, the table's card, list and row actions, the tree's and the rail's actions,
+  the reaction bar's add button and the video player's quality. `finger_hit` senses a trigger that
+  way and is public, so an app's own trigger takes one as the library's do. A dropdown menu stands
+  by its trigger as drawn rather than by a wider hit area (an `xs` button's on a phone included).
+
 ## 0.45.0 (2026-12-19)
 
 ### Breaking

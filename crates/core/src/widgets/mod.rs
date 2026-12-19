@@ -916,6 +916,23 @@ pub(crate) fn finger_tall(ctx: &egui::Context, tokens: &Tokens, height: f32) -> 
     }
 }
 
+/// Senses a small trigger drawn at `rect`, such as a menu's ellipsis: on a phone the hit area is a
+/// finger square centered on it (and the trigger, where it is larger), as the web's `FINGER_HIT`,
+/// while the trigger keeps its drawn size; the response's rect is `rect`. A dropdown menu or a
+/// tooltip is shown for a trigger already sensed and cannot widen it, so a trigger an app draws
+/// itself takes its finger hit area here, as the library's own do.
+pub fn finger_hit(ui: &Ui, rect: Rect, id: egui::Id, sense: egui::Sense) -> Response {
+    let hit = if is_phone(ui.ctx()) {
+        let side = crate::tokens(ui.ctx()).length("spacing-finger");
+        Rect::from_center_size(rect.center(), egui::vec2(side, side)).union(rect)
+    } else {
+        rect
+    };
+    let mut response = ui.interact(hit, id, sense);
+    response.rect = rect;
+    response
+}
+
 /// How tall a one-line row of a list of choices (a menu, a select's list) is: a control tall, as
 /// the density sets it, and a finger tall on a phone.
 pub(crate) fn choice_row_height(ctx: &egui::Context, tokens: &Tokens) -> f32 {

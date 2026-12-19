@@ -2393,7 +2393,8 @@ impl<'a> DataTable<'a> {
                                     pos2(place.right() - 10.0 - 20.0, place.top() + 10.0),
                                     vec2(20.0, 20.0),
                                 );
-                                let trigger = ui.interact(button, self.id.with(("card-menu", index)), Sense::click());
+                                let trigger =
+                                    super::finger_hit(ui, button, self.id.with(("card-menu", index)), Sense::click());
                                 trigger.widget_info(|| {
                                     egui::WidgetInfo::labeled(egui::Role::Button, true, self.words.actions.as_str())
                                 });
@@ -2892,7 +2893,7 @@ impl<'a> DataTable<'a> {
                 }
                 if !items.is_empty() {
                     let button = Rect::from_center_size(pos2(right - 14.0, y + mid), vec2(28.0, 24.0));
-                    let trigger = ui.interact(button, self.id.with(("actions", index)), Sense::click());
+                    let trigger = super::finger_hit(ui, button, self.id.with(("actions", index)), Sense::click());
                     trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Actions"));
                     if trigger.hovered() {
                         ui.painter().rect_filled(button, t.radius("control"), t.color("hover"));
@@ -4714,7 +4715,8 @@ impl<'a> DataTable<'a> {
                                 place.center()
                             };
                             let button = Rect::from_center_size(middle, vec2(28.0, 28.0));
-                            let trigger = ui.interact(button, self.id.with(("actions", index)), Sense::click());
+                            let trigger =
+                                super::finger_hit(ui, button, self.id.with(("actions", index)), Sense::click());
                             trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Actions"));
                             if trigger.hovered() {
                                 ui.painter().rect_filled(button, t.radius("control"), t.color("hover"));

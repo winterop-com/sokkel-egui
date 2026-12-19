@@ -1678,7 +1678,8 @@ impl Widget for Rail<'_> {
                                 bounds.center().y - side / 2.0
                             };
                             let button = Rect::from_min_size(pos2(end - side, top), vec2(side, side));
-                            let trigger = ui.interact(button, response.id.with(("actions", &entry.id)), Sense::click());
+                            let trigger =
+                                super::finger_hit(ui, button, response.id.with(("actions", &entry.id)), Sense::click());
                             let word = self.words.actions.replace("{item}", &entry.label);
                             trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &word));
                             (button, trigger)

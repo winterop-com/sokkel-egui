@@ -1,15 +1,15 @@
 //! A dropdown menu by the keys: ArrowDown on the trigger opens it on its first row, the arrows stop
 //! at the ends, End and typing move the focus, Escape gives it back to the trigger; a check row
-//! turns over and leaves the menu open.
+//! turns over and leaves the menu open; on a phone a small trigger takes a finger's hit area.
 
 use egui::Key;
 use egui::accesskit::Role;
-use egui::vec2;
+use egui::{Event, Modifiers, PointerButton, Rect, Sense, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use sokkel_egui::{Appearance, Button, DropdownMenu, MenuItem, install};
+use sokkel_egui::{Appearance, Button, DropdownMenu, MenuItem, finger_hit, install};
 
 #[derive(Default)]
 struct Menu {
@@ -97,4 +97,51 @@ fn a_check_row_turns_over_and_the_menu_stays_open() {
     harness.run_steps(3);
     assert_eq!(harness.state().pressed, vec![0, 3]);
     assert!(harness.query_by_label("Rename").is_none(), "an action closes the menu");
+}
+
+/// A 20 square ellipsis trigger drawn by hand at (100, 100), in a window `width` wide.
+fn small_trigger(width: f32) -> Harness<'static, ()> {
+    let appearance = Appearance::default();
+    let mut harness = Harness::builder().with_size(vec2(width, 360.0)).build_ui(move |ui| {
+        install(ui.ctx(), &appearance);
+        let items = [MenuItem::action("Run now"), MenuItem::action("Rename")];
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(20.0, 20.0));
+        let trigger = finger_hit(ui, rect, ui.scope_id().with("more"), Sense::click());
+        assert_eq!(trigger.rect, rect, "the trigger keeps its drawn size");
+        DropdownMenu::new(&items).show(&trigger);
+    });
+    harness.run_steps(3);
+    harness
+}
+
+fn tap(harness: &mut Harness<'static, ()>, at: egui::Pos2) {
+    harness.event(Event::PointerMoved(at));
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_small_trigger_takes_a_finger_on_a_phone() {
+    // 8 past the trigger's end: inside the finger square centered on it, outside the trigger
+    let beside = pos2(128.0, 110.0);
+    let mut phone = small_trigger(390.0);
+    tap(&mut phone, beside);
+    assert!(
+        phone.query_by_label("Run now").is_some(),
+        "a tap beside it opens the menu on a phone"
+    );
+    let mut desktop = small_trigger(1024.0);
+    tap(&mut desktop, beside);
+    assert!(
+        desktop.query_by_label("Run now").is_none(),
+        "the trigger alone is hit on a wide window"
+    );
 }

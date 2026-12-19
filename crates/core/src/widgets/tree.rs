@@ -1379,7 +1379,7 @@ impl<'a> Tree<'a> {
             if let Some(items) = &menu {
                 let button = egui::Rect::from_center_size(pos2(rect.right() - 4.0 - 12.0, center), vec2(24.0, 24.0));
                 // out of the tab order, as the web's; a right-click on the row opens the same menu
-                let trigger = ui.interact(button, id.with("actions"), Sense::CLICK);
+                let trigger = super::finger_hit(ui, button, id.with("actions"), Sense::CLICK);
                 trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &self.words.actions));
                 let open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
                 if hit.hovered() || trigger.hovered() || open || hit.has_focus() {

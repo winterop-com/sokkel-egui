@@ -1445,7 +1445,10 @@ impl<'a> DropdownMenu<'a> {
         let mut popup = if self.context {
             Popup::context_menu(trigger)
         } else {
-            Popup::menu(trigger)
+            // by the trigger as drawn, not by a finger's hit area wider than it on a phone
+            let mut drawn = trigger.clone();
+            drawn.interact_rect = trigger.interact_rect.intersect(trigger.rect);
+            Popup::menu(trigger).anchor(&drawn)
         };
         if let Some(command) = open_now {
             popup = popup.open_memory(Some(command));
