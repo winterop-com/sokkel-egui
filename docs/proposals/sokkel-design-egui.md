@@ -429,6 +429,14 @@ cannot widen it. The library's triggers take a finger themselves: a button grows
 `spacing-finger`, and `Button` and `IconButton` at `xs` keep their size with a finger-square hit
 area. The contract could name the hit area as the trigger's (parts/button) rather than the menu's.
 
+Answered in sokkel-design a0d31a7 (#489), decision 15's follow-up: accepted for a trigger the app
+draws itself, as f2, which immediate mode forces; the trigger's anatomy says it takes its finger
+hit area as the library's own do. The ground that the library's triggers take one held only for
+`Button` and `IconButton`: the triggers parts drew by hand took none, which egui does not force, so
+it was drift, closed as of 8bca380 (PR 149). `finger_hit` senses each with a finger square on a
+phone and is public for an app's own trigger, and the menu stands by the trigger as drawn. No drift
+entry is left.
+
 ### (f47) A button's focus ring follows the last press, as egui has no focus-visible
 
 `button.json` draws the ring on keyboard focus only (`on: keyboard`, the web's `:focus-visible`).
