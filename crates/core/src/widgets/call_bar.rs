@@ -309,7 +309,8 @@ enum Look {
 /// The bar measures its room: under 576 share and raise hand move into more as check items, and
 /// under 416 the device lists follow as submenus and Leave is round with its icon alone. One menu
 /// is open at a time, 12 above its trigger. Left and Right move between the controls, stopping at
-/// the ends; Escape closes the open menu or the tray with the focus back on its trigger.
+/// the ends; the tray gives its first reaction the focus as it opens; Escape closes the open menu or
+/// the tray with the focus back on its trigger.
 #[must_use = "show it with `.show(ui)`"]
 pub struct CallBar<'a> {
     id_salt: Id,
@@ -456,6 +457,9 @@ impl<'a> CallBar<'a> {
         let ctx = ui.ctx().clone();
         let id = ui.make_persistent_id(self.id_salt);
         let mut out = CallBarResponse::default();
+        // whether the last press was a key's or the pointer's, heard every pass, so the first
+        // reaction the tray focuses wears a ring only when the tray was opened from the keys
+        super::keyboard_last(&ctx);
 
         // the menu open: the app's, or the bar's own
         let own_id = id.with("menu");
@@ -637,8 +641,8 @@ impl<'a> CallBar<'a> {
                 vec2(tray_width, REACTION),
             );
             tray_rect = Some(tray);
-            let opened_by_keys = ctx.data(|d| d.get_temp::<bool>(id.with("tray-keys"))).unwrap_or(false);
-            ctx.data_mut(|d| d.remove::<bool>(id.with("tray-keys")));
+            // the first pass it is drawn, however it was opened, the first reaction takes the focus
+            let opened = !ctx.data(|d| d.get_temp::<bool>(id.with("tray-drawn"))).unwrap_or(false);
             let mut words = self.words.reaction_bar.clone().unwrap_or_else(|| ReactionBarWords {
                 label: self.words.reactions.clone(),
                 ..Default::default()
@@ -658,13 +662,14 @@ impl<'a> CallBar<'a> {
                 .framed(false)
                 .picker_offset(MENU_OFFSET)
                 .picker_corners(tray_corners)
-                .focus_first(opened_by_keys)
+                .focus_first(opened)
                 .words(words)
                 .show(&mut tray_ui);
             if given.is_some() {
                 out.reaction = given;
             }
         }
+        ctx.data_mut(|d| d.insert_temp(id.with("tray-drawn"), reacting));
 
         // the controls, centered on the row
         let mut x = 0.0;
@@ -837,10 +842,6 @@ impl<'a> CallBar<'a> {
             tip(&hit, &self.words.reactions, None);
             if hit.clicked() {
                 menu = if reacting { None } else { Some(CallBarMenu::Reactions) };
-                if !reacting && !hit.clicked_by(egui::PointerButton::Primary) {
-                    // opened from the keyboard: the first reaction takes the focus next frame
-                    ctx.data_mut(|d| d.insert_temp(id.with("tray-keys"), true));
-                }
                 ctx.request_repaint();
             }
             reactions_toggle = Some(hit.clone());

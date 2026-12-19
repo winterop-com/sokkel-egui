@@ -125,7 +125,8 @@ impl<'a> ReactionBar<'a> {
         self
     }
 
-    /// Give the first reaction the focus this frame, as a bar opened from the keyboard does.
+    /// Give the first reaction the focus this frame, as a call bar's tray does as it opens. Its
+    /// ring shows only under keyboard focus.
     pub fn focus_first(mut self, focus: bool) -> Self {
         self.focus_first = focus;
         self
@@ -190,7 +191,7 @@ impl<'a> ReactionBar<'a> {
                 if press.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
-                if press.has_focus() {
+                if super::focus_visible(ui.ctx(), &press) {
                     ui.painter().circle_stroke(
                         center,
                         side / 2.0 - inset - focus / 2.0,
@@ -221,7 +222,7 @@ impl<'a> ReactionBar<'a> {
                     t.color("muted-foreground")
                 };
                 icons::paint(ui.painter(), rect.center(), Icon::SmilePlus, 20.0, ink);
-                if press.has_focus() {
+                if super::focus_visible(ui.ctx(), &press) {
                     ui.painter().circle_stroke(
                         rect.center(),
                         side / 2.0 - inset - focus / 2.0,
