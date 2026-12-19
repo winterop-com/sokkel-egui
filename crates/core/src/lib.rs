@@ -20,6 +20,7 @@ pub mod emoji;
 pub mod icons;
 pub mod mentions;
 pub mod money;
+pub mod motion;
 pub mod numbers;
 pub mod periods;
 pub mod plugins;
@@ -35,6 +36,7 @@ pub use detections::{Detection, DetectionSample, TrackAffiliation};
 pub use download::{download, download_picture, png_of};
 pub use icons::Icon;
 pub use money::{MoneyDisplay, MoneyFormat, MoneySign};
+pub use motion::{refresh_system_motion, set_system_reduced_motion, system_reduced_motion};
 pub use reactions::{Reaction, toggle_reaction};
 pub use text::TextRole;
 pub use tokens::{
@@ -167,9 +169,9 @@ pub fn tokens(ctx: &Context) -> Arc<Tokens> {
 #[derive(Clone, Default)]
 struct ScopeCache(std::collections::HashMap<(String, bool, String, Option<String>), Arc<Tokens>>);
 
-/// What [`install`] last wore: the appearance, whether the system was dark, and whether the window
-/// was wide (from md up), which decides the text size.
-type Installed = (Appearance, bool, bool);
+/// What [`install`] last wore: the appearance, whether the system was dark, whether the window
+/// was wide (from md up), which decides the text size, and whether motion held still.
+type Installed = (Appearance, bool, bool, bool);
 
 /// Draw `add` in another theme or scheme, as sokkel-ui's `data-theme-scope` themes one element: its
 /// widgets read the scope's tokens and egui's own visuals follow them, and the page's come back
@@ -178,9 +180,9 @@ pub fn scope<R>(ui: &mut egui::Ui, theme: &str, dark: Option<bool>, add: impl Fn
     let ctx = ui.ctx().clone();
     let outer = tokens(&ctx);
     let dark = dark.unwrap_or(outer.dark);
-    let (page, _, wide) = ctx
+    let (page, _, wide, _) = ctx
         .data(|d| d.get_temp::<Installed>(installed_id()))
-        .unwrap_or_else(|| (Appearance::default(), false, true));
+        .unwrap_or_else(|| (Appearance::default(), false, true, false));
     let (density, text_size) = (page.density, page.text_size);
     let key = (theme.to_owned(), dark, density.clone(), outer.text_size.clone());
     let inner = ctx.data_mut(|d| {
@@ -216,11 +218,15 @@ pub fn scope<R>(ui: &mut egui::Ui, theme: &str, dark: Option<bool>, add: impl Fn
 }
 
 /// Wear an appearance: the fonts (once), egui's own visuals and spacing, and the tokens every
-/// widget reads. Cheap when nothing changed, so an app may call it every frame.
+/// widget reads. Cheap when nothing changed, so an app may call it every frame. With
+/// `Motion::System` it reads the system's reduced-motion setting ([`motion`]), at most every few
+/// seconds.
 pub fn install(ctx: &Context, appearance: &Appearance) {
     let system_dark = ctx.system_theme() == Some(Theme::Dark);
     let wide = !is_phone(ctx);
-    let key: Installed = (appearance.clone(), system_dark, wide);
+    let system_reduced = appearance.motion == Motion::System && motion::system_reduced_motion(ctx);
+    let still = motion::motion_still(appearance.motion, system_reduced);
+    let key: Installed = (appearance.clone(), system_dark, wide, still);
     if ctx.data(|d| d.get_temp::<Installed>(installed_id())).as_ref() == Some(&key) {
         return;
     }
@@ -244,12 +250,9 @@ pub fn install(ctx: &Context, appearance: &Appearance) {
             (TextStyle::Monospace, FontId::monospace(mono)),
         ]
         .into();
-        // motion off stops egui's own animations: popups, collapses and scroll fades jump to their end
-        style.animation_time = if appearance.motion == Motion::Off {
-            0.0
-        } else {
-            1.0 / 12.0
-        };
+        // motion off, or the system's asking for less, stops egui's own animations and holds every
+        // part still: popups, collapses and scroll fades jump to their end
+        style.animation_time = if still { 0.0 } else { 1.0 / 12.0 };
         let spacing = &mut style.spacing;
         spacing.item_spacing = egui::vec2(8.0, 8.0);
         spacing.button_padding = egui::vec2(10.0, 4.0);
