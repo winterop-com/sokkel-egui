@@ -156,7 +156,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "analytics"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "cameras"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -935,7 +935,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cut"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "dashboard"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -966,7 +966,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dataviz"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -988,7 +988,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "dhis2"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "fhir"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -2692,7 +2692,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logs"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "metrics"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "models"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_extras",
@@ -2897,7 +2897,7 @@ dependencies = [
 
 [[package]]
 name = "music"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "notes"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -3680,7 +3680,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "planner"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -3702,7 +3702,7 @@ dependencies = [
 
 [[package]]
 name = "podcast"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "records"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -4286,7 +4286,7 @@ dependencies = [
 
 [[package]]
 name = "runs"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "scene-editor"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui-wgpu",
@@ -4803,7 +4803,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui",
@@ -4821,7 +4821,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-charts"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4831,14 +4831,14 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-dhis2"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "sokkel-egui",
 ]
 
 [[package]]
 name = "sokkel-egui-dock"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_dock",
@@ -4849,7 +4849,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-fhir"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "sokkel-egui",
@@ -4857,7 +4857,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-graph"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4867,7 +4867,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-maps"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4880,7 +4880,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-media"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4890,7 +4890,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-presentation"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4899,7 +4899,7 @@ dependencies = [
 
 [[package]]
 name = "sokkel-egui-scene"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -4950,7 +4950,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "status"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -4962,7 +4962,7 @@ dependencies = [
 
 [[package]]
 name = "storage"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -4971,7 +4971,7 @@ dependencies = [
 
 [[package]]
 name = "storybook"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui-wgpu",
@@ -5001,7 +5001,7 @@ dependencies = [
 
 [[package]]
 name = "studio"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -5103,7 +5103,7 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -5175,7 +5175,7 @@ dependencies = [
 
 [[package]]
 name = "tidevann-shared"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -5692,7 +5692,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video"
-version = "0.44.0"
+version = "0.45.0"
 dependencies = [
  "eframe",
  "egui_kittest",
