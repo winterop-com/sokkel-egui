@@ -24,6 +24,11 @@ What an app must change to build against this release, each from a change listed
 
 ### Tables and lists
 
+- `ChipTone::Status` reads sokkel-design's status chip paints (`chip.status-pending` and the other
+  run colors' variants, the tones' own for good, critical, warning, info and neutral) instead of
+  mixing the status token at 15 percent; a state no map knows wears neutral's. Skipped is a dashed
+  edge with no wash, as the web's `StatusChip` draws it; a run state toggled on is edged in its ink.
+  The resolved tokens are sokkel-design's at 43d785d.
 - A table's sort menu is the web's `SortChoices`: its title, As given and each column that sorts
   as radio rows, then, while one sorts, Ascending and Descending as radio rows after a separator,
   192 wide and lined up with the button's end (`TableWords::unsorted`, `ascending`,
