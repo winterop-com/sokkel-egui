@@ -183,6 +183,18 @@ fn a_ready_rule_keeps_the_end_it_had() {
 }
 
 #[test]
+fn the_weekday_toggles_are_a_group_named_on() {
+    let harness = harness(Some(custom()), Setup::default());
+    let group = harness.get_by_role_and_label(Role::Group, "On");
+    let names: Vec<String> = group
+        .children()
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(names.len(), 7, "{names:?}");
+    assert_eq!(names[0], "Monday");
+}
+
+#[test]
 fn custom_shows_every_the_period_and_the_weekdays_from_the_weeks_first() {
     let harness = harness(Some(custom()), Setup::default());
     assert!(harness.query_by_label("Every").is_some());

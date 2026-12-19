@@ -707,7 +707,8 @@ impl Widget for Input<'_> {
         } else {
             t.radius("control")
         };
-        let ground = match (self.enabled, t.dark) {
+        // a field turned off, by itself or by the Ui it stands in, on the disabled ground
+        let ground = match (self.enabled && ui.is_enabled(), t.dark) {
             _ if self.read_only => t.color("muted"),
             (true, _) => t.color("field"),
             (false, false) => t.color_at("input", 0.5),

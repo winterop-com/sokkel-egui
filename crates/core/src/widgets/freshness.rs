@@ -2,7 +2,7 @@
 
 use egui::{Color32, Response, Sense, Stroke, StrokeKind, Ui, Widget, pos2, vec2};
 
-use crate::{Day, TextRole, tokens};
+use crate::{Day, TextRole, Zone, tokens};
 
 const SECOND: f64 = 1000.0;
 const MINUTE: f64 = 60.0 * SECOND;
@@ -135,21 +135,101 @@ pub fn freshness_tick(age: f64) -> f64 {
 /// A moment in milliseconds since the epoch as `Intl.DateTimeFormat`'s medium time in English on
 /// the UTC clock, `2:29:59 PM`, and its medium date before it with `date`: `Nov 20, 2026, 2:29:59 PM`.
 pub fn freshness_time(at: i64, date: bool) -> String {
+    freshness_time_in(at, date, "en-US", &Zone::utc())
+}
+
+/// A moment in milliseconds since the epoch as `Intl.DateTimeFormat`'s medium time in `locale` on
+/// `zone`'s wall clock, and its medium date before it with `date`, as CLDR writes them for the
+/// locales the library knows: en-US (`Nov 20, 2026, 2:29:59 PM`, also any other tag), en-GB
+/// (`20 Nov 2026, 14:29:59`), nb-NO (also `nb`, `no` and `nn`: `20. nov. 2026, 14:29:59`), sv-SE
+/// (`20 nov. 2026 14:29:59`), da-DK (`20. nov. 2026, 14.29.59`), de-DE (`20.11.2026, 14:29:59`),
+/// fr-FR (`20 nov. 2026, 14:29:59`) and ja-JP (`2026/11/20 14:29:59`). egui has no `Intl`, so
+/// these are carried here, as the money's locales are.
+pub fn freshness_time_in(at: i64, date: bool, locale: &str, zone: &Zone) -> String {
+    let at = at + zone.offset_at(at);
     let seconds = at.div_euclid(1000);
     let day = Day(seconds.div_euclid(86_400) as i32);
     let of_day = seconds.rem_euclid(86_400);
     let (hour, minute, second) = (of_day / 3600, of_day / 60 % 60, of_day % 60);
-    let (twelve, half) = match hour {
-        0 => (12, "AM"),
-        1..=11 => (hour, "AM"),
-        12 => (12, "PM"),
-        _ => (hour - 12, "PM"),
+    let (year, month, dom) = day.ymd();
+    let lower = locale.to_ascii_lowercase().replace('_', "-");
+    let language = lower.split('-').next().unwrap_or("");
+    let month_of = |names: [&'static str; 12]| -> &'static str { names[(month as usize).saturating_sub(1).min(11)] };
+    let (time, written) = match language {
+        "en" if lower.ends_with("-gb") => (
+            format!("{hour:02}:{minute:02}:{second:02}"),
+            format!(
+                "{dom} {} {year}",
+                month_of([
+                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"
+                ])
+            ),
+        ),
+        "nb" | "no" | "nn" => (
+            format!("{hour:02}:{minute:02}:{second:02}"),
+            format!(
+                "{dom}. {} {year}",
+                month_of([
+                    "jan.", "feb.", "mars", "apr.", "mai", "juni", "juli", "aug.", "sep.", "okt.", "nov.", "des."
+                ])
+            ),
+        ),
+        "sv" => (
+            format!("{hour:02}:{minute:02}:{second:02}"),
+            format!(
+                "{dom} {} {year}",
+                month_of([
+                    "jan.", "feb.", "mars", "apr.", "maj", "juni", "juli", "aug.", "sep.", "okt.", "nov.", "dec."
+                ])
+            ),
+        ),
+        "da" => (
+            format!("{hour:02}.{minute:02}.{second:02}"),
+            format!(
+                "{dom}. {} {year}",
+                month_of([
+                    "jan.", "feb.", "mar.", "apr.", "maj", "jun.", "jul.", "aug.", "sep.", "okt.", "nov.", "dec."
+                ])
+            ),
+        ),
+        "de" => (
+            format!("{hour:02}:{minute:02}:{second:02}"),
+            format!("{dom:02}.{month:02}.{year}"),
+        ),
+        "fr" => (
+            format!("{hour:02}:{minute:02}:{second:02}"),
+            format!(
+                "{dom} {} {year}",
+                month_of([
+                    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."
+                ])
+            ),
+        ),
+        "ja" => (
+            format!("{hour}:{minute:02}:{second:02}"),
+            format!("{year}/{month:02}/{dom:02}"),
+        ),
+        _ => {
+            let (twelve, half) = match hour {
+                0 => (12, "AM"),
+                1..=11 => (hour, "AM"),
+                12 => (12, "PM"),
+                _ => (hour - 12, "PM"),
+            };
+            return if date {
+                format!("{}, {twelve}:{minute:02}:{second:02} {half}", day.medium())
+            } else {
+                format!("{twelve}:{minute:02}:{second:02} {half}")
+            };
+        }
     };
-    let time = format!("{twelve}:{minute:02}:{second:02} {half}");
-    if date {
-        format!("{}, {time}", day.medium())
-    } else {
-        time
+    if !date {
+        return time;
+    }
+    // Swedish and Japanese join the date and the time with a space, the others with a comma
+    match language {
+        "sv" | "ja" => format!("{written} {time}"),
+        _ => format!("{written}, {time}"),
     }
 }
 
@@ -181,7 +261,7 @@ pub(crate) fn live_pulse(ui: &Ui) -> f32 {
 /// How fresh a reading is, as a console says it of a track or a sensor, after sokkel-ui's
 /// `Freshness`: "Live" while it is just in, then "3 s ago", "2 min ago", drawn quieter once it is
 /// stale and in the warning tone once it is lost, with the time of the reading in its tooltip
-/// (on the UTC clock, its date too once a day old). One line in `text.help` with tabular
+/// (in the locale and zone, its date too once a day old). One line in `text.help` with tabular
 /// figures, never wrapping; a dot 6 across before the words, 6 apart, while live (pulsing), stale
 /// (hollow) or lost.
 ///
@@ -195,6 +275,8 @@ pub struct Freshness {
     thresholds: FreshnessThresholds,
     dot: bool,
     words: FreshnessWords,
+    locale: Option<String>,
+    zone: Zone,
 }
 
 impl Freshness {
@@ -207,7 +289,23 @@ impl Freshness {
             thresholds: FreshnessThresholds::default(),
             dot: true,
             words: FreshnessWords::default(),
+            locale: None,
+            zone: Zone::utc(),
         }
+    }
+
+    /// The locale the tooltip's time is written in, as the web's `locale`; without it the app's
+    /// ([`crate::install_locale`]), else en-US. See [`freshness_time_in`] for the locales known.
+    pub fn locale(mut self, locale: impl Into<String>) -> Self {
+        self.locale = Some(locale.into());
+        self
+    }
+
+    /// The zone the tooltip's time is read in, as the web's `timeZone`; UTC without it, since egui
+    /// cannot read the system's zone.
+    pub fn zone(mut self, zone: Zone) -> Self {
+        self.zone = zone;
+        self
     }
 
     /// The moment to count from, in milliseconds since the epoch; without it, the system clock.
@@ -306,7 +404,10 @@ impl Widget for Freshness {
         }
         let tip = self.at.map(|at| {
             let date = age.is_some_and(|age| age >= DAY);
-            self.words.updated.replace("{time}", &freshness_time(at, date))
+            let locale = self.locale.clone().unwrap_or_else(|| crate::locale(ui.ctx()));
+            self.words
+                .updated
+                .replace("{time}", &freshness_time_in(at, date, &locale, &self.zone))
         });
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Time);

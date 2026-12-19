@@ -330,6 +330,18 @@ pub enum SegmentedSize {
     Md,
 }
 
+/// How wide each option of a segmented control is, as sokkel-ui's `Segmented` `optionWidth`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SegmentedOptionWidth {
+    /// Every labelled option as wide as the widest label.
+    #[default]
+    Equal,
+    /// Each option as wide as its own label, with the same padding around every label, for labels
+    /// of very different lengths. With fill, or where the options wrap, every option grows by the
+    /// same amount.
+    Content,
+}
+
 /// One choice among a few options, all in view.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Segmented<'a> {
@@ -337,6 +349,7 @@ pub struct Segmented<'a> {
     options: Vec<String>,
     variant: SegmentedVariant,
     size: SegmentedSize,
+    option_width: SegmentedOptionWidth,
     counts: Vec<Option<usize>>,
     dots: Vec<Option<Color32>>,
     fill: bool,
@@ -356,6 +369,7 @@ impl<'a> Segmented<'a> {
             options: options.into_iter().map(Into::into).collect(),
             variant: SegmentedVariant::Track,
             size: SegmentedSize::Sm,
+            option_width: SegmentedOptionWidth::Equal,
             counts: Vec::new(),
             dots: Vec::new(),
             fill: false,
@@ -384,6 +398,14 @@ impl<'a> Segmented<'a> {
     /// `sm` (the default) or `md`, as the web's `size`.
     pub fn size(mut self, size: SegmentedSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// How wide each option is, as the web's `optionWidth`: [`SegmentedOptionWidth::Equal`] (the
+    /// default) or [`SegmentedOptionWidth::Content`]. Below breakpoint-md, md's grid cells stay
+    /// equal either way.
+    pub fn option_width(mut self, option_width: SegmentedOptionWidth) -> Self {
+        self.option_width = option_width;
         self
     }
 
@@ -584,7 +606,8 @@ impl Widget for Segmented<'_> {
             .map(|(index, option)| face(ui, index, galley(ui, option, chosen_role).size().x))
             .collect();
         // at sm every labelled option as wide as the widest labelled face, as the web lays each
-        // face over the others; an icon-only option as wide as its icon, 6 each side
+        // face over the others, or with content each as wide as its own; an icon-only option as
+        // wide as its icon, 6 each side
         let widest = (0..faces.len())
             .filter(|&index| !bare(index))
             .map(|index| faces[index])
@@ -601,6 +624,7 @@ impl Widget for Segmented<'_> {
                     },
                     false,
                 ),
+                (false, false) if self.option_width == SegmentedOptionWidth::Content => (faces[index] + 20.0, true),
                 (false, false) => (widest + 20.0, true),
             })
             .unzip();
@@ -642,7 +666,13 @@ impl Widget for Segmented<'_> {
                 })
                 .collect()
         } else {
-            segment_lines(&widths, &grow, inner, gap, md && self.fill)
+            segment_lines(
+                &widths,
+                &grow,
+                inner,
+                gap,
+                md && self.fill && self.option_width == SegmentedOptionWidth::Equal,
+            )
         };
         let rows = lines.len().max(1) as f32;
         let (rect, mut response) = ui.allocate_exact_size(

@@ -228,3 +228,27 @@ fn track_glyphs_at_the_ends_are_decoration_beside_the_names() {
         "the line's names say what the glyphs show"
     );
 }
+
+#[test]
+fn a_screen_reader_reaches_the_facts_as_a_description_list() {
+    let harness = harness(TaskCardWords::default(), None);
+    let list = harness.get_by_role(Role::DescriptionList);
+    let said: Vec<(Role, String)> = list
+        .children()
+        .map(|node| {
+            (
+                node.accesskit_node().role(),
+                node.accesskit_node().label().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (Role::Term, "Priority".to_owned()),
+            (Role::Definition, "High".to_owned()),
+            (Role::Term, "Set by".to_owned()),
+            (Role::Definition, "ada".to_owned()),
+        ]
+    );
+}

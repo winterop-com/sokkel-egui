@@ -371,6 +371,16 @@ pub fn status_wall_fill(_: &mut State, ui: &mut Ui) {
         .tile(WallTile::Sm)
         .columns(3)
         .show(ui);
+    section(ui, "A detail of up to two lines, the second cut");
+    let long = "Replication lag above the threshold since 14:02; the standby in juniper is catching up while harbor holds the writes";
+    let two: Vec<StatusTile> = SOURCES[..3]
+        .iter()
+        .map(|source| tile(source).detail(long).detail_lines(2))
+        .collect();
+    StatusWall::new("wall-detail-lines", "Sources", &two)
+        .tile(WallTile::Sm)
+        .columns(3)
+        .show(ui);
 }
 
 /// The lines the notices name.

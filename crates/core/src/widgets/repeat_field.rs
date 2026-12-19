@@ -746,6 +746,13 @@ fn weekday_toggles(ui: &mut Ui, words: &RepeatFieldWords, rule: &mut RepeatRule,
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.label(TextRole::Label.rich(&t, &words.on).color(t.color("foreground")));
         ui.horizontal_wrapped(|ui| {
+            // the toggles a group named by On, as the web's role=group labelled by it
+            let group = ui.unique_id();
+            let on_name = words.on.clone();
+            ui.ctx().accesskit_node_builder(group, |node| {
+                node.set_role(egui::accesskit::Role::Group);
+                node.set_label(on_name);
+            });
             ui.spacing_mut().item_spacing = vec2(apart, apart);
             for at in 0..7 {
                 let day = (at + start_number(week_start)) % 7;

@@ -149,7 +149,7 @@ impl Widget for Progress {
             let filled = egui::Rect::from_min_size(bar.min, vec2(width * self.share, track));
             painter.rect_filled(filled, round, t.color("primary"));
         }
-        response.on_hover_text_at_pointer(format_percent(self.share))
+        response
     }
 }
 

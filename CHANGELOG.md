@@ -11,6 +11,32 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Drift closed (area B)
+
+- `PageHeader`: the back button is IconButton at sm, `control-sm` square at every density and a
+  finger square on a phone, its corners at most 12; the chips and the meta stand 6 under what is
+  over them (`layout.metaTop`) and wrap, 4 between their lines (`layout.metaRowGap`).
+- `Kiosk` without a `label` is no named region, as the web's `section` without a name; with one it
+  is a region named by it.
+- `Segmented::option_width(SegmentedOptionWidth::Content)`, the web's `optionWidth="content"`:
+  each option as wide as its own label with the same padding around every label, growing by the
+  same amount with fill or where the options wrap.
+- `StatusTile::detail_lines`, the web's `detailLines`: the detail takes that many lines before it
+  is cut with an ellipsis, the row as tall as its tallest tile.
+- `Freshness::locale` and `Freshness::zone`, the web's `locale` and `timeZone`: the tooltip's time
+  is written in the app's locale (`install_locale`) or the one given, on the zone's wall clock
+  (UTC without one), as `Intl.DateTimeFormat`'s medium forms for the locales the library knows
+  (`freshness_time_in`).
+- `BoardItemPanel`'s description wraps as `text-pretty` does: a last line of one word takes the
+  word before it down. `Progress` shows no tooltip of its percent on hover, as the web's bar; its
+  name and percent are still said.
+- `MessageComposer`'s empty Send and its chevron are in `muted-foreground`, not `faint`.
+- `RepeatField`'s weekday toggles are a group named by On for a screen reader; a field turned off
+  by the `Ui` it stands in (a disabled `RepeatField`, a shut date or time field) stands on the
+  disabled ground (`input/50`, `input/80` in dark), as a disabled `Input` does.
+- `DescriptionList` is said as a description list: each term and each value it draws a node of its
+  own, so a screen reader reaches a `TaskCard`'s facts; no picture moves.
+
 ## 0.44.0 (2026-12-18)
 
 ### Breaking

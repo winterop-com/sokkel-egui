@@ -316,21 +316,25 @@ impl<'a> BoardItemPanel<'a> {
             head.show(ui, |_| {});
             if let Some(description) = description {
                 section_drawn(ui, &words.description, None::<Tools<'_>>, rule(0), look, |ui| {
-                    // the small words on lines 24 tall
+                    // the small words on lines 24 tall, wrapping evenly (`text-pretty`)
                     let sm = t.text("sm");
-                    let rich = egui::RichText::new(description)
-                        .size(sm.size)
-                        .line_height(Some(24.0))
-                        .extra_letter_spacing(sm.tracking * sm.size)
-                        .variation("wght", sm.weight)
-                        .color(t.color("foreground"));
-                    let galley = WidgetText::from(rich).into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Wrap),
-                        ui.available_width(),
-                        egui::FontId::proportional(sm.size),
-                    );
-                    ui.label(galley);
+                    let width = ui.available_width();
+                    let lay = |text: &str| {
+                        let rich = egui::RichText::new(text)
+                            .size(sm.size)
+                            .line_height(Some(24.0))
+                            .extra_letter_spacing(sm.tracking * sm.size)
+                            .variation("wght", sm.weight)
+                            .color(t.color("foreground"));
+                        WidgetText::from(rich).into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Wrap),
+                            width,
+                            egui::FontId::proportional(sm.size),
+                        )
+                    };
+                    let pretty = super::pretty_breaks(&description, lay);
+                    ui.label(lay(&pretty));
                 });
             }
             if let Some(fields) = fields {
