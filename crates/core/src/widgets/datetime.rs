@@ -362,6 +362,9 @@ pub struct DateFieldResponse {
     pub issue_open: bool,
     /// An action pressed on an issue the app gave: its place among `issues` and the action's.
     pub action: Option<(usize, usize)>,
+    /// Enter pressed in the input as it was left, the calendar shut: for a field in a popover
+    /// that Enter closes, as a filter's editor.
+    pub entered: bool,
 }
 
 /// What a date field holds: a day with no zone, or an instant read as its day in a zone.
@@ -581,6 +584,20 @@ impl<'a> DateField<'a> {
         self
     }
 
+    /// The frame alone, its label naming the input to a screen reader only, as `NumberField`'s
+    /// `bare`: for a place that says what the day is, such as a filter's editor. Its own issue and a
+    /// critical one given edge the input rather than standing behind a mark.
+    pub fn bare(mut self, bare: bool) -> Self {
+        self.look.bare = bare;
+        self
+    }
+
+    /// The input takes the focus on this frame, as the web's `autoFocus` on the frame it mounts.
+    pub fn focus(mut self, focus: bool) -> Self {
+        self.look.focus = focus;
+        self
+    }
+
     /// Draws the field; true when its day changed, by typing, picking, clearing or an action.
     pub fn show(self, ui: &mut Ui) -> bool {
         self.show_full(ui).changed
@@ -702,6 +719,7 @@ impl<'a> DateField<'a> {
             open: out.open,
             issue_open: out.issue_open,
             action: out.action,
+            entered: out.entered,
         }
     }
 }

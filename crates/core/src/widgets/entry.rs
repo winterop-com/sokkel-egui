@@ -97,6 +97,10 @@ pub(crate) struct EntryLook {
     pub reason: Option<String>,
     pub open: Option<bool>,
     pub field_words: Option<FieldWords>,
+    /// The frame alone, its label naming the input to a screen reader only; an issue edges it.
+    pub bare: bool,
+    /// The input takes the focus on this frame.
+    pub focus: bool,
 }
 
 /// What a typed field answers.
@@ -110,6 +114,8 @@ pub(crate) struct EntryOut {
     pub issue_open: bool,
     /// An action on an issue given from outside, by its place among those given and its own.
     pub action: Option<(usize, usize)>,
+    /// Enter pressed in the input as it was left, the picker shut.
+    pub entered: bool,
 }
 
 /// Draws a typed field: the [`Field`](super::Field) round a frame holding the input, the clear
@@ -203,7 +209,9 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
     issues.extend(look.error.iter().map(|e| FieldIssue::critical(e.clone())));
     let error_count = issues.len() - given_from;
     issues.extend(look.issues.iter().cloned());
-    let marked = !issues.is_empty() && !look.below;
+    let marked = !issues.is_empty() && !look.below && !look.bare;
+    // drawn bare, a critical issue edges the input in place of the mark
+    let edged = look.bare && issues.iter().any(|i| i.tone == IssueTone::Critical);
     out.issue = own.clone();
 
     let mut field = super::Field::new(spec.label)
@@ -221,7 +229,7 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
         field = field.words(words);
     }
     let mut picked: Option<Option<V>> = None;
-    let shown = field.show_full(ui, |ui| {
+    let control = |ui: &mut Ui| {
         let width = ui.available_width();
         let side = t.density("control-xs");
         let clearable = editable && !look.required && !held.text.is_empty();
@@ -250,11 +258,16 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
             .mono(look.mono)
             .held(look.read_only)
             .enabled(look.enabled)
+            .invalid(edged)
             .end_room(room);
         if let Some(suffix) = &spec.suffix {
             input = input.suffix(suffix.clone());
         }
         let response = ui.add(input);
+        if look.focus && editable {
+            response.request_focus();
+        }
+        out.entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         // the frame the input drew round its text, which its response does not cover
         let frame = Rect::from_min_size(frame.min, vec2(width, response.rect.height().max(height)));
         // the frame's buttons, `control-xs` square, 4 apart, 4 inside its end (past the mark's room)
@@ -353,9 +366,16 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
             }
         }
         response
-    });
+    };
+    let (action, issue_open) = if look.bare {
+        control(ui);
+        (None, false)
+    } else {
+        let shown = field.show_full(ui, control);
+        (shown.action, shown.issue_open)
+    };
     // the bound put in by the own issue's action
-    if let Some((place, _)) = shown.action {
+    if let Some((place, _)) = action {
         if said && place == 0 {
             if let Some(b) = bound.clone() {
                 held.text = (spec.write)(&b);
@@ -365,7 +385,7 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
         } else {
             let first_given = given_from + error_count;
             if place >= first_given {
-                out.action = Some((place - first_given, shown.action.map_or(0, |a| a.1)));
+                out.action = Some((place - first_given, action.map_or(0, |a| a.1)));
             }
         }
     }
@@ -377,7 +397,7 @@ pub(crate) fn typed_field<V: Clone + PartialEq + Send + Sync + 'static>(
     }
     held.from = value.clone();
     out.open = held.open;
-    out.issue_open = shown.issue_open;
+    out.issue_open = issue_open;
     ui.data_mut(|d| d.insert_temp(spec.id, held));
     out
 }

@@ -8,9 +8,10 @@ use egui::{
 };
 
 use super::filter_chip::{ListRow, Marks, OptionList};
-use super::{Button, ButtonSize, ButtonVariant, FilterChip, Input, Segmented, popup_frame};
+use super::{Button, ButtonSize, ButtonVariant, DateField, FilterChip, Input, Segmented, popup_frame};
+use crate::dates::{ISO_DATE, format_date, read_date};
 use crate::words::{Catalog, say};
-use crate::{Icon, TextRole, icons, tokens};
+use crate::{Day, Icon, TextRole, icons, tokens};
 
 /// What a field holds, which decides the operators it offers and the editor it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -667,7 +668,9 @@ pub fn said_filter<T>(filter: &Filter, field: &FilterField<'_, T>, words: &Filte
 /// filter and opens its editor at once. The editor offers the field's operators over its value,
 /// which applies as it is changed; Enter in a value's field closes it, and closing it with nothing
 /// filled in takes its filter away. Clear all removes every filter. Add and Clear all wrap
-/// together after the last chip.
+/// together after the last chip. A date's value, and a between's From and To, are each a
+/// [`DateField`] with its calendar, the filter's text read as a day and written back as
+/// `YYYY-MM-DD`.
 pub struct FilterBar<'a, 'f, T> {
     id: Id,
     fields: &'a [FilterField<'f, T>],
@@ -675,6 +678,7 @@ pub struct FilterBar<'a, 'f, T> {
     words: Option<FilterBarWords>,
     default_menu_open: bool,
     default_editing: Option<String>,
+    today: Option<Day>,
 }
 
 impl<'a, 'f, T> FilterBar<'a, 'f, T> {
@@ -686,7 +690,15 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
             words: None,
             default_menu_open: false,
             default_editing: None,
+            today: None,
         }
+    }
+
+    /// The day a date's calendar marks as today and opens on when the filter holds none; the
+    /// system clock's (UTC) when not given.
+    pub fn today(mut self, today: Day) -> Self {
+        self.today = Some(today);
+        self
     }
 
     /// The bar's words, over the catalog's.
@@ -730,6 +742,7 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
             Popup::open_id(&ctx, fields_popup);
         }
         let control = super::finger_tall(&ctx, &t, t.density("control"));
+        let today = self.today.unwrap_or_else(Day::today);
         let shown = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let mut remove = None;
@@ -758,7 +771,7 @@ impl<'a, 'f, T> FilterBar<'a, 'f, T> {
                     .remove_label(words.remove_for(&field.label))
                     .editor_label(&field.label)
                     .open(&mut open)
-                    .editor(|ui| done = editor(ui, field, filter, words, chip_id));
+                    .editor(|ui| done = editor(ui, field, filter, words, chip_id, today));
                 if let Some(icon) = field.icon {
                     chip = chip.icon(icon);
                 }
@@ -982,14 +995,49 @@ fn bar_button(
     }
 }
 
+/// A date's field in a filter's editor, as the web's date input: a bare [`DateField`] named by
+/// `name`, the filter's text read as a day and written back as `YYYY-MM-DD` (empty when cleared),
+/// its calendar marking `today`. A range's half, too narrow for it, has no clear button (`required`
+/// takes it away; a bare field marks nothing), as the browser's date input has none: its text is
+/// emptied by deleting it. It answers its response.
+fn date_value(
+    ui: &mut Ui,
+    id: Id,
+    value: &mut String,
+    name: &str,
+    today: Day,
+    focus: bool,
+    clearable: bool,
+) -> super::DateFieldResponse {
+    let mut day = read_date(value.trim(), ISO_DATE);
+    let out = DateField::new(id, name, &mut day, today)
+        .bare(true)
+        .required(!clearable)
+        .focus(focus)
+        .show_full(ui);
+    if out.changed {
+        *value = day.map(|d| format_date(d, ISO_DATE)).unwrap_or_default();
+    }
+    out
+}
+
 /// A filter's editor: its operators over its value, which applies as it is changed. True when
 /// Enter in a value's field asks it to close.
-fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words: &FilterBarWords, id: Id) -> bool {
+fn editor<T>(
+    ui: &mut Ui,
+    field: &FilterField<'_, T>,
+    filter: &mut Filter,
+    words: &FilterBarWords,
+    id: Id,
+    today: Day,
+) -> bool {
     let t = tokens(ui.ctx());
     let shown_id = id.with("editor-shown");
     let fresh = !ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
     ui.data_mut(|d| d.insert_temp(shown_id, true));
     let operators = field.offered();
+    // whether a date's calendar is open over the editor after this frame
+    let mut picking = false;
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     if operators.len() > 1 {
         let mut at = operators.iter().position(|o| *o == filter.operator).unwrap_or(0);
@@ -1006,6 +1054,7 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
             .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, t.color("border")));
     }
     let number = field.kind == FilterType::Number;
+    let date = field.kind == FilterType::Date;
     let invalid = |value: &str| number && !value.trim().is_empty() && value.trim().parse::<f64>().is_err();
     let unit = if number { field.unit.clone() } else { None };
     let mut done = false;
@@ -1072,6 +1121,23 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
                     );
                     let each = ((304.0 - 16.0 - dash.size().x) / 2.0).floor();
                     let (from, to) = filter.values.split_at_mut(1);
+                    if date {
+                        let day_for = |ui: &mut Ui, value: &mut String, word: &str, salt: &str, focus: bool| {
+                            // the frame's own height, finger tall on a phone, so both halves line up
+                            let height = super::FieldSize::Md.height(ui.ctx(), &t);
+                            ui.allocate_ui(vec2(each, height), |ui| {
+                                ui.set_width(each);
+                                date_value(ui, id.with(salt), value, word, today, focus, false)
+                            })
+                            .inner
+                        };
+                        let first = day_for(ui, &mut from[0], &words.from, "from", fresh);
+                        ui.label(TextRole::Body.rich(&t, "–").color(t.color("muted-foreground")));
+                        let second = day_for(ui, &mut to[0], &words.to, "to", false);
+                        done = first.entered || second.entered;
+                        picking = first.open || second.open;
+                        return;
+                    }
                     let field_for = |ui: &mut Ui, value: &mut String, word: &str, salt: &str| {
                         let bad = invalid(value);
                         let mut input = Input::new(value).placeholder(word).name(word).width(each).invalid(bad);
@@ -1098,6 +1164,20 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
             }
             egui::Frame::new().inner_margin(8).show(ui, |ui| {
                 ui.set_width(304.0);
+                if date {
+                    let out = date_value(
+                        ui,
+                        id.with("value"),
+                        &mut filter.values[0],
+                        &words.value,
+                        today,
+                        fresh,
+                        true,
+                    );
+                    done = out.entered;
+                    picking = out.open;
+                    return;
+                }
                 let bad = invalid(&filter.values[0]);
                 let mut input = Input::new(&mut filter.values[0])
                     .name(&words.value)
@@ -1114,6 +1194,7 @@ fn editor<T>(ui: &mut Ui, field: &FilterField<'_, T>, filter: &mut Filter, words
             });
         }
     }
+    FilterChip::hold_editor(ui.ctx(), FilterChip::popup_id(id), picking);
     done
 }
 

@@ -1,14 +1,17 @@
 //! The filter chip and the filter bar: their words looked up by id in the app's catalog, the
 //! remove, the bar's name and the operator choice said, a number said in its unit, a search over
-//! the fields and a set's values however few, the focus after a removal by the keys, Enter in a value's field closing the editor (and an empty one
-//! taking its filter away), and the standalone chip's single choice headed by Any.
+//! the fields and a set's values however few, the focus after a removal by the keys, Enter in a
+//! value's field closing the editor (and an empty one taking its filter away), a date's value and
+//! range drawn with date fields and their calendars, and the standalone chip's single choice
+//! headed by Any.
 
 use egui::Key;
+use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use sokkel_egui::{
-    Catalog, Filter, FilterBar, FilterBarWords, FilterChip, FilterChipOrder, FilterField, FilterOperator, FilterType,
-    FilterValue, install, said_filter,
+    Catalog, Day, Filter, FilterBar, FilterBarWords, FilterChip, FilterChipOrder, FilterField, FilterOperator,
+    FilterType, FilterValue, install, said_filter,
 };
 
 struct Bar {
@@ -273,4 +276,104 @@ fn picked_order_keeps_the_values_in_the_order_they_were_ticked() {
     harness.key_press(Key::Escape);
     harness.run_steps(3);
     harness.get_by_label("Status Running, Failed");
+}
+
+/// A bar on one date field, its editor open, today held by the bar's option.
+fn dates(filters: Vec<Filter>) -> Harness<'static, Vec<Filter>> {
+    let mut harness = Harness::builder().with_size([700.0, 640.0]).build_ui_state(
+        |ui, filters: &mut Vec<Filter>| {
+            install(ui.ctx(), &Default::default());
+            let fields = vec![FilterField::new("started", "Started", FilterType::Date, |_: &()| {
+                FilterValue::None
+            })];
+            FilterBar::new("dates", &fields, filters)
+                .default_editing("started")
+                .today(Day::from_ymd(2026, 11, 18))
+                .show(ui);
+        },
+        filters,
+    );
+    harness.run_steps(3);
+    harness
+}
+
+#[test]
+fn a_dates_range_is_two_date_fields_each_with_its_calendar() {
+    let harness = dates(vec![Filter::new(
+        "started",
+        FilterOperator::Between,
+        ["2026-11-02", "2026-11-08"],
+    )]);
+    let from = harness.get_by_role_and_label(Role::TextInput, "From");
+    assert_eq!(
+        from.value().as_deref(),
+        Some("2026-11-02"),
+        "the filter's text read as a day"
+    );
+    assert!(from.is_focused(), "From takes the focus as the editor opens");
+    let to = harness.get_by_role_and_label(Role::TextInput, "To");
+    assert_eq!(to.value().as_deref(), Some("2026-11-08"));
+    assert_eq!(
+        harness.query_all_by_label("Choose a date").count(),
+        2,
+        "each with the button that opens its calendar"
+    );
+}
+
+#[test]
+fn a_date_typed_or_picked_is_written_back_as_yyyy_mm_dd() {
+    let mut harness = dates(vec![Filter::new(
+        "started",
+        FilterOperator::After,
+        Vec::<String>::new(),
+    )]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Value")
+        .type_text("2026-11-05");
+    harness.run_steps(2);
+    assert_eq!(harness.state()[0].values, vec!["2026-11-05".to_owned()]);
+
+    // the calendar opens on the filter's day; a day picked there is the filter's, the editor open
+    harness.get_by_label("Choose a date").click();
+    harness.run_steps(3);
+    harness.get_by_label("2026-11-12").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state()[0].values, vec!["2026-11-12".to_owned()]);
+    assert!(
+        harness.query_by_role_and_label(Role::TextInput, "Value").is_some(),
+        "a day picked from the calendar leaves the editor open"
+    );
+
+    // emptied, the filter's text is empty; Enter closes the editor, which takes the empty filter away
+    harness.get_by_role_and_label(Role::TextInput, "Value").click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    harness.key_press(Key::Backspace);
+    harness.run_steps(2);
+    assert_eq!(harness.state()[0].values, vec![String::new()]);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.state().is_empty());
+}
+
+#[test]
+fn an_empty_dates_calendar_opens_on_the_bars_today() {
+    let mut harness = dates(vec![Filter::new(
+        "started",
+        FilterOperator::Before,
+        Vec::<String>::new(),
+    )]);
+    harness.key_press_modifiers(egui::Modifiers::ALT, Key::ArrowDown);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state()[0].values,
+        vec!["2026-11-18".to_owned()],
+        "Alt and the down arrow open it on today, Enter picks it"
+    );
+    assert!(
+        harness.query_by_role_and_label(Role::TextInput, "Value").is_some(),
+        "still editing"
+    );
 }

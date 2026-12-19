@@ -25,6 +25,8 @@ What an app must change to build against this release, each from a change listed
   `min_step` field, or `..Default::default()`.
 - A `PaletteWords` written as a struct literal needs the new `failed`, `retry` and `see_all`
   fields, or `..PaletteWords::default()`; a `PaletteOutcome` one the new `retry` and `see_all`.
+- A `DateFieldResponse` written as a struct literal needs the new `entered` field, or
+  `..DateFieldResponse::default()`.
 
 ### Tables and lists
 
@@ -125,6 +127,13 @@ What an app must change to build against this release, each from a change listed
   app, a change written back; `Rail::home`, the web's `markHref`: the head's mark and name are one
   link home, said by the rail's name (the name alone where the mark folds the rail), a press
   setting the flag the app passes.
+- `FilterBar`'s editor draws a date's value, and a between's From and To, with `DateField` and its
+  calendar, as the web's date input offers one: the filter's text read as a day and written back
+  as `YYYY-MM-DD`, Alt and the down arrow opening the calendar, Enter in the field closing the
+  editor, a day picked leaving it open. `FilterBar::today` gives the calendar's today (the system
+  clock's by default). `DateField::bare` draws the frame alone, its label said to a screen reader
+  only and its issue edging it; `DateField::focus` takes the focus on a frame; the response's
+  `entered` says Enter was pressed as the input was left.
 
 ### Drift closed (area B): the command palette
 
