@@ -6,10 +6,12 @@ minor; anything else raises the patch. Each release's tag names the sokkel-desig
 Consumers take a release by its tag:
 
 ```toml
-sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.44.0" }
+sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.45.0" }
 ```
 
 ## Unreleased
+
+## 0.45.0 (2026-12-19)
 
 ### Breaking
 
