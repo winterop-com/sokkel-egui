@@ -49,6 +49,10 @@ What an app must change to build against this release, each from a change listed
   `words.shortcut_group` and said to a screen reader as `aria-keyshortcuts` names them. The moved
   device lists' submenus and the reactions' full list are cornered as the open bar is
   (`ReactionBar::picker_corners`, `EmojiPickerPopover::corners`).
+- The call bar's tray gives its first reaction the focus as it opens, however it was opened, as
+  the web's does: by a press too, where it used to leave the focus where it was. The reaction bar
+  draws its focus ring only under keyboard focus (`focus_visible`), so a tray opened by a press
+  shows none.
 - The call stage keeps its bar's height under the last row in the same frame the bar grows.
 - `Camera::poster`: an asleep camera shows its poster, an image's uri, contained in its tile at 60
   percent in place of what its feed draws.

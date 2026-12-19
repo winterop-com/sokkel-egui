@@ -259,3 +259,53 @@ fn controls_wrap_only_where_the_narrow_room_cannot_hold_them() {
     assert_eq!(row_tops(380.0), 1, "one row while the room holds it");
     assert_eq!(row_tops(200.0), 2, "two rows where it cannot");
 }
+
+/// Whether a focus ring is drawn round the reaction named `label`: a circle in `ring` on its center.
+fn ringed(harness: &Harness<'static, Held>, label: &str) -> bool {
+    let ring = sokkel_egui::tokens(&harness.ctx).color("ring");
+    let center = harness.get_by_label(label).rect().center();
+    harness.output().shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Circle(circle) => {
+            circle.stroke.color == ring
+                && (circle.center.x - center.x).abs() < 1.0
+                && (circle.center.y - center.y).abs() < 1.0
+        }
+        _ => false,
+    })
+}
+
+#[test]
+fn the_tray_focuses_its_first_reaction_however_it_is_opened() {
+    // by the pointer: the focus on the first reaction, no ring drawn
+    let mut harness = bar(900.0, false);
+    harness.run_steps(2);
+    harness.get_by_label("Reactions").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().menu, Some(CallBarMenu::Reactions));
+    assert!(harness.get_by_label("thumbs up").is_focused());
+    assert!(!ringed(&harness, "thumbs up"), "no ring after a press");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(harness.state().menu, None);
+    assert!(harness.get_by_role_and_label(Role::Button, "Reactions").is_focused());
+
+    // from the keys: the focus on the first reaction, its ring drawn
+    let mut harness = bar(900.0, false);
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Reactions").focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().menu, Some(CallBarMenu::Reactions));
+    assert!(harness.get_by_label("thumbs up").is_focused());
+    assert!(ringed(&harness, "thumbs up"), "a ring after a key");
+
+    // by a screen reader's action
+    let mut harness = bar(900.0, false);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Reactions")
+        .click_accesskit();
+    harness.run_steps(3);
+    assert!(harness.get_by_label("thumbs up").is_focused());
+}
