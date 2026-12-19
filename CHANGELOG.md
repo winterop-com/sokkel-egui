@@ -11,6 +11,60 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Breaking
+
+What an app must change to build against this release, each from a change listed below:
+
+- A `TableWords` written as a struct literal needs the new `unsorted`, `ascending` and
+  `descending` fields, or `..TableWords::default()`.
+- A `PlaybackTimelineWords` written as a struct literal needs the new `months` and `day` fields, or
+  `..PlaybackTimelineWords::default()`.
+- A `Camera` written as a struct literal needs the new `poster` field, or `..Camera::default()`.
+- `sokkel-egui-maps`: a `LayerFrame` written as a struct literal needs the new `labels` field.
+
+### Tables and lists
+
+- A table's sort menu is the web's `SortChoices`: its title, As given and each column that sorts
+  as radio rows, then, while one sorts, Ascending and Descending as radio rows after a separator,
+  192 wide and lined up with the button's end (`TableWords::unsorted`, `ascending`,
+  `descending`). A column sorts by its words as the web's collator does: without case, a run of
+  figures by its value ("Contact 9" before "Contact 14").
+- `DataTable::total` gives the bar's count when the rows given are not all there are, as the web's
+  `total`; the track roster counts its filtered tracks before the search while a filter is set.
+- A table's rows as tall as their cells (`auto_rows`) are measured and drawn again in the same
+  frame, so a new row no longer settles a frame late.
+- The shortcuts dialog lists the keys parts bind while drawn, as the web's shortcut registry:
+  `offer_bindings` offers them each frame and `offered_bindings` reads them; `ShortcutsDialog`
+  lists them after the bindings given.
+- A departure board's row says a late departure's planned time then its new one and the track by
+  its number alone, as the web's row reads; its line's badge shows the line's name on hover; the
+  mark's ground falls back to `warning-ink`.
+- A line badge's hue is drawn on the contract's grounds: `chart-N-badge` and `kind-<hue>-ink`.
+- A track card is washed while the pointer is anywhere over it, its affiliation chip included.
+
+### Messaging, media and walls
+
+- The call bar's controls wrap into rows 8 apart, each centered, only where even the narrow room
+  cannot hold them in one. Its bound keys are listed in the shortcuts dialog under
+  `words.shortcut_group` and said to a screen reader as `aria-keyshortcuts` names them. The moved
+  device lists' submenus and the reactions' full list are cornered as the open bar is
+  (`ReactionBar::picker_corners`, `EmojiPickerPopover::corners`).
+- The call stage keeps its bar's height under the last row in the same frame the bar grows.
+- `Camera::poster`: an asleep camera shows its poster, an image's uri, contained in its tile at 60
+  percent in place of what its feed draws.
+- `PlaybackTimeline::zone` reads a `Zone`'s clock, following a change of its offset inside the
+  axis as the web's `timeZone` does; `PlaybackTimelineWords::months` and `day` write a day in the
+  app's language and order.
+
+### Add-ons
+
+- `sokkel-egui-maps`: overlay labels keep clear of those of a lower rank through the map's
+  `LabelRegistry` (`LabelRank`, `LayerFrame::labels`), as the web's: a zone's name gives way to a
+  track's, a link's measure to both. A track layer's cluster is on `foreground` mixed 86 percent
+  into `card`, and a new track does not ripple while the window is minimized or covered
+  (`LayerFrame::hidden`).
+- `sokkel-egui-scene`: the axis gizmo's letters are in `on-fill`.
+
 ### Drift closed (area B)
 
 - `PageHeader`: the back button is IconButton at sm, `control-sm` square at every density and a

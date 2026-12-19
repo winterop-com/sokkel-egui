@@ -122,9 +122,9 @@ impl LineBadge {
             (None, Some(hue)) => (
                 t.color(&match hue {
                     ChipHue::Chart1 | ChipHue::Chart2 | ChipHue::Chart3 | ChipHue::Chart4 | ChipHue::Chart5 => {
-                        format!("chart-{}", hue.key())
+                        format!("chart-{}-badge", hue.key())
                     }
-                    _ => format!("kind-{}", hue.key()),
+                    _ => format!("kind-{}-ink", hue.key()),
                 }),
                 t.color("background"),
             ),

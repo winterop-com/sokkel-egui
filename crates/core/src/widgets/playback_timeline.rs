@@ -6,9 +6,9 @@ use egui::{
     UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 
-use super::time_axis::{Axis, DAY, MINUTE, axis_share, paint_time_grid, paint_time_ticks, timeline_ticks};
+use super::time_axis::{Axis, Clock, DAY, MINUTE, axis_share, paint_time_grid, paint_time_ticks, ticks_on};
 use super::{Button, ButtonSize, ButtonVariant, IconButton};
-use crate::{Day, Icon, TextRole, code_font, tokens};
+use crate::{Icon, TextRole, Zone, code_font, tokens};
 
 /// How near the live edge a drag lets go to return to live.
 pub const LIVE_SNAP: f32 = 8.0;
@@ -32,6 +32,10 @@ pub struct PlaybackTimelineWords {
     pub step_forward: String,
     /// The playhead's name, as a slider, where no `label` names what is played back.
     pub position: String,
+    /// The months' short names, January first, a day is written with on the ticks and the readout.
+    pub months: [String; 12],
+    /// How a day is written: `{month} {day}` (Nov 20), or a language's own order (`{day}. {month}`).
+    pub day: String,
 }
 
 impl Default for PlaybackTimelineWords {
@@ -44,6 +48,11 @@ impl Default for PlaybackTimelineWords {
             step_back: "Step back".into(),
             step_forward: "Step forward".into(),
             position: "Time shown".into(),
+            months: [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ]
+            .map(String::from),
+            day: "{month} {day}".into(),
         }
     }
 }
@@ -81,11 +90,16 @@ pub fn step_time(value: Option<i64>, by: i64, from: i64, live: i64) -> Option<i6
 
 /// The readout's time: `Nov 20, 12:30:00` on the clock `offset` ahead of UTC.
 pub fn playback_readout(at: i64, offset: i64) -> String {
-    let wall = at + offset;
+    readout_on(at, &Clock::fixed(offset))
+}
+
+/// The readout's time on `clock`.
+fn readout_on(at: i64, clock: &Clock) -> String {
+    let wall = at + clock.offset_at(at);
     let seconds = wall.rem_euclid(DAY) / 1000;
     format!(
         "{}, {:02}:{:02}:{:02}",
-        Day(wall.div_euclid(DAY) as i32).short(),
+        clock.day_of(at),
         seconds / 3600,
         seconds / 60 % 60,
         seconds % 60
@@ -110,6 +124,7 @@ pub struct PlaybackTimeline<'a> {
     activity: &'a [f64],
     label: Option<String>,
     offset: i64,
+    zone: Option<Zone>,
     words: PlaybackTimelineWords,
 }
 
@@ -129,6 +144,7 @@ impl<'a> PlaybackTimeline<'a> {
             activity: &[],
             label: None,
             offset: 0,
+            zone: None,
             words: PlaybackTimelineWords::default(),
         }
     }
@@ -169,9 +185,18 @@ impl<'a> PlaybackTimeline<'a> {
         self
     }
 
-    /// The clock the ticks and the readout read, this far ahead of UTC.
+    /// The clock the ticks and the readout read, this far ahead of UTC all year; [`zone`](Self::zone)
+    /// takes its place.
     pub fn offset(mut self, offset: i64) -> Self {
         self.offset = offset;
+        self
+    }
+
+    /// The zone whose clock the ticks and the readout read, as the web's `timeZone`: a day's tick
+    /// at its midnight and the readout on its clock, a change of its offset inside the axis
+    /// followed.
+    pub fn zone(mut self, zone: Zone) -> Self {
+        self.zone = Some(zone);
         self
     }
 
@@ -183,6 +208,11 @@ impl<'a> PlaybackTimeline<'a> {
     pub fn show(self, ui: &mut Ui) -> PlaybackTimelineResponse {
         let t = tokens(ui.ctx());
         let mut out = PlaybackTimelineResponse::default();
+        let clock = Clock {
+            zone: self.zone.as_ref(),
+            offset: self.offset,
+            day: Some((&self.words.months, &self.words.day)),
+        };
         let from = self.from;
         let to = self.to.max(from + 1);
         let live = self.live.unwrap_or(to).min(to);
@@ -273,7 +303,7 @@ impl<'a> PlaybackTimeline<'a> {
                 let said = if is_live {
                     self.words.live.clone()
                 } else {
-                    playback_readout(shown, self.offset)
+                    readout_on(shown, &clock)
                 };
                 let font = code_font(ui.ctx(), &t, TextRole::Help);
                 let galley = WidgetText::from(egui::RichText::new(&said).font(font.clone())).into_galley(
@@ -315,7 +345,7 @@ impl<'a> PlaybackTimeline<'a> {
             to,
             x: axis_rect.x_range(),
         };
-        let (tick, ticks) = timeline_ticks(from, to, axis_rect.width(), self.offset);
+        let (tick, ticks) = ticks_on(from, to, axis_rect.width(), &clock);
         let head_id = self.id.with("head");
 
         let pressed = ui.interact(axis_rect, self.id.with("axis"), Sense::click_and_drag());
@@ -494,7 +524,7 @@ impl<'a> PlaybackTimeline<'a> {
             Rangef::new(strip.bottom(), axis_rect.bottom()),
             &ticks,
             tick,
-            self.offset,
+            &clock,
             Some((live, &self.words.live)),
         );
 
@@ -506,7 +536,7 @@ impl<'a> PlaybackTimeline<'a> {
         let said = if is_live {
             self.words.live.clone()
         } else {
-            playback_readout(shown, self.offset)
+            readout_on(shown, &clock)
         };
         slider.widget_info(|| {
             let mut info = WidgetInfo::labeled(egui::Role::Slider, true, &name);

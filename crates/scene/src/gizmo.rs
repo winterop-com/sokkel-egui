@@ -212,11 +212,11 @@ impl AxisGizmo {
                 painter.line_segment([center, line_end], Stroke::new(2.0 * unit, color));
                 let fill = if hot { brighter(color) } else { color };
                 painter.circle(at, radius, fill, Stroke::new(unit, t.color("popover")));
-                let glyph = crate::galley(ui, tiny, letter, ["X", "Y", "Z"][end.axis], t.color("background"));
+                let glyph = crate::galley(ui, tiny, letter, ["X", "Y", "Z"][end.axis], t.color("on-fill"));
                 painter.galley(
                     Align2::CENTER_CENTER.anchor_size(at, glyph.size()).min,
                     glyph,
-                    t.color("background"),
+                    t.color("on-fill"),
                 );
             } else {
                 painter.circle_filled(at, radius, color.gamma_multiply(if hot { 0.7 } else { 0.4 }));

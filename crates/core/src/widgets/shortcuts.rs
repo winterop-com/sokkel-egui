@@ -515,6 +515,37 @@ pub fn shortcut_pressed(ctx: &Context, bindings: &[KeyBinding], covered: bool) -
     ran
 }
 
+/// Where the keys a part binds while it is drawn are kept for the dialog, with the pass each was
+/// last offered in.
+fn offered_id() -> Id {
+    Id::unique("sokkel-offered-bindings")
+}
+
+/// Lists keys a part binds itself while it is drawn (a call bar's microphone and camera keys) in
+/// the [`ShortcutsDialog`], as sokkel-ui's shortcut registry lists every `useShortcuts`: offered
+/// each frame the part is drawn, kept a frame after, so a dialog drawn before the part still lists
+/// them. Offering only lists a key; the part hears it itself.
+pub fn offer_bindings(ctx: &Context, bindings: impl IntoIterator<Item = KeyBinding>) {
+    let pass = ctx.cumulative_pass_nr();
+    let bindings: Vec<KeyBinding> = bindings.into_iter().collect();
+    ctx.data_mut(|d| {
+        let held = d.get_temp_mut_or_default::<Vec<(u64, KeyBinding)>>(offered_id());
+        held.retain(|(at, binding)| *at + 1 >= pass && !bindings.iter().any(|b| b.id == binding.id));
+        held.extend(bindings.into_iter().map(|binding| (pass, binding)));
+    });
+}
+
+/// The keys parts offered this frame or the one before, as [`offer_bindings`] keeps them.
+pub fn offered_bindings(ctx: &Context) -> Vec<KeyBinding> {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<Vec<(u64, KeyBinding)>>(offered_id()))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(at, _)| *at + 1 >= pass)
+        .map(|(_, binding)| binding)
+        .collect()
+}
+
 /// The words the shortcuts dialog says, after sokkel-ui's `ShortcutsDialogWords`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortcutsDialogWords {
@@ -549,7 +580,8 @@ impl ShortcutsDialogWords {
 }
 
 /// Every keyboard shortcut, grouped, each with its keys drawn as keys, after sokkel-ui's
-/// `ShortcutsDialog`: the bindings with a label, written as this device writes them, then the
+/// `ShortcutsDialog`: the bindings with a label (those given, then those the parts drawn offer
+/// with [`offer_bindings`]), written as this device writes them, then the
 /// `groups` given for keys the app answers itself. A sequence is drawn as its first keys, the word
 /// `sequence` (then), and its second keys. A [`Dialog`](super::Dialog) 448 wide, its list scrolling
 /// past 60 percent of the window's height. The [`Shell`](super::Shell) holds one with
@@ -596,7 +628,14 @@ impl<'a> ShortcutsDialog<'a> {
         let words = self
             .words
             .unwrap_or_else(|| ShortcutsDialogWords::from_catalog(&crate::Catalog::of(ctx)));
-        let shown = shortcut_groups(self.bindings, self.groups, &words.general, apple(ctx));
+        // the bindings given, then those the parts drawn offer
+        let mut bindings = self.bindings.to_vec();
+        bindings.extend(
+            offered_bindings(ctx)
+                .into_iter()
+                .filter(|offered| !self.bindings.iter().any(|b| b.id == offered.id)),
+        );
+        let shown = shortcut_groups(&bindings, self.groups, &words.general, apple(ctx));
         let close = crate::Catalog::of(ctx).word("dialogShell.close", "Close");
         let closing = super::Dialog::new("sokkel-shortcuts-dialog", &words.title)
             .width(448.0)
