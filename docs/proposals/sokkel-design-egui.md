@@ -113,6 +113,11 @@ every trigger the library draws has one; a trigger an app draws itself has what 
 The contract could name the finger hit area as the trigger's (parts/button and the parts that draw a
 trigger) rather than the tooltip's.
 
+Answered in sokkel-design 63cb622 (#485), decision 15: accepted. The hit area is the trigger's own,
+given by the part that draws it; where a tooltip is laid on its trigger after the trigger was drawn
+and sensed, as in immediate mode, it cannot give one, and a trigger the app draws itself takes its
+finger hit area as the library's own controls do (`anatomy.trigger`). The drift entry is removed.
+
 ### (f3) Toasts by keyboard, as AccessKit has them
 
 `toast.md` makes each toast a dialog named by its title (an alert dialog at high priority) in a
