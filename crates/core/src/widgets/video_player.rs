@@ -704,7 +704,8 @@ impl<'a> VideoPlayer<'a> {
             let galley = ui
                 .painter()
                 .layout_no_wrap(chosen.label.clone(), font, Color32::PLACEHOLDER);
-            let (r, hit) = ui.allocate_exact_size(vec2((galley.size().x + 12.0).max(32.0), button), Sense::click());
+            let (r, place) = ui.allocate_exact_size(vec2((galley.size().x + 12.0).max(32.0), button), Sense::hover());
+            let hit = super::finger_hit(ui, r, place.id.with("quality"), Sense::click());
             let label = format!("{}: {}", self.words.quality, chosen.label);
             hit.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &label));
             if hit.hovered() {

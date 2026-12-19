@@ -533,7 +533,7 @@ impl<'a> StatPanel<'a> {
         let mut end = head.right() - if drawn_tools > 1.0 { drawn_tools + 4.0 } else { 0.0 };
         if let Some((items, chosen)) = self.menu {
             let place = egui::Rect::from_center_size(pos2(end - 10.0, head.center().y), vec2(20.0, 20.0));
-            let button = ui.interact(place, cell.with("stat-panel-menu"), Sense::click());
+            let button = super::finger_hit(ui, place, cell.with("stat-panel-menu"), Sense::click());
             button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.menu));
             let popup = button.id.with("menu");
             if button.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {

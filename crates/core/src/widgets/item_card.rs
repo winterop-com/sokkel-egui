@@ -305,7 +305,7 @@ impl<'a> ItemCard<'a> {
         let mut menu_chosen = None;
         if let Some((items, chosen)) = self.menu {
             let button = Rect::from_min_size(pos2(end - 28.0, y), vec2(28.0, 28.0));
-            let trigger = ui.interact(button, id.with("menu"), Sense::click());
+            let trigger = super::finger_hit(ui, button, id.with("menu"), Sense::click());
             trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.words.menu.as_str()));
             let lit = trigger.hovered() || egui::Popup::is_id_open(ui.ctx(), trigger.id.with("dropdown"));
             if lit {

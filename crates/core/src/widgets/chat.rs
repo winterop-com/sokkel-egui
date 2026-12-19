@@ -857,7 +857,7 @@ impl<'a> ReactionChips<'a> {
     fn add_button(&self, ui: &mut Ui, t: &Tokens) -> Option<(String, String)> {
         let (rect, _) = ui.allocate_exact_size(vec2(26.0, 24.0), Sense::hover());
         let id = ui.make_persistent_id(self.id).with("add");
-        let response = ui.interact(rect, id, Sense::click()).on_hover_text(&self.words.react);
+        let response = super::finger_hit(ui, rect, id, Sense::click()).on_hover_text(&self.words.react);
         let open = egui::Popup::is_id_open(ui.ctx(), response.id.with("menu"));
         let hot = response.hovered() || open;
         ui.painter().rect(

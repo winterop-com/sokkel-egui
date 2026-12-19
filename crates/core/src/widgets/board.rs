@@ -2262,7 +2262,12 @@ impl BoardCard {
         // the menu: a button 28 square, 6 in from the card's end and 8 down
         let mut chosen = None;
         if has_menu && !in_hand {
-            let trigger = ui.interact(menu_button, ui.scope_id().with(("card-menu", &self.id)), Sense::click());
+            let trigger = super::finger_hit(
+                ui,
+                menu_button,
+                ui.scope_id().with(("card-menu", &self.id)),
+                Sense::click(),
+            );
             trigger.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words.menu));
             let open = egui::Popup::is_id_open(ui.ctx(), trigger.id.with("menu"));
             if open || tools || trigger.has_focus() {
