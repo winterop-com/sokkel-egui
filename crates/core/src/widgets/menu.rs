@@ -860,6 +860,7 @@ pub(crate) fn palette_action_row(
     then: &str,
     group_kind: Option<&str>,
     wrap: bool,
+    query: Option<&str>,
 ) -> (Response, bool) {
     let MenuItem::Action {
         label,
@@ -956,16 +957,29 @@ pub(crate) fn palette_action_row(
         WidgetText::from(words).into_galley(ui, Some(line_mode), room, TextRole::Body.font(t))
     };
     // two lines: the title over its second line; one: the label, then the hint and the code after
-    // it on its baseline, or, wrapping, all three as words that flow over the lines
-    let title = label_words(ui);
+    // it on its baseline, or, wrapping, all three as words that flow over the lines; a search's
+    // result with the query's words marked in its title and its second line, the rest in the
+    // row's own ink
+    let marked = |ui: &Ui, text: &str, query: &str, role: TextRole| {
+        let mut job = super::search_results::marked(ui, text, query, role, 400.0, egui::Color32::PLACEHOLDER, room);
+        if wrap {
+            job.wrap = egui::text::TextWrapping::wrap_at_width(room);
+        }
+        ui.painter().layout_job(job)
+    };
+    let title = match query {
+        Some(query) if !*mono => marked(ui, label, query, TextRole::Body),
+        _ => label_words(ui),
+    };
     let under = if two {
-        detail.as_deref().map(|detail| {
-            WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
+        detail.as_deref().map(|detail| match query {
+            Some(query) => marked(ui, detail, query, TextRole::Help),
+            None => WidgetText::from(TextRole::Help.rich(t, detail)).into_galley(
                 ui,
                 Some(line_mode),
                 room,
                 TextRole::Help.font(t),
-            )
+            ),
         })
     } else {
         None
@@ -1840,6 +1854,10 @@ pub struct PaletteOutcome {
     /// The running command was let go, by Stop waiting or Escape once it had run `busy-release`:
     /// the app stops it if it can, and the palette closes.
     pub stop_waiting: bool,
+    /// Retry was chosen after the app's search failed: the app asks it again.
+    pub retry: bool,
+    /// The row to the full results page was taken, for this query; the palette closes.
+    pub see_all: Option<String>,
 }
 
 /// The words the palette says, English by default.
@@ -1847,15 +1865,26 @@ pub struct PaletteOutcome {
 /// is listed under the commands, grouped by kind as `Search` lists it, each row drawn as a search
 /// result is (its picture or icon on a tile, its title over its line, its quiet fact at the end), so
 /// one box finds both what to do and what there is. It is asked each frame the query is at least
-/// `min_query` characters; its answer is the app's, never filtered again by the palette.
+/// `min_query` characters; its answer is the app's, never filtered again by the palette. It is
+/// asked the first query at once and a changed one once typing has paused `debounce`; until then
+/// the earlier query's results stay, out of reach, as while [`CommandPalette::searching`].
 pub struct PaletteSearch<'a> {
     search: &'a dyn Fn(&str) -> Vec<crate::SearchGroup>,
     min_query: usize,
+    debounce: f32,
+    see_all: bool,
+    failed: Option<String>,
 }
 
 impl<'a> PaletteSearch<'a> {
     pub fn new(search: &'a dyn Fn(&str) -> Vec<crate::SearchGroup>) -> Self {
-        Self { search, min_query: 1 }
+        Self {
+            search,
+            min_query: 1,
+            debounce: 150.0,
+            see_all: false,
+            failed: None,
+        }
     }
 
     /// Characters needed before the search is asked, as the web's `minQuery`.
@@ -1863,6 +1892,36 @@ impl<'a> PaletteSearch<'a> {
         self.min_query = characters;
         self
     }
+
+    /// Milliseconds of quiet typing before a changed query is asked, as the web's `debounce`: 150
+    /// by default, each change asked at once at 0.
+    pub fn debounce(mut self, milliseconds: f32) -> Self {
+        self.debounce = milliseconds;
+        self
+    }
+
+    /// The list ends in a row to the full results page for the query, as the web's `onSeeAll`,
+    /// standing at the list's foot while the rows scroll; taken, it comes back as
+    /// `PaletteOutcome::see_all` and the palette closes.
+    pub fn see_all(mut self, see_all: bool) -> Self {
+        self.see_all = see_all;
+        self
+    }
+
+    /// The app's search failed, for this reason: no results are listed, the palette says so
+    /// (`PaletteWords::failed`) above a Retry row, which comes back as `PaletteOutcome::retry`.
+    pub fn failed(mut self, reason: Option<impl Into<String>>) -> Self {
+        self.failed = reason.map(Into::into);
+        self
+    }
+}
+
+/// The query the palette's search was asked, and when the typed one last changed.
+#[derive(Clone, Default)]
+struct Asked {
+    asked: Option<String>,
+    typed: String,
+    at: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -1873,8 +1932,14 @@ pub struct PaletteWords {
     pub running: String,
     /// The row that lets a running command go, once it has run `busy-release`.
     pub stop_waiting: String,
-    /// Said where nothing is listed while the app's own search is out.
+    /// Said where no result is listed while the app's own search is out.
     pub searching: String,
+    /// Said when the app's own search failed.
+    pub failed: String,
+    /// The row that asks a failed search again.
+    pub retry: String,
+    /// The row to the full results page; `{query}` stands for the query.
+    pub see_all: String,
     /// Between a sequence's two presses: G then D.
     pub sequence: String,
     /// The dialog's name to a screen reader.
@@ -1897,6 +1962,9 @@ impl Default for PaletteWords {
             running: "Running".into(),
             stop_waiting: "Stop waiting".into(),
             searching: "Searching".into(),
+            failed: "The search did not answer.".into(),
+            retry: "Retry".into(),
+            see_all: "See all results for \u{201c}{query}\u{201d}".into(),
             sequence: "then".into(),
             title: "Command palette".into(),
             close: "Close".into(),
@@ -2027,6 +2095,12 @@ pub struct CommandPalette<'a> {
     foot: Option<PaletteFoot>,
     refusal: Option<&'a mut Option<String>>,
     touch: Option<bool>,
+    /// The typed query waits on its pause before the search is asked it.
+    debouncing: bool,
+    /// Why the app's search failed, while it is asked.
+    failed: Option<String>,
+    /// The list ends in the row to the full results page.
+    see_all: bool,
 }
 
 /// How the palette matches a command to what is typed, as the web's `filter` (`paletteFilter` in a
@@ -2142,6 +2216,9 @@ impl<'a> CommandPalette<'a> {
             foot: None,
             refusal: None,
             touch: None,
+            debouncing: false,
+            failed: None,
+            see_all: false,
         }
     }
 
@@ -2210,8 +2287,9 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// The app's own search is out: after `wait-shown` the palette says Searching where nothing is
-    /// listed, or dims the earlier rows and passes over them; an answer sooner draws neither.
+    /// The app's own search is out: its earlier results are out of reach at once, and after
+    /// `wait-shown` dimmed and passed over, or, with none listed, the palette says Searching under
+    /// the commands; an answer sooner draws neither. The commands stay within reach.
     pub fn searching(mut self, searching: bool) -> Self {
         self.searching = searching;
         self
@@ -2226,9 +2304,37 @@ impl<'a> CommandPalette<'a> {
         // the app's search answers after the commands, each group of results a group of rows
         let commands = self.groups.len();
         let mut found: Vec<(String, Vec<String>)> = Vec::new();
-        if let Some(search) = &self.search {
-            let asked = self.query.trim();
-            if asked.chars().count() >= search.min_query.max(1) {
+        if let Some(search) = self.search.take() {
+            let typed = self.query.trim().to_owned();
+            let active = typed.chars().count() >= search.min_query.max(1);
+            // the query the search is asked: the first at once, a changed one once typing has
+            // paused `debounce`; emptied below `min_query`, it starts from nothing
+            let now = ctx.input(|i| i.time);
+            let asked_id = self.id.with("asked");
+            let mut held: Asked = if active {
+                ctx.data(|d| d.get_temp(asked_id)).unwrap_or_default()
+            } else {
+                Asked::default()
+            };
+            if active {
+                if held.typed != typed {
+                    held.typed = typed.clone();
+                    held.at = now;
+                }
+                let left = held.at + f64::from(search.debounce) / 1000.0 - now;
+                match &held.asked {
+                    Some(asked) if *asked == typed => {}
+                    Some(_) if search.debounce > 0.0 && left > 0.0 => {
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+                    }
+                    _ => held.asked = Some(typed.clone()),
+                }
+            }
+            ctx.data_mut(|d| d.insert_temp(asked_id, held.clone()));
+            self.debouncing = active && held.asked.as_deref() != Some(typed.as_str());
+            self.failed = search.failed.clone().filter(|_| active);
+            self.see_all = search.see_all && !typed.is_empty();
+            if let Some(asked) = held.asked.as_deref().filter(|_| active && self.failed.is_none()) {
                 let mut all = self.groups.to_vec();
                 for group in (search.search)(asked) {
                     if group.results.is_empty() {
@@ -2264,7 +2370,9 @@ impl<'a> CommandPalette<'a> {
         let since_id = self.id.with("since");
         let mut since: Since = ctx.data(|d| d.get_temp(since_id)).unwrap_or_default();
         since.running = self.running.map(|_| since.running.unwrap_or(now));
-        since.searching = self.searching.then(|| since.searching.unwrap_or(now));
+        // the search is out, or the typed query waits on its pause: the earlier results are stale
+        let pending = self.searching || self.debouncing;
+        since.searching = pending.then(|| since.searching.unwrap_or(now));
         ctx.data_mut(|d| d.insert_temp(since_id, since));
         let after = |start: Option<f64>, key: &str, or: f32| {
             start.map(|start| {
@@ -2279,6 +2387,14 @@ impl<'a> CommandPalette<'a> {
         let busy = self.running.is_some();
         let released = after(since.running, "busy-release", 5000.0).unwrap_or(false);
         let waiting = after(since.searching, "wait-shown", 300.0).unwrap_or(false);
+        // stale results are out of reach at once; past `wait-shown` they are dimmed and passed
+        // over, and with none listed the palette says it is searching
+        let listed = self.groups.len() > commands;
+        let dimmed = pending && waiting && listed;
+        let said_searching = pending && waiting && !listed;
+        let failed = self.failed.clone();
+        // the query a search's results mark their words by
+        let asked_query = self.query.trim().to_owned();
         // the commands that match, by group and index, in the order they show: with a query, each
         // scored by the filter, the rows that score kept best first in their group and the groups
         // best first; each group's best score and its rows: (score, group, index)
@@ -2384,12 +2500,18 @@ impl<'a> CommandPalette<'a> {
             )
         });
         // the rows that can be chosen: a disabled command is passed over
-        let open: Vec<usize> = shown
+        let mut open: Vec<usize> = shown
             .iter()
             .enumerate()
             .filter(|(_, (_, g, i))| !matches!(self.groups[*g].items[*i], MenuItem::Action { disabled: true, .. }))
+            .filter(|(_, (_, g, _))| !(dimmed && *g >= commands))
             .map(|(position, _)| position)
             .collect();
+        // after the rows, Retry when the search failed, then the row to the full results page
+        let retry_at = failed.is_some().then_some(shown.len());
+        let see_all_at = self.see_all.then(|| shown.len() + usize::from(failed.is_some()));
+        open.extend(retry_at);
+        open.extend(see_all_at);
         if open.is_empty() {
             *self.highlight = 0;
         } else {
@@ -2426,14 +2548,19 @@ impl<'a> CommandPalette<'a> {
             outcome.close = true;
             return outcome;
         }
-        // a choice is ignored while a command runs, or while the earlier rows wait on a search
-        let choosing = !busy && !(self.searching && waiting);
-        if choosing
-            && enter
-            && open.contains(&*self.highlight)
-            && let Some((_, g, i)) = shown.get(*self.highlight)
-        {
-            outcome.run = Some((*g, *i));
+        // a choice is ignored while a command runs, and a result while it is stale
+        let choosing = !busy;
+        if enter && open.contains(&*self.highlight) {
+            match shown.get(*self.highlight) {
+                Some((_, g, i)) if choosing && !(pending && *g >= commands) => outcome.run = Some((*g, *i)),
+                Some(_) => {}
+                None if Some(*self.highlight) == retry_at => outcome.retry = true,
+                None if choosing => {
+                    outcome.see_all = Some(self.query.trim().to_owned());
+                    outcome.close = true;
+                }
+                None => {}
+            }
         }
         // a dialog a third of the way down the window, as wide as its `width` (`max-w-sm` by default)
         let window = ctx.content_rect();
@@ -2563,6 +2690,7 @@ impl<'a> CommandPalette<'a> {
                                     &self.words.sequence,
                                     None,
                                     false,
+                                    None,
                                 )
                             })
                             .inner
@@ -2572,29 +2700,28 @@ impl<'a> CommandPalette<'a> {
                         outcome.stop_waiting = true;
                     }
                 }
-                if shown.is_empty() {
-                    let words = if self.searching && waiting {
-                        &self.words.searching
-                    } else {
-                        &self.words.no_match
-                    };
+                // while the search shows its wait or has failed, the palette never says no command
+                // matches
+                if shown.is_empty() && failed.is_none() && !said_searching {
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(TextRole::Body.rich(&t, words).color(t.color("popover-foreground")));
+                        ui.label(
+                            TextRole::Body
+                                .rich(&t, &self.words.no_match)
+                                .color(t.color("popover-foreground")),
+                        );
                     });
                     ui.add_space(24.0);
                 }
-                if !shown.is_empty() {
+                if !shown.is_empty() || failed.is_some() || said_searching {
                     ui.scope(|ui| {
-                        // the earlier rows, dimmed and passed over, while the search is out past its wait
-                        if self.searching && waiting {
-                            ui.multiply_opacity(0.5);
-                        }
                         // the groups, scrolling past 384 or 60 percent of the window and fading at the foot:
                         // each 4 in, its title 6 over and under its `text-xs` line, a rule between them, 6
                         // under the last
                         let searchless = self.query.is_empty();
-                        let most = 384.0_f32.min(window.height() * 0.6);
+                        // the row to the full results page stands under the list, inside its height
+                        let foot_row = if self.see_all { palette_row(&t) } else { 0.0 };
+                        let most = 384.0_f32.min(window.height() * 0.6) - foot_row;
                         let list = egui::ScrollArea::vertical()
                             .id_salt(self.id.with("list"))
                             .max_height(most)
@@ -2640,20 +2767,29 @@ impl<'a> CommandPalette<'a> {
                                     }
                                     let item = &self.groups[*g].items[*i];
                                     // 4 in from the group's sides, as tall as the row asks
-                                    let (hit, clicked) = Frame::NONE
-                                        .inner_margin(Margin::symmetric(4, 0))
-                                        .show(ui, |ui| {
-                                            ui.set_width(inner - 8.0);
-                                            palette_action_row(
-                                                ui,
-                                                &t,
-                                                self.id.with((g, i)),
-                                                item,
-                                                position == *self.highlight,
-                                                &self.words.sequence,
-                                                self.groups[lead[*d]].kind.as_deref(),
-                                                self.wrap,
-                                            )
+                                    // a stale result past the wait, dimmed
+                                    let (hit, clicked) = ui
+                                        .scope(|ui| {
+                                            if dimmed && *g >= commands {
+                                                ui.multiply_opacity(0.5);
+                                            }
+                                            Frame::NONE
+                                                .inner_margin(Margin::symmetric(4, 0))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(inner - 8.0);
+                                                    palette_action_row(
+                                                        ui,
+                                                        &t,
+                                                        self.id.with((g, i)),
+                                                        item,
+                                                        position == *self.highlight,
+                                                        &self.words.sequence,
+                                                        self.groups[lead[*d]].kind.as_deref(),
+                                                        self.wrap,
+                                                        (*g >= commands).then_some(asked_query.as_str()),
+                                                    )
+                                                })
+                                                .inner
                                         })
                                         .inner;
                                     if position == *self.highlight && moved {
@@ -2709,16 +2845,80 @@ impl<'a> CommandPalette<'a> {
                                     {
                                         *self.highlight = position;
                                     }
-                                    if choosing && clicked {
+                                    if choosing && clicked && !(pending && *g >= commands) {
                                         outcome.run = Some((*g, *i));
+                                    }
+                                }
+                                // the search's wait or its failure, said centered 24 over and under
+                                // in the quiet ink, the spinner beside Searching
+                                if failed.is_some() || said_searching {
+                                    let words = match &failed {
+                                        Some(_) => self.words.failed.clone(),
+                                        None => self.words.searching.clone(),
+                                    };
+                                    let galley = WidgetText::from(TextRole::Body.rich(&t, &words)).into_galley(
+                                        ui,
+                                        Some(TextWrapMode::Wrap),
+                                        inner - 2.0 * row_x,
+                                        TextRole::Body.font(&t),
+                                    );
+                                    let (place, status) =
+                                        ui.allocate_exact_size(vec2(inner, galley.size().y + 48.0), Sense::hover());
+                                    status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, &words));
+                                    let spin = if failed.is_none() { 16.0 + 8.0 } else { 0.0 };
+                                    let left = place.center().x - (galley.size().x + spin) / 2.0;
+                                    if failed.is_none() {
+                                        super::spinner(
+                                            ui,
+                                            ui.painter(),
+                                            pos2(left + 8.0, place.center().y),
+                                            6.0,
+                                            t.color("faint"),
+                                        );
+                                    }
+                                    ui.painter().galley(
+                                        pos2(left + spin, place.center().y - galley.size().y / 2.0),
+                                        galley,
+                                        t.color("muted-foreground"),
+                                    );
+                                }
+                                // Retry, a row as the commands' in the list itself, not in a group, so
+                                // across the whole list; its search icon in the quiet ink
+                                if let Some(at) = retry_at {
+                                    let retry = MenuItem::action(self.words.retry.clone()).icon(Icon::Search);
+                                    let (hit, clicked) = Frame::NONE
+                                        .show(ui, |ui| {
+                                            ui.set_width(inner);
+                                            palette_action_row(
+                                                ui,
+                                                &t,
+                                                self.id.with("retry"),
+                                                &retry,
+                                                at == *self.highlight,
+                                                &self.words.sequence,
+                                                None,
+                                                false,
+                                                None,
+                                            )
+                                        })
+                                        .inner;
+                                    if hit.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                                        *self.highlight = at;
+                                    }
+                                    if at == *self.highlight && moved {
+                                        hit.scroll_to_me(None);
+                                    }
+                                    if clicked {
+                                        outcome.retry = true;
                                     }
                                 }
                                 ui.add_space(6.0);
                             });
                         // the foot fades while more is below, as shadcn's `scroll-fade-b`: over its last
                         // twelfth, at most 40, to nothing at the edge
+                        // (not over the row to the full results page, which stands at the foot)
                         let below = list.content_size.y - list.inner_rect.height() - list.state.clamped_offset().y;
-                        if below > 0.5 {
+                        if below > 0.5 && !self.see_all {
                             let size = (list.inner_rect.height() * 0.12).min(40.0);
                             let fade = egui::Rect::from_min_max(
                                 egui::pos2(list.inner_rect.left(), list.inner_rect.bottom() - size),
@@ -2731,6 +2931,54 @@ impl<'a> CommandPalette<'a> {
                             ));
                         }
                     });
+                }
+                // the row to the full results page at the list's foot, a rule over it: its words
+                // quiet and cut short, an arrow at its end
+                if let Some(at) = see_all_at {
+                    if shown.is_empty() && failed.is_none() && !said_searching {
+                        ui.add_space(6.0);
+                    }
+                    let on = at == *self.highlight;
+                    // in the list itself, across its whole width
+                    let (rect, hit) = ui.allocate_exact_size(vec2(inner, palette_row(&t)), Sense::click());
+                    ui.painter()
+                        .hline(rect.x_range(), rect.top() - 0.5, Stroke::new(1.0, t.color("border")));
+                    let said = self.words.see_all.replace("{query}", self.query.trim());
+                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
+                    if on {
+                        let ground = super::ground(&t, "dropdown-menu.base.highlighted.item", "accent");
+                        ui.painter().rect_filled(rect, t.radius("lg"), ground);
+                    }
+                    let quiet = if on {
+                        t.color("accent-foreground")
+                    } else {
+                        t.color("muted-foreground")
+                    };
+                    let words = WidgetText::from(TextRole::Body.rich(&t, &said)).into_galley(
+                        ui,
+                        Some(TextWrapMode::Truncate),
+                        rect.width() - 2.0 * row_x - 16.0 - 8.0,
+                        TextRole::Body.font(&t),
+                    );
+                    ui.painter().galley(
+                        pos2(rect.left() + row_x, rect.center().y - words.size().y / 2.0),
+                        words,
+                        quiet,
+                    );
+                    icons::paint(
+                        ui.painter(),
+                        pos2(rect.right() - row_x - 8.0, rect.center().y),
+                        Icon::ArrowRight,
+                        16.0,
+                        t.color("muted-foreground"),
+                    );
+                    if hit.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        *self.highlight = at;
+                    }
+                    if !busy && hit.clicked() {
+                        outcome.see_all = Some(self.query.trim().to_owned());
+                        outcome.close = true;
+                    }
                 }
                 // why the last command was refused, across the box under a rule, its words inset
                 // as the rows' are

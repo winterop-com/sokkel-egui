@@ -23,6 +23,8 @@ What an app must change to build against this release, each from a change listed
 - `sokkel-egui-maps`: a `LayerFrame` written as a struct literal needs the new `labels` field.
 - `sokkel-egui-charts`: a `ChartSpec` or a `ChartAxis` written as a struct literal needs the new
   `min_step` field, or `..Default::default()`.
+- A `PaletteWords` written as a struct literal needs the new `failed`, `retry` and `see_all`
+  fields, or `..PaletteWords::default()`; a `PaletteOutcome` one the new `retry` and `see_all`.
 
 ### Tables and lists
 
@@ -123,6 +125,19 @@ What an app must change to build against this release, each from a change listed
   app, a change written back; `Rail::home`, the web's `markHref`: the head's mark and name are one
   link home, said by the rail's name (the name alone where the mark folds the rail), a press
   setting the flag the app passes.
+
+### Drift closed (area B): the command palette
+
+- `PaletteSearch::see_all`, the web's `onSeeAll`: the list ends in a row to the full results page
+  for the query, standing at the list's foot, taken by a press or Enter as `PaletteOutcome::see_all`.
+- `PaletteSearch::failed`: a failed search lists no result and says so (`PaletteWords::failed`) over
+  a Retry row, which comes back as `PaletteOutcome::retry`; the palette never says no command
+  matches while the search fails or shows its wait.
+- `PaletteSearch::debounce`, the web's `debounce` (150 by default): the first query is asked at
+  once, a changed one once typing has paused; until then the earlier results stay, out of reach,
+  dimmed and passed over past `wait-shown`, and Searching (with its spinner) is said under the
+  commands where no result is listed. The commands stay within reach while the search is out.
+- A search's results mark the query's words in their title and second line, as `Search` does.
 
 ## 0.44.0 (2026-12-18)
 
