@@ -275,11 +275,13 @@ pub use file_field::{
     FileRefusal, PickedFile, RefusalReason, check_files,
 };
 pub use file_preview::{FileKind, FilePreview, FilePreviewWords, format_size, parse_csv};
-pub use filter_chip::{FilterChip, FilterChipResponse, FilterChipWords, said_options};
+pub use filter_chip::{
+    FilterChip, FilterChipOrder, FilterChipResponse, FilterChipWords, said_options, said_options_in,
+};
 pub use filters::{
     Filter, FilterBar, FilterBarWords, FilterField, FilterOperator, FilterOperatorWords, FilterType, FilterValue,
-    ListViewState, OptionMark, SavedView, SavedViews, SavedViewsAsked, SavedViewsWords, filter_rows, matches_filter,
-    operator_word, said_filter, same_filters,
+    ListViewState, OptionMark, OptionRow, SavedView, SavedViews, SavedViewsAsked, SavedViewsWords, filter_rows,
+    matches_filter, operator_word, said_filter, same_filters,
 };
 pub use form_fields::{
     ComputedField, ComputedFieldWords, IssueCount, IssueCountWords, IssueEntry, RepeatedGroup, RepeatedGroupWords,
