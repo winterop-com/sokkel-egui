@@ -11,6 +11,20 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- `DashboardRow`, after sokkel-ui's: a collapsible group of a dashboard's panels under a heading.
+  Its head 28 tall is the toggle (a 16 chevron in `muted-foreground` turning a quarter to point at
+  the title while collapsed, the title in `text.sm` at medium weight cut short first, and while
+  collapsed the count from `DashboardRowWords`, `dashboardRow.panels` in the catalog), a 1 tall
+  rule in `border` and the app's `actions`; 6 under it the panels in a `DashboardGrid` of their own,
+  `dense` by default. Open held by the row from `default_open`, or by the app with `open`; Enter or
+  Space on the focused toggle (its outline in `ring`, no offset) opens or collapses it, and
+  AccessKit hears it expanded or collapsed. Story Charts/Dashboard/Rows.
+- `VariablesBar`, after sokkel-ui's: a dashboard's variables (`Variable::select`,
+  `Variable::toggle`) as the chips `variable_select` and `variable_toggle` draw, 6 apart and
+  wrapping, and `end`'s controls at the end of the last line, 6 apart, on a line of their own
+  where they do not fit after the last chip. A chip is at least a finger tall on a phone. The
+  metrics and analytics examples draw their bars with it. Story Charts/Dashboard/Variables bar.
+
 ## 0.46.0 (2026-12-19)
 
 - The core builds for the web again: a file dropped on a page is read in the background, as the

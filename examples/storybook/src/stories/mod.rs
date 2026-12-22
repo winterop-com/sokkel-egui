@@ -128,6 +128,15 @@ pub struct State {
     pub hovered: sokkel_egui::TableState,
     pub quick: sokkel_egui::TableState,
     pub palette: usize,
+    /// The rows story's row the app holds open.
+    pub row_open: bool,
+    /// The variables bar story's project, job, live toggle, range, refresh and pause.
+    pub bar_project: usize,
+    pub bar_job: usize,
+    pub bar_live: bool,
+    pub bar_range: String,
+    pub bar_refresh: u32,
+    pub bar_paused: bool,
     pub chip_tags: Vec<String>,
     pub chip_filter: Option<String>,
     pub chip_on: Vec<String>,
@@ -256,6 +265,13 @@ impl Default for State {
             hovered: sokkel_egui::TableState::default(),
             quick: sokkel_egui::TableState::default(),
             palette: 1,
+            row_open: false,
+            bar_project: 2,
+            bar_job: 0,
+            bar_live: true,
+            bar_range: "24h".into(),
+            bar_refresh: 30,
+            bar_paused: true,
             chip_tags: ["nightly", "harbor", "export", "critical-path"]
                 .map(String::from)
                 .to_vec(),
@@ -1564,6 +1580,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dashboard/Figure",
         doc: "Panels with a headline figure in the head: the value, its unit, the change with its arrow inked by whether it is good, and what it is against, beside the title on one line, or under it where the two do not fit.",
         show: parts::dashboard_figure,
+    },
+    Story {
+        path: "Charts/Dashboard/Rows",
+        doc: "Rows grouping a dashboard's panels under a heading: one open, one collapsed saying how many panels it holds, one with an action at its head's end and its grid not dense, one the app holds closed. A press on a row's head, or Enter or Space on it, opens or collapses it; in a narrow column the title is cut short before the rule gives way.",
+        show: parts::dashboard_rows,
+    },
+    Story {
+        path: "Charts/Dashboard/Variables bar",
+        doc: "The bar across a dashboard's top: two dropdown variables and a toggle as labeled chips, the range and the refresh at the end of its line; in a narrow column the chips wrap and the end takes a line of its own, still at its end.",
+        show: parts::variables_bar,
     },
     Story {
         path: "Charts/Bars from rows",

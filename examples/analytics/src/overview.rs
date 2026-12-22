@@ -4,7 +4,7 @@
 use eframe::egui::{self, Ui};
 use sokkel_egui::{
     ArrangeItem, Button, ButtonSize, DashboardArrange, DashboardEditActions, DashboardWidget, Empty, Icon, PageHeader,
-    PanelSpan, TimeRangePicker, variable_select, variable_toggle,
+    PanelSpan, TimeRangePicker, Variable, VariablesBar,
 };
 
 use crate::app::AnalyticsApp;
@@ -132,15 +132,26 @@ impl AnalyticsApp {
             .chain(REGIONS.iter().map(|r| r.name().to_owned()))
             .collect();
         let today = day_of(self.world.now);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let mut preset = match self.view.range {
+        let mut plan = self
+            .view
+            .plan
+            .map_or(0, |p| PLANS.iter().position(|one| *one == p).unwrap_or(0) + 1);
+        let mut region = self
+            .view
+            .region
+            .map_or(0, |r| REGIONS.iter().position(|one| *one == r).unwrap_or(0) + 1);
+        let mut compare = self.view.compare;
+        let mut range = self.view.range;
+        let changed = VariablesBar::new("analytics-view")
+            .variable(Variable::select("Plan", &mut plan, &plans))
+            .variable(Variable::select("Region", &mut region, &regions))
+            .variable(Variable::toggle("Compare", &mut compare))
+            .end(|ui| {
+                let mut preset = match range {
                     Range::Preset(id) => id.to_owned(),
                     Range::Days { .. } => String::new(),
                 };
-                let mut span = match self.view.range {
+                let mut span = match range {
                     Range::Days { from, to } => Some((sokkel_egui::Day(from as i32), sokkel_egui::Day(to as i32))),
                     Range::Preset(_) => None,
                 };
@@ -150,7 +161,7 @@ impl AnalyticsApp {
                     .show(ui)
                     .changed()
                 {
-                    self.view.range = match span {
+                    range = match span {
                         Some((from, to)) if preset.is_empty() => Range::Days {
                             from: i64::from(from.0),
                             to: i64::from(to.0),
@@ -158,26 +169,16 @@ impl AnalyticsApp {
                         _ => Range::preset(&preset),
                     };
                 }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let mut plan = self
-                        .view
-                        .plan
-                        .map_or(0, |p| PLANS.iter().position(|one| *one == p).unwrap_or(0) + 1);
-                    if variable_select(ui, "Plan", &mut plan, &plans).changed() {
-                        self.view.plan = plan.checked_sub(1).map(|i| PLANS[i]);
-                    }
-                    let mut region = self
-                        .view
-                        .region
-                        .map_or(0, |r| REGIONS.iter().position(|one| *one == r).unwrap_or(0) + 1);
-                    if variable_select(ui, "Region", &mut region, &regions).changed() {
-                        self.view.region = region.checked_sub(1).map(|i| REGIONS[i]);
-                    }
-                    variable_toggle(ui, "Compare", &mut self.view.compare);
-                });
-            });
-        });
+            })
+            .show(ui)
+            .changed;
+        match changed {
+            Some(0) => self.view.plan = plan.checked_sub(1).map(|i| PLANS[i]),
+            Some(1) => self.view.region = region.checked_sub(1).map(|i| REGIONS[i]),
+            Some(2) => self.view.compare = compare,
+            _ => {}
+        }
+        self.view.range = range;
     }
 
     /// A dashboard the person edits: its panels as they keep them, and while editing each dragged
