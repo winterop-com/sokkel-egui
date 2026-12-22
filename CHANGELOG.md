@@ -11,6 +11,23 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- `ProgressCell`, after sokkel-ui's: how far a thing with counted steps has come in a table's
+  cell, a 4 tall track and the count `done/total` in the code face, partial in primary (or good
+  with `ProgressCellTone::Good`), done in good, failed in critical, the count faint with nothing
+  done, faded when quiet; a progress indicator named by `progressRing.label` and said by
+  `downloadButton.progress`. `Cell::Progress` puts one in a `DataTable`, sorted by the share done
+  (`progress_share`), and `progress_count_chars` lines a column's bars up.
+- `RefreshControl::refreshing` turns the refresh arrow while a refresh runs, and the interval is
+  written by `RefreshWords::seconds` and `minutes`, read from the catalog's `refresh.seconds` with
+  the rest of `refresh.*` (`RefreshWords::from_catalog`). The metrics example's refresh takes
+  400 ms, the arrow turning and the panels loading, as the web's.
+- `BarGauge` takes the frame's options (subtitle, info, actions with `show_with`, loading, empty,
+  stale and `stale_since`, failed or error with technical and Retry answered by `show_response`,
+  words), `mode` (`BarGaugeMode::Basic` fills each bar flat) and `format`; the gradient bar keeps
+  the track's corners, the figure is in the code face at `text.xs` with tabular figures, a missing
+  reading is the dash (U+2014), and each track is an AccessKit meter named by its reading with
+  its min, max and value.
+
 ## 0.46.0 (2026-12-19)
 
 - The core builds for the web again: a file dropped on a page is read in the background, as the

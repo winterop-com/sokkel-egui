@@ -45,6 +45,7 @@ mod primitives;
 mod radial_kinds;
 mod rail;
 mod reactions;
+mod readings;
 mod runner;
 mod scene;
 pub mod settings;
@@ -124,6 +125,9 @@ pub struct State {
     pub tree_query: String,
     pub arranged: Vec<sokkel_egui::DashboardLayoutItem>,
     pub arrange_edit: sokkel_egui::DashboardEdit,
+    /// The refresh control story's interval, in seconds, and its pause.
+    pub refresh_every: u32,
+    pub refresh_paused: bool,
     pub cards: sokkel_egui::TableState,
     pub hovered: sokkel_egui::TableState,
     pub quick: sokkel_egui::TableState,
@@ -247,6 +251,8 @@ impl Default for State {
             tree_query: String::new(),
             arranged: parts::arranged_default(),
             arrange_edit: sokkel_egui::DashboardEdit::default(),
+            refresh_every: 300,
+            refresh_paused: false,
             cards: {
                 let mut cards = sokkel_egui::TableState::sorted(0, true);
                 cards.grid = true;
@@ -1526,6 +1532,16 @@ pub const STORIES: &[Story] = &[
         show: parts::dashboard_panels,
     },
     Story {
+        path: "Charts/Bar gauge",
+        doc: "Readings as bars against one scale, a row each: gradient bars fading in from the track and basic flat ones in the colors their thresholds give them, a missing reading's dash over an empty track with a long name cut short and figures its format writes, and the frame's subtitle, Info, stale mark, failed read with Retry and empty body. Each track is a meter named by its reading.",
+        show: readings::bar_gauge,
+    },
+    Story {
+        path: "Charts/Refresh control",
+        doc: "Refreshing a dashboard: when it last did, refresh now, a pause while an interval is set, and the interval's menu; paused with the play button and the interval muted, and refreshing with its arrow turning.",
+        show: readings::refresh_control,
+    },
+    Story {
         path: "Charts/Dashboard panels/Change",
         doc: "A stat panel's change beside its title while both fit whole, with what it is against; in a narrow tile under the title, what it is against cut short. Its arrow by the sign, or as the app says: across for a flat change.",
         show: parts::stat_panel_change,
@@ -2209,6 +2225,11 @@ pub const STORIES: &[Story] = &[
         path: "Primitives/Display/Progress",
         doc: "How far something has come, after sokkel-ui's Progress: its label and its share on one line over the track, quiet for a line of facts, small in a table's cell, never 0% once begun nor 100% before the end.",
         show: runner::progress,
+    },
+    Story {
+        path: "Patterns/Data/Progress cell",
+        doc: "How far a thing with counted steps has come, small enough for a table's cell: partial in primary or good, done in good, nothing done with its count faint, failed in critical, quiet rows faded; a runs table sorted by the share done, every bar in line at the widest count's room.",
+        show: readings::progress_cell,
     },
     Story {
         path: "Primitives/Display/Meter",

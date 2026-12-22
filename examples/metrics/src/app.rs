@@ -94,6 +94,9 @@ pub struct MetricsApp {
     /// When the window last took a scrape, and last refreshed, on its own clock.
     last_scrape: Option<f64>,
     last_view: Option<f64>,
+    /// When refresh now was pressed, on the window's clock: the query takes a short while, the
+    /// refresh arrow turning and the panels dimmed, as the web's `useDashboardTime`.
+    refreshing_since: Option<f64>,
     pub tables: std::collections::HashMap<String, TableState>,
     /// A panel open in its window, inspected, or asked to be deleted.
     pub panels: crate::panels::PanelDialogs,
@@ -155,6 +158,7 @@ impl MetricsApp {
             view_at: DEMO_NOW,
             last_scrape: None,
             last_view: None,
+            refreshing_since: None,
             tables: Default::default(),
             panels: Default::default(),
             editor: None,
@@ -178,6 +182,17 @@ impl MetricsApp {
 
     pub fn show(&mut self, ui: &mut Ui) {
         install(ui.ctx(), &self.appearance);
+        // a refresh lands 400 ms after it was asked, as a query takes
+        if let Some(since) = self.refreshing_since {
+            let now = ui.input(|i| i.time);
+            if now - since >= REFRESH_SPIN {
+                self.view_at = self.at;
+                self.refreshing_since = None;
+            } else {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(REFRESH_SPIN - (now - since)));
+            }
+        }
         // a scrape lands every second while live
         if self.live {
             let now = ui.input(|i| i.time);
@@ -394,6 +409,7 @@ impl MetricsApp {
             range: self.range.clone(),
             at: self.view_at,
             offset: self.offset(),
+            refreshing: self.refreshing_since.is_some(),
         }
     }
 
@@ -454,9 +470,10 @@ impl MetricsApp {
         };
         let asked = RefreshControl::new(&mut self.refresh, &mut self.paused, &crate::query::INTERVALS)
             .updated(updated)
+            .refreshing(self.refreshing_since.is_some())
             .show(ui);
         if asked.refresh {
-            self.view_at = self.at;
+            self.refreshing_since = Some(ui.input(|i| i.time));
         }
         let mut preset = match &self.range {
             Range::Preset(id) => (*id).to_owned(),
@@ -543,7 +560,12 @@ pub struct View {
     pub range: Range,
     pub at: f64,
     pub offset: f64,
+    /// A refresh runs: the panels dim under their loading bar.
+    pub refreshing: bool,
 }
+
+/// How long a refresh now takes, in seconds, as the web's simulated query.
+const REFRESH_SPIN: f64 = 0.4;
 
 /// One panel, read from the source and drawn by its kind, as the web's `PanelView`.
 pub(crate) fn draw_panel(ui: &mut Ui, panel: &Panel, view: &View, table: &mut TableState) {
@@ -573,7 +595,8 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .decimals(data.decimals)
                 .thresholds(thresholds)
                 .sparkline(&sparkline)
-                .good(good);
+                .good(good)
+                .loading(view.refreshing);
             if let Some(delta) = delta {
                 stat = stat.delta(delta);
             }
@@ -608,6 +631,7 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
             }
             let t = sokkel_egui::tokens(ui.ctx());
             let mut chart = TimeSeriesPanel::new(&panel.title, x)
+                .loading(view.refreshing)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
                 .fill(match panel.fill {
@@ -737,6 +761,8 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .color(panel.color)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
+                .loading(view.refreshing)
+                .empty(data.empty)
                 .show(ui);
         }
         Shape::Heatmap { x, y, cells } => {

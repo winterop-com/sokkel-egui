@@ -365,3 +365,296 @@ fn line(ui: &mut Ui, check: &Check, status: CheckStatus, across: f32, over: f32,
     }
     response
 }
+
+/// Which paint a progress cell's bar takes while partial: `primary`, as [`Progress`] fills, or
+/// `good`, as a done bar is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProgressCellTone {
+    #[default]
+    Primary,
+    Good,
+}
+
+/// How a progress cell stands for its count, as the web's `ProgressCellState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressCellState {
+    /// Some steps done, not all.
+    Rest,
+    /// Partial with the good tone.
+    Good,
+    /// Every step done.
+    Done,
+    /// Nothing done yet, or no steps.
+    Zero,
+    /// It failed at the step it reached.
+    Failed,
+}
+
+/// The whole steps in `max`, none for a total under 1 or one that is not a number.
+fn progress_total(max: f64) -> u64 {
+    if max.is_finite() && max > 0.0 {
+        max.floor() as u64
+    } else {
+        0
+    }
+}
+
+/// The steps done, whole, from 0 up to the total, as the web's `progressDone`; a total under 1 has
+/// none.
+pub fn progress_done(value: f64, max: f64) -> u64 {
+    if !value.is_finite() {
+        return 0;
+    }
+    (value.max(0.0).floor() as u64).min(progress_total(max))
+}
+
+/// The share of the steps done, 0 to 1, which a column of progress cells sorts by, as the web's
+/// `progressShare`: 1 of 2 before 7 of 12 before 2 of 3, and a thing with no steps as 0.
+pub fn progress_share(value: f64, max: f64) -> f64 {
+    match progress_total(max) {
+        0 => 0.0,
+        total => progress_done(value, max) as f64 / total as f64,
+    }
+}
+
+/// How a cell stands for its count, as the web's `progressState`: failed wins, then done (every
+/// step of at least one), then nothing done, then the tone.
+pub fn progress_state(value: f64, max: f64, failed: bool, tone: ProgressCellTone) -> ProgressCellState {
+    if failed {
+        return ProgressCellState::Failed;
+    }
+    let (total, done) = (progress_total(max), progress_done(value, max));
+    if total > 0 && done == total {
+        ProgressCellState::Done
+    } else if done == 0 {
+        ProgressCellState::Zero
+    } else if tone == ProgressCellTone::Good {
+        ProgressCellState::Good
+    } else {
+        ProgressCellState::Rest
+    }
+}
+
+/// The count's room in figures, `max/max` written out, as the web's `progressCountChars`: cells
+/// with the same total line their bars up.
+pub fn progress_count_chars(max: f64) -> usize {
+    progress_total(max).to_string().len() * 2 + 1
+}
+
+/// The words a progress cell says, both another part's: `progressRing.label` and
+/// `downloadButton.progress`.
+#[derive(Clone, Debug)]
+pub struct ProgressCellWords {
+    /// Its name to a screen reader.
+    pub label: String,
+    /// Its value to a screen reader, `{count}` steps done of `{total}`.
+    pub value: String,
+}
+
+impl Default for ProgressCellWords {
+    fn default() -> Self {
+        Self {
+            label: "Progress".into(),
+            value: "{count} of {total}".into(),
+        }
+    }
+}
+
+impl ProgressCellWords {
+    /// The words from the catalog installed on `ctx`, English where it lacks one.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        Self {
+            label: catalog.word("progressRing.label", &english.label),
+            value: catalog.word("downloadButton.progress", &english.value),
+        }
+    }
+
+    /// What it says for `done` steps of `total`, each grouped as the locale writes a count.
+    pub fn say(&self, done: u64, total: u64) -> String {
+        crate::words::say(
+            &self.value,
+            &[
+                ("count", &crate::numbers::locale_number(done as f64)),
+                ("total", &crate::numbers::locale_number(total as f64)),
+            ],
+        )
+    }
+}
+
+/// How far a thing with counted steps has come, small enough for a table's cell, after sokkel-ui's
+/// `ProgressCell`: a track 4 tall on `muted` filling the width the count leaves (48 at least), 8
+/// before the count `done/total` in the code face at `text.xs`, tabular. The bar in `primary`
+/// while partial (`good` with [`ProgressCellTone::Good`]), `good` once every step is done,
+/// `critical` when failed; the count in `muted-foreground`, `faint` with nothing done,
+/// `critical-ink` when failed; the whole cell at the disabled opacity when quiet. A progress
+/// indicator to a screen reader, named by its label and its value said "2 of 3"; a column of them
+/// sorts by [`progress_share`].
+#[must_use = "add it with `ui.add(...)`"]
+pub struct ProgressCell {
+    value: f64,
+    max: f64,
+    tone: ProgressCellTone,
+    failed: bool,
+    quiet: bool,
+    count_chars: Option<usize>,
+    words: Option<ProgressCellWords>,
+}
+
+impl ProgressCell {
+    /// `value` steps done of `max`: past `max` it reads as `max`, under 0 as 0.
+    pub fn new(value: f64, max: f64) -> Self {
+        Self {
+            value,
+            max,
+            tone: ProgressCellTone::Primary,
+            failed: false,
+            quiet: false,
+            count_chars: None,
+            words: None,
+        }
+    }
+
+    /// The bar's paint while partial; a done bar is good and a failed one critical either way.
+    pub fn tone(mut self, tone: ProgressCellTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// It stopped where it failed: the bar in critical and the count in critical-ink.
+    pub fn failed(mut self, failed: bool) -> Self {
+        self.failed = failed;
+        self
+    }
+
+    /// A row no longer going (cancelled, skipped): the whole cell at the disabled opacity.
+    pub fn quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
+    }
+
+    /// The count's least width in figures: the widest count the column holds (`12/12` is 5), so
+    /// the bars in a column line up. By default the room `max/max` takes.
+    pub fn count_chars(mut self, chars: usize) -> Self {
+        self.count_chars = Some(chars);
+        self
+    }
+
+    /// Its words, over the catalog's.
+    pub fn words(mut self, words: ProgressCellWords) -> Self {
+        self.words = Some(words);
+        self
+    }
+
+    /// The state its count gives.
+    pub fn state(&self) -> ProgressCellState {
+        progress_state(self.value, self.max, self.failed, self.tone)
+    }
+}
+
+impl Widget for ProgressCell {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = tokens(ui.ctx());
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| ProgressCellWords::from_catalog(ui.ctx()));
+        let total = progress_total(self.max);
+        let done = progress_done(self.value, self.max);
+        let state = self.state();
+        let (fill, ink) = match state {
+            ProgressCellState::Rest | ProgressCellState::Zero => ("primary", "muted-foreground"),
+            ProgressCellState::Good | ProgressCellState::Done => ("good", "muted-foreground"),
+            ProgressCellState::Failed => ("critical", "critical-ink"),
+        };
+        let ink = if state == ProgressCellState::Zero { "faint" } else { ink };
+        let opacity = if self.quiet {
+            t.number("disabled-opacity").unwrap_or(super::DISABLED)
+        } else {
+            1.0
+        };
+        let ink = t.color(ink).gamma_multiply(opacity);
+        let font = crate::code_font(ui.ctx(), &t, TextRole::Help);
+        let format = egui::TextFormat::simple(font.clone(), ink);
+        let job = crate::tabular_job(ui.ctx(), &format!("{done}/{total}"), format);
+        let count = ui.painter().layout_job(job);
+        // the room of `count_chars` figures, as CSS's `ch` is the width of a zero
+        let zero = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+        let chars = self.count_chars.unwrap_or_else(|| progress_count_chars(self.max));
+        let room = count.size().x.max(zero * chars as f32);
+        let (gap, track_min, track) = (8.0, 48.0, 4.0);
+        let line = TextRole::Help.line_height(&t).max(count.size().y);
+        let width = ui.available_width().max(track_min + gap + room);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, line), Sense::hover());
+        let said = words.say(done, total);
+        response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, &words.label);
+            info.value = Some(done as f64);
+            info.current_text_value = Some(said.clone());
+            info
+        });
+        let painter = ui.painter();
+        let bar = egui::Rect::from_min_size(
+            pos2(rect.left(), rect.center().y - track / 2.0),
+            vec2(rect.width() - gap - room, track),
+        );
+        let round = CornerRadius::same((track / 2.0) as u8);
+        painter.rect_filled(bar, round, t.color("muted").gamma_multiply(opacity));
+        if done > 0 && total > 0 {
+            let share = done as f32 / total as f32;
+            let filled = egui::Rect::from_min_size(bar.min, vec2(bar.width() * share, track));
+            painter.rect_filled(filled, round, t.color(fill).gamma_multiply(opacity));
+        }
+        painter.galley(
+            pos2(bar.right() + gap, rect.center().y - count.size().y / 2.0),
+            count,
+            ink,
+        );
+        response
+    }
+}
+
+#[cfg(test)]
+mod progress_cell_tests {
+    use super::*;
+
+    #[test]
+    fn the_count_reads_whole_steps_within_the_total() {
+        assert_eq!(progress_done(2.7, 3.0), 2);
+        assert_eq!(progress_done(9.0, 3.0), 3);
+        assert_eq!(progress_done(-1.0, 3.0), 0);
+        assert_eq!(progress_done(2.0, 0.0), 0);
+        assert_eq!(progress_done(f64::NAN, 3.0), 0);
+    }
+
+    #[test]
+    fn a_column_sorts_by_the_share_done() {
+        let (half, seven, two) = (
+            progress_share(1.0, 2.0),
+            progress_share(7.0, 12.0),
+            progress_share(2.0, 3.0),
+        );
+        assert!(half < seven && seven < two);
+        assert_eq!(progress_share(3.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn failed_wins_then_done_then_nothing_then_the_tone() {
+        use ProgressCellState as S;
+        assert_eq!(progress_state(5.0, 5.0, true, ProgressCellTone::Primary), S::Failed);
+        assert_eq!(progress_state(5.0, 5.0, false, ProgressCellTone::Primary), S::Done);
+        assert_eq!(progress_state(0.0, 5.0, false, ProgressCellTone::Good), S::Zero);
+        assert_eq!(progress_state(0.0, 0.0, false, ProgressCellTone::Primary), S::Zero);
+        assert_eq!(progress_state(3.0, 5.0, false, ProgressCellTone::Good), S::Good);
+        assert_eq!(progress_state(3.0, 5.0, false, ProgressCellTone::Primary), S::Rest);
+    }
+
+    #[test]
+    fn the_count_takes_the_room_of_its_total_twice_and_the_value_groups_figures() {
+        assert_eq!(progress_count_chars(12.0), 5);
+        assert_eq!(progress_count_chars(0.0), 3);
+        assert_eq!(ProgressCellWords::default().say(1200, 1500), "1,200 of 1,500");
+        assert_eq!(ProgressCellWords::default().say(2, 3), "2 of 3");
+    }
+}
