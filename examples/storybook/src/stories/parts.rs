@@ -4,12 +4,13 @@ use eframe::egui::{self, Ui, vec2};
 use sokkel_egui::{
     ActivityItem, ActivityList, ActivityTone, Agenda, AppBar, Banner, BannerTone, BarList, BarListItem, Button,
     ButtonSize, ButtonVariant, CalendarEvent, ChangeDirection, Chip, ChipBar, ChipTone, Choice, ChoiceList,
-    DashboardArrange, DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardWidget,
-    DateTimeField, Day, DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon, IconButton, KpiRow,
-    Letter, LetterSender, LogLevel, LogLine, LogView, Markdown, Moment, PanelFigure, PanelSpan, PersonRow, Problem,
-    ProblemTone, RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction, SeriesScope,
-    SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField, TextRole,
-    Threshold, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, WeekGrid, form_bar, tokens,
+    DashboardArrange, DashboardEditActions, DashboardGrid, DashboardLayoutItem, DashboardPanel, DashboardRow,
+    DashboardWidget, DateTimeField, Day, DayAgenda, DescriptionList, EmptyDays, FileKind, FilePreview, Gap, Icon,
+    IconButton, KpiRow, Letter, LetterSender, LogLevel, LogLine, LogView, Markdown, Moment, PanelFigure, PanelSpan,
+    PersonRow, Problem, ProblemTone, RepeatField, RepeatFrequency, RepeatRule, SearchField, Section, SeriesAction,
+    SeriesScope, SeriesScopeAnswer, SeriesScopeDialog, SplitPane, Stack, Stat, StatPanel, Switch, TagChips, TextField,
+    TextRole, Threshold, TimeRangePicker, Timeline, TimelineEvent, Tree, TreeNode, UptimeBar, UptimeDay, Variable,
+    VariablesBar, WeekGrid, form_bar, tokens,
 };
 use sokkel_egui_charts::{BarPanel, GaugePanel, Series, TimeSeriesPanel};
 
@@ -2002,4 +2003,109 @@ pub fn letter_thread(state: &mut State, ui: &mut Ui) {
         .show(ui, |ui| {
             Markdown::new(PLAN).show(ui);
         });
+}
+
+/// A row's stat tiles: the runs' success rate, how many ran and how many fail now.
+fn overview_cells(grid: &mut sokkel_egui::GridCells<'_>) {
+    const RUNS: [f64; 8] = [38.0, 41.0, 44.0, 40.0, 46.0, 49.0, 45.0, 51.0];
+    grid.cell(PanelSpan::Third, |ui| {
+        StatPanel::new("Success rate", Some(99.3))
+            .unit("%")
+            .decimals(1)
+            .sparkline(&RUNS)
+            .show(ui);
+    });
+    grid.cell(PanelSpan::Third, |ui| {
+        StatPanel::new("Runs", Some(3526.0))
+            .color("chart-2")
+            .sparkline(&RUNS)
+            .show(ui);
+    });
+    grid.cell(PanelSpan::Third, |ui| {
+        StatPanel::new("Failed now", Some(0.0)).show(ui);
+    });
+}
+
+pub fn dashboard_rows(state: &mut State, ui: &mut Ui) {
+    section(ui, "Open, collapsed, with an action, and held by the app");
+    DashboardRow::new("story-row-overview", "Overview")
+        .count(3)
+        .show(ui, overview_cells);
+    DashboardRow::new("story-row-workers", "Workers")
+        .count(2)
+        .default_open(false)
+        .show(ui, overview_cells);
+    DashboardRow::new("story-row-latency", "Latency")
+        .count(2)
+        .dense(false)
+        .actions(|ui| {
+            ui.add(
+                Button::new("Add panel")
+                    .icon(Icon::Plus)
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Ghost),
+            );
+        })
+        .show(ui, |grid| {
+            grid.cell(PanelSpan::Half, |ui| {
+                StatPanel::new("api latency p95", Some(271.0)).unit("ms").show(ui);
+            });
+            grid.cell(PanelSpan::Half, |ui| {
+                StatPanel::new("api latency p50", Some(74.0)).unit("ms").show(ui);
+            });
+        });
+    DashboardRow::new("story-row-held", "Queues")
+        .count(1200)
+        .open(&mut state.row_open)
+        .show(ui, overview_cells);
+    section(ui, "Narrow, the title cut short");
+    ui.scope(|ui| {
+        ui.set_max_width(240.0);
+        DashboardRow::new("story-row-narrow", "Nightly export and inventory sync")
+            .count(4)
+            .default_open(false)
+            .actions(|ui| {
+                ui.add(IconButton::new(Icon::Ellipsis, "Row actions"));
+            })
+            .show(ui, overview_cells);
+    });
+}
+
+pub fn variables_bar(state: &mut State, ui: &mut Ui) {
+    let projects: Vec<String> = ["harbor", "juniper", "larkspur"].map(String::from).to_vec();
+    let jobs: Vec<String> = [
+        "All",
+        "nightly-export",
+        "sync-inventory",
+        "rebuild-index",
+        "send-digest",
+    ]
+    .map(String::from)
+    .to_vec();
+    let presets = [
+        ("1h", "Last hour"),
+        ("24h", "Last 24 hours"),
+        ("7d", "Last 7 days"),
+        ("30d", "Last 30 days"),
+    ];
+    const INTERVALS: [u32; 4] = [0, 5, 10, 30];
+    section(ui, "Two dropdowns and a toggle, the range and the refresh at the end");
+    for (salt, width) in [("story-variables", f32::INFINITY), ("story-variables-narrow", 420.0)] {
+        if width.is_finite() {
+            section(ui, "Narrow, the chips wrapping and the end on a line of its own");
+        }
+        ui.scope(|ui| {
+            ui.set_max_width(width.min(ui.available_width()));
+            VariablesBar::new(salt)
+                .variable(Variable::select("project", &mut state.bar_project, &projects))
+                .variable(Variable::select("job", &mut state.bar_job, &jobs))
+                .variable(Variable::toggle("live", &mut state.bar_live))
+                .end(|ui| {
+                    TimeRangePicker::new(&mut state.bar_range, &presets).show(ui);
+                    sokkel_egui::RefreshControl::new(&mut state.bar_refresh, &mut state.bar_paused, &INTERVALS)
+                        .show(ui);
+                })
+                .show(ui);
+        });
+    }
 }

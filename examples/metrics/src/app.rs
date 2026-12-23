@@ -7,7 +7,7 @@ use sokkel_egui::{
     AccountAction, AccountMenu, Appearance, Cell, Column, DashboardArrange, DashboardEdit, DashboardPanel, DataTable,
     DesktopWindow, Icon, LogLevel, LogLine, LogView, Page, PageHeader, PanelMenu, Rail, RailEntry, RailGroup,
     RefreshControl, Shell, ShellPart, StatColorMode, StatPanel, StatusLine, StatusTone, TableState, TimeRangePicker,
-    Toast, TopBar, format_value, install,
+    Toast, TopBar, Variable, VariablesBar, format_value, install,
 };
 use sokkel_egui_charts::{
     BarGauge, BarPanel, Fill as ChartFill, GaugePanel, HeatmapPanel, LegendStat, Series, TimeSeriesPanel,
@@ -440,29 +440,73 @@ impl MetricsApp {
         );
         let projects = choices(PROJECTS.to_vec());
         let before = (self.variables.clone(), self.range.clone());
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            // the range and the refresh at the row's end, as the web's `end`
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                self.time_controls(ui);
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    self.chips(ui, &services, &hosts, &projects);
-                });
-            });
-        });
+        let index = |options: &[String], value: &str| {
+            if value == ALL {
+                0
+            } else {
+                options.iter().position(|o| o == value).unwrap_or(0)
+            }
+        };
+        let value = |options: &[String], at: usize| {
+            if at == 0 { ALL.to_owned() } else { options[at].clone() }
+        };
+        let mut service = index(&services, &self.variables.service);
+        let mut host = index(&hosts, &self.variables.host);
+        let mut project = index(&projects, &self.variables.project);
+        // the variables, then the range and the refresh at the bar's end, as the web's `end`
+        let changed = VariablesBar::new("metrics-variables")
+            .variable(Variable::select("service", &mut service, &services))
+            .variable(Variable::select("host", &mut host, &hosts))
+            .variable(Variable::select("project", &mut project, &projects))
+            .end(|ui| self.time_controls(ui))
+            .show(ui)
+            .changed;
+        match changed {
+            Some(0) => {
+                let service = value(&services, service);
+                // a host of another service is let go
+                let keeps = self.variables.host == ALL
+                    || HOSTS
+                        .iter()
+                        .any(|h| h.id == self.variables.host && (service == ALL || h.service == service));
+                if !keeps {
+                    self.variables.host = ALL.into();
+                }
+                self.variables.service = service;
+            }
+            Some(1) => self.variables.host = value(&hosts, host),
+            Some(2) => self.variables.project = value(&projects, project),
+            _ => {}
+        }
         // a new range or new variables read the panels at once
         if (self.variables.clone(), self.range.clone()) != before {
             self.view_at = self.at;
         }
     }
 
-    /// The range and the refresh, as the web's `TimeControls`, drawn right to left: the refresh,
-    /// then the range before it. A new range reads the panels at once.
+    /// The range and the refresh, as the web's `TimeControls`: the range then the refresh, in the
+    /// direction `ui` lays out (right to left in a toolbar's end, the refresh first). A new range
+    /// reads the panels at once.
     pub(crate) fn time_controls(&mut self, ui: &mut Ui) {
         let before = self.range.clone();
         let refresh = self.refresh;
+        if ui.layout().prefer_right_to_left() {
+            self.refresh_control(ui);
+            self.range_picker(ui);
+        } else {
+            self.range_picker(ui);
+            self.refresh_control(ui);
+        }
+        if self.range != before {
+            self.view_at = self.at;
+            self.range_chosen = true;
+        }
+        if self.refresh != refresh {
+            self.refresh_chosen = true;
+        }
+    }
+
+    fn refresh_control(&mut self, ui: &mut Ui) {
         let updated = if self.refresh > 0 && self.paused {
             "paused".to_owned()
         } else {
@@ -475,6 +519,9 @@ impl MetricsApp {
         if asked.refresh {
             self.refreshing_since = Some(ui.input(|i| i.time));
         }
+    }
+
+    fn range_picker(&mut self, ui: &mut Ui) {
         let mut preset = match &self.range {
             Range::Preset(id) => (*id).to_owned(),
             Range::Between { .. } => String::new(),
@@ -500,53 +547,6 @@ impl MetricsApp {
                     };
                 }
                 (None, None) => {}
-            }
-        }
-        if self.range != before {
-            self.view_at = self.at;
-            self.range_chosen = true;
-        }
-        if self.refresh != refresh {
-            self.refresh_chosen = true;
-        }
-    }
-
-    fn chips(&mut self, ui: &mut Ui, services: &[String], hosts: &[String], projects: &[String]) {
-        use crate::source::{ALL, HOSTS};
-        let index = |options: &[String], value: &str| {
-            if value == ALL {
-                0
-            } else {
-                options.iter().position(|o| o == value).unwrap_or(0)
-            }
-        };
-        let value = |options: &[String], at: usize| {
-            if at == 0 { ALL.to_owned() } else { options[at].clone() }
-        };
-        {
-            let services = services.to_vec();
-            let hosts = hosts.to_vec();
-            let projects = projects.to_vec();
-            let mut at = index(&services, &self.variables.service);
-            if sokkel_egui::variable_select(ui, "service", &mut at, &services).changed() {
-                let service = value(&services, at);
-                // a host of another service is let go
-                let keeps = self.variables.host == ALL
-                    || HOSTS
-                        .iter()
-                        .any(|h| h.id == self.variables.host && (service == ALL || h.service == service));
-                if !keeps {
-                    self.variables.host = ALL.into();
-                }
-                self.variables.service = service;
-            }
-            let mut at = index(&hosts, &self.variables.host);
-            if sokkel_egui::variable_select(ui, "host", &mut at, &hosts).changed() {
-                self.variables.host = value(&hosts, at);
-            }
-            let mut at = index(&projects, &self.variables.project);
-            if sokkel_egui::variable_select(ui, "project", &mut at, &projects).changed() {
-                self.variables.project = value(&projects, at);
             }
         }
     }
