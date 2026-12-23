@@ -11,6 +11,18 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- `GaugePanel` draws the chart's gauge kind (`ChartKind::Gauge`), so a dashboard's gauges match
+  the charts': the track in the grid's color, the figure at `chart-stat-size` (small and the body
+  112 on a phone), the dash for no reading, one band in the dial's color without thresholds;
+  `label`, `format` and the frame's options; one image node named by its title. A grid lays it
+  with `GridCells::gauge` (an arranged one where `ArrangeItem::paired` says so) and it takes half
+  the row under 672 (`PanelSpan::paired_columns`).
+- `HeatmapPanel` draws the chart's heatmap kind (`ChartKind::Heatmap`): its oklab ramp, the hover
+  edge and tooltip, figures for one pair summed; `first_row` (`FirstRow::Top`), `label_every`
+  (also `ChartSpec::label_every`), `show_scale`, `format`, `figure`, the frame's options and its
+  data view (`data`, `default_data`, `view`). The analytics example's retention heatmap puts its
+  first cohort at the top, as the web's.
+
 - `ProgressCell`, after sokkel-ui's: how far a thing with counted steps has come in a table's
   cell, a 4 tall track and the count `done/total` in the code face, partial in primary (or good
   with `ProgressCellTone::Good`), done in good, failed in critical, the count faint with nothing

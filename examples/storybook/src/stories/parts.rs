@@ -1239,7 +1239,7 @@ pub fn dashboard_panels(_: &mut State, ui: &mut Ui) {
         grid.cell(PanelSpan::Sixth, |ui| {
             StatPanel::new("Queue depth", None).show(ui);
         });
-        grid.cell(PanelSpan::Sixth, |ui| {
+        grid.gauge(PanelSpan::Sixth, |ui| {
             GaugePanel::new("Worker CPU", Some(74.0))
                 .unit("%")
                 .thresholds(&CPU)

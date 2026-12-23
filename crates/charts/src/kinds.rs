@@ -414,6 +414,9 @@ pub struct ChartSpec {
     pub field_names: Vec<(String, String)>,
     /// A heatmap's color scale shown beside the grid.
     pub show_scale: bool,
+    /// A heatmap's labels along its category axis, every `n`th; as many as fit when left out, as
+    /// the web's `labelEvery`.
+    pub label_every: Option<usize>,
     /// A scatter's axes, or a line's value axis, fitted to the values rather than starting at zero.
     pub fit: bool,
     /// The least step between the value axis' ticks and grid lines (a scatter's y axis), as the
@@ -599,6 +602,12 @@ impl ChartSpec {
 
     pub fn show_scale(mut self, show: bool) -> Self {
         self.show_scale = show;
+        self
+    }
+
+    /// A heatmap's labels along its category axis, every `every`th, as the web's `labelEvery`.
+    pub fn label_every(mut self, every: usize) -> Self {
+        self.label_every = Some(every.max(1));
         self
     }
 
@@ -1677,7 +1686,7 @@ fn heatmap_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height: f32) ->
         );
     }
     let widest = data.categories.iter().map(|c| width_of(c)).fold(0.0, f32::max);
-    let every_column = label_every(widest, cell.x);
+    let every_column = spec.label_every.unwrap_or_else(|| label_every(widest, cell.x)).max(1);
     for (column, name) in data.categories.iter().enumerate().step_by(every_column) {
         painter.text(
             pos2(grid.left() + (column as f32 + 0.5) * cell.x, grid.bottom() + 8.0),

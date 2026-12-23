@@ -6,9 +6,10 @@ use sokkel_egui::{
     cell_height, format_value, report_natural_height, threshold_color, tokens,
 };
 
+use crate::data::{Cell as DataCell, Row};
 use crate::{
-    BarChart, ChartLegend, ChartTarget, Fill, Gauge, LegendItem, LegendResponse, LegendState, LineChart, Series,
-    color_of, legend_of,
+    BarChart, Chart, ChartKind, ChartLegend, ChartSpec, ChartStep, ChartTarget, Fill, LegendItem, LegendResponse,
+    LegendState, LineChart, Series, color_of, legend_of,
 };
 
 /// A figure a legend's table works out from each series' values, as sokkel-ui's `LegendStat`.
@@ -1099,85 +1100,6 @@ fn grow_room(ui: &Ui) -> f32 {
     room
 }
 
-/// A dashboard panel of one reading on an arc, as sokkel-ui's `GaugePanel`: the arc filled in the
-/// color its thresholds give it, the thresholds as a thin band outside it, on a 128 tall body.
-#[must_use = "draw it with `show`"]
-pub struct GaugePanel<'a> {
-    title: String,
-    value: Option<f64>,
-    min: f64,
-    max: f64,
-    thresholds: &'a [Threshold],
-    color: &'static str,
-    unit: String,
-    decimals: Option<usize>,
-    height: f32,
-}
-
-impl<'a> GaugePanel<'a> {
-    pub fn new(title: impl Into<String>, value: Option<f64>) -> Self {
-        Self {
-            title: title.into(),
-            value,
-            min: 0.0,
-            max: 100.0,
-            thresholds: &[],
-            color: "chart-2",
-            unit: String::new(),
-            decimals: None,
-            height: 128.0,
-        }
-    }
-
-    /// The dial's height, 128 when not given, as the web's `bodyClassName` sets it.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
-    pub fn range(mut self, min: f64, max: f64) -> Self {
-        self.min = min;
-        self.max = max;
-        self
-    }
-
-    pub fn thresholds(mut self, thresholds: &'a [Threshold]) -> Self {
-        self.thresholds = thresholds;
-        self
-    }
-
-    /// The arc's color token when there are no thresholds.
-    pub fn color(mut self, color: &'static str) -> Self {
-        self.color = color;
-        self
-    }
-
-    pub fn unit(mut self, unit: impl Into<String>) -> Self {
-        self.unit = unit.into();
-        self
-    }
-
-    pub fn decimals(mut self, decimals: usize) -> Self {
-        self.decimals = Some(decimals);
-        self
-    }
-
-    pub fn show(self, ui: &mut Ui) {
-        let t = tokens(ui.ctx());
-        let tone = t.color(threshold_color(self.value, self.thresholds).unwrap_or(self.color));
-        let written = self
-            .value
-            .map(|v| format!("{}{}", format_value(v, self.decimals), self.unit))
-            .unwrap_or_default();
-        let steps = self.thresholds.iter().map(|s| (s.value, t.color(s.color))).collect();
-        let gauge = Gauge::new(self.value, self.min, self.max, tone, written).steps(steps);
-        chart_frame(ui, Head::new(&self.title), |ui| {
-            let height = fill_height(ui, self.height);
-            ui.add(gauge.height(height));
-        });
-    }
-}
-
 /// The frame's options a dashboard panel passes through to its chart frame, as the web's
 /// `ChartFrame` takes them: the subtitle, the Info mark, loading, empty, a failed read with its
 /// technical details and Retry, stale and the words. The menu, expand and the window come from a
@@ -1297,6 +1219,166 @@ macro_rules! frame_options {
             self
         }
     };
+}
+
+/// A panel's writer as the web's `panelFormat` gives its chart: `format` writing every figure,
+/// unit and all, else `formatValue` with `decimals` and the unit after it.
+fn panel_format(unit: &str, decimals: Option<usize>, format: Option<crate::Format>) -> (crate::Format, String) {
+    match format {
+        Some(format) => (format, String::new()),
+        None => (
+            std::sync::Arc::new(move |value: f64| format_value(value, decimals)),
+            unit.to_owned(),
+        ),
+    }
+}
+
+/// A dashboard panel of one reading on a dial, as sokkel-ui's `GaugePanel`: drawn as the chart's
+/// gauge kind (`ChartKind::Gauge`, its arc dial), so a dashboard's gauges match the charts'. The
+/// arc on the grid's track filled in the color its thresholds give the reading, the thresholds
+/// a thin band outside it (one band in the dial's color without them), the figure in the middle
+/// written by `format` (else `decimals` and `unit`) and the label under it; the dash for no
+/// reading. 128 tall, 112 with its figure small on a phone. In the chart frame, with the frame's
+/// options; the chart one image node named by the title. In a `DashboardGrid` lay it with
+/// `GridCells::gauge`, so it takes half the row under 672.
+#[must_use = "draw it with `show`"]
+pub struct GaugePanel<'a> {
+    title: String,
+    value: Option<f64>,
+    min: f64,
+    max: f64,
+    thresholds: &'a [Threshold],
+    color: &'static str,
+    unit: String,
+    decimals: Option<usize>,
+    format: Option<crate::Format>,
+    label: Option<String>,
+    height: Option<f32>,
+    frame: PanelFrame,
+}
+
+impl<'a> GaugePanel<'a> {
+    pub fn new(title: impl Into<String>, value: Option<f64>) -> Self {
+        Self {
+            title: title.into(),
+            value,
+            min: 0.0,
+            max: 100.0,
+            thresholds: &[],
+            color: "chart-2",
+            unit: String::new(),
+            decimals: None,
+            format: None,
+            label: None,
+            height: None,
+            frame: PanelFrame::default(),
+        }
+    }
+
+    frame_options!();
+
+    /// The dial's height: 128 when not given (112 on a phone), as the web's `bodyClassName` sets
+    /// it.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    pub fn range(mut self, min: f64, max: f64) -> Self {
+        self.min = min;
+        self.max = max;
+        self
+    }
+
+    pub fn thresholds(mut self, thresholds: &'a [Threshold]) -> Self {
+        self.thresholds = thresholds;
+        self
+    }
+
+    /// The arc's color token when there are no thresholds.
+    pub fn color(mut self, color: &'static str) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = unit.into();
+        self
+    }
+
+    pub fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = Some(decimals);
+        self
+    }
+
+    /// Writes the figure, unit and all, in place of `decimals` and `unit`, as the web's `format`.
+    pub fn format(mut self, format: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
+        self.format = Some(std::sync::Arc::new(format));
+        self
+    }
+
+    /// A word under the figure, such as what it measures, as the web's `label`.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The chart spec the panel draws, as the web's `GaugePanel` gives its `Chart`.
+    fn spec(&self, phone: bool) -> ChartSpec {
+        let figure = "value".to_owned();
+        let value = self.value.map_or(DataCell::Null, DataCell::Number);
+        let (format, unit) = panel_format(&self.unit, self.decimals, self.format.clone());
+        ChartSpec {
+            label: self.title.clone(),
+            rows: vec![Row::of([(figure.clone(), value)])],
+            y: vec![figure.clone()],
+            format: Some(format),
+            unit,
+            min: Some(self.min),
+            max: Some(self.max),
+            steps: self
+                .thresholds
+                .iter()
+                .map(|step| ChartStep {
+                    value: step.value,
+                    color: Some(step.color.to_owned()),
+                    label: None,
+                })
+                .collect(),
+            colors: vec![(figure, self.color.to_owned())],
+            total: self.label.clone(),
+            small: phone,
+            ..ChartSpec::default()
+        }
+    }
+
+    pub fn show(self, ui: &mut Ui) {
+        self.show_response(ui, None::<fn(&mut Ui)>);
+    }
+
+    /// Draws the panel with `actions` at its head's end, as the web's `actions`.
+    pub fn show_with(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) {
+        self.show_response(ui, actions);
+    }
+
+    /// Draws the panel as [`show_with`](Self::show_with) does and answers what it did: Retry
+    /// pressed under a failure.
+    pub fn show_response(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) -> ChartPanelResponse {
+        let actions: Option<HeadActions<'_>> = actions.map(|a| Box::new(a) as HeadActions<'_>);
+        let phone = sokkel_egui::is_phone(ui.ctx());
+        let height = self.height.unwrap_or(if phone { 112.0 } else { 128.0 });
+        let spec = self.spec(phone);
+        let retried = std::cell::Cell::new(false);
+        let head = self.frame.head(&self.title, &retried, Some(height));
+        chart_frame_with(ui, head, actions, |ui| {
+            let height = fill_height(ui, height);
+            ui.add(Chart::new(ChartKind::Gauge, &spec).height(height));
+        });
+        ChartPanelResponse {
+            retry: retried.get(),
+            view: None,
+        }
+    }
 }
 
 /// How a bar gauge fills its bars, as the web's `mode`.
@@ -1532,16 +1614,26 @@ fn lerp_color(from: Color32, to: Color32, share: f32) -> Color32 {
     )
 }
 
+/// Where a heatmap panel draws the first of its `y`, as the web's `firstRow`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FirstRow {
+    /// At the bottom, as on a value axis.
+    #[default]
+    Bottom,
+    /// At the top, as in a table: Monday over Tuesday.
+    Top,
+}
+
 /// A dashboard panel of a heatmap, as sokkel-ui's `HeatmapPanel`: a value for each pair of an x
-/// and a y category, each cell shaded on a scale from 0 to the largest value, from the card
-/// through `scale`'s tokens, with the scale and its ends beside the grid, on a 192 tall body.
+/// and a y category, drawn as the chart's heatmap kind (`ChartKind::Heatmap`), each cell shaded on
+/// the scale from 0 to the largest figure through `scale`'s tokens (one shades from the card in
+/// seven steps, several step through), several figures for one pair summed, the scale and its
+/// ends beside the grid, the hovered cell edged in the foreground with its tooltip. In the chart
+/// frame with the frame's options and its data view (each pair's figure under the category,
+/// series and value columns); the chart one image node named by the title; 192 tall by default.
 #[must_use = "draw it with `show`"]
 pub struct HeatmapPanel {
     title: String,
-    subtitle: Option<String>,
-    info: Option<String>,
-    empty: bool,
-    words: PanelWords,
     height: f32,
     x: Vec<String>,
     y: Vec<String>,
@@ -1549,6 +1641,15 @@ pub struct HeatmapPanel {
     scale: Vec<&'static str>,
     unit: String,
     decimals: Option<usize>,
+    format: Option<crate::Format>,
+    first_row: FirstRow,
+    label_every: Option<usize>,
+    show_scale: bool,
+    figure: Option<PanelFigure>,
+    data: bool,
+    default_data: bool,
+    view: Option<bool>,
+    frame: PanelFrame,
 }
 
 impl HeatmapPanel {
@@ -1560,10 +1661,6 @@ impl HeatmapPanel {
     ) -> Self {
         Self {
             title: title.into(),
-            subtitle: None,
-            info: None,
-            empty: false,
-            words: PanelWords::default(),
             height: 192.0,
             x: x.into_iter().map(Into::into).collect(),
             y: y.into_iter().map(Into::into).collect(),
@@ -1571,24 +1668,19 @@ impl HeatmapPanel {
             scale: vec!["warning"],
             unit: String::new(),
             decimals: None,
+            format: None,
+            first_row: FirstRow::Bottom,
+            label_every: None,
+            show_scale: true,
+            figure: None,
+            data: true,
+            default_data: false,
+            view: None,
+            frame: PanelFrame::default(),
         }
     }
 
-    pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
-        self.subtitle = Some(subtitle.into());
-        self
-    }
-
-    /// What the panel shows, behind the Info mark beside its title.
-    pub fn info(mut self, info: impl Into<String>) -> Self {
-        self.info = Some(info.into());
-        self
-    }
-
-    pub fn empty(mut self, empty: bool) -> Self {
-        self.empty = empty;
-        self
-    }
+    frame_options!();
 
     /// The body's height, 192 when not given.
     pub fn height(mut self, height: f32) -> Self {
@@ -1612,139 +1704,165 @@ impl HeatmapPanel {
         self
     }
 
+    /// Writes every figure, unit and all, in place of `decimals` and `unit`, as the web's
+    /// `format`; the scale's ends written short by it.
+    pub fn format(mut self, format: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
+        self.format = Some(std::sync::Arc::new(format));
+        self
+    }
+
+    /// Where the first of `y` is drawn: at the bottom (the default) or at the top.
+    pub fn first_row(mut self, first_row: FirstRow) -> Self {
+        self.first_row = first_row;
+        self
+    }
+
+    /// Labels every `every`th of `x`; left out, as many as fit.
+    pub fn label_every(mut self, every: usize) -> Self {
+        self.label_every = Some(every.max(1));
+        self
+    }
+
+    /// Whether the scale stands beside the grid (true by default); without it the grid keeps 10
+    /// at its end.
+    pub fn show_scale(mut self, show: bool) -> Self {
+        self.show_scale = show;
+        self
+    }
+
+    /// A headline figure after the title, as the frame's `figure`.
+    pub fn figure(mut self, figure: PanelFigure) -> Self {
+        self.figure = Some(figure);
+        self
+    }
+
+    /// Whether the head offers the data view (on by default): Data shows each pair's figure as a
+    /// table in the chart's place, and Chart brings it back.
+    pub fn data(mut self, data: bool) -> Self {
+        self.data = data;
+        self
+    }
+
+    /// Shows the rows at first rather than the chart, as the frame's `defaultView: 'data'`.
+    pub fn default_data(mut self, shown: bool) -> Self {
+        self.default_data = shown;
+        self
+    }
+
+    /// Whether the rows show in the chart's place, held by the app, as the frame's `view`.
+    pub fn view(mut self, shown: bool) -> Self {
+        self.view = Some(shown);
+        self
+    }
+
+    /// The chart spec the panel draws, as the web's `HeatmapPanel` gives its `Chart`: a row per
+    /// pair's figure (several for one pair summed), a pair with none a row with no figure.
+    fn spec(&self) -> ChartSpec {
+        let (category, series, figure) = ("category", "series", "value");
+        let mut rows = Vec::new();
+        for (row, name) in self.y.iter().enumerate() {
+            for (column, label) in self.x.iter().enumerate() {
+                let figures: Vec<f64> = self
+                    .cells
+                    .iter()
+                    .filter(|(x, y, _)| *x == column && *y == row)
+                    .map(|(_, _, value)| *value)
+                    .collect();
+                let values = if figures.is_empty() {
+                    vec![DataCell::Null]
+                } else {
+                    figures.into_iter().map(DataCell::Number).collect()
+                };
+                for value in values {
+                    rows.push(Row::of([
+                        (category, DataCell::Text(label.clone())),
+                        (series, DataCell::Text(name.clone())),
+                        (figure, value),
+                    ]));
+                }
+            }
+        }
+        let (format, unit) = panel_format(&self.unit, self.decimals, self.format.clone());
+        // the chart draws the first of its series order at the top
+        let order = match self.first_row {
+            FirstRow::Top => self.y.clone(),
+            FirstRow::Bottom => self.y.iter().rev().cloned().collect(),
+        };
+        let words = &self.frame.words;
+        ChartSpec {
+            label: self.title.clone(),
+            rows,
+            x: Some(category.to_owned()),
+            y: vec![figure.to_owned()],
+            series: Some(series.to_owned()),
+            order: Some(self.x.clone()),
+            series_order: Some(order),
+            field_names: vec![
+                (category.to_owned(), words.category.clone()),
+                (series.to_owned(), words.series.clone()),
+                (figure.to_owned(), words.value.clone()),
+            ],
+            format: Some(format),
+            unit,
+            min: Some(0.0),
+            scale: self.scale.iter().map(|token| (*token).to_owned()).collect(),
+            label_every: self.label_every,
+            show_scale: self.show_scale,
+            ..ChartSpec::default()
+        }
+    }
+
     pub fn show(self, ui: &mut Ui) {
-        let t = tokens(ui.ctx());
-        let card = t.color("card");
-        let mix = |a: Color32, share: f32| {
-            let c = |x: u8, y: u8| (f32::from(x) * share + f32::from(y) * (1.0 - share)).round() as u8;
-            Color32::from_rgb(c(a.r(), card.r()), c(a.g(), card.g()), c(a.b(), card.b()))
-        };
-        // the scale's stops: the first token at 10% and 45% over the card, then each token, as
-        // the web's `scaleColors`; one token alone shades from the card to it in seven steps
-        let stops: Vec<Color32> = match self.scale.as_slice() {
-            [one] => (0..7).map(|i| mix(t.color(one), i as f32 / 6.0)).collect(),
-            [first, rest @ ..] => {
-                let mut stops = vec![mix(t.color(first), 0.1), mix(t.color(first), 0.45), t.color(first)];
-                stops.extend(rest.iter().map(|token| t.color(token)));
-                stops
-            }
-            [] => vec![card, t.color("chart-2")],
-        };
-        let at = |share: f32| {
-            let share = share.clamp(0.0, 1.0) * (stops.len() - 1) as f32;
-            let i = (share.floor() as usize).min(stops.len() - 2);
-            let f = share - i as f32;
-            let (a, b) = (stops[i], stops[i + 1]);
-            let c = |x: u8, y: u8| (f32::from(x) * (1.0 - f) + f32::from(y) * f).round() as u8;
-            Color32::from_rgb(c(a.r(), b.r()), c(a.g(), b.g()), c(a.b(), b.b()))
-        };
-        let high = self
-            .cells
-            .iter()
-            .map(|c| c.2)
-            .fold(0.0_f64, f64::max)
-            .max(f64::MIN_POSITIVE);
-        let font = TextRole::Help.font(&t);
-        let ink = t.color("muted-foreground");
-        // the scale's ends as the web's ticks: at most one decimal, none trailing
-        let written = |v: f64| {
-            let one = format!("{v:.1}");
-            format!("{}{}", one.trim_end_matches('0').trim_end_matches('.'), self.unit)
-        };
-        let head = Head {
-            subtitle: self.subtitle.as_deref(),
-            info: self.info.as_deref(),
-            empty: self.empty.then_some(self.words.empty.as_str()),
-            ..Head::new(&self.title)
-        };
-        chart_frame(ui, head, |ui| {
-            let width = ui.available_width();
-            let height = fill_height(ui, self.height);
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let painter = ui.painter();
-            let label_width = self
-                .y
-                .iter()
-                .map(|name| painter.layout_no_wrap(name.clone(), font.clone(), ink).size().x)
-                .fold(0.0, f32::max);
-            // the grid 10 from the top, the x labels under it, the scale 44 at the right
-            let grid = egui::Rect::from_min_max(
-                pos2(rect.left() + 4.0 + label_width + 8.0, rect.top() + 10.0),
-                pos2(rect.right() - 44.0, rect.bottom() - 4.0 - 20.0),
-            );
-            let (columns, rows) = (self.x.len().max(1), self.y.len().max(1));
-            let cell = vec2(grid.width() / columns as f32, grid.height() / rows as f32);
-            // the web's `look.corner`, a share of the radius, to the whole pixel
-            let corner = egui::CornerRadius::same((t.length("radius") * 0.4).floor() as u8);
-            for (column, row, value) in &self.cells {
-                // the last series at the top, as the web's reversed order on an inverted axis
-                let shown_row = rows - 1 - row;
-                let min = pos2(
-                    grid.left() + *column as f32 * cell.x,
-                    grid.top() + shown_row as f32 * cell.y,
+        self.show_response(ui, None::<fn(&mut Ui)>);
+    }
+
+    /// Draws the panel with `actions` at its head's end, as the web's `actions`.
+    pub fn show_with(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) {
+        self.show_response(ui, actions);
+    }
+
+    /// Draws the panel as [`show_with`](Self::show_with) does and answers what it did: Retry
+    /// pressed under a failure, Data or Chart pressed.
+    pub fn show_response(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) -> ChartPanelResponse {
+        let actions: Option<HeadActions<'_>> = actions.map(|a| Box::new(a) as HeadActions<'_>);
+        let spec = self.spec();
+        let view_id = ui.scope_id().with(("heatmap-panel", &self.title)).with("data-view");
+        let tabled = std::cell::Cell::new(ui.data(|d| d.get_temp::<bool>(view_id)).unwrap_or(self.default_data));
+        if let Some(held) = self.view {
+            tabled.set(held);
+        }
+        let shown = tabled.get();
+        let retried = std::cell::Cell::new(false);
+        let mut head = self.frame.head(&self.title, &retried, Some(self.height));
+        head.figure = self.figure.as_ref();
+        head.view = self.data.then_some(&tabled);
+        let words = &self.frame.words;
+        let height = self.height;
+        chart_frame_with(ui, head, actions, |ui| {
+            let height = fill_height(ui, height);
+            if tabled.get() {
+                // each pair's figure, row by row, as the chart sums them
+                let (categories, series) = spec.pivot().map_or_else(
+                    || (Vec::new(), Vec::new()),
+                    |data| {
+                        let series = data
+                            .series
+                            .into_iter()
+                            .map(|one| Series::gappy(one.name, one.values))
+                            .collect::<Vec<_>>();
+                        (data.categories, series)
+                    },
                 );
-                // a 1 border in the card between cells, as the web's
-                let one = egui::Rect::from_min_size(min, cell).shrink(0.5);
-                painter.rect_filled(one, corner, at((*value / high) as f32));
+                data_view(ui, &categories, &series, words, height, |v| spec.written(Some(v)));
+            } else {
+                ui.add(Chart::new(ChartKind::Heatmap, &spec).height(height));
             }
-            for (row, name) in self.y.iter().enumerate() {
-                let shown_row = rows - 1 - row;
-                let middle = grid.top() + (shown_row as f32 + 0.5) * cell.y;
-                painter.text(
-                    pos2(grid.left() - 8.0, middle),
-                    egui::Align2::RIGHT_CENTER,
-                    name,
-                    font.clone(),
-                    ink,
-                );
-            }
-            // a time every so many columns, about one per 80
-            let every = ((80.0 / cell.x).ceil() as usize).max(1);
-            for (column, name) in self.x.iter().enumerate().step_by(every) {
-                let center = grid.left() + (column as f32 + 0.5) * cell.x;
-                painter.text(
-                    pos2(center, grid.bottom() + 4.0),
-                    egui::Align2::CENTER_TOP,
-                    name,
-                    font.clone(),
-                    ink,
-                );
-            }
-            // the scale: a bar 8 wide and 100 tall, high at its top, its ends written beside it
-            let bar = egui::Rect::from_min_size(
-                pos2(rect.right() - 44.0 + 4.0, rect.top() + 4.0 + 14.0),
-                vec2(8.0, 100.0),
-            );
-            let mut mesh = egui::Mesh::default();
-            let steps = 24;
-            for i in 0..=steps {
-                let share = i as f32 / steps as f32;
-                let y = bar.bottom() - share * bar.height();
-                let color = at(share);
-                mesh.colored_vertex(pos2(bar.left(), y), color);
-                mesh.colored_vertex(pos2(bar.right(), y), color);
-            }
-            for i in 0..steps {
-                let k = (i * 2) as u32;
-                mesh.add_triangle(k, k + 1, k + 2);
-                mesh.add_triangle(k + 1, k + 3, k + 2);
-            }
-            painter.add(egui::Shape::mesh(mesh));
-            painter.text(
-                pos2(bar.center().x, bar.top() - 2.0),
-                egui::Align2::CENTER_BOTTOM,
-                written(high),
-                font.clone(),
-                ink,
-            );
-            painter.text(
-                pos2(bar.center().x, bar.bottom() + 2.0),
-                egui::Align2::CENTER_TOP,
-                written(0.0),
-                font.clone(),
-                ink,
-            );
         });
+        ui.data_mut(|d| d.insert_temp(view_id, tabled.get()));
+        ChartPanelResponse {
+            retry: retried.get(),
+            view: (tabled.get() != shown).then_some(tabled.get()),
+        }
     }
 }
 

@@ -717,6 +717,8 @@ impl AnalyticsApp {
             .subtitle("paying teams, by the month they first paid")
             .info("Each row is the teams that first paid in a month; each cell the share of them still paying that many months later.")
             .scale(["chart-2"])
+            // the first cohort at the top, as the web's `seriesOrder`
+            .first_row(sokkel_egui_charts::FirstRow::Top)
             .unit("%")
             .height(320.0)
             .empty(empty)

@@ -29,6 +29,12 @@ pub trait ArrangeItem: Clone + PartialEq {
     fn id(&self) -> &str;
     fn span(&self) -> PanelSpan;
     fn set_span(&mut self, span: PanelSpan);
+
+    /// Whether it pairs on a narrow grid as a gauge does: half the row under 672 unless its span
+    /// is full ([`PanelSpan::paired_columns`]). A gauge panel answers true.
+    fn paired(&self) -> bool {
+        false
+    }
 }
 
 impl ArrangeItem for DashboardLayoutItem {
@@ -415,7 +421,7 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
                 let spans = self.spans;
                 let removable = self.removable;
                 let refocus = refocus.as_deref() == Some(item.id());
-                grid.cell(item.span(), move |ui| {
+                grid.place(item.span(), item.paired(), move |ui| {
                     let cell = ui.scope_id();
                     if arranging {
                         ui.data_mut(|d| {

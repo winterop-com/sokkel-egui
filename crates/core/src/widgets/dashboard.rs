@@ -33,6 +33,34 @@ impl PanelSpan {
             _ => 12,
         }
     }
+
+    /// The columns a gauge's span takes, as sokkel-ui's `GaugePanel` lays itself out: under the
+    /// grid's 672 any span short of full takes half the row, so gauges stand two to a row on a
+    /// phone; else as [`columns`](Self::columns).
+    pub fn paired_columns(self, width: f32) -> usize {
+        if self != Self::Full && width < 672.0 {
+            6
+        } else {
+            self.columns(width)
+        }
+    }
+}
+
+/// A cell's span, and whether it pairs under 672 as a gauge does.
+#[derive(Clone, Copy)]
+struct Spanning {
+    span: PanelSpan,
+    paired: bool,
+}
+
+impl Spanning {
+    fn columns(self, width: f32) -> usize {
+        if self.paired {
+            self.span.paired_columns(width)
+        } else {
+            self.span.columns(width)
+        }
+    }
 }
 
 /// The height a grid's row holds its cells to, read by a panel so it stretches to its row.
@@ -81,7 +109,7 @@ pub fn report_natural_height(ui: &Ui, cell: Id, height: f32) {
 /// Controls drawn at a panel's head.
 type Tools<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
-type Cell<'a> = (PanelSpan, Box<dyn FnOnce(&mut Ui) + 'a>);
+type Cell<'a> = (Spanning, Box<dyn FnOnce(&mut Ui) + 'a>);
 
 /// The panels a grid lays out, each with its span.
 pub struct GridCells<'a> {
@@ -91,7 +119,19 @@ pub struct GridCells<'a> {
 impl<'a> GridCells<'a> {
     /// A cell `span` wide; `add` draws in it, a `DashboardPanel` or a chart panel filling it.
     pub fn cell(&mut self, span: PanelSpan, add: impl FnOnce(&mut Ui) + 'a) {
-        self.cells.push((span, Box::new(add)));
+        self.cells.push((Spanning { span, paired: false }, Box::new(add)));
+    }
+
+    /// A cell for a gauge, `span` wide where the grid is 672 or wider and half the row under it
+    /// unless `span` is full ([`PanelSpan::paired_columns`]), as sokkel-ui's `GaugePanel` takes its
+    /// place in the grid.
+    pub fn gauge(&mut self, span: PanelSpan, add: impl FnOnce(&mut Ui) + 'a) {
+        self.cells.push((Spanning { span, paired: true }, Box::new(add)));
+    }
+
+    /// A cell laid as [`GridCells::gauge`] when `paired`, else as [`GridCells::cell`].
+    pub fn place(&mut self, span: PanelSpan, paired: bool, add: impl FnOnce(&mut Ui) + 'a) {
+        self.cells.push((Spanning { span, paired }, Box::new(add)));
     }
 }
 

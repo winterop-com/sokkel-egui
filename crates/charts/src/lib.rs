@@ -33,7 +33,7 @@ pub use look::{
     status_token,
 };
 pub use panel::{
-    BarGauge, BarGaugeMode, BarPanel, BoxPlotPanel, ChartPanelResponse, DonutPanel, FunnelPanel, GaugePanel,
+    BarGauge, BarGaugeMode, BarPanel, BoxPlotPanel, ChartPanelResponse, DonutPanel, FirstRow, FunnelPanel, GaugePanel,
     HeatmapPanel, LegendStat, LegendWords, PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
 pub use radial::{RingFigure, dial_splits, gauge_figure, ring_figures};

@@ -1,12 +1,12 @@
-//! Readings a dashboard or a table shows at a glance: the progress cell, the refresh control and
-//! the bar gauge, after sokkel-ui's `ProgressCell`, `RefreshControl` and `BarGauge` stories.
+//! Readings a dashboard or a table shows at a glance: the progress cell, the refresh control, the
+//! bar gauge, the gauge panel and the heatmap panel, after sokkel-ui's stories of each.
 
 use eframe::egui::Ui;
 use sokkel_egui::{
     Cell, Column, DashboardGrid, DataTable, PanelSpan, ProgressCell, ProgressCellTone, RefreshControl, TableState,
     Threshold, progress_count_chars,
 };
-use sokkel_egui_charts::{BarGauge, BarGaugeMode};
+use sokkel_egui_charts::{BarGauge, BarGaugeMode, FirstRow, GaugePanel, HeatmapPanel};
 
 use super::{State, section};
 
@@ -182,6 +182,131 @@ pub fn bar_gauge(_: &mut State, ui: &mut Ui) {
         });
         grid.cell(PanelSpan::Half, |ui| {
             BarGauge::new("Worker load", Vec::new()).empty(true).show(ui);
+        });
+    });
+}
+
+/// CPU where a high reading is bad: green, amber from 70, red from 90.
+const CPU: [Threshold; 3] = [
+    Threshold::base("good"),
+    Threshold::from(70.0, "warning"),
+    Threshold::from(90.0, "critical"),
+];
+
+pub fn gauge_panel(_: &mut State, ui: &mut Ui) {
+    DashboardGrid::new("story-gauge-panels").show(ui, |grid| {
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("Worker CPU", Some(74.0))
+                .unit("%")
+                .thresholds(&CPU)
+                .show(ui);
+        });
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("Queue depth", Some(23.0))
+                .range(0.0, 60.0)
+                .color("chart-4")
+                .label("mean")
+                .info("The mean queue over the range; one band in the dial's color, as it has no thresholds.")
+                .show(ui);
+        });
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("p95 latency", Some(312.0))
+                .range(0.0, 500.0)
+                .format(|ms| format!("{:.2} s", ms / 1000.0))
+                .show(ui);
+        });
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("Disk", None).unit("%").thresholds(&CPU).show(ui);
+        });
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("Worker CPU", Some(41.0))
+                .unit("%")
+                .thresholds(&CPU)
+                .stale_since("Updated 12 min ago")
+                .show(ui);
+        });
+        grid.gauge(PanelSpan::Third, |ui| {
+            GaugePanel::new("Worker CPU", Some(41.0))
+                .unit("%")
+                .error("The metrics store did not answer.")
+                .retry(true)
+                .show(ui);
+        });
+    });
+}
+
+/// A heatmap's hours, its days and its cells as (hour, day, runs).
+type Week = (Vec<String>, Vec<String>, Vec<(usize, usize, f64)>);
+
+/// Runs by hour and weekday: Monday first.
+fn week() -> Week {
+    let hours: Vec<String> = (0..24).map(|h| format!("{h:02}:00")).collect();
+    let days: Vec<String> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let mut cells = Vec::new();
+    for day in 0..7 {
+        for hour in 0..24 {
+            // busy in the working day, quiet at the weekend, a nightly export at 02:00
+            let working = (8..18).contains(&hour) && day < 5;
+            let base = if working { 30.0 } else { 6.0 } + ((hour * 7 + day * 3) % 9) as f64;
+            let nightly = if hour == 2 { 24.0 } else { 0.0 };
+            cells.push((hour, day, base + nightly));
+        }
+    }
+    (hours, days, cells)
+}
+
+pub fn heatmap_panel(_: &mut State, ui: &mut Ui) {
+    let (hours, days, cells) = week();
+    DashboardGrid::new("story-heatmap-panels").show(ui, |grid| {
+        let (x, y, c) = (hours.clone(), days.clone(), cells.clone());
+        grid.cell(PanelSpan::Half, move |ui| {
+            HeatmapPanel::new("Runs by hour", x, y, c)
+                .subtitle("Monday at the bottom")
+                .label_every(6)
+                .show(ui);
+        });
+        let (x, y, c) = (hours.clone(), days.clone(), cells.clone());
+        grid.cell(PanelSpan::Half, move |ui| {
+            HeatmapPanel::new("Runs by hour", x, y, c)
+                .subtitle("Monday at the top, stepped")
+                .first_row(FirstRow::Top)
+                .scale(["good", "warning", "critical"])
+                .label_every(4)
+                .show(ui);
+        });
+        // two figures for one pair are summed: 12 and 18 runs at Monday 02:00 write 30
+        let mut twice = cells.clone();
+        twice.push((2, 0, 18.0));
+        let (x, y) = (hours.clone(), days.clone());
+        grid.cell(PanelSpan::Half, move |ui| {
+            HeatmapPanel::new("Run minutes", x, y, twice)
+                .scale(["chart-3"])
+                .format(|minutes| format!("{minutes:.0} min"))
+                .show_scale(false)
+                .show(ui);
+        });
+        let (x, y, c) = (hours.clone(), days.clone(), cells.clone());
+        grid.cell(PanelSpan::Half, move |ui| {
+            HeatmapPanel::new("Runs by hour", x, y, c)
+                .subtitle("as rows")
+                .default_data(true)
+                .show(ui);
+        });
+        let (x, y, c) = (hours.clone(), days.clone(), cells.clone());
+        grid.cell(PanelSpan::Half, move |ui| {
+            HeatmapPanel::new("Runs by hour", x, y, c)
+                .error("The metrics store did not answer.")
+                .technical("GET /api/metrics/runs: 503 Service Unavailable")
+                .retry(true)
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Half, |ui| {
+            HeatmapPanel::new("Runs by hour", Vec::<String>::new(), Vec::<String>::new(), Vec::new())
+                .empty(true)
+                .show(ui);
         });
     });
 }

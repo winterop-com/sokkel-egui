@@ -606,7 +606,7 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
             stat.show(ui);
         }
         Shape::Gauge { value } => {
-            GaugePanel::new(&panel.title, value)
+            let gauge = GaugePanel::new(&panel.title, value)
                 // h-72 in a preview
                 .height(if preview { 288.0 } else { 128.0 })
                 .range(panel.min, panel.max)
@@ -614,7 +614,15 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .color(panel.color)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
-                .show(ui);
+                .loading(view.refreshing);
+            // what the reading is under the figure, unless it is the last, as the web's `label`
+            let gauge = match panel.reduce {
+                crate::query::Reduce::Last => gauge,
+                crate::query::Reduce::Mean => gauge.label("mean"),
+                crate::query::Reduce::Max => gauge.label("max"),
+                crate::query::Reduce::Min => gauge.label("min"),
+            };
+            gauge.show(ui);
         }
         Shape::Series { x, series } => {
             if panel.kind == crate::model::PanelKind::Bar {
@@ -776,6 +784,8 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .scale(scale)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
+                .loading(view.refreshing)
+                .empty(data.empty)
                 .show(ui);
         }
     }

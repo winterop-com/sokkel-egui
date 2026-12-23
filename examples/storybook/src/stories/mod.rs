@@ -1537,6 +1537,16 @@ pub const STORIES: &[Story] = &[
         show: readings::bar_gauge,
     },
     Story {
+        path: "Charts/Gauge panel",
+        doc: "One reading on a dial, drawn as the chart's gauge kind: the arc on the grid's track in its threshold's color with the thresholds as a band outside it, one band in the dial's color without them, a label under the figure, a figure its format writes, the dash for no reading, and the frame's Info, stale mark and failed read. Laid as gauges, they stand two to a row under 672.",
+        show: readings::gauge_panel,
+    },
+    Story {
+        path: "Charts/Heatmap panel",
+        doc: "Runs by hour and weekday, drawn as the chart's heatmap kind: Monday at the bottom or at the top, one token's ramp or three stepped, every sixth or fourth hour labeled, two figures for one pair summed with its scale left out and figures its format writes, the rows as a table in the chart's place, a failed read and an empty panel. Hover a cell for its edge and its figure.",
+        show: readings::heatmap_panel,
+    },
+    Story {
         path: "Charts/Refresh control",
         doc: "Refreshing a dashboard: when it last did, refresh now, a pause while an interval is set, and the interval's menu; paused with the play button and the interval muted, and refreshing with its arrow turning.",
         show: readings::refresh_control,
