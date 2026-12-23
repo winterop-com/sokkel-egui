@@ -2901,7 +2901,7 @@ fn subscribe_form(ui: &mut Ui, form: &mut Subscribe) {
                             .gap(0.0)
                             .show(ui, SERVICES.len(), |ui, i, _| {
                                 if ui
-                                    .add(sokkel_egui::Checkbox::new(&mut picked[i], SERVICES[i].id))
+                                    .add(sokkel_egui::Checkbox::new(&mut picked[i], SERVICES[i].id).field())
                                     .changed()
                                 {
                                     *error = None;

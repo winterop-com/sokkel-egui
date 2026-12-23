@@ -421,6 +421,11 @@ pub const STORIES: &[Story] = &[
         show: inputs::checkbox,
     },
     Story {
+        path: "Primitives/Inputs/Checkbox field",
+        doc: "CheckboxField's options: a line under the label, the critical tone for an acknowledgement, a box shut with its reason in a tooltip and still a Tab stop, disabled; dots in kind colors with the label quiet while unticked, a done step quiet and struck through, each list 2 apart under its title; and bare boxes taking a press 12 past them across and 8 down and up.",
+        show: inputs::checkbox_field,
+    },
+    Story {
         path: "Primitives/Inputs/Choice list",
         doc: "One answer out of a few, each a row with a radio and a line under it.",
         show: parts::choice_list,
@@ -462,7 +467,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Inputs/Switch",
-        doc: "On, off and disabled, each beside the words it switches; and as SwitchField, a form's row with the switch at its right edge, a help mark that says what it does, and shut.",
+        doc: "On, off and disabled, each beside the words it switches; and as SwitchField, a form's row with the switch at its right edge, a help mark that says what it does, and shut; a note after the label, a reason under it in place of the help mark, and a long label breaking within its room, the note and the help mark wrapping under it.",
         show: primitives::switch,
     },
     Story {
@@ -1306,6 +1311,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown,
     },
     Story {
+        path: "Patterns/Markdown link labels",
+        doc: "Links between notes by a note's path, each shown by the words links.label gives, the note's title: with a heading the title and the heading; a link with words of its own keeps them; a note with no title keeps its path; an embed drawn as its framed link shows the title too. Under it the same text without labels.",
+        show: parts::markdown_link_labels,
+    },
+    Story {
         path: "Patterns/Markdown mentions",
         doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
         show: parts::markdown_mentions,
@@ -2106,6 +2116,11 @@ pub const STORIES: &[Story] = &[
         show: rail::active_wash,
     },
     Story {
+        path: "Patterns/Rail/Ribbon",
+        doc: "An editor's ribbon: presses that switch a sidebar beside the strip, Home a place among them. The pressed one wears the place's wash and Home, the place shown, is not marked; beside it the same strip without ribbon, Home on its wash and the press's accent on its icon alone, and an expanded ribbon, the press on the wash and the bar.",
+        show: rail::ribbon,
+    },
+    Story {
         path: "Patterns/Rail/Chat sidebar",
         doc: "A chat app's sidebar: places, then pinned, projects as folders and recent conversations, the one shown on its wash, each with its menu.",
         show: rail::chat_sidebar,
@@ -2187,7 +2202,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Line items",
-        doc: "Lines of money with their total, after sokkel-ui's LineItems: each sum at the right in tabular figures, a credit in the good ink with the minus sign, a rule before the total in the strong weight, and a note under it.",
+        doc: "Lines of money with their total, after sokkel-ui's LineItems: each sum at the right in tabular figures, a credit in the good ink with the minus sign, a rule before the total in the strong weight, a note under it; and on primary, its lines and total in the ink of what holds them.",
         show: money::line_items,
     },
     Story {

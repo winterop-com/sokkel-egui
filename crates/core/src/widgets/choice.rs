@@ -9,7 +9,8 @@ use super::{dim, focus_ring};
 use crate::{Icon, TextRole, icons, tokens};
 
 /// A 16px checkbox, with its label beside it when given; `indeterminate` shows a dash for a set
-/// partly chosen.
+/// partly chosen. Its hit area reaches 12 past the box across and 8 down and up, so a box drawn
+/// bare (a table's select column) takes a press near it.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Checkbox<'a> {
     checked: &'a mut bool,
@@ -18,12 +19,36 @@ pub struct Checkbox<'a> {
     indeterminate: bool,
     enabled: bool,
     field: bool,
-    quiet_checked: bool,
+    quiet: Option<CheckboxQuiet>,
     mark: Option<CheckboxMark<'a>>,
+    description: Option<String>,
+    tone: CheckboxTone,
+    dot: Option<super::KindColor>,
+    reason: Option<String>,
 }
 
 /// What a checkbox paints into the 16 square before its label.
 type CheckboxMark<'a> = Box<dyn Fn(&egui::Painter, Rect) + 'a>;
+
+/// Which state sets a checkbox's label quiet, in `muted-foreground`, as sokkel-ui's
+/// `CheckboxField` `quiet`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckboxQuiet {
+    /// While ticked, struck through too: a checklist's step that is done.
+    Checked,
+    /// While not ticked: a toggle whose thing is hidden while off (a calendar).
+    Unchecked,
+}
+
+/// How a checkbox field's row is framed, as sokkel-ui's `CheckboxField` `tone`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckboxTone {
+    #[default]
+    Plain,
+    /// The row on `critical/4` with a `critical/30` edge, 12 in across and 10 down, no hover wash:
+    /// an acknowledgement a destructive step waits on.
+    Critical,
+}
 
 impl<'a> Checkbox<'a> {
     /// A checkbox with its label beside it.
@@ -35,15 +60,26 @@ impl<'a> Checkbox<'a> {
             indeterminate: false,
             enabled: true,
             field: false,
-            quiet_checked: false,
+            quiet: None,
             mark: None,
+            description: None,
+            tone: CheckboxTone::Plain,
+            dot: None,
+            reason: None,
         }
     }
 
     /// While ticked, the label in `muted-foreground` and struck through, as sokkel-ui's
     /// `CheckboxField` `quiet="checked"` sets a checklist's step that is done.
     pub fn quiet_checked(mut self, quiet: bool) -> Self {
-        self.quiet_checked = quiet;
+        self.quiet = quiet.then_some(CheckboxQuiet::Checked);
+        self
+    }
+
+    /// Which state sets the label quiet, as the web's `quiet`: [`CheckboxQuiet::Unchecked`] for a
+    /// toggle whose thing is hidden while off, [`CheckboxQuiet::Checked`] for a step that is done.
+    pub fn quiet(mut self, quiet: CheckboxQuiet) -> Self {
+        self.quiet = Some(quiet);
         self
     }
 
@@ -58,6 +94,33 @@ impl<'a> Checkbox<'a> {
     /// 6 down, the box 10 before the label, the `hover` ground under the pointer.
     pub fn field(mut self) -> Self {
         self.field = true;
+        self
+    }
+
+    /// A line under the label in `text.xs` and `muted-foreground`: what ticking it means.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// How the row is framed; [`CheckboxTone::Critical`] draws it as a field.
+    pub fn tone(mut self, tone: CheckboxTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// A round dot 10 across in a kind color before the label on its first line, 8 before its
+    /// words, as a calendar's toggle wears its calendar's color.
+    pub fn dot(mut self, dot: super::KindColor) -> Self {
+        self.dot = Some(dot);
+        self
+    }
+
+    /// Why it cannot be ticked or unticked now: the box is shut yet stays a Tab stop, a press doing
+    /// nothing, the row faded as disabled, and the reason said in a tooltip over the row on hover,
+    /// on focus and on a tap, and as the box's description to a screen reader.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
         self
     }
 
@@ -81,11 +144,17 @@ impl<'a> Checkbox<'a> {
 impl Widget for Checkbox<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let (inset, gap) = if self.field {
+        let critical = self.tone == CheckboxTone::Critical;
+        let field = self.field || critical;
+        let (inset, gap) = if critical {
+            (vec2(12.0, 10.0), 10.0)
+        } else if field {
             (vec2(8.0, 6.0), 10.0)
         } else {
             (vec2(0.0, 0.0), 8.0)
         };
+        let shut = self.reason.is_some();
+        let live = self.enabled && !shut;
         // the label wraps in the room it is given, so a long one never pushes past its column
         let mark_room = if self.mark.is_some() && self.show_label {
             16.0 + 8.0
@@ -93,53 +162,74 @@ impl Widget for Checkbox<'_> {
             0.0
         };
         let room = (ui.available_width() - inset.x * 2.0 - 16.0 - gap - mark_room).max(48.0);
-        let hushed = self.quiet_checked && *self.checked;
-        let label_ink = dim(
-            t.color(if hushed { "muted-foreground" } else { "foreground" }),
-            self.enabled,
-        );
+        let hushed = match self.quiet {
+            Some(CheckboxQuiet::Checked) => *self.checked,
+            Some(CheckboxQuiet::Unchecked) => !*self.checked,
+            None => false,
+        };
+        let label_ink = t.color(if hushed { "muted-foreground" } else { "foreground" });
+        // the dot stands in the first line's room before the words, 10 across and 8 before them
+        let dot_room = if self.dot.is_some() { 10.0 + 8.0 } else { 0.0 };
         let galley = self.show_label.then(|| {
-            let text = TextRole::Body.rich(&t, &self.label);
-            let text = if hushed {
-                text.color(label_ink).strikethrough()
+            let text = TextRole::Body.rich(&t, &self.label).color(label_ink);
+            let text = if hushed && self.quiet == Some(CheckboxQuiet::Checked) {
+                text.strikethrough()
             } else {
                 text
             };
             // a field's label lines are 20 tall, as the web's `leading-5`
-            let text = if self.field { text.line_height(Some(20.0)) } else { text };
-            WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Wrap), room, TextRole::Body.font(&t))
+            let text = if field { text.line_height(Some(20.0)) } else { text };
+            let mut job = egui::text::LayoutJob::default();
+            text.append_to(
+                &mut job,
+                ui.style(),
+                egui::FontSelection::FontId(TextRole::Body.font(&t)),
+                egui::Align::Min,
+            );
+            if let Some(section) = job.sections.first_mut() {
+                section.leading_space = dot_room;
+            }
+            job.wrap.max_width = room;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
         });
+        let described = self
+            .description
+            .as_ref()
+            .filter(|_| self.show_label)
+            .map(|description| {
+                WidgetText::from(super::xs_rich(&t, description).color(t.color("muted-foreground"))).into_galley(
+                    ui,
+                    Some(TextWrapMode::Wrap),
+                    room,
+                    TextRole::Body.font(&t),
+                )
+            });
         let first_row = galley
             .as_ref()
             .and_then(|g| g.rows.first().map(|r| r.height()))
             .unwrap_or(16.0);
-        let text_width = galley.as_ref().map_or(0.0, |g| g.size().x + gap + mark_room);
-        let height = galley.as_ref().map_or(16.0, |g| g.size().y.max(16.0));
-        let sense = if self.enabled { Sense::click() } else { Sense::hover() };
-        let width = if self.field {
-            ui.available_width()
+        let words_width = galley
+            .as_ref()
+            .map_or(0.0, |g| g.size().x)
+            .max(described.as_ref().map_or(0.0, |d| d.size().x));
+        let text_width = if self.show_label {
+            words_width + gap + mark_room
         } else {
-            16.0 + text_width
+            0.0
         };
-        let (outer, mut response) = ui.allocate_exact_size(vec2(width, height + inset.y * 2.0), sense);
+        let words_height = galley.as_ref().map_or(0.0, |g| g.size().y) + described.as_ref().map_or(0.0, |d| d.size().y);
+        let height = words_height.max(16.0);
+        let sense = if live {
+            Sense::click()
+        } else if shut {
+            // shut with a reason it stays a Tab stop, so the reason can be read
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::hover()
+        };
+        let width = if field { ui.available_width() } else { 16.0 + text_width };
+        let (outer, drawn) = ui.allocate_exact_size(vec2(width, height + inset.y * 2.0), Sense::hover());
         let rect = Rect::from_min_size(outer.min + inset, vec2(16.0 + text_width, height));
-        if response.clicked() {
-            *self.checked = !*self.checked;
-            response.mark_changed();
-        }
-        let on = *self.checked || self.indeterminate;
-        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, self.enabled, on, &self.label));
-        if !ui.is_rect_visible(rect) {
-            return response;
-        }
-        let painter = ui.painter();
-        if self.field && response.hovered() {
-            if self.enabled {
-                painter.rect_filled(outer, t.radius("control"), t.color("hover"));
-            } else {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
-            }
-        }
         // the box beside the label's first line
         let middle = if height > first_row + 1.0 {
             rect.top() + first_row / 2.0
@@ -147,22 +237,77 @@ impl Widget for Checkbox<'_> {
             rect.center().y
         };
         let mark = Rect::from_min_size(pos2(rect.left(), middle - 8.0), vec2(16.0, 16.0));
+        // a field's row is its hit area; a bare box's reaches 12 past it across and 8 down and up
+        let hit = if field {
+            outer
+        } else {
+            outer.union(mark.expand2(vec2(12.0, 8.0)))
+        };
+        let mut response = ui.interact(hit, drawn.id.with("box"), sense);
+        response.rect = outer;
+        if live && response.clicked() {
+            *self.checked = !*self.checked;
+            response.mark_changed();
+        }
+        let on = *self.checked || self.indeterminate;
+        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, self.enabled, on, &self.label));
+        if let Some(reason) = &self.reason {
+            let said = reason.clone();
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(said));
+            response = super::tooltip(response, reason.clone());
+        }
+        if !ui.is_rect_visible(outer) {
+            return response;
+        }
+        // disabled or shut, the row once at the disabled opacity, the box with it
+        let mut painter = ui.painter().clone();
+        if !live {
+            painter.multiply_opacity(super::DISABLED);
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+            }
+        }
+        if critical {
+            painter.rect(
+                outer,
+                t.radius("control"),
+                t.color_at("critical", 0.04),
+                Stroke::new(1.0, t.color_at("critical", 0.3)),
+                StrokeKind::Inside,
+            );
+        } else if field && live && response.hovered() {
+            painter.rect_filled(outer, t.radius("control"), t.color("hover"));
+        }
         let radius = t.radius("sm");
-        paint_check_box(painter, &t, mark, on, self.indeterminate, self.enabled);
-        focus_ring(painter, &t, mark, radius, &response);
+        paint_check_box(&painter, &t, mark, on, self.indeterminate, true);
+        focus_ring(&painter, &t, mark, radius, &response);
         if let Some(galley) = galley {
-            let ink = label_ink;
             if let Some(paint) = &self.mark {
                 paint(
-                    painter,
-                    Rect::from_min_size(pos2(mark.right() + gap, rect.center().y - 8.0), vec2(16.0, 16.0)),
+                    &painter,
+                    Rect::from_min_size(pos2(mark.right() + gap, middle - 8.0), vec2(16.0, 16.0)),
                 );
             }
-            painter.galley(
-                pos2(mark.right() + gap + mark_room, rect.center().y - galley.size().y / 2.0),
-                galley,
-                ink,
-            );
+            let words_x = mark.right() + gap + mark_room;
+            let top = if described.is_some() || height > first_row + 1.0 {
+                rect.top()
+            } else {
+                rect.center().y - galley.size().y / 2.0
+            };
+            if let Some(dot) = self.dot {
+                let first = galley.rows.first().map_or(first_row, |r| r.height());
+                painter.circle_filled(
+                    pos2(words_x + 5.0, top + first / 2.0),
+                    5.0,
+                    t.color(&format!("kind-{}", dot.key())),
+                );
+            }
+            let under = top + galley.size().y;
+            painter.galley(pos2(words_x, top), galley, label_ink);
+            if let Some(described) = described {
+                painter.galley(pos2(words_x, under), described, t.color("muted-foreground"));
+            }
         }
         response
     }
@@ -1098,6 +1243,8 @@ pub fn checkbox_list<R>(ui: &mut egui::Ui, label: &str, boxes: impl FnOnce(&mut 
                 .variation("wght", t.weight(crate::Weight::Medium)),
         );
         ui.add_space(6.0);
+        // the fields 2 apart
+        ui.spacing_mut().item_spacing.y = 2.0;
         boxes(ui)
     })
     .inner

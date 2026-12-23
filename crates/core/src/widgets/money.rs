@@ -968,7 +968,8 @@ impl Widget for LineItems {
         let body = t.text("body");
         let help = t.text("help");
         let strong = t.weight(Weight::Semibold);
-        let (fg, muted) = (t.color("foreground"), t.color("muted-foreground"));
+        // the labels, the sums and the total in the ink of what holds them, as a money sum's
+        let (fg, muted) = (ui.visuals().text_color(), t.color("muted-foreground"));
         let total = match self.total {
             Total::Sum => Some(self.items.iter().map(|item| item.amount).sum()),
             Total::Given(total) => Some(total),

@@ -4,7 +4,8 @@ use super::{dim, focus_ring};
 use crate::tokens;
 
 /// A switch, `switch-width` by `switch-height` (the `-sm` ones small): `primary` when on, `input`
-/// when off, its thumb in `background`, 2 less than the track is tall.
+/// when off, its thumb in `background`, 2 less than the track is tall. Said as a switch, on or
+/// off; its hit area reaches 12 past it across and 8 down and up.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Switch<'a> {
     on: &'a mut bool,
@@ -47,13 +48,15 @@ impl Widget for Switch<'_> {
         );
         // the thumb fills the track inside its 1px border, as `size-4` and `size-3` do
         let size = (track_size.y - 2.0).floor();
-        let (rect, mut response) = ui.allocate_exact_size(track_size, sense);
+        let (rect, drawn) = ui.allocate_exact_size(track_size, Sense::hover());
+        let mut response = ui.interact(rect.expand2(vec2(12.0, 8.0)), drawn.id.with("switch"), sense);
+        response.rect = rect;
         if response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();
         }
         let on = *self.on;
-        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, self.enabled, on, &self.label));
+        response.widget_info(|| WidgetInfo::selected(Role::Switch, self.enabled, on, &self.label));
         if !ui.is_rect_visible(rect) {
             return response;
         }

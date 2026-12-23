@@ -157,7 +157,7 @@ fn a_color_typed_writes_its_hex() {
 #[test]
 fn a_switch_in_its_row_writes_the_boolean() {
     let mut harness = harness(lighthouse());
-    harness.get_by_role_and_label(Role::CheckBox, "Visible").click();
+    harness.get_by_role_and_label(Role::Switch, "Visible").click();
     harness.run_steps(3);
     assert_eq!(harness.state().value["look"]["visible"], json!(false));
 }

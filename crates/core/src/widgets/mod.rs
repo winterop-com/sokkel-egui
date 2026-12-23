@@ -204,8 +204,8 @@ pub use chat::{
 pub use chip::{Chip, ChipHue, ChipMenuAlign, ChipResponse, ChipSize, ChipTone, ChipWords, TagChips};
 pub use chip_bar::{ChipBar, ChipBarWords};
 pub use choice::{
-    Checkbox, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedOptionWidth, SegmentedSize, SegmentedVariant,
-    SwatchGroup, Tabs, TabsVariant, checkbox_list,
+    Checkbox, CheckboxQuiet, CheckboxTone, Choice, ChoiceList, ChoiceListResponse, Segmented, SegmentedOptionWidth,
+    SegmentedSize, SegmentedVariant, SwatchGroup, Tabs, TabsVariant, checkbox_list,
 };
 pub use clip_timeline::{
     CLIP_TIMELINE_FIT_PPS, CLIP_TIMELINE_FIT_ROOM, CLIP_TIMELINE_ZOOM_MAX, CLIP_TIMELINE_ZOOM_MIN, ClipChange,
@@ -319,9 +319,9 @@ pub use log_view::{
     shown_log_lines,
 };
 pub use markdown::{
-    Markdown, MarkdownEmbed, MarkdownFrontmatter, MarkdownInlineCode, MarkdownPart, MarkdownResolveUrl,
-    MarkdownResponse, MarkdownScale, MarkdownUrlUse, MarkdownWords, MeasureAlign, frontmatter_properties, heading_id,
-    markdown_section, split_frontmatter,
+    Markdown, MarkdownEmbed, MarkdownFrontmatter, MarkdownInlineCode, MarkdownLinkLabel, MarkdownPart,
+    MarkdownResolveUrl, MarkdownResponse, MarkdownScale, MarkdownUrlUse, MarkdownWords, MeasureAlign,
+    frontmatter_properties, heading_id, markdown_section, split_frontmatter,
 };
 pub use media_controls::{
     LiveMark, MEDIA_RATES, PlayButton, PlayWords, Position, PositionResponse, RateMenu, SEEK_LARGE_STEP, SEEK_STEP,
@@ -958,6 +958,15 @@ pub(crate) fn announce(ui: &Ui, id: egui::Id, rect: Rect, alert: bool, words: &s
         });
     });
     response
+}
+
+/// `text` in `text.xs`: its size and line height at the body's weight, as the web's `text-xs`.
+pub(crate) fn xs_rich(t: &crate::Tokens, text: impl Into<String>) -> egui::RichText {
+    let xs = t.text("xs");
+    crate::TextRole::Body
+        .rich(t, text)
+        .size(xs.size)
+        .line_height(Some(xs.line_height))
 }
 
 /// A color as a disabled control shows it.

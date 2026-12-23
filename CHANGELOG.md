@@ -11,6 +11,27 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Drift closed (batch B): fields and small parts
+
+- `Checkbox` takes sokkel-ui's `CheckboxField` options: `description` (a line under the label in
+  `text.xs`, `muted-foreground`), `tone(CheckboxTone::Critical)` (the row on `critical/4` with a
+  `critical/30` edge, 12 by 10 in, no hover wash), `dot(KindColor)` (a 10 dot before the label's
+  first line, 8 before its words), `quiet(CheckboxQuiet::Unchecked | Checked)`, and `reason` (shut
+  yet a Tab stop, the row faded, the reason in a tooltip on hover, focus and a tap and as the box's
+  description). A disabled row fades once, the box with it. A box's hit area reaches 12 past it
+  across and 8 down and up. `checkbox_list` sets its fields 2 apart.
+- `SwitchField` takes `note` (a word after the label in `text.xs`, faint) and `reason` (the switch
+  disabled, the reason under the label in place of the help mark, and the switch's description);
+  its help mark is a button and a Tab stop named by its words, the tooltip on hover and on focus; a
+  long label breaks within the room the switch leaves, the note and the mark wrapping under it; a
+  disabled field keeps its label's ink. `Switch` is said as a switch (`Role::Switch`) and its hit
+  area reaches 12 past it across and 8 down and up.
+- `LineItems` draws its labels, sums and total in the ink of what holds it, as a money sum does.
+- `Markdown::link_label` gives the words a `[[link]]` with no label of its own shows (the web's
+  `links.label`), a framed embed's link too; a press still gets the target.
+- `Rail::ribbon`: a press that is on wears the place's paints and no place is marked, as the web's
+  `ribbon`; the place shown is still said selected.
+
 ## 0.46.0 (2026-12-19)
 
 - The core builds for the web again: a file dropped on a page is read in the background, as the
