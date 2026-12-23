@@ -11,6 +11,21 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- `DashboardRow`, after sokkel-ui's: a collapsible group of a dashboard's panels under a heading.
+  Its head 28 tall is the toggle (a 16 chevron in `muted-foreground` turning a quarter to point at
+  the title while collapsed, the title in `text.sm` at medium weight cut short first, and while
+  collapsed the count from `DashboardRowWords`, `dashboardRow.panels` in the catalog), a 1 tall
+  rule in `border` and the app's `actions`; 6 under it the panels in a `DashboardGrid` of their own,
+  `dense` by default. Open held by the row from `default_open`, or by the app with `open`; Enter or
+  Space on the focused toggle (its outline in `ring`, no offset) opens or collapses it, and
+  AccessKit hears it expanded or collapsed. Story Charts/Dashboard/Rows.
+- `VariablesBar`, after sokkel-ui's: a dashboard's variables (`Variable::select`,
+  `Variable::toggle`) as the chips `variable_select` and `variable_toggle` draw, 6 apart and
+  wrapping, and `end`'s controls at the end of the last line, 6 apart, on a line of their own
+  where they do not fit after the last chip. A chip is at least a finger tall on a phone. The
+  metrics and analytics examples draw their bars with it, 28 tall
+  as the web's (32 before), the chips centered on a line the end makes taller. Story Charts/Dashboard/Variables bar.
+
 - `ProgressCell`, after sokkel-ui's: how far a thing with counted steps has come in a table's
   cell, a 4 tall track and the count `done/total` in the code face, partial in primary (or good
   with `ProgressCellTone::Good`), done in good, failed in critical, the count faint with nothing

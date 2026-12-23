@@ -31,6 +31,7 @@ mod consequences;
 mod contents;
 mod countdown;
 mod dashboard;
+mod dashboard_row;
 mod datetime;
 mod departure_board;
 mod detail_pane;
@@ -981,8 +982,9 @@ pub fn spinner(ui: &Ui, painter: &Painter, center: egui::Pos2, radius: f32, colo
     painter.add(egui::Shape::line(points, Stroke::new(1.5, color)));
     ui.ctx().request_repaint();
 }
+pub use dashboard_row::{DashboardRow, DashboardRowResponse, DashboardRowWords};
 pub use time_range::{RefreshAsked, RefreshControl, RefreshWords, TimeRangePicker, TimeRangeWords, range_label};
-pub use variables::{variable_select, variable_toggle};
+pub use variables::{Variable, VariablesBar, VariablesBarResponse, variable_select, variable_toggle};
 
 #[cfg(test)]
 mod pretty_tests {
