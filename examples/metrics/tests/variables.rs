@@ -83,8 +83,9 @@ fn a_custom_span_of_days_is_applied() {
         harness.state().range,
         metrics::query::Range::Between {
             from: day(10),
-            to: day(17) + 86_399.0
+            // the whole of the last day up to 23:59, as the web's times write it
+            to: day(17) + 86_340.0
         }
     );
-    assert!(harness.query_by_label("Nov 10 to Nov 17, 2026").is_some());
+    assert!(harness.query_by_label("Nov 10, 00:00 to Nov 17, 2026, 23:59").is_some());
 }

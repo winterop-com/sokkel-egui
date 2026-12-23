@@ -7,7 +7,7 @@ use eframe::egui::{self, Ui};
 use sokkel_egui::{
     ButtonVariant, Cell, Column, ComputedField, DataTable, DateField, Field, Gap, Icon, Input, IssueTone, NumberField,
     Page, PageHeader, PageState, RepeatedGroup, SaveBar, Section, Select, SplitPane, Stack, StackLayout, StackPlace,
-    SubNav, TableVariant, TableWords, Tree, TreeNode, YesNoField, group_label, tokens,
+    SubNav, TableVariant, TableWords, Tree, TreeNode, YesNoField,
 };
 
 use crate::editor::ExpressionField;
@@ -57,25 +57,17 @@ pub fn program_rules_page(
             .collect();
         let mut chosen = None;
         let mut moved = None;
-        SubNav::new("program-rules-column", &mut column).show(
-            ui,
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(tokens(ui.ctx()).density("control-sm"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(small("New", Some(Icon::Plus), ButtonVariant::Ghost)).clicked() {
-                            let rows = rows.to_vec();
-                            acts.push(Act::new(move |app| {
-                                app.views.program.create(&rows, &mut app.backend);
-                            }));
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            group_label(ui, program().name);
-                        });
-                    });
-                });
-            },
-            |ui| {
+        SubNav::new("program-rules-column", &mut column)
+            .title(program().name)
+            .actions(|ui| {
+                if ui.add(small("New", Some(Icon::Plus), ButtonVariant::Ghost)).clicked() {
+                    let rows = rows.to_vec();
+                    acts.push(Act::new(move |app| {
+                        app.views.program.create(&rows, &mut app.backend);
+                    }));
+                }
+            })
+            .show_content(ui, |ui| {
                 let mut picked = saved.as_ref().map(|one| one.id.clone());
                 let can_move = |_: &str, into: Option<&str>| into.is_none();
                 let out = Tree::new("program-rules-tree", &nodes, &mut picked, &mut views.program_open)
@@ -83,8 +75,7 @@ pub fn program_rules_page(
                     .show(ui);
                 chosen = out.chosen;
                 moved = out.moved;
-            },
-        );
+            });
         views.column = column;
         if let Some(id) = chosen.filter(|id| Some(id) != saved.as_ref().map(|one| &one.id)) {
             acts.push(Act::go(format!("program-rules/{id}")));

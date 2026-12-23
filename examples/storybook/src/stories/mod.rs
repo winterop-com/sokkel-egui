@@ -16,6 +16,7 @@ mod chart_kinds;
 mod charts;
 mod chat;
 mod codes;
+mod dashboard_controls;
 mod dates;
 mod dhis2;
 mod display;
@@ -1446,6 +1447,16 @@ pub const STORIES: &[Story] = &[
         show: parts::timeline,
     },
     Story {
+        path: "Patterns/Sub nav",
+        doc: "The column beside a page: its title as a group label and an action at its end over the projects' tree. Its edge drags it between 192 and 400, steps it 16 with the arrows, Home and End to the ends, Enter or a double press back to 240; a drag well past the narrowest fades it and a release folds it, as does ArrowLeft at the narrowest, and the folded edge opens it again.",
+        show: dashboard_controls::sub_nav,
+    },
+    Story {
+        path: "Patterns/Sub nav/Search",
+        doc: "A column with a search at its top in place of a title, an action beside it, named for a screen reader by its label and drawn at every width.",
+        show: dashboard_controls::sub_nav_search,
+    },
+    Story {
         path: "Patterns/Tree",
         doc: "Folders that open and shut, one file chosen; a search keeps the rows that match and the folders above them.",
         show: parts::tree,
@@ -1514,6 +1525,16 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Sparkline",
         doc: "A small line with no axis, in a stat card or beside a row.",
         show: charts::sparkline,
+    },
+    Story {
+        path: "Charts/Time range picker",
+        doc: "The range a dashboard covers, held to the days a server keeps: none before Oct 1 or after today and at most 14 days, the longest span said beside the heading. The presets reaching further are turned off, faded and taking no press, the default ones named by the words.",
+        show: dashboard_controls::time_range_limits,
+    },
+    Story {
+        path: "Charts/Time range picker/Times",
+        doc: "A custom span that starts and ends at a time of day, on the 12-hour clock: the trigger writes both ends with their times, and two time fields under the calendar hold them.",
+        show: dashboard_controls::time_range_times,
     },
     Story {
         path: "Charts/Arranged dashboard",

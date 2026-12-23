@@ -11,6 +11,30 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+### Drift closed (dashboard A4): sub nav, dashboard arrange, time range picker
+
+- `SubNav` takes `title` (a group label, the column's name), `label`, `actions` at the top row's
+  end, `from` (`SubNavFrom`, lg by default: below it the column is not drawn), `open` (a drag well
+  past the narrowest fades the column and a release folds it, as does ArrowLeft at the narrowest;
+  the folded edge opens it again with Enter, Space or ArrowRight, each said in a live region, the
+  width eased over `motion-base`), `range`, `default_size`, `resizable` and `SubNavWords`. Its
+  edge draws the 2 wide primary line while hovered, focused or dragged, steps 16 with the arrows,
+  goes to the ends with Home and End, and puts back the default with Enter or a double press.
+  `show_content` draws it without a search; `show` answers `SubNavResponse`.
+- `DashboardArrange`: Enter or Space on a grip picks its panel up, the arrows aim it with the
+  landing line showing where, and Enter or Space puts it down; Space on a palette widget carries it
+  onto the grid, Enter alone adds it at the end; Escape puts back what is carried. A keyboard move
+  is said (`DashboardArrangeWords::moved`) and the palette is named (`palette`).
+- `TimeRangePicker` takes `RangePreset`s (`with_presets`, `RangePreset::defaults` named by the
+  words' `last_hours` and `last_days`, relative `days` or absolute `between`), `today`, `min`, `max`
+  and `max_days` (a preset reaching outside them turned off, the calendar's days outside them shut,
+  the longest span beside the heading, Apply waiting for a span that keeps to them), `times` with
+  `clock` (two time fields under the calendar, the trigger writing the times, `range_label_at`),
+  `open`, and `TimeRangeWords` with `start`, `end`, `between`, `last_hours`, `last_days` and
+  `longest` from the catalog. `RangeCalendar::limits` shuts days (`range_day_shut`).
+- The dhis2, records and metrics examples use them: the columns named Hierarchy at the web's widths,
+  the program rules column's title and New action, and the metrics range with its times.
+
 ## 0.46.0 (2026-12-19)
 
 - The core builds for the web again: a file dropped on a page is read in the background, as the

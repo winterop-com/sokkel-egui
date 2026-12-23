@@ -5,14 +5,98 @@ use egui::{Rect, Sense, Stroke, TextWrapMode, Ui, WidgetText, pos2, vec2};
 
 use crate::{Icon, TextRole, icons, tokens};
 
+/// From which window width a [`SubNav`] is drawn, as the web's `from`: below it the column takes no
+/// room and the page reaches the same places another way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubNavFrom {
+    /// At every width.
+    Always,
+    /// From 768 (`breakpoint-md`).
+    Md,
+    /// From 1024 (`breakpoint-lg`), the default.
+    #[default]
+    Lg,
+    /// From 1280 (`breakpoint-xl`).
+    Xl,
+}
+
+impl SubNavFrom {
+    /// The narrowest window the column is drawn in.
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Always => 0.0,
+            Self::Md => 768.0,
+            Self::Lg => 1024.0,
+            Self::Xl => 1280.0,
+        }
+    }
+}
+
+/// The words a sub nav says, as the web's `subNav` words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubNavWords {
+    /// The edge's name while the column is open.
+    pub resize: String,
+    /// The closed edge's name, which opens the column again.
+    pub show: String,
+    /// Said when the edge folds the column.
+    pub folded: String,
+    /// Said when the closed edge opens it.
+    pub unfolded: String,
+}
+
+impl Default for SubNavWords {
+    fn default() -> Self {
+        Self {
+            resize: "Resize the column".into(),
+            show: "Show the column".into(),
+            folded: "Column hidden".into(),
+            unfolded: "Column shown".into(),
+        }
+    }
+}
+
+/// What a sub nav did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SubNavResponse {
+    /// Whether the column was drawn: false below its `from`.
+    pub shown: bool,
+    /// The edge folded the column (`Some(false)`) or the closed edge opened it (`Some(true)`), as the
+    /// web's `onOpenChange`.
+    pub open_changed: Option<bool>,
+}
+
+/// What a sub nav's top row draws of the app's: its search or its actions.
+type TopPart<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+
+/// The narrowest a column is by default, and the widest, as the web's `minSize` and `maxSize`.
+const SUB_NAV_MIN: f32 = 192.0;
+const SUB_NAV_MAX: f32 = 400.0;
+/// The width a double press or Enter on the edge puts back, as the web's `defaultSize`.
+const SUB_NAV_DEFAULT: f32 = 240.0;
+
 /// A column at a page's start to move about in, after sokkel-ui's `SubNav`: the sidebar's ground,
-/// a strong rule at its end, 8 across and 12 down, a row at its top (such as a search) and what it
-/// lists under it, 12 apart. Its end edge drags it wider or narrower.
+/// a strong rule at its end, 8 across and 12 down, a row at its top (a title, a search, actions at
+/// its end) and what it holds under it, scrolling, 12 apart. It is drawn from `from` (lg by
+/// default). Its end edge resizes it: a drag between 192 and 400, the arrows 16 a press, Home and
+/// End to the ends, Enter or a double press back to the default, a 2 wide `primary` line while
+/// hovered, focused or dragged. With [`open`](Self::open), a drag well past the narrowest (below
+/// half of it) fades the column and a release folds it, as does ArrowLeft at the narrowest; folded,
+/// its edge stays a keyboard stop that opens it again, each said aloud. The width eases as it folds
+/// and opens, as far as motion allows.
 pub struct SubNav<'a> {
     id: egui::Id,
     size: &'a mut f32,
     min: f32,
     max: f32,
+    default_size: f32,
+    title: Option<String>,
+    label: Option<String>,
+    actions: Option<TopPart<'a>>,
+    from: SubNavFrom,
+    open: Option<&'a mut bool>,
+    resizable: bool,
+    words: SubNavWords,
 }
 
 impl<'a> SubNav<'a> {
@@ -21,54 +105,339 @@ impl<'a> SubNav<'a> {
         Self {
             id: egui::Id::unique(id),
             size,
-            min: 192.0,
-            max: 400.0,
+            min: SUB_NAV_MIN,
+            max: SUB_NAV_MAX,
+            default_size: SUB_NAV_DEFAULT,
+            title: None,
+            label: None,
+            actions: None,
+            from: SubNavFrom::default(),
+            open: None,
+            resizable: true,
+            words: SubNavWords::default(),
         }
     }
 
-    /// Draws the column down `ui`'s whole height, `top` over `body`.
-    pub fn show(self, ui: &mut Ui, top: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) {
+    /// A group label over the content, such as Folders; the column's name too.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// The column's name for a screen reader, where it has no title.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Controls at the end of the top row, 2 apart, such as a button that adds a page.
+    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.actions = Some(Box::new(actions));
+        self
+    }
+
+    /// The window width the column is drawn from; below it, it is not drawn.
+    pub fn from(mut self, from: SubNavFrom) -> Self {
+        self.from = from;
+        self
+    }
+
+    /// Whether the column is shown, held by the app, as the web's `open` with `onOpenChange`: the
+    /// edge folds it, its closed edge opens it, and the app's toggle brings it back at its width.
+    pub fn open(mut self, open: &'a mut bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
+    /// The narrowest and the widest a drag and the keys make it.
+    pub fn range(mut self, min: f32, max: f32) -> Self {
+        self.min = min;
+        self.max = max.max(min);
+        self
+    }
+
+    /// The width a double press or Enter on the edge puts back.
+    pub fn default_size(mut self, size: f32) -> Self {
+        self.default_size = size;
+        self
+    }
+
+    /// Whether the end edge resizes (and folds) the column.
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+
+    pub fn words(mut self, words: SubNavWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    /// Draws the column down `ui`'s whole height: `top` in the top row after the title (a search,
+    /// taking the room), before the actions, and `body` under it.
+    pub fn show(self, ui: &mut Ui, top: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) -> SubNavResponse {
+        self.draw(ui, Some(Box::new(top)), body)
+    }
+
+    /// Draws the column with no search: the title and the actions over `body`.
+    pub fn show_content(self, ui: &mut Ui, body: impl FnOnce(&mut Ui)) -> SubNavResponse {
+        self.draw(ui, None, body)
+    }
+
+    fn draw<'b>(mut self, ui: &mut Ui, top: Option<TopPart<'b>>, body: impl FnOnce(&mut Ui)) -> SubNavResponse {
+        let mut out = SubNavResponse::default();
+        if ui.ctx().content_rect().width() < self.from.width() {
+            return out;
+        }
+        out.shown = true;
         let t = tokens(ui.ctx());
         let width = self.size.clamp(self.min, self.max);
+        let open = self.open.as_deref().copied().unwrap_or(true);
+        let seconds = if ui.style().animation_time > 0.0 {
+            t.duration("motion-base").unwrap_or(200.0) / 1000.0
+        } else {
+            0.0
+        };
+        let fold_below = self.min / 2.0;
+        let folding_key = self.id.with("folding");
+        let folding = open && ui.data(|d| d.get_temp::<bool>(folding_key)).unwrap_or(false);
+        // the box eases to no width and back; the column inside keeps its width, so nothing reflows
+        let shown_width =
+            ui.ctx()
+                .animate_value_with_time(self.id.with("ease"), if open { width } else { 0.0 }, seconds);
         let room = ui.available_rect_before_wrap();
         let rect = Rect::from_min_size(room.min, vec2(width, room.height()));
-        ui.allocate_rect(rect, Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, t.color("sidebar"));
-        ui.painter().vline(
-            rect.right() - 0.5,
-            rect.y_range(),
-            Stroke::new(1.0, t.color("border-strong")),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(8.0, 12.0)))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.spacing_mut().item_spacing.y = 12.0;
-        egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(4, 0))
-            .show(&mut child, |ui| {
-                ui.set_width(width - 16.0 - 8.0);
-                top(ui);
-            });
-        egui::ScrollArea::vertical()
-            .id_salt(self.id.with("list"))
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.set_width(width - 16.0);
-                body(ui);
-            });
-        let edge = Rect::from_min_max(
-            pos2(rect.right() - 4.0, rect.top()),
-            pos2(rect.right() + 4.0, rect.bottom()),
-        );
-        let grip = ui.interact(edge, self.id.with("edge"), Sense::drag());
-        grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Resize the column"));
+        let boxed = Rect::from_min_size(room.min, vec2(shown_width, room.height()));
+        ui.allocate_rect(boxed, Sense::hover());
+        let edge_id = self.id.with("edge");
+        let said_id = self.id.with("said");
+        if shown_width > 0.5 {
+            let mut column = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            column.shrink_clip_rect(boxed);
+            // a drag past foldBelow: the column at half strength, a release folding it
+            let fade = ui
+                .ctx()
+                .animate_value_with_time(self.id.with("fade"), if folding { 0.4 } else { 1.0 }, seconds);
+            column.multiply_opacity(fade);
+            // folded or folding away, its content takes no focus
+            if !open {
+                column.disable();
+            }
+            let name = self.title.clone().or_else(|| self.label.clone());
+            if let Some(name) = &name {
+                column
+                    .interact(rect, self.id.with("column"), Sense::hover())
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Complementary, true, name));
+            }
+            column.painter().rect_filled(rect, 0.0, t.color("sidebar"));
+            column.painter().vline(
+                rect.right() - 0.5,
+                rect.y_range(),
+                Stroke::new(1.0, t.color("border-strong")),
+            );
+            let mut inner = column.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect.shrink2(vec2(8.0, 12.0)))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            inner.spacing_mut().item_spacing.y = 0.0;
+            let has_top = top.is_some() || self.title.is_some() || self.actions.is_some();
+            if has_top {
+                let title = self.title.clone();
+                let actions = self.actions.take();
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(4, 0))
+                    .show(&mut inner, |ui| {
+                        ui.set_width(width - 16.0 - 8.0);
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(t.density("control-sm"));
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if let Some(actions) = actions {
+                                    ui.scope(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        actions(ui);
+                                    });
+                                }
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    if let Some(title) = &title {
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::Label::new(group_label_text(&t, title))
+                                                .truncate()
+                                                .sense(Sense::hover()),
+                                        )
+                                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
+                                    }
+                                    if let Some(top) = top {
+                                        top(ui);
+                                    }
+                                });
+                            });
+                        });
+                    });
+                inner.add_space(12.0);
+            }
+            egui::ScrollArea::vertical()
+                .id_salt(self.id.with("list"))
+                .auto_shrink([false, false])
+                .show(&mut inner, |ui| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    ui.set_width(width - 16.0);
+                    body(ui);
+                });
+        }
+        if self.resizable {
+            if open {
+                self.edge(ui, &t, edge_id, rect, width, fold_below, folding_key, &mut out);
+            } else if self.open.is_some() {
+                self.closed_edge(ui, &t, edge_id, boxed, &mut out);
+            }
+        }
+        if let Some(open) = out.open_changed {
+            let said = if open { &self.words.unfolded } else { &self.words.folded };
+            ui.data_mut(|d| d.insert_temp(said_id, said.clone()));
+            if let Some(held) = self.open.as_deref_mut() {
+                *held = open;
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some(words) = ui.data(|d| d.get_temp::<String>(said_id)) {
+            super::announce(
+                ui,
+                said_id,
+                Rect::from_min_size(room.min, vec2(0.0, 0.0)),
+                false,
+                &words,
+            );
+        }
+        out
+    }
+
+    /// The open column's edge: drags, steps and puts back its width, and with `open` folds it.
+    #[allow(clippy::too_many_arguments, reason = "the edge's place and what it answers")]
+    fn edge(
+        &mut self,
+        ui: &mut Ui,
+        t: &crate::Tokens,
+        id: egui::Id,
+        rect: Rect,
+        width: f32,
+        fold_below: f32,
+        folding_key: egui::Id,
+        out: &mut SubNavResponse,
+    ) {
+        let foldable = self.open.is_some();
+        let handle = Rect::from_center_size(pos2(rect.right(), rect.center().y), vec2(8.0, rect.height()));
+        let grip = ui.interact(handle, id, Sense::click_and_drag());
+        let word = &self.words.resize;
+        let (min, max) = (self.min, self.max);
+        grip.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, word);
+            info.value = Some(f64::from(width));
+            info
+        });
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_min_numeric_value(f64::from(min));
+            node.set_max_numeric_value(f64::from(max));
+        });
         if grip.hovered() || grip.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
-        if grip.dragged() {
-            *self.size = (width + grip.drag_delta().x).clamp(self.min, self.max);
+        let start_key = id.with("start");
+        if grip.drag_started() {
+            ui.data_mut(|d| d.insert_temp(start_key, width));
+        }
+        let mut next: Option<f32> = None;
+        let mut folding = false;
+        if grip.dragged()
+            && let Some(pointer) = grip.interact_pointer_pos()
+        {
+            let under = pointer.x - rect.left();
+            folding = foldable && under < fold_below;
+            next = Some(under.clamp(min, max).round());
+        }
+        if grip.drag_stopped() {
+            let was: bool = ui.data(|d| d.get_temp(folding_key)).unwrap_or(false);
+            if was && foldable {
+                // folded: it opens again at the width it had before the drag
+                next = ui.data(|d| d.get_temp::<f32>(start_key));
+                out.open_changed = Some(false);
+            }
+        }
+        if grip.double_clicked() {
+            next = Some(self.default_size);
+        }
+        if grip.has_focus() {
+            ui.input_mut(|i| {
+                // a new press of ArrowLeft at the narrowest folds; its repeats stop there
+                let fresh_left = i.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key {
+                            key: egui::Key::ArrowLeft,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                });
+                if i.key_pressed(egui::Key::ArrowRight) {
+                    next = Some((width + 16.0).clamp(min, max));
+                } else if i.key_pressed(egui::Key::ArrowLeft) {
+                    if foldable && width <= min && fresh_left {
+                        out.open_changed = Some(false);
+                    } else {
+                        next = Some((width - 16.0).clamp(min, max));
+                    }
+                } else if super::take_key(i, egui::Key::Home) {
+                    next = Some(min);
+                } else if super::take_key(i, egui::Key::End) {
+                    next = Some(max);
+                } else if i.key_pressed(egui::Key::Enter) {
+                    next = Some(self.default_size);
+                }
+            });
+        }
+        ui.data_mut(|d| d.insert_temp(folding_key, folding));
+        if let Some(next) = next {
+            *self.size = next;
+            ui.ctx().request_repaint();
+        }
+        if grip.hovered() || grip.dragged() || grip.has_focus() {
+            ui.painter().rect_filled(
+                Rect::from_center_size(pos2(rect.right(), rect.center().y), vec2(2.0, rect.height())),
+                0.0,
+                t.color("primary"),
+            );
+        }
+    }
+
+    /// The folded column's edge: a keyboard stop at its place that the pointer passes through, named
+    /// `words.show`, whose Enter, Space or ArrowRight opens the column again.
+    fn closed_edge(&mut self, ui: &mut Ui, t: &crate::Tokens, id: egui::Id, boxed: Rect, out: &mut SubNavResponse) {
+        let handle = Rect::from_center_size(pos2(boxed.right(), boxed.center().y), vec2(8.0, boxed.height()));
+        let stop = ui.interact(handle, id, Sense::focusable_noninteractive());
+        let word = &self.words.show;
+        stop.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, word));
+        if stop.has_focus() {
+            let pressed = ui.input_mut(|i| {
+                i.key_pressed(egui::Key::Enter)
+                    || i.key_pressed(egui::Key::Space)
+                    || i.key_pressed(egui::Key::ArrowRight)
+            });
+            if pressed {
+                out.open_changed = Some(true);
+            }
+            ui.painter().rect_filled(
+                Rect::from_center_size(pos2(boxed.right() + 1.0, boxed.center().y), vec2(2.0, boxed.height())),
+                0.0,
+                t.color("primary"),
+            );
         }
     }
 }

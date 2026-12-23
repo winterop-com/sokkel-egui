@@ -462,24 +462,40 @@ impl MetricsApp {
             Range::Preset(id) => (*id).to_owned(),
             Range::Between { .. } => String::new(),
         };
-        // a custom span is of whole days: from the first's midnight to the end of the last
+        // a custom span starts and ends at a time of day, as the web's picker with `times`
         let day_of = |second: f64| sokkel_egui::Day((second / 86_400.0).floor() as i32);
+        let time_of = |second: f64| {
+            let at = second.rem_euclid(86_400.0) as u64;
+            format!("{:02}:{:02}", at / 3600, at / 60 % 60)
+        };
         let mut span = match &self.range {
             Range::Between { from, to } => Some((day_of(*from), day_of(*to))),
             Range::Preset(_) => None,
         };
+        let mut times = match &self.range {
+            Range::Between { from, to } => sokkel_egui::RangeTimes {
+                start: time_of(*from),
+                end: time_of(*to),
+            },
+            Range::Preset(_) => sokkel_egui::RangeTimes::default(),
+        };
         let presets: Vec<(&str, &str)> = crate::query::PRESETS.iter().map(|p| (p.id, p.label)).collect();
         if TimeRangePicker::new(&mut preset, &presets)
             .custom(&mut span, day_of(self.at))
+            .times(&mut times)
             .show(ui)
             .changed()
         {
+            let seconds = |time: &str| {
+                let mut parts = time.split(':').map(|part| part.parse::<f64>().unwrap_or(0.0));
+                parts.next().unwrap_or(0.0) * 3600.0 + parts.next().unwrap_or(0.0) * 60.0
+            };
             match (crate::query::PRESETS.iter().find(|p| p.id == preset), span) {
                 (Some(p), _) => self.range = Range::Preset(p.id),
                 (None, Some((from, to))) => {
                     self.range = Range::Between {
-                        from: f64::from(from.0) * 86_400.0,
-                        to: f64::from(to.0) * 86_400.0 + 86_399.0,
+                        from: f64::from(from.0) * 86_400.0 + seconds(&times.start),
+                        to: f64::from(to.0) * 86_400.0 + seconds(&times.end),
                     };
                 }
                 (None, None) => {}

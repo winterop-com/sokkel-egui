@@ -180,7 +180,7 @@ pub use board_item_panel::{
     ChecklistStep, SayCount,
 };
 pub use button::{Button, ButtonSize, ButtonVariant, GroupPlace, IconButton};
-pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget};
+pub use calendar::{Calendar, CalendarWords, RangeCalendar, WeekStart, calendar_forget, range_day_shut};
 pub use call_bar::{
     CALL_BAR_MID_ROOM, CALL_BAR_NARROW_ROOM, CALL_BAR_SHORTCUTS, CallBar, CallBarItem, CallBarMenu, CallBarPlacement,
     CallBarResponse, CallBarShortcuts, CallBarWords, CallDevice, CallDeviceList, call_bar_keys,
@@ -364,8 +364,8 @@ pub use panel_menu::{PanelAsked, PanelMenu, PanelWindow, PanelWords, body_drawn,
 pub use panel_state::{PanelStateWords, StaleMark, loading_bar, long_wait};
 pub use panes::{
     Inspector, InspectorWords, SidePanel, SidePanelResponse, SidePanelSide, SidePanelWords, SoleTab, SubNav,
-    group_label, group_label_galley, group_label_text, inspector_section, panel_section, panel_section_actions,
-    panel_section_last,
+    SubNavFrom, SubNavResponse, SubNavWords, group_label, group_label_galley, group_label_text, inspector_section,
+    panel_section, panel_section_actions, panel_section_last,
 };
 pub use period_picker::{PeriodPicker, PeriodPickerResponse, PeriodPickerWords};
 pub use person::{AccountAction, AccountMenu, AccountWords, AvatarSize, PersonAvatar, initials, kind_of};
@@ -978,7 +978,10 @@ pub fn spinner(ui: &Ui, painter: &Painter, center: egui::Pos2, radius: f32, colo
     painter.add(egui::Shape::line(points, Stroke::new(1.5, color)));
     ui.ctx().request_repaint();
 }
-pub use time_range::{RefreshAsked, RefreshControl, RefreshWords, TimeRangePicker, TimeRangeWords, range_label};
+pub use time_range::{
+    RangePreset, RangeTimes, RefreshAsked, RefreshControl, RefreshWords, TimeRangePicker, TimeRangeWords, range_fits,
+    range_label, range_label_at,
+};
 pub use variables::{variable_select, variable_toggle};
 
 #[cfg(test)]
