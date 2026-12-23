@@ -300,6 +300,21 @@ pub struct RangeCalendar<'a> {
     today: Day,
     week_start: WeekStart,
     words: CalendarWords,
+    min: Option<Day>,
+    max: Option<Day>,
+    max_days: Option<u32>,
+}
+
+/// Whether `day` is shut by the limits, as sokkel-ui's `closedDays`: before `min`, after `max`, and,
+/// once a span's first day is picked alone, further from it than `max_days` reach on either side.
+pub fn range_day_shut(day: Day, first: Option<Day>, min: Option<Day>, max: Option<Day>, max_days: Option<u32>) -> bool {
+    if min.is_some_and(|min| day < min) || max.is_some_and(|max| day > max) {
+        return true;
+    }
+    match (first, max_days) {
+        (Some(first), Some(most)) if most >= 1 => (day.0 - first.0).unsigned_abs() > most - 1,
+        _ => false,
+    }
 }
 
 impl<'a> RangeCalendar<'a> {
@@ -311,6 +326,9 @@ impl<'a> RangeCalendar<'a> {
             today,
             week_start: WeekStart::Monday,
             words: CalendarWords::default(),
+            min: None,
+            max: None,
+            max_days: None,
         }
     }
 
@@ -321,6 +339,16 @@ impl<'a> RangeCalendar<'a> {
 
     pub fn words(mut self, words: CalendarWords) -> Self {
         self.words = words;
+        self
+    }
+
+    /// The days a span may cover, as the web's `disabled={closedDays(...)}`: none before `min` or
+    /// after `max`, and once a first day is picked alone none further from it than `max_days`
+    /// reach (its first and last day each counted whole). A shut day is faded and takes no press.
+    pub fn limits(mut self, min: Option<Day>, max: Option<Day>, max_days: Option<u32>) -> Self {
+        self.min = min;
+        self.max = max;
+        self.max_days = max_days;
         self
     }
 
@@ -374,6 +402,12 @@ impl Widget for RangeCalendar<'_> {
             WeekStart::Sunday => 6,
         };
         let (from, to) = (*self.from, *self.to);
+        // the first day picked alone, from which max_days reach
+        let alone = match (from, to) {
+            (Some(a), None) => Some(a),
+            (Some(a), Some(b)) if a == b => Some(a),
+            _ => None,
+        };
         let mut pressed = None;
         for shift in 0..2 {
             let index = year * 12 + month as i32 - 1 + shift;
@@ -420,13 +454,15 @@ impl Widget for RangeCalendar<'_> {
                         pos2(left + c as f32 * CELL, weeks + week as f32 * WEEK),
                         vec2(CELL, CELL),
                     );
-                    let hit = ui.interact(place, self.id.with(("day", day.0)), Sense::click());
+                    let shut = range_day_shut(day, alone, self.min, self.max, self.max_days);
+                    let sense = if shut { Sense::hover() } else { Sense::click() };
+                    let hit = ui.interact(place, self.id.with(("day", day.0)), sense);
                     let is_start = from == Some(day);
                     let is_end = to == Some(day);
                     let between = matches!((from, to), (Some(a), Some(b)) if a < day && day < b);
                     let chosen = is_start || is_end;
                     hit.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, chosen || between, day.to_string())
+                        egui::WidgetInfo::selected(egui::Role::Button, !shut, chosen || between, day.to_string())
                     });
                     let ink = if chosen {
                         // the end's band toward the span's middle, under its fill
@@ -445,10 +481,14 @@ impl Widget for RangeCalendar<'_> {
                         painter.rect_filled(place, 0.0, t.color("muted"));
                         t.color("foreground")
                     } else {
-                        if day == self.today || hit.hovered() {
+                        if day == self.today || (hit.hovered() && !shut) {
                             painter.rect_filled(place, radius, t.color("muted"));
                         }
-                        t.color("popover-foreground")
+                        if shut {
+                            super::dim(t.color("popover-foreground"), false)
+                        } else {
+                            t.color("popover-foreground")
+                        }
                     };
                     painter.text(
                         place.center(),

@@ -144,7 +144,9 @@ impl RecordsApp {
             let mut column = view.column;
             let mut query = view.query.clone();
             let shown_query = view.query.clone();
-            SubNav::new("places-hierarchy", &mut column).show(
+            SubNav::new("places-hierarchy", &mut column)
+            .label("Hierarchy")
+            .default_size(272.0).show(
                 ui,
                 |ui| {
                     SearchField::new("places-search", &mut query).keys("/").show(ui);
