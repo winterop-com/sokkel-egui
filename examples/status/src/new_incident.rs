@@ -128,7 +128,7 @@ impl NewIncident {
                                 .min(120.0)
                                 .gap(0.0)
                                 .show(ui, SERVICES.len(), |ui, i, _| {
-                                    ui.add(Checkbox::new(&mut services[i], SERVICES[i].id));
+                                    ui.add(Checkbox::new(&mut services[i], SERVICES[i].id).field());
                                 });
                         });
                         let places: Vec<&str> = std::iter::once("Everywhere")

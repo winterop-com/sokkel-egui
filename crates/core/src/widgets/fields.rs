@@ -357,13 +357,16 @@ impl<'a> SearchField<'a> {
     }
 }
 
-/// A switch with its label before it, a control tall: a setting turned on and off in place. In a
-/// column it takes the row across, the switch at the right edge; in a row, its own width.
+/// A switch with its label before it, at least a control tall: a setting turned on and off in
+/// place. In a column it takes the row across, the switch at the right edge, a long label breaking
+/// within the room the switch leaves; in a row, its own width.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct SwitchField<'a> {
     on: &'a mut bool,
     label: String,
     explain: Option<String>,
+    note: Option<String>,
+    reason: Option<String>,
     enabled: bool,
 }
 
@@ -373,18 +376,36 @@ impl<'a> SwitchField<'a> {
             on,
             label: label.into(),
             explain: None,
+            note: None,
+            reason: None,
             enabled: true,
         }
     }
 
-    /// What turning it on does, where the label alone does not say: a help mark beside the label,
-    /// the words shown while it is pointed at.
+    /// What turning it on does, where the label alone does not say: a help mark after the label, a
+    /// button and a Tab stop named by these words, which its tooltip says on hover and on focus.
     pub fn explain(mut self, explain: impl Into<String>) -> Self {
         self.explain = Some(explain.into());
         self
     }
 
-    /// Whether it can be turned; off, the switch is dimmed and a press does nothing.
+    /// A short word after the label in `text.xs` and `faint`, such as `default` for a setting left
+    /// at its default.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// Why the setting cannot be changed now: the switch disabled and the reason on a line under
+    /// the label in `text.help` and `muted-foreground`, in place of the help mark, and the switch's
+    /// description to a screen reader.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// Whether it can be turned; off, the switch is dimmed and a press does nothing, the label
+    /// keeping its ink.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -394,51 +415,118 @@ impl<'a> SwitchField<'a> {
 impl Widget for SwitchField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let t = tokens(ui.ctx());
-        let label = egui::WidgetText::from(TextRole::Body.rich(&t, &self.label)).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            TextRole::Body.font(&t),
-        );
-        // the help mark, 16 square 6 after the label
-        let mark = if self.explain.is_some() { 6.0 + 16.0 } else { 0.0 };
+        let enabled = self.enabled && self.reason.is_none();
+        let track = vec2(t.length("spacing-switch-width"), t.length("spacing-switch-height"));
+        let column = ui.layout().main_dir().is_vertical();
+        // in a column the words take what the switch and the 16 before it leave
+        let room = if column {
+            (ui.available_width() - 16.0 - track.x).max(48.0)
+        } else {
+            f32::INFINITY
+        };
+        let wrap = if column {
+            egui::TextWrapMode::Wrap
+        } else {
+            egui::TextWrapMode::Extend
+        };
+        let label = egui::WidgetText::from(TextRole::Body.rich(&t, &self.label).color(t.color("foreground")))
+            .into_galley(ui, Some(wrap), room, TextRole::Body.font(&t));
+        let note = self.note.as_ref().map(|note| {
+            egui::WidgetText::from(super::xs_rich(&t, note).color(t.color("faint"))).into_galley(
+                ui,
+                Some(wrap),
+                room,
+                TextRole::Body.font(&t),
+            )
+        });
+        let reason = self.reason.as_ref().map(|reason| {
+            egui::WidgetText::from(TextRole::Help.rich(&t, reason).color(t.color("muted-foreground"))).into_galley(
+                ui,
+                Some(wrap),
+                room,
+                TextRole::Help.font(&t),
+            )
+        });
+        let help = self.explain.as_ref().filter(|_| self.reason.is_none());
+        // after the label's last line, 6 apart: the note, then the help mark; what does not fit
+        // there wraps onto a line of its own under it
+        let line = label.rows.last().map_or(label.size().y, |row| row.height());
+        let last_width = label.rows.last().map_or(0.0, |row| row.rect().width());
+        let mut pieces: Vec<(f32, f32, f32)> = Vec::new(); // (x, line top, width) for note and help
+        let (mut x, mut top) = (last_width, label.size().y - line);
+        let mut height = label.size().y;
+        for width in [note.as_ref().map(|n| n.size().x), help.map(|_| 16.0)]
+            .into_iter()
+            .flatten()
+        {
+            if x > 0.0 && x + 6.0 + width > room {
+                x = 0.0;
+                top = height;
+                height += line;
+            }
+            let at = if x > 0.0 { x + 6.0 } else { 0.0 };
+            pieces.push((at, top, width));
+            x = at + width;
+        }
+        let words_width = label
+            .size()
+            .x
+            .max(pieces.iter().map(|(at, _, w)| at + w).fold(0.0, f32::max));
+        let words_height = height + reason.as_ref().map_or(0.0, |r| r.size().y);
         // its size known before it is placed, so a toolbar's end can lay it out from the right; in
         // a column it is the row across, the switch at its right edge, as the web's `justify-between`
-        let least = label.size().x + mark + 16.0 + 32.0;
-        let across = if ui.layout().main_dir().is_vertical() {
-            ui.available_width().max(least)
-        } else {
-            least
-        };
-        let size = vec2(across, t.density("control"));
-        let sense = if self.enabled { Sense::click() } else { Sense::hover() };
+        let least = words_width + 16.0 + track.x;
+        let across = if column { ui.available_width().max(least) } else { least };
+        let size = vec2(across, t.density("control").max(words_height));
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
         let (rect, hit) = ui.allocate_exact_size(size, sense);
-        let label_width = label.size().x;
-        ui.painter().galley(
-            pos2(rect.left(), rect.center().y - label.size().y / 2.0),
-            label,
-            crate::widgets::dim(t.color("foreground"), self.enabled),
-        );
-        if let Some(explain) = &self.explain {
-            let spot = Rect::from_center_size(
-                pos2(rect.left() + label_width + 6.0 + 8.0, rect.center().y),
+        let words_top = rect.center().y - words_height / 2.0;
+        let mut pieces = pieces.into_iter();
+        ui.painter()
+            .galley(pos2(rect.left(), words_top), label, t.color("foreground"));
+        if let Some(note) = note {
+            let (at, top, _) = pieces.next().unwrap_or_default();
+            let y = words_top + top + (line - note.size().y) / 2.0;
+            ui.painter().galley(pos2(rect.left() + at, y), note, t.color("faint"));
+        }
+        if let Some(explain) = help {
+            let (at, top, _) = pieces.next().unwrap_or_default();
+            let spot = Rect::from_min_size(
+                pos2(rect.left() + at, words_top + top + (line - 16.0) / 2.0),
                 vec2(16.0, 16.0),
             );
-            let help = ui.interact(spot, ui.scope_id().with(("switch-help", &self.label)), Sense::hover());
-            let ink = if help.hovered() {
+            let mark = ui.interact(spot, ui.scope_id().with(("switch-help", &self.label)), Sense::click());
+            mark.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, explain));
+            let ink = if mark.hovered() {
                 t.color("muted-foreground")
             } else {
                 t.color("faint")
             };
             icons::paint(ui.painter(), spot.center(), Icon::CircleQuestionMark, 14.0, ink);
-            help.on_hover_text(explain.as_str());
+            super::focus_ring(ui.painter(), &t, spot, egui::CornerRadius::same(8), &mark);
+            super::tooltip(mark, explain.clone());
         }
-        let place = Rect::from_min_size(pos2(rect.right() - 32.0, rect.center().y - 9.2), vec2(32.0, 18.4));
+        if let Some(reason) = reason {
+            ui.painter().galley(
+                pos2(rect.left(), words_top + height),
+                reason,
+                t.color("muted-foreground"),
+            );
+        }
+        let place = Rect::from_min_size(pos2(rect.right() - track.x, rect.center().y - track.y / 2.0), track);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
-        let mut response = child.add(Switch::new(self.on, self.label.clone()).enabled(self.enabled));
-        if self.enabled && hit.clicked() && !response.clicked() {
+        let mut response = child.add(Switch::new(self.on, self.label.clone()).enabled(enabled));
+        if let Some(reason) = &self.reason {
+            let said = reason.clone();
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(said));
+        }
+        if enabled && hit.clicked() && !response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();
+        }
+        if !enabled && hit.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
         }
         response
     }

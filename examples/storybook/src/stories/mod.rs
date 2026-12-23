@@ -16,6 +16,7 @@ mod chart_kinds;
 mod charts;
 mod chat;
 mod codes;
+mod dashboard_controls;
 mod dates;
 mod dhis2;
 mod display;
@@ -443,6 +444,11 @@ pub const STORIES: &[Story] = &[
         show: inputs::checkbox,
     },
     Story {
+        path: "Primitives/Inputs/Checkbox field",
+        doc: "CheckboxField's options: a line under the label, the critical tone for an acknowledgement, a box shut with its reason in a tooltip and still a Tab stop, disabled; dots in kind colors with the label quiet while unticked, a done step quiet and struck through, each list 2 apart under its title; and bare boxes taking a press 12 past them across and 8 down and up.",
+        show: inputs::checkbox_field,
+    },
+    Story {
         path: "Primitives/Inputs/Choice list",
         doc: "One answer out of a few, each a row with a radio and a line under it.",
         show: parts::choice_list,
@@ -484,7 +490,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Primitives/Inputs/Switch",
-        doc: "On, off and disabled, each beside the words it switches; and as SwitchField, a form's row with the switch at its right edge, a help mark that says what it does, and shut.",
+        doc: "On, off and disabled, each beside the words it switches; and as SwitchField, a form's row with the switch at its right edge, a help mark that says what it does, and shut; a note after the label, a reason under it in place of the help mark, and a long label breaking within its room, the note and the help mark wrapping under it.",
         show: primitives::switch,
     },
     Story {
@@ -1328,6 +1334,11 @@ pub const STORIES: &[Story] = &[
         show: parts::markdown,
     },
     Story {
+        path: "Patterns/Markdown link labels",
+        doc: "Links between notes by a note's path, each shown by the words links.label gives, the note's title: with a heading the title and the heading; a link with words of its own keeps them; a note with no title keeps its path; an embed drawn as its framed link shows the title too. Under it the same text without labels.",
+        show: parts::markdown_link_labels,
+    },
+    Story {
         path: "Patterns/Markdown mentions",
         doc: "Mentions drawn as chips in the primary wash, one of the reader in the warning wash; each opens the person. An @ that names no one, and one in code, stay text.",
         show: parts::markdown_mentions,
@@ -1468,6 +1479,16 @@ pub const STORIES: &[Story] = &[
         show: parts::timeline,
     },
     Story {
+        path: "Patterns/Sub nav",
+        doc: "The column beside a page: its title as a group label and an action at its end over the projects' tree. Its edge drags it between 192 and 400, steps it 16 with the arrows, Home and End to the ends, Enter or a double press back to 240; a drag well past the narrowest fades it and a release folds it, as does ArrowLeft at the narrowest, and the folded edge opens it again.",
+        show: dashboard_controls::sub_nav,
+    },
+    Story {
+        path: "Patterns/Sub nav/Search",
+        doc: "A column with a search at its top in place of a title, an action beside it, named for a screen reader by its label and drawn at every width.",
+        show: dashboard_controls::sub_nav_search,
+    },
+    Story {
         path: "Patterns/Tree",
         doc: "Folders that open and shut, one file chosen; a search keeps the rows that match and the folders above them.",
         show: parts::tree,
@@ -1538,6 +1559,16 @@ pub const STORIES: &[Story] = &[
         show: charts::sparkline,
     },
     Story {
+        path: "Charts/Time range picker",
+        doc: "The range a dashboard covers, held to the days a server keeps: none before Oct 1 or after today and at most 14 days, the longest span said beside the heading. The presets reaching further are turned off, faded and taking no press, the default ones named by the words.",
+        show: dashboard_controls::time_range_limits,
+    },
+    Story {
+        path: "Charts/Time range picker/Times",
+        doc: "A custom span that starts and ends at a time of day, on the 12-hour clock: the trigger writes both ends with their times, and two time fields under the calendar hold them.",
+        show: dashboard_controls::time_range_times,
+    },
+    Story {
         path: "Charts/Arranged dashboard",
         doc: "A dashboard the reader arranges: Edit puts a grip, a size menu and remove in each panel's head and the widgets over the grid; a panel dragged by its grip lands where the line shows, a widget dragged or pressed adds a panel. Cancel throws the edits away, Done keeps them.",
         show: parts::arranged,
@@ -1553,6 +1584,16 @@ pub const STORIES: &[Story] = &[
         show: readings::bar_gauge,
     },
     Story {
+        path: "Charts/Gauge panel",
+        doc: "One reading on a dial, drawn as the chart's gauge kind: the arc on the grid's track in its threshold's color with the thresholds as a band outside it, one band in the dial's color without them, a label under the figure, a figure its format writes, the dash for no reading, and the frame's Info, stale mark and failed read. Laid as gauges, they stand two to a row under 672.",
+        show: readings::gauge_panel,
+    },
+    Story {
+        path: "Charts/Heatmap panel",
+        doc: "Runs by hour and weekday, drawn as the chart's heatmap kind: Monday at the bottom or at the top, one token's ramp or three stepped, every sixth or fourth hour labeled, two figures for one pair summed with its scale left out and figures its format writes, the rows as a table in the chart's place, a failed read and an empty panel. Hover a cell for its edge and its figure.",
+        show: readings::heatmap_panel,
+    },
+    Story {
         path: "Charts/Refresh control",
         doc: "Refreshing a dashboard: when it last did, refresh now, a pause while an interval is set, and the interval's menu; paused with the play button and the interval muted, and refreshing with its arrow turning.",
         show: readings::refresh_control,
@@ -1566,6 +1607,11 @@ pub const STORIES: &[Story] = &[
         path: "Charts/Dashboard panels/Targets and links",
         doc: "Stat tiles toward a target, each meter under its value and the trend behind a quarter of the tile, one filled by its band; a tile that is one link, one that is one button with a menu of its own, and long titles on two lines, the rest cut short and said whole on hover.",
         show: parts::stat_panel_targets,
+    },
+    Story {
+        path: "Charts/Dashboard panels/Lone points",
+        doc: "A figure with none before or after it is a dot, as the line has nothing to join it to: a series with one month of figures, and one whose gaps leave months alone beside a whole line.",
+        show: parts::lone_points,
     },
     Story {
         path: "Charts/Dashboard panels/States",
@@ -2148,6 +2194,11 @@ pub const STORIES: &[Story] = &[
         show: rail::active_wash,
     },
     Story {
+        path: "Patterns/Rail/Ribbon",
+        doc: "An editor's ribbon: presses that switch a sidebar beside the strip, Home a place among them. The pressed one wears the place's wash and Home, the place shown, is not marked; beside it the same strip without ribbon, Home on its wash and the press's accent on its icon alone, and an expanded ribbon, the press on the wash and the bar.",
+        show: rail::ribbon,
+    },
+    Story {
         path: "Patterns/Rail/Chat sidebar",
         doc: "A chat app's sidebar: places, then pinned, projects as folders and recent conversations, the one shown on its wash, each with its menu.",
         show: rail::chat_sidebar,
@@ -2229,7 +2280,7 @@ pub const STORIES: &[Story] = &[
     },
     Story {
         path: "Patterns/Line items",
-        doc: "Lines of money with their total, after sokkel-ui's LineItems: each sum at the right in tabular figures, a credit in the good ink with the minus sign, a rule before the total in the strong weight, and a note under it.",
+        doc: "Lines of money with their total, after sokkel-ui's LineItems: each sum at the right in tabular figures, a credit in the good ink with the minus sign, a rule before the total in the strong weight, a note under it; and on primary, its lines and total in the ink of what holds them.",
         show: money::line_items,
     },
     Story {

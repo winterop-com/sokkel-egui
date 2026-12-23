@@ -52,7 +52,9 @@ fn angle_of(center: Pos2, at: Pos2) -> f32 {
     if degrees < 0.0 { degrees + 360.0 } else { degrees }
 }
 
-/// A band from `inner` to `outer` round `center`, from `from` to `to` degrees, filled in `color`.
+/// A band from `inner` to `outer` round `center`, from `from` to `to` degrees, filled in `color`:
+/// a bare mesh, which egui does not smooth, for a caller that strokes its edge ([`annulus_edge`])
+/// or shades with it. A band on its own is an [`arc`].
 fn annulus(center: Pos2, (inner, outer): (f32, f32), (from, to): (f32, f32), color: Color32) -> Shape {
     let steps = (((to - from).abs() / 3.0).ceil() as usize).max(2);
     let mut mesh = Mesh::default();
@@ -67,6 +69,29 @@ fn annulus(center: Pos2, (inner, outer): (f32, f32), (from, to): (f32, f32), col
         mesh.add_triangle(k + 1, k + 3, k + 2);
     }
     Shape::mesh(mesh)
+}
+
+/// An arc from `inner` to `outer` round `center`, from `from` to `to` degrees, in `color`: a line as
+/// thick as the arc, whose edges egui smooths.
+fn arc(center: Pos2, (inner, outer): (f32, f32), (from, to): (f32, f32), color: Color32) -> Shape {
+    let sweep = (to - from).abs();
+    if sweep < 0.01 {
+        return Shape::Noop;
+    }
+    let steps = ((sweep / 3.0).ceil() as usize).max(2);
+    let at = |i: usize| {
+        polar(
+            center,
+            f32::midpoint(inner, outer),
+            from + (to - from) * i as f32 / steps as f32,
+        )
+    };
+    let stroke = Stroke::new(outer - inner, color);
+    if sweep > 359.9 {
+        Shape::closed_line((0..steps).map(at).collect(), stroke)
+    } else {
+        Shape::line((0..=steps).map(at).collect(), stroke)
+    }
 }
 
 /// The edge of a band, as [`annulus`] fills it.
@@ -497,7 +522,7 @@ pub(crate) fn gauge_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
     let paint_band = |r: f32, width: f32| {
         for (from, to, color) in &band {
             if to > from {
-                painter.add(annulus(center, (r - width, r), (deg(*from), deg(*to)), *color));
+                painter.add(arc(center, (r - width, r), (deg(*from), deg(*to)), *color));
             }
         }
     };
@@ -584,14 +609,9 @@ pub(crate) fn gauge_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
         GaugeDial::Arc | GaugeDial::Ring | GaugeDial::Half => {
             paint_band(band_r, 3.0);
             let width = if spec.dial == GaugeDial::Half { 12.0 } else { 14.0 };
-            painter.add(annulus(
-                center,
-                (arc_r - width, arc_r),
-                (deg(0.0), deg(1.0)),
-                grid_color(t),
-            ));
+            painter.add(arc(center, (arc_r - width, arc_r), (deg(0.0), deg(1.0)), grid_color(t)));
             if share > 0.0 {
-                painter.add(annulus(center, (arc_r - width, arc_r), (deg(0.0), deg(share)), tone));
+                painter.add(arc(center, (arc_r - width, arc_r), (deg(0.0), deg(share)), tone));
             }
             let (alone, labeled, title) = match spec.dial {
                 GaugeDial::Ring => (0.0, -0.08, 0.3),
@@ -681,11 +701,11 @@ pub(crate) fn rings_chart(ui: &mut Ui, t: &Arc<Tokens>, spec: &ChartSpec, height
         let share = figure.value.map_or(0.0, |v| share_on(v, min, max)) as f32;
         let filled = 90.0 - 360.0 * share;
         if share < 1.0 {
-            painter.add(annulus(center, ring, (filled, -270.0), grid_color(t)));
+            painter.add(arc(center, ring, (filled, -270.0), grid_color(t)));
             painter.add(annulus_edge(center, ring, (filled, -270.0), card));
         }
         if share > 0.0 {
-            painter.add(annulus(center, ring, (90.0, filled), *color));
+            painter.add(arc(center, ring, (90.0, filled), *color));
             painter.add(annulus_edge(center, ring, (90.0, filled), card));
         }
         if let Some(at) = pointer {

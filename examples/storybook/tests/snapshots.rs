@@ -1002,3 +1002,49 @@ fn the_text_fields_in_dark() {
         results.add(harness.try_snapshot(format!("{}_dark", slug(path))));
     }
 }
+
+/// The arranged dashboard with a panel picked up from the keyboard and aimed a place on: its place
+/// faded and the landing line where it would go.
+#[test]
+fn an_arranged_panel_carried_by_the_keys() {
+    let path = "Charts/Arranged dashboard";
+    if !chosen(path) {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut harness = render("tidevann", Scheme::Light, path);
+    harness.get_by_label("Move Runs today").focus();
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run_steps(2);
+    harness.key_press(eframe::egui::Key::ArrowRight);
+    harness.run_steps(3);
+    harness.snapshot("charts_arranged_dashboard_carried");
+}
+
+/// The sub nav's edge focused, its line drawn; then a drag well past the narrowest, the column
+/// faded and about to fold; then folded, its closed edge focused.
+#[test]
+fn the_sub_navs_edge_and_fold() {
+    let path = "Patterns/Sub nav";
+    if !chosen(path) {
+        return;
+    }
+    use egui_kittest::kittest::Queryable;
+    let mut results = SnapshotResults::new();
+    let mut harness = render("tidevann", Scheme::Light, path);
+    let edge = harness.get_by_label("Resize the column").rect().center();
+    harness.get_by_label("Resize the column").focus();
+    harness.run_steps(3);
+    results.add(harness.try_snapshot("patterns_sub_nav_edge"));
+    harness.drag_at(edge);
+    harness.run_steps(2);
+    harness.hover_at(eframe::egui::pos2(edge.x - 180.0, edge.y));
+    harness.run_steps(3);
+    results.add(harness.try_snapshot("patterns_sub_nav_folding"));
+    harness.drop_at(eframe::egui::pos2(edge.x - 180.0, edge.y));
+    harness.run_steps(3);
+    harness.get_by_label("Show the column").focus();
+    harness.run_steps(12);
+    results.add(harness.try_snapshot("patterns_sub_nav_folded"));
+}

@@ -150,6 +150,11 @@ impl ArrangeItem for Widget {
     fn set_span(&mut self, span: PanelSpan) {
         self.span = span;
     }
+
+    /// A gauge takes half the row on a narrow grid, as the web's `GaugePanel` does.
+    fn paired(&self) -> bool {
+        self.kind == WidgetKind::Gauge
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

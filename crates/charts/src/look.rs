@@ -374,6 +374,12 @@ pub(crate) fn draw_down(painter: &Painter, t: &Tokens, plot: Rect, lines: &[Down
     }
 }
 
+/// A figure on a line with none before or after it: a dot 5 across, as the line has nothing to join
+/// it to.
+pub(crate) fn lone_point(painter: &egui::Painter, at: egui::Pos2, color: egui::Color32) {
+    painter.circle_filled(at, 2.5, color);
+}
+
 /// The axis pointer at a category of a plot of lines: a dashed line 1 wide in the muted ink.
 pub(crate) fn pointer_line(painter: &Painter, t: &Tokens, x: f32, plot: Rect) {
     painter.extend(Shape::dashed_line(

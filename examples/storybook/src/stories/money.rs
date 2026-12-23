@@ -1,7 +1,7 @@
 //! Sums of money, after sokkel-ui's `Patterns/Money`, `Patterns/Line items`,
 //! `Primitives/Inputs/Money field` and `Primitives/Inputs/Money choice field` stories.
 
-use eframe::egui::{Ui, vec2};
+use eframe::egui::{self, Ui, vec2};
 use sokkel_egui::{
     Card, ChangeDirection, DescriptionList, LineItem, LineItems, ListRow, ListRows, Money, MoneyChoiceField,
     MoneyDisplay, MoneyField, MoneyFormat, MoneySign, RowAside, Stat, StatTiles,
@@ -142,29 +142,52 @@ pub fn line_items(_state: &mut State, ui: &mut Ui) {
             );
         });
     });
-    section(ui, "A bill");
-    narrow(ui, 448.0, |ui| {
-        Card::new().title("harbor").description("November 2026").show(ui, |ui| {
-            ui.add(
-                LineItems::new(
-                    [
-                        LineItem::new("Worker hours", 5_040)
-                            .id("hours")
-                            .detail("42 hours at $1.20"),
-                        LineItem::new("Scheduler", 1_500)
-                            .id("scheduler")
-                            .detail("Hourly runs for nightly-export and sync-inventory"),
-                        LineItem::new("Storage", 1_200).id("storage").detail("120 GB at $0.10"),
-                        LineItem::new("Data transfer", 385).id("transfer"),
-                        LineItem::new("Credit", -1_000)
-                            .id("credit")
-                            .detail("For the api outage on November 4"),
-                    ],
-                    "USD",
-                )
-                .label("November 2026")
-                .note("Includes $14.25 in tax."),
-            );
+    section(
+        ui,
+        "A bill, and on primary in the ink of what holds it (primary-foreground)",
+    );
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 48.0;
+        narrow(ui, 448.0, |ui| {
+            Card::new().title("harbor").description("November 2026").show(ui, |ui| {
+                ui.add(
+                    LineItems::new(
+                        [
+                            LineItem::new("Worker hours", 5_040)
+                                .id("hours")
+                                .detail("42 hours at $1.20"),
+                            LineItem::new("Scheduler", 1_500)
+                                .id("scheduler")
+                                .detail("Hourly runs for nightly-export and sync-inventory"),
+                            LineItem::new("Storage", 1_200).id("storage").detail("120 GB at $0.10"),
+                            LineItem::new("Data transfer", 385).id("transfer"),
+                            LineItem::new("Credit", -1_000)
+                                .id("credit")
+                                .detail("For the api outage on November 4"),
+                        ],
+                        "USD",
+                    )
+                    .label("November 2026")
+                    .note("Includes $14.25 in tax."),
+                );
+            });
+        });
+        narrow(ui, 384.0, |ui| {
+            let t = sokkel_egui::tokens(ui.ctx());
+            egui::Frame::new()
+                .fill(t.color("primary"))
+                .corner_radius(t.radius("surface"))
+                .inner_margin(16)
+                .show(ui, |ui| {
+                    ui.visuals_mut().override_text_color = Some(t.color("primary-foreground"));
+                    ui.add(
+                        LineItems::new(
+                            [LineItem::new("Worker hours", 5_040), LineItem::new("Storage", 1_200)],
+                            "USD",
+                        )
+                        .label("This month"),
+                    );
+                });
         });
     });
 }

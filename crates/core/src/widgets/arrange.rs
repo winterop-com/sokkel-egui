@@ -29,6 +29,12 @@ pub trait ArrangeItem: Clone + PartialEq {
     fn id(&self) -> &str;
     fn span(&self) -> PanelSpan;
     fn set_span(&mut self, span: PanelSpan);
+
+    /// Whether it pairs on a narrow grid as a gauge does: half the row under 672 unless its span
+    /// is full ([`PanelSpan::paired_columns`]). A gauge panel answers true.
+    fn paired(&self) -> bool {
+        false
+    }
 }
 
 impl ArrangeItem for DashboardLayoutItem {
@@ -102,6 +108,10 @@ pub struct DashboardArrangeWords {
     pub add: fn(&str) -> String,
     /// The place after the last panel, while arranging.
     pub end: String,
+    /// The palette's name for a screen reader.
+    pub palette: String,
+    /// Said after a keyboard move: `{panel}` moved to `{place}` (counted from 1) of `{count}`.
+    pub moved: String,
 }
 
 impl Default for DashboardArrangeWords {
@@ -124,6 +134,8 @@ impl Default for DashboardArrangeWords {
             },
             add: |widget| format!("Add {widget}"),
             end: "Drop here to add at the end".into(),
+            palette: "Widgets".into(),
+            moved: "{panel} moved to {place} of {count}".into(),
         }
     }
 }
@@ -169,6 +181,8 @@ struct ArrangeTools {
     span: PanelSpan,
     spans: Vec<(PanelSpan, String)>,
     removable: bool,
+    /// The panel is picked up from the keyboard: the arrows aim it rather than move it.
+    carrying: bool,
 }
 
 /// What a press on a panel's tools asked for, handed back to the arrangement.
@@ -179,6 +193,8 @@ enum ToolPress {
     Configure,
     Step(i32),
     Grab,
+    /// Enter or Space on the grip: picks the panel up, or puts it down where it is aimed.
+    Pick,
 }
 
 /// Draws a panel's tools at the end of its head: an arranged panel's (a grip, configure, a size
@@ -233,9 +249,25 @@ fn arrange_tools(ui: &mut Ui, cell: Id) {
     let t = tokens(ui.ctx());
     let side = t.density("control-xs");
     let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    // the grip's keys taken before it is read, so Enter and Space pick it up rather than press it
+    if ui.memory(|m| m.has_focus(grip_id(cell))) {
+        ui.input_mut(|i| {
+            let none = Modifiers::NONE;
+            if i.consume_key(none, Key::Enter) || i.consume_key(none, Key::Space) {
+                press = Some(ToolPress::Pick);
+            } else if i.consume_key(none, Key::ArrowLeft) || i.consume_key(none, Key::ArrowUp) {
+                press = Some(ToolPress::Step(-1));
+            } else if i.consume_key(none, Key::ArrowRight) || i.consume_key(none, Key::ArrowDown) {
+                press = Some(ToolPress::Step(1));
+            }
+        });
+    }
     let grip = ui.interact(rect, grip_id(cell), Sense::click_and_drag());
+    if grip.has_focus() {
+        hold_arrows(ui, grip_id(cell));
+    }
     grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &tools.move_label));
-    let hot = grip.hovered() || grip.dragged();
+    let hot = grip.hovered() || grip.dragged() || tools.carrying;
     if hot {
         ui.painter().rect_filled(rect, t.radius("control"), t.color("hover"));
         ui.ctx().set_cursor_icon(if grip.dragged() {
@@ -254,16 +286,6 @@ fn arrange_tools(ui: &mut Ui, cell: Id) {
     if grip.drag_started() {
         press = Some(ToolPress::Grab);
     }
-    if grip.has_focus() {
-        ui.input_mut(|i| {
-            let none = Modifiers::NONE;
-            if i.consume_key(none, Key::ArrowLeft) || i.consume_key(none, Key::ArrowUp) {
-                press = Some(ToolPress::Step(-1));
-            } else if i.consume_key(none, Key::ArrowRight) || i.consume_key(none, Key::ArrowDown) {
-                press = Some(ToolPress::Step(1));
-            }
-        });
-    }
     if let Some(press) = press {
         ui.data_mut(|d| d.insert_temp(cell, press));
     }
@@ -279,6 +301,14 @@ fn grip_focus_key(arrange: Id) -> Id {
 enum Carried {
     Panel(String),
     Widget(usize),
+}
+
+/// What is carried from the keyboard, and the place in the layout it is aimed at: for a panel its
+/// place once moved, for a widget the place its panel is added at.
+#[derive(Clone, Debug, PartialEq)]
+struct KeyCarry {
+    thing: Carried,
+    aim: usize,
 }
 
 /// What an arrangement did this frame.
@@ -380,22 +410,70 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
         } else {
             None
         };
+        let keyed_key = self.id.with("keyboard");
+        let mut keyed: Option<KeyCarry> = if self.arranging {
+            ui.data(|d| d.get_temp::<Option<KeyCarry>>(keyed_key)).flatten()
+        } else {
+            None
+        };
+        // a carried panel or widget, by the pointer or the keys, put back where it was
+        if (carried.is_some() || keyed.is_some()) && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            carried = None;
+            keyed = None;
+        }
+        // what a keyboard move says, kept so the live region holds it
+        let mut said: Option<String> = None;
         let show_end = self.arranging && !self.palette.is_empty();
         let pointer = ui.ctx().pointer_latest_pos();
-        // the palette
+        let count = self.layout.len();
+        // the palette, named for a screen reader
         if show_end {
-            ui.horizontal_wrapped(|ui| {
+            let row = ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 for (index, widget) in self.palette.iter().enumerate() {
-                    let chip = palette_chip(ui, widget, &(self.words.add)(&widget.label));
+                    let id = self.id.with(("widget", index));
+                    let held = keyed.as_ref().is_some_and(|k| k.thing == Carried::Widget(index));
+                    // its keys before it is read: Space picks it up, and while carried the arrows aim
+                    // it and Space or Enter add it there; Enter alone adds it at the end
+                    if ui.memory(|m| m.has_focus(id)) {
+                        let none = Modifiers::NONE;
+                        ui.input_mut(|i| {
+                            if held {
+                                if i.consume_key(none, Key::Enter) || i.consume_key(none, Key::Space) {
+                                    let aim = keyed.take().map_or(count, |k| k.aim);
+                                    response.added = Some((widget.id.clone(), aim));
+                                } else if i.consume_key(none, Key::ArrowLeft) || i.consume_key(none, Key::ArrowUp) {
+                                    if let Some(k) = keyed.as_mut() {
+                                        k.aim = k.aim.saturating_sub(1);
+                                    }
+                                } else if (i.consume_key(none, Key::ArrowRight) || i.consume_key(none, Key::ArrowDown))
+                                    && let Some(k) = keyed.as_mut()
+                                {
+                                    k.aim = (k.aim + 1).min(count);
+                                }
+                            } else if i.consume_key(none, Key::Space) {
+                                keyed = Some(KeyCarry {
+                                    thing: Carried::Widget(index),
+                                    aim: count,
+                                });
+                            }
+                        });
+                    }
+                    let chip = palette_chip(ui, id, widget, &(self.words.add)(&widget.label), held);
+                    if chip.has_focus() {
+                        hold_arrows(ui, id);
+                    }
                     if chip.clicked() {
-                        response.added = Some((widget.id.clone(), self.layout.len()));
+                        response.added = Some((widget.id.clone(), count));
                     }
                     if chip.drag_started() {
                         carried = Some(Carried::Widget(index));
+                        keyed = None;
                     }
                 }
             });
+            row.response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, &self.words.palette));
             ui.add_space(12.0);
         }
         // the grid, each cell's rect and tool press noted as it is drawn
@@ -410,12 +488,15 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
                 let words = &self.words;
                 let label = (self.label)(item);
                 let configurable = self.configurable.is_some_and(|f| f(item));
-                let dragging = carried == Some(Carried::Panel(item.id().to_owned()));
+                let carrying = keyed
+                    .as_ref()
+                    .is_some_and(|k| k.thing == Carried::Panel(item.id().to_owned()));
+                let dragging = carrying || carried == Some(Carried::Panel(item.id().to_owned()));
                 let arranging = self.arranging;
                 let spans = self.spans;
                 let removable = self.removable;
                 let refocus = refocus.as_deref() == Some(item.id());
-                grid.cell(item.span(), move |ui| {
+                grid.place(item.span(), item.paired(), move |ui| {
                     let cell = ui.scope_id();
                     if arranging {
                         ui.data_mut(|d| {
@@ -429,6 +510,7 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
                                     span: item.span(),
                                     spans: spans.iter().map(|s| (*s, (words.span)(*s))).collect(),
                                     removable,
+                                    carrying,
                                 },
                             );
                             d.insert_temp(cell, ArrangeMark);
@@ -477,13 +559,48 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
                     response.changed = true;
                 }
                 ToolPress::Configure => response.configure = Some(id.clone()),
-                ToolPress::Grab => carried = Some(Carried::Panel(id.clone())),
+                ToolPress::Grab => {
+                    carried = Some(Carried::Panel(id.clone()));
+                    keyed = None;
+                }
+                ToolPress::Pick => match keyed.take() {
+                    // put down where it is aimed
+                    Some(KeyCarry {
+                        thing: Carried::Panel(held),
+                        aim,
+                    }) if held == *id => {
+                        if aim != from {
+                            move_item(self.layout, from, aim);
+                            response.changed = true;
+                        }
+                        ui.data_mut(|d| d.insert_temp(grip_focus_key(self.id), id.clone()));
+                        said = Some(self.moved_words(id, aim));
+                    }
+                    _ => {
+                        keyed = Some(KeyCarry {
+                            thing: Carried::Panel(id.clone()),
+                            aim: from,
+                        });
+                    }
+                },
                 ToolPress::Step(by) => {
                     let to = from as i32 + by;
-                    if to >= 0 && (to as usize) < self.layout.len() {
-                        move_item(self.layout, from, to as usize);
-                        response.changed = true;
-                        ui.data_mut(|d| d.insert_temp(grip_focus_key(self.id), id.clone()));
+                    let inside = to >= 0 && (to as usize) < self.layout.len();
+                    match keyed.as_mut() {
+                        // picked up: the arrows aim it, the line showing where it lands
+                        Some(k) if k.thing == Carried::Panel(id.clone()) => {
+                            let aim = k.aim as i32 + by;
+                            if aim >= 0 && (aim as usize) < self.layout.len() {
+                                k.aim = aim as usize;
+                            }
+                        }
+                        _ if inside => {
+                            move_item(self.layout, from, to as usize);
+                            response.changed = true;
+                            ui.data_mut(|d| d.insert_temp(grip_focus_key(self.id), id.clone()));
+                            said = Some(self.moved_words(id, to as usize));
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -495,7 +612,7 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
             Some(Carried::Panel(id)) => Some(id.as_str()),
             _ => None,
         };
-        let aim = carried.as_ref().and(pointer).and_then(|at| {
+        let pointed = carried.as_ref().and(pointer).and_then(|at| {
             if let Some(end) = end
                 && end.contains(at)
             {
@@ -508,6 +625,31 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
             let after = at.x > rect.center().x;
             arranged_index(&ids, moved, Some(id), after).map(|index| (Some(id.clone()), after, index))
         });
+        // where a thing carried from the keyboard lands: before the panel at its place, or after the
+        // last, or the end for a widget aimed past the last panel
+        let aim = match &keyed {
+            Some(KeyCarry {
+                thing: Carried::Panel(held),
+                aim,
+            }) => {
+                let others: Vec<&str> = ids.iter().copied().filter(|id| id != held).collect();
+                let from = ids.iter().position(|id| id == held);
+                match others.get(*aim) {
+                    _ if from == Some(*aim) => None,
+                    Some(before) => Some((Some((*before).to_owned()), false, *aim)),
+                    None => others.last().map(|last| (Some((*last).to_owned()), true, *aim)),
+                }
+            }
+            Some(KeyCarry {
+                thing: Carried::Widget(_),
+                aim,
+            }) => match ids.get(*aim) {
+                Some(before) => Some((Some((*before).to_owned()), false, *aim)),
+                None if end.is_some() => Some((None, true, *aim)),
+                None => ids.last().map(|last| (Some((*last).to_owned()), true, *aim)),
+            },
+            None => pointed,
+        };
         let painter = ui.painter();
         if self.arranging {
             // each panel outlined, dashed, 2 out
@@ -595,9 +737,63 @@ impl<'a, T: ArrangeItem> DashboardArrange<'a, T> {
         if carried.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(carried_key, carried));
+        ui.data_mut(|d| {
+            d.insert_temp(carried_key, carried);
+            d.insert_temp(keyed_key, keyed);
+        });
+        self.tell(ui, said);
         response
     }
+
+    /// What a keyboard move says: the panel, its place counted from 1, and how many there are.
+    fn moved_words(&self, id: &str, to: usize) -> String {
+        let panel = self
+            .layout
+            .iter()
+            .find(|item| item.id() == id)
+            .map(|item| (self.label)(item))
+            .unwrap_or_default();
+        crate::words::say(
+            &self.words.moved,
+            &[
+                ("panel", &panel),
+                ("place", &crate::numbers::locale_number((to + 1) as f64)),
+                ("count", &crate::numbers::locale_number(self.layout.len() as f64)),
+            ],
+        )
+    }
+
+    /// Says a keyboard move to a screen reader, in a polite live region at the arrangement's start
+    /// that keeps the last move said, as the web's aria-live region does.
+    fn tell(&self, ui: &Ui, said: Option<String>) {
+        let id = self.id.with("said");
+        if let Some(said) = said {
+            ui.ctx().data_mut(|d| d.insert_temp(id, said));
+        }
+        if let Some(words) = ui.ctx().data(|d| d.get_temp::<String>(id)) {
+            super::announce(
+                ui,
+                id,
+                Rect::from_min_size(ui.min_rect().min, vec2(0.0, 0.0)),
+                false,
+                &words,
+            );
+        }
+    }
+}
+
+/// Keeps the arrows on the focused widget `id`, so they move or aim what it carries rather than the focus.
+fn hold_arrows(ui: &Ui, id: Id) {
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
 }
 
 /// The id of the grip `panel_tools` draws for the panel in `cell`.
@@ -607,17 +803,18 @@ fn grip_id(cell: Id) -> Id {
 
 /// A widget in the palette, as sokkel-ui's `PaletteChip`: 32 tall, the strong border, the card's
 /// ground, its icon muted before its label.
-fn palette_chip(ui: &mut Ui, widget: &DashboardWidget, add: &str) -> egui::Response {
+fn palette_chip(ui: &mut Ui, id: Id, widget: &DashboardWidget, add: &str, held: bool) -> egui::Response {
     let t = tokens(ui.ctx());
     let galley = ui
         .painter()
         .layout_no_wrap(widget.label.clone(), TextRole::Body.font(&t), t.color("foreground"));
     let width = 10.0 + widget.icon.map_or(0.0, |_| 16.0 + 6.0) + galley.size().x + 10.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click_and_drag());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, add));
     let painter = ui.painter();
     let radius = t.radius("control");
-    let ground = if response.hovered() {
+    let ground = if response.hovered() || held {
         t.color("hover")
     } else {
         t.color("card")

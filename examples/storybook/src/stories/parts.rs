@@ -996,6 +996,34 @@ pub fn dashboard(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// A figure with none before or after it, which a line has nothing to join to: a series with one
+/// month of figures, and one whose gaps leave months alone beside a whole line.
+pub fn lone_points(_: &mut State, ui: &mut Ui) {
+    section(ui, "Lone points");
+    let months = || ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map(str::to_owned).to_vec();
+    DashboardGrid::new("story-lone-points").show(ui, |grid| {
+        grid.cell(PanelSpan::Half, move |ui| {
+            TimeSeriesPanel::new("Runs, first month", months())
+                .subtitle("per month")
+                .series(Series::gappy(
+                    "nightly-export",
+                    [None, None, None, None, Some(42.0), None],
+                ))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Half, move |ui| {
+            TimeSeriesPanel::new("Runs with gaps", months())
+                .subtitle("per month")
+                .series(Series::gappy(
+                    "sync-inventory",
+                    [Some(31.0), Some(34.0), None, Some(28.0), None, Some(36.0)],
+                ))
+                .series(Series::new("send-digest", [12.0, 14.0, 13.0, 17.0, 16.0, 18.0]))
+                .show(ui);
+        });
+    });
+}
+
 pub fn text_area(state: &mut State, ui: &mut Ui) {
     ui.set_max_width(448.0);
     section(ui, "Several lines");
@@ -1240,7 +1268,7 @@ pub fn dashboard_panels(_: &mut State, ui: &mut Ui) {
         grid.cell(PanelSpan::Sixth, |ui| {
             StatPanel::new("Queue depth", None).show(ui);
         });
-        grid.cell(PanelSpan::Sixth, |ui| {
+        grid.gauge(PanelSpan::Sixth, |ui| {
             GaugePanel::new("Worker CPU", Some(74.0))
                 .unit("%")
                 .thresholds(&CPU)
@@ -1427,6 +1455,47 @@ The person on call keeps an eye on **Recent failures** and hands over at *09:00*
 - Press **Edit** to move widgets
 - Drag a widget in from the palette",
     )
+    .show(ui);
+}
+
+/// `[[links]]` by a note's path, each shown by the note's title (`links.label`): with a heading,
+/// the title and the heading; a link with words of its own keeps them; a note with no title keeps
+/// its path; and an embed with no text drawn as its framed link shows the title too.
+pub fn markdown_link_labels(_: &mut State, ui: &mut Ui) {
+    ui.set_max_width(448.0);
+    let titles = |target: &str| match target {
+        "runbooks/nightly-export" => Some("Nightly export runbook"),
+        "runbooks/sync-inventory" => Some("Sync inventory runbook"),
+        _ => None,
+    };
+    let exists = |target: &str| target.starts_with("runbooks/") || target == "notes/hand-over";
+    let label = |target: &str, heading: Option<&str>| {
+        titles(target).map(|title| match heading {
+            Some(heading) => format!("{title} \u{203a} {heading}"),
+            None => title.to_owned(),
+        })
+    };
+    section(
+        ui,
+        "Each link by the note's title, one with words of its own, one with no title",
+    );
+    Markdown::new(
+        "Read [[runbooks/nightly-export]] first, then [[runbooks/sync-inventory#Retries]]. \
+[[runbooks/nightly-export|The export's steps]] keeps its words, and [[notes/hand-over]] has no title.
+
+![[runbooks/sync-inventory]]",
+    )
+    .links(&exists)
+    .link_label(&label)
+    .show(ui);
+    section(ui, "The same text without labels");
+    Markdown::new(
+        "Read [[runbooks/nightly-export]] first, then [[runbooks/sync-inventory#Retries]]. \
+[[runbooks/nightly-export|The export's steps]] keeps its words, and [[notes/hand-over]] has no title.
+
+![[runbooks/sync-inventory]]",
+    )
+    .links(&exists)
     .show(ui);
 }
 

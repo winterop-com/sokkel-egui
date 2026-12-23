@@ -1,7 +1,7 @@
-use eframe::egui::Ui;
+use eframe::egui::{self, Ui};
 use sokkel_egui::{
-    Checkbox, Icon, Input, Segmented, SegmentedOptionWidth, SegmentedSize, SegmentedVariant, SwatchOption,
-    SwatchPicker, SwatchPicture, SwatchSize, Tabs, TabsVariant, TextRole, tokens,
+    Checkbox, CheckboxQuiet, CheckboxTone, Icon, Input, KindColor, Segmented, SegmentedOptionWidth, SegmentedSize,
+    SegmentedVariant, SwatchOption, SwatchPicker, SwatchPicture, SwatchSize, Tabs, TabsVariant, TextRole, tokens,
 };
 
 use super::{State, section};
@@ -25,6 +25,95 @@ pub fn checkbox(state: &mut State, ui: &mut Ui) {
         let (mut first, mut second) = (false, true);
         ui.add(Checkbox::new(&mut first, "Review the larkspur sync schedule with grace").field());
         ui.add(Checkbox::new(&mut second, "Rotate the api keys for harbor").field());
+    });
+}
+
+/// sokkel-ui's `CheckboxField` options: a description, the critical tone, a dot in a kind color
+/// with the label quiet while unticked, a done step struck through, a reason, and a titled list.
+pub fn checkbox_field(_: &mut State, ui: &mut Ui) {
+    let held = |ui: &Ui, key: &str, from: bool| {
+        ui.data(|d| d.get_temp::<bool>(egui::Id::unique(("checkbox-field-story", key))))
+            .unwrap_or(from)
+    };
+    let hold = |ui: &Ui, key: &str, value: bool| {
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(("checkbox-field-story", key)), value));
+    };
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 48.0;
+        ui.vertical(|ui| {
+            ui.set_width(320.0);
+            section(ui, "With a description");
+            let mut notify = held(ui, "notify", true);
+            ui.add(
+                Checkbox::new(&mut notify, "Notify the person on call")
+                    .description("A message to ada when a nightly run fails.")
+                    .field(),
+            );
+            hold(ui, "notify", notify);
+            section(ui, "Critical tone");
+            let mut gone = held(ui, "gone", false);
+            ui.add(
+                Checkbox::new(&mut gone, "I understand the runs of harbor are deleted for good")
+                    .tone(CheckboxTone::Critical),
+            );
+            hold(ui, "gone", gone);
+            section(ui, "Shut with a reason");
+            let mut kept = true;
+            ui.add(
+                Checkbox::new(&mut kept, "Keep logs for 30 days")
+                    .description("Every run's log, then deleted.")
+                    .reason("Only an admin may change how long logs are kept.")
+                    .field(),
+            );
+            section(ui, "Disabled");
+            let mut off = false;
+            ui.add(
+                Checkbox::new(&mut off, "Delete runs after a day")
+                    .field()
+                    .enabled(false),
+            );
+        });
+        ui.vertical(|ui| {
+            ui.set_width(320.0);
+            section(ui, "Dots, quiet while unticked");
+            sokkel_egui::checkbox_list(ui, "Projects", |ui| {
+                for (key, label, color, from) in [
+                    ("harbor", "harbor", KindColor::Blue, true),
+                    ("juniper", "juniper", KindColor::Jade, false),
+                    ("larkspur", "larkspur", KindColor::Violet, true),
+                ] {
+                    let mut on = held(ui, key, from);
+                    ui.add(
+                        Checkbox::new(&mut on, label)
+                            .dot(color)
+                            .quiet(CheckboxQuiet::Unchecked)
+                            .field(),
+                    );
+                    hold(ui, key, on);
+                }
+            });
+            section(ui, "A done step quiet and struck through");
+            sokkel_egui::checkbox_list(ui, "Hand-over", |ui| {
+                for (key, label, from) in [
+                    ("read", "Read the log of the worker", true),
+                    ("retry", "Retry what failed overnight", true),
+                    ("write", "Write down what is left", false),
+                ] {
+                    let mut on = held(ui, key, from);
+                    ui.add(Checkbox::new(&mut on, label).quiet(CheckboxQuiet::Checked).field());
+                    hold(ui, key, on);
+                }
+            });
+            section(ui, "Bare boxes, each taking a press near it");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 24.0;
+                for key in ["bare-1", "bare-2", "bare-3"] {
+                    let mut on = held(ui, key, key == "bare-2");
+                    ui.add(Checkbox::new(&mut on, key).hide_label());
+                    hold(ui, key, on);
+                }
+            });
+        });
     });
 }
 

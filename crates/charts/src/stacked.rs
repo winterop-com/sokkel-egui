@@ -929,21 +929,21 @@ fn draw_line(
     width: f32,
 ) {
     let stroke = Stroke::new(width, panel.color.gamma_multiply(panel.blur.line));
+    let line = |run: Vec<Pos2>| match run[..] {
+        [] => {}
+        [alone] => crate::look::lone_point(painter, alone, stroke.color),
+        _ => {
+            painter.add(Shape::line(run, stroke));
+        }
+    };
     let mut run: Vec<Pos2> = Vec::new();
     for i in first..=end {
         match panel.values.get(i).copied().flatten() {
             Some(v) => run.push(pos2(x(i), axis.y(v))),
-            None => {
-                if run.len() > 1 {
-                    painter.add(Shape::line(std::mem::take(&mut run), stroke));
-                }
-                run.clear();
-            }
+            None => line(std::mem::take(&mut run)),
         }
     }
-    if run.len() > 1 {
-        painter.add(Shape::line(run, stroke));
-    }
+    line(run);
 }
 
 /// A linked chart's panel: its bars, rounded at their far ends, or its line over its area.

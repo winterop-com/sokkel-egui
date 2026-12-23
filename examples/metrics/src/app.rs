@@ -526,24 +526,40 @@ impl MetricsApp {
             Range::Preset(id) => (*id).to_owned(),
             Range::Between { .. } => String::new(),
         };
-        // a custom span is of whole days: from the first's midnight to the end of the last
+        // a custom span starts and ends at a time of day, as the web's picker with `times`
         let day_of = |second: f64| sokkel_egui::Day((second / 86_400.0).floor() as i32);
+        let time_of = |second: f64| {
+            let at = second.rem_euclid(86_400.0) as u64;
+            format!("{:02}:{:02}", at / 3600, at / 60 % 60)
+        };
         let mut span = match &self.range {
             Range::Between { from, to } => Some((day_of(*from), day_of(*to))),
             Range::Preset(_) => None,
         };
+        let mut times = match &self.range {
+            Range::Between { from, to } => sokkel_egui::RangeTimes {
+                start: time_of(*from),
+                end: time_of(*to),
+            },
+            Range::Preset(_) => sokkel_egui::RangeTimes::default(),
+        };
         let presets: Vec<(&str, &str)> = crate::query::PRESETS.iter().map(|p| (p.id, p.label)).collect();
         if TimeRangePicker::new(&mut preset, &presets)
             .custom(&mut span, day_of(self.at))
+            .times(&mut times)
             .show(ui)
             .changed()
         {
+            let seconds = |time: &str| {
+                let mut parts = time.split(':').map(|part| part.parse::<f64>().unwrap_or(0.0));
+                parts.next().unwrap_or(0.0) * 3600.0 + parts.next().unwrap_or(0.0) * 60.0
+            };
             match (crate::query::PRESETS.iter().find(|p| p.id == preset), span) {
                 (Some(p), _) => self.range = Range::Preset(p.id),
                 (None, Some((from, to))) => {
                     self.range = Range::Between {
-                        from: f64::from(from.0) * 86_400.0,
-                        to: f64::from(to.0) * 86_400.0 + 86_399.0,
+                        from: f64::from(from.0) * 86_400.0 + seconds(&times.start),
+                        to: f64::from(to.0) * 86_400.0 + seconds(&times.end),
                     };
                 }
                 (None, None) => {}
@@ -606,7 +622,7 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
             stat.show(ui);
         }
         Shape::Gauge { value } => {
-            GaugePanel::new(&panel.title, value)
+            let gauge = GaugePanel::new(&panel.title, value)
                 // h-72 in a preview
                 .height(if preview { 288.0 } else { 128.0 })
                 .range(panel.min, panel.max)
@@ -614,7 +630,15 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .color(panel.color)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
-                .show(ui);
+                .loading(view.refreshing);
+            // what the reading is under the figure, unless it is the last, as the web's `label`
+            let gauge = match panel.reduce {
+                crate::query::Reduce::Last => gauge,
+                crate::query::Reduce::Mean => gauge.label("mean"),
+                crate::query::Reduce::Max => gauge.label("max"),
+                crate::query::Reduce::Min => gauge.label("min"),
+            };
+            gauge.show(ui);
         }
         Shape::Series { x, series } => {
             if panel.kind == crate::model::PanelKind::Bar {
@@ -776,6 +800,8 @@ pub(crate) fn draw_panel_as(ui: &mut Ui, panel: &Panel, view: &View, table: &mut
                 .scale(scale)
                 .unit(data.unit.clone())
                 .decimals(data.decimals)
+                .loading(view.refreshing)
+                .empty(data.empty)
                 .show(ui);
         }
     }

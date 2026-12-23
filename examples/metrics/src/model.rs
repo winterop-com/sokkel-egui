@@ -370,6 +370,11 @@ impl sokkel_egui::ArrangeItem for Panel {
     fn set_span(&mut self, span: PanelSpan) {
         self.span = span;
     }
+
+    /// A gauge takes half the row on a narrow grid, as the web's `GaugePanel` does.
+    fn paired(&self) -> bool {
+        self.kind == PanelKind::Gauge
+    }
 }
 
 /// The panels a dashboard being edited can add from its palette, by title, as the web's `CATALOG`.

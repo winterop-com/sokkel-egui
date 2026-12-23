@@ -33,7 +33,7 @@ pub use look::{
     status_token,
 };
 pub use panel::{
-    BarGauge, BarGaugeMode, BarPanel, BoxPlotPanel, ChartPanelResponse, DonutPanel, FunnelPanel, GaugePanel,
+    BarGauge, BarGaugeMode, BarPanel, BoxPlotPanel, ChartPanelResponse, DonutPanel, FirstRow, FunnelPanel, GaugePanel,
     HeatmapPanel, LegendStat, LegendWords, PanelWords, Spread, TimeSeriesPanel, WaterfallPanel, quantile, spread_of,
 };
 pub use radial::{RingFigure, dial_splits, gauge_figure, ring_figures};
@@ -1013,7 +1013,9 @@ impl Widget for LineChart {
             let color = color.gamma_multiply(blur(index).line);
             // a run of values between gaps is one line; a reference is thin and dashed
             let line = |points: Vec<Pos2>| {
-                if series.dashed {
+                if let [alone] = points[..] {
+                    look::lone_point(painter, alone, color);
+                } else if series.dashed {
                     painter.extend(Shape::dashed_line(&points, Stroke::new(1.25, color), 5.0, 2.5));
                 } else {
                     painter.add(Shape::line(points, Stroke::new(2.0, color)));

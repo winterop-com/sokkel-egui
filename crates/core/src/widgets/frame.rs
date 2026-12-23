@@ -251,6 +251,13 @@ pub struct Rail<'a> {
     actions: Option<(RailActions<'a>, &'a mut Option<RailAction>)>,
     expanded: Option<&'a mut Vec<String>>,
     home: Option<&'a mut bool>,
+    ribbon: bool,
+}
+
+/// Whether an entry is said selected to a screen reader: a press that is on, or the place shown
+/// (`shown`), in a ribbon too, as the web keeps `aria-current` on the place.
+fn said(entry: &RailEntry, shown: bool) -> bool {
+    entry.pressed == Some(true) || (entry.pressed.is_none() && shown)
 }
 
 /// What collapses an expanded rail, as the web's `collapseWith`.
@@ -338,6 +345,7 @@ impl<'a> Rail<'a> {
             actions: None,
             expanded: None,
             home: None,
+            ribbon: false,
         }
     }
 
@@ -385,6 +393,27 @@ impl<'a> Rail<'a> {
     pub fn presses(mut self, pressed: &'a mut Option<String>) -> Self {
         self.presses = Some(pressed);
         self
+    }
+
+    /// An editor's ribbon, as the web's `ribbon`: its presses ([`RailEntry::press`]) switch a
+    /// column beside it, so a press that is on wears the paints of the place shown (the wash, and
+    /// the bar in an expanded row) in place of the accent on its icon, and no place, nor a parent
+    /// or flyout row holding it, is marked as shown, whatever `active` says. The place shown is
+    /// still said selected to a screen reader.
+    pub fn ribbon(mut self, ribbon: bool) -> Self {
+        self.ribbon = ribbon;
+        self
+    }
+
+    /// How an entry is painted: whether with the place's paints, and whether with a press's accent
+    /// on its icon alone. `shown` is whether it is (or, folded, holds) the place shown.
+    fn look(&self, entry: &RailEntry, shown: bool) -> (bool, bool) {
+        let on = entry.pressed == Some(true);
+        if self.ribbon {
+            (on, false)
+        } else {
+            (entry.pressed.is_none() && shown, on)
+        }
     }
 
     /// The rail takes drops, after sokkel-ui's `RailDrops`: while a [`DragData`](crate::DragData)
@@ -708,11 +737,9 @@ impl Rail<'_> {
                         .galley(pos2(head.left() + 10.0, head.top() + 4.0), label, t.color("faint"));
                     for child in &parent.entries {
                         let (bounds, hit) = ui.allocate_exact_size(vec2(widest, row), Sense::click());
-                        let pressed = child.pressed == Some(true);
-                        let active = child.pressed.is_none() && *self.active == child.id;
-                        hit.widget_info(|| {
-                            egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &child.label)
-                        });
+                        let (active, pressed) = self.look(child, *self.active == child.id);
+                        let said = said(child, *self.active == child.id);
+                        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, said, &child.label));
                         // with the wash alone, every corner `radius-md` and no bar
                         let wash = self.active_style == RailActiveStyle::Wash;
                         let (sm, md) = (t.radius("sm").nw, t.radius("md").nw);
@@ -920,8 +947,8 @@ impl Rail<'_> {
                     for entry in &group.entries {
                         let holds = entry.entries.iter().any(|child| child.id == *self.active);
                         // a press that is on wears the accent on its icon alone, never the place's wash
-                        let pressed = entry.pressed == Some(true);
-                        let active = entry.pressed.is_none() && (*self.active == entry.id || holds);
+                        let (active, pressed) = self.look(entry, *self.active == entry.id || holds);
+                        let said = said(entry, *self.active == entry.id || holds);
                         let parent = !entry.entries.is_empty();
                         let bounds = Rect::from_min_size(
                             pos2(column.left(), y),
@@ -929,9 +956,7 @@ impl Rail<'_> {
                         );
                         let hit = ui.interact(bounds, response.id.with(&entry.id), Sense::click());
                         super::tour_target(ui.ctx(), &format!("rail:{}", entry.id), bounds);
-                        hit.widget_info(|| {
-                            egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
-                        });
+                        hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, said, &entry.label));
                         super::focus_ring(&painter, t, bounds, t.radius("md"), &hit);
                         let open = parent && flyout.as_deref() == Some(entry.id.as_str());
                         if open {
@@ -1600,12 +1625,15 @@ impl Widget for Rail<'_> {
                         // a parent is marked while one of its entries is shown and it is folded (or the
                         // rail collapsed), and set apart, unwashed, while it is open over it
                         let (holding, folded_over) = match nested {
-                            Nested::Parent { open, holds } => (holds && open && !narrow, holds && (!open || narrow)),
+                            Nested::Parent { open, holds } => {
+                                (holds && open && !narrow && !self.ribbon, holds && (!open || narrow))
+                            }
                             _ => (false, false),
                         };
-                        // a press that is on wears the accent on its icon alone, never the place's wash and bar
-                        let pressed = entry.pressed == Some(true);
-                        let active = entry.pressed.is_none() && (*self.active == entry.id || folded_over);
+                        // a press that is on wears the accent on its icon alone, never the place's wash
+                        // and bar; in a ribbon it wears them, and no place does
+                        let (active, pressed) = self.look(entry, *self.active == entry.id || folded_over);
+                        let said = said(entry, *self.active == entry.id || folded_over);
                         // the ink the row's words and mark take, before the pointer
                         let row_ink = if active {
                             t.color("sidebar-accent-foreground")
@@ -1655,7 +1683,7 @@ impl Widget for Rail<'_> {
                                 .accesskit_node_builder(hit.id, |node| node.set_expanded(unfolded));
                         } else {
                             hit.widget_info(|| {
-                                egui::WidgetInfo::selected(egui::Role::Button, true, active || pressed, &entry.label)
+                                egui::WidgetInfo::selected(egui::Role::Button, true, said, &entry.label)
                             });
                         }
                         // the entry's menu: its more button at the row's end, a Tab stop after the entry (and

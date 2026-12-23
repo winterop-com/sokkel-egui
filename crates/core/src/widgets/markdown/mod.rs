@@ -214,6 +214,10 @@ struct Opened {
 /// `links.embed`; `None` draws the embed as its link.
 pub type MarkdownEmbed<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<String>;
 
+/// The words a `[[link]]` with no label of its own shows, by its target and the heading after its
+/// `#`, as the web's `links.label`; `None` or empty words keep the link's own.
+pub type MarkdownLinkLabel<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<String>;
+
 /// Text written in markdown, as sokkel-ui's `Markdown`: paragraphs and lists 8 apart, list items
 /// 2, the room between blocks the larger of theirs as the web's margins collapse; headings from a
 /// detail title down at the `message` scale, from a page title down at `document`.
@@ -236,6 +240,7 @@ pub struct Markdown<'a> {
     me: Option<&'a str>,
     mention_opens: bool,
     embed: Option<MarkdownEmbed<'a>>,
+    link_label: Option<MarkdownLinkLabel<'a>>,
     frontmatter: MarkdownFrontmatter,
     images: bool,
     heading_offset: u8,
@@ -272,6 +277,7 @@ impl<'a> Markdown<'a> {
             me: None,
             mention_opens: false,
             embed: None,
+            link_label: None,
             frontmatter: MarkdownFrontmatter::Hide,
             images: true,
             heading_offset: 0,
@@ -399,6 +405,16 @@ impl<'a> Markdown<'a> {
     /// `None`, or no `embed`, draws the embed as its link in a frame.
     pub fn embed(mut self, embed: MarkdownEmbed<'a>) -> Self {
         self.embed = Some(embed);
+        self
+    }
+
+    /// The words a `[[link]]` with no label of its own shows (a note's title for its path), as the
+    /// web's `links.label`, drawn as text and never read as markdown; a `[[target|words]]` keeps its
+    /// words, and `None` or empty words keep the link's own. A note embed drawn as its framed link
+    /// shows them too. Only the words change: [`Markdown::links`], [`Markdown::embed`] and a press
+    /// still get the target.
+    pub fn link_label(mut self, label: MarkdownLinkLabel<'a>) -> Self {
+        self.link_label = Some(label);
         self
     }
 
@@ -571,6 +587,7 @@ impl<'a> Markdown<'a> {
             tags: self.tags && self.live,
             people: if self.live { self.people } else { &[] },
             math: self.math,
+            label: self.link_label.map(inline::LinkLabel),
         };
         let mut draw = Draw {
             metrics: Metrics::of(self.scale, &t),
@@ -1491,6 +1508,7 @@ impl Draw<'_> {
                         if let Some(exists) = self.md.exists {
                             inner = inner.links(exists);
                         }
+                        inner.link_label = self.md.link_label;
                         inner.show(ui)
                     });
                 let rect = shown.response.rect;

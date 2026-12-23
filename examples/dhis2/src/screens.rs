@@ -474,21 +474,24 @@ fn units_page(ui: &mut Ui, _app: &WorkbenchApp, selected: Option<&str>, views: &
         let query = views.units.query.clone();
         let mut asked = query.clone();
         let mut chosen = None;
-        sokkel_egui::SubNav::new("units-hierarchy", &mut column).show(
-            ui,
-            |ui| {
-                sokkel_egui::SearchField::new("units-search", &mut asked)
-                    .keys("/")
-                    .show(ui);
-            },
-            |ui| {
-                let mut picked = Some(unit.id.clone());
-                let out = sokkel_egui::Tree::new("units-tree", &tree, &mut picked, &mut views.units_open)
-                    .query(&query)
-                    .show(ui);
-                chosen = out.chosen;
-            },
-        );
+        sokkel_egui::SubNav::new("units-hierarchy", &mut column)
+            .label("Hierarchy")
+            .default_size(264.0)
+            .show(
+                ui,
+                |ui| {
+                    sokkel_egui::SearchField::new("units-search", &mut asked)
+                        .keys("/")
+                        .show(ui);
+                },
+                |ui| {
+                    let mut picked = Some(unit.id.clone());
+                    let out = sokkel_egui::Tree::new("units-tree", &tree, &mut picked, &mut views.units_open)
+                        .query(&query)
+                        .show(ui);
+                    chosen = out.chosen;
+                },
+            );
         views.column = column;
         views.units.query = asked;
         if let Some(id) = chosen.filter(|id| *id != unit.id) {

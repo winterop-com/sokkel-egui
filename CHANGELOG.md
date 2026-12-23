@@ -11,6 +11,23 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- A lone point, a figure on a line with none before or after it, is a dot 5 across in every kind
+  that draws a line, linked charts and `TimeSeriesPanel` among them, as sokkel-design's
+  `lonePoint`: a series with one figure no longer looks empty. Story Charts/Dashboard panels/Lone
+  points.
+- The arcs of the gauge and rings kinds have smooth edges; they were drawn as a bare mesh,
+  which egui does not smooth.
+- `GaugePanel` draws the chart's gauge kind (`ChartKind::Gauge`), so a dashboard's gauges match
+  the charts': the track in the grid's color, the figure at `chart-stat-size` (small and the body
+  112 on a phone), the dash for no reading, one band in the dial's color without thresholds;
+  `label`, `format` and the frame's options; one image node named by its title. A grid lays it
+  with `GridCells::gauge` (an arranged one where `ArrangeItem::paired` says so) and it takes half
+  the row under 672 (`PanelSpan::paired_columns`).
+- `HeatmapPanel` draws the chart's heatmap kind (`ChartKind::Heatmap`): its oklab ramp, the hover
+  edge and tooltip, figures for one pair summed; `first_row` (`FirstRow::Top`), `label_every`
+  (also `ChartSpec::label_every`), `show_scale`, `format`, `figure`, the frame's options and its
+  data view (`data`, `default_data`, `view`). The analytics example's retention heatmap puts its
+  first cohort at the top, as the web's.
 - `DashboardRow`, after sokkel-ui's: a collapsible group of a dashboard's panels under a heading.
   Its head 28 tall is the toggle (a 16 chevron in `muted-foreground` turning a quarter to point at
   the title while collapsed, the title in `text.sm` at medium weight cut short first, and while
@@ -42,6 +59,49 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   the track's corners, the figure is in the code face at `text.xs` with tabular figures, a missing
   reading is the dash (U+2014), and each track is an AccessKit meter named by its reading with
   its min, max and value.
+### Drift closed (dashboard A4): sub nav, dashboard arrange, time range picker
+
+- `SubNav` takes `title` (a group label, the column's name), `label`, `actions` at the top row's
+  end, `from` (`SubNavFrom`, lg by default: below it the column is not drawn), `open` (a drag well
+  past the narrowest fades the column and a release folds it, as does ArrowLeft at the narrowest;
+  the folded edge opens it again with Enter, Space or ArrowRight, each said in a live region, the
+  width eased over `motion-base`), `range`, `default_size`, `resizable` and `SubNavWords`. Its
+  edge draws the 2 wide primary line while hovered, focused or dragged, steps 16 with the arrows,
+  goes to the ends with Home and End, and puts back the default with Enter or a double press.
+  `show_content` draws it without a search; `show` answers `SubNavResponse`.
+- `DashboardArrange`: Enter or Space on a grip picks its panel up, the arrows aim it with the
+  landing line showing where, and Enter or Space puts it down; Space on a palette widget carries it
+  onto the grid, Enter alone adds it at the end; Escape puts back what is carried. A keyboard move
+  is said (`DashboardArrangeWords::moved`) and the palette is named (`palette`).
+- `TimeRangePicker` takes `RangePreset`s (`with_presets`, `RangePreset::defaults` named by the
+  words' `last_hours` and `last_days`, relative `days` or absolute `between`), `today`, `min`, `max`
+  and `max_days` (a preset reaching outside them turned off, the calendar's days outside them shut,
+  the longest span beside the heading, Apply waiting for a span that keeps to them), `times` with
+  `clock` (two time fields under the calendar, the trigger writing the times, `range_label_at`),
+  `open`, and `TimeRangeWords` with `start`, `end`, `between`, `last_hours`, `last_days` and
+  `longest` from the catalog. `RangeCalendar::limits` shuts days (`range_day_shut`).
+- The dhis2, records and metrics examples use them: the columns named Hierarchy at the web's widths,
+  the program rules column's title and New action, and the metrics range with its times.
+### Drift closed (batch B): fields and small parts
+
+- `Checkbox` takes sokkel-ui's `CheckboxField` options: `description` (a line under the label in
+  `text.xs`, `muted-foreground`), `tone(CheckboxTone::Critical)` (the row on `critical/4` with a
+  `critical/30` edge, 12 by 10 in, no hover wash), `dot(KindColor)` (a 10 dot before the label's
+  first line, 8 before its words), `quiet(CheckboxQuiet::Unchecked | Checked)`, and `reason` (shut
+  yet a Tab stop, the row faded, the reason in a tooltip on hover, focus and a tap and as the box's
+  description). A disabled row fades once, the box with it. A box's hit area reaches 12 past it
+  across and 8 down and up. `checkbox_list` sets its fields 2 apart.
+- `SwitchField` takes `note` (a word after the label in `text.xs`, faint) and `reason` (the switch
+  disabled, the reason under the label in place of the help mark, and the switch's description);
+  its help mark is a button and a Tab stop named by its words, the tooltip on hover and on focus; a
+  long label breaks within the room the switch leaves, the note and the mark wrapping under it; a
+  disabled field keeps its label's ink. `Switch` is said as a switch (`Role::Switch`) and its hit
+  area reaches 12 past it across and 8 down and up.
+- `LineItems` draws its labels, sums and total in the ink of what holds it, as a money sum does.
+- `Markdown::link_label` gives the words a `[[link]]` with no label of its own shows (the web's
+  `links.label`), a framed embed's link too; a press still gets the target.
+- `Rail::ribbon`: a press that is on wears the place's paints and no place is marked, as the web's
+  `ribbon`; the place shown is still said selected.
 
 ## 0.46.0 (2026-12-19)
 
