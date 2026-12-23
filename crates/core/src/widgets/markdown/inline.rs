@@ -48,6 +48,18 @@ pub(super) struct Reading<'p> {
     pub people: &'p [crate::mentions::MentionPerson],
     /// `$...$` and `\(...\)` formulas.
     pub math: bool,
+    /// The words a `[[link]]` with no label of its own shows, by its target and heading.
+    pub label: Option<LinkLabel<'p>>,
+}
+
+/// The app's `links.label`, by a link's target and the heading after its `#`.
+#[derive(Clone, Copy)]
+pub(super) struct LinkLabel<'p>(pub &'p dyn Fn(&str, Option<&str>) -> Option<String>);
+
+impl std::fmt::Debug for LinkLabel<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LinkLabel")
+    }
 }
 
 /// The runs of a sentence: `**bold**`, `*italic*` or `_italic_`, `~~struck~~`, `` `code` ``, and
@@ -336,10 +348,19 @@ impl Reader<'_> {
                         None => (name.trim(), None),
                     };
                     if !target.is_empty() {
-                        let words = match (label, heading) {
-                            (Some(label), _) => label.to_owned(),
-                            (None, Some(heading)) => format!("{target} \u{203a} {heading}"),
-                            (None, None) => target.to_owned(),
+                        // the app's words for a link with no label of its own, drawn as text; none or
+                        // empty keep the link's own
+                        let given = label.is_none().then(|| {
+                            reading
+                                .label
+                                .and_then(|label| (label.0)(target, heading))
+                                .filter(|words| !words.trim().is_empty())
+                        });
+                        let words = match (label, given.flatten(), heading) {
+                            (Some(label), _, _) => label.to_owned(),
+                            (None, Some(words), _) => words,
+                            (None, None, Some(heading)) => format!("{target} \u{203a} {heading}"),
+                            (None, None, None) => target.to_owned(),
                         };
                         self.push();
                         self.out.push(Run {

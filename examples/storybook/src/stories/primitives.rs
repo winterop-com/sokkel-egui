@@ -240,6 +240,25 @@ pub fn switch(state: &mut State, ui: &mut Ui) {
                 .enabled(false),
         );
     });
+    section(ui, "A note, a reason, and a long label in a narrow column");
+    ui.scope(|ui| {
+        ui.set_max_width(320.0);
+        let (mut digest, mut audit, mut long) = (true, false, true);
+        ui.add(
+            SwitchField::new(&mut digest, "Send a daily digest")
+                .note("default")
+                .explain("A summary of the day's runs at 08:00."),
+        );
+        ui.add(SwitchField::new(&mut audit, "Keep the audit log").reason("Only an admin may turn off the audit log."));
+        ui.add(
+            SwitchField::new(
+                &mut long,
+                "Retry a failed run of nightly-export once before paging the person on call",
+            )
+            .note("recommended")
+            .explain("A second try clears most failures at fetch."),
+        );
+    });
 }
 
 pub fn chip(_: &mut State, ui: &mut Ui) {

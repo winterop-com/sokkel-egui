@@ -168,6 +168,53 @@ pub fn active_wash(_: &mut State, ui: &mut Ui) {
     hold(ui, "wash-place", place);
 }
 
+/// An editor's ribbon (`ribbon`): Home a place, then presses that switch the sidebar beside it,
+/// Pages pressed. In the ribbon the press wears the place's wash (and, expanded, the bar) and Home,
+/// the place shown, is not marked; without it Home wears the wash and Pages the accent on its icon
+/// alone.
+pub fn ribbon(_: &mut State, ui: &mut Ui) {
+    let shown: String = held(ui, "ribbon-shown", || "pages".to_owned());
+    let groups = vec![
+        RailGroup::new(None, [RailEntry::new("home", "Home", Icon::House)]),
+        RailGroup::new(
+            None,
+            [
+                ("pages", "Pages", Icon::Files),
+                ("search", "Search", Icon::Search),
+                ("tags", "Tags", Icon::Tag),
+            ]
+            .map(|(id, label, icon)| RailEntry::new(id, label, icon).press(shown == id)),
+        ),
+    ];
+    let mut place = "home".to_owned();
+    let mut pressed: Option<String> = None;
+    section(
+        ui,
+        "A ribbon strip, the same strip without ribbon, and an expanded ribbon",
+    );
+    ui.horizontal_top(|ui| {
+        for (ribbon, strip) in [(true, true), (false, true), (true, false)] {
+            let width = if strip { 57.0 } else { Rail::width(false) };
+            let (rect, _) = ui.allocate_exact_size(vec2(width, 360.0), Sense::hover());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.add(
+                    Rail::new("Tidevann", &groups, &mut place)
+                        .strip(strip)
+                        .labels(false)
+                        .mark(TIDEVANN_MARK)
+                        .ribbon(ribbon)
+                        .presses(&mut pressed),
+                );
+            });
+            ui.add_space(48.0);
+        }
+    });
+    // the pressed one folds its sidebar away, another shows its own
+    if let Some(id) = pressed {
+        hold(ui, "ribbon-shown", if id == shown { String::new() } else { id });
+    }
+}
+
 /// One conversation in a sidebar of the app's own things.
 #[derive(Clone, Debug)]
 struct Talk {
