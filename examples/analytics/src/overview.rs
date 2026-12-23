@@ -1,7 +1,7 @@
 //! The overview, as the web's `Overview.tsx` and `arrange.tsx`: the key figures and panels as the
 //! person arranged them, under the bar of the range and segment every panel reads.
 
-use eframe::egui::{self, Ui};
+use eframe::egui::Ui;
 use sokkel_egui::{
     ArrangeItem, Button, ButtonSize, DashboardArrange, DashboardEditActions, DashboardWidget, Empty, Icon, PageHeader,
     PanelSpan, TimeRangePicker, Variable, VariablesBar,

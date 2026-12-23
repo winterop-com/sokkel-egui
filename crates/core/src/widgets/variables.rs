@@ -242,20 +242,35 @@ impl<'a> VariablesBar<'a> {
             places.push(Rect::from_min_size(pos2(x, y), vec2(*w, height)));
             x += w + gap;
         }
+        // the end's size as it was last drawn on one line, to place it at the end of the last
+        // line; wider than the bar, it wraps among itself across the bar's width
+        let key = self.id.with("end-size");
+        let held: Option<egui::Vec2> = self
+            .end
+            .is_some()
+            .then(|| ui.data(|d| d.get_temp(key)).unwrap_or_default());
+        let fits = held.is_some_and(|held| !places.is_empty() && x + held.x <= right);
+        // the last line as tall as the end where it stands on it, the chips centered on it
+        let last = if fits {
+            held.map_or(height, |held| held.y.max(height))
+        } else {
+            height
+        };
+        let drop = (last - height) / 2.0;
         let mut response = VariablesBarResponse::default();
         for (i, (variable, rect)) in self.variables.into_iter().zip(places.iter()).enumerate() {
-            if variable.show_at(ui, *rect).changed() {
+            let rect = if rect.top() == y {
+                rect.translate(vec2(0.0, drop))
+            } else {
+                *rect
+            };
+            if variable.show_at(ui, rect).changed() {
                 response.changed = Some(i);
             }
         }
-        let mut bottom = if places.is_empty() { top } else { y + height };
-        if let Some(end) = self.end {
-            // the end's size as it was last drawn on one line, to place it at the end of the last
-            // line; wider than the bar, it wraps among itself across the bar's width
-            let key = self.id.with("end-size");
-            let held: egui::Vec2 = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+        let mut bottom = if places.is_empty() { top } else { y + last };
+        if let (Some(end), Some(held)) = (self.end, held) {
             let wraps = held.x > width;
-            let fits = !places.is_empty() && x + held.x <= right;
             let line_top = if places.is_empty() || fits { y } else { bottom + gap };
             let line = held.y.max(height);
             let start = if wraps { left } else { (right - held.x).max(left) };
@@ -273,8 +288,7 @@ impl<'a> VariablesBar<'a> {
                 ui.data_mut(|d| d.insert_temp(key, drawn));
                 ui.ctx().request_discard("a variables bar's end changed size");
             }
-            let line_height = height;
-            bottom = bottom.max(line_top + drawn.y.max(line_height));
+            bottom = bottom.max(line_top + drawn.y.max(height));
         }
         ui.allocate_rect(Rect::from_min_max(pos2(left, top), pos2(right, bottom)), Sense::hover());
         response

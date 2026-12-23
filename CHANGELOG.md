@@ -23,7 +23,8 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
   `Variable::toggle`) as the chips `variable_select` and `variable_toggle` draw, 6 apart and
   wrapping, and `end`'s controls at the end of the last line, 6 apart, on a line of their own
   where they do not fit after the last chip. A chip is at least a finger tall on a phone. The
-  metrics and analytics examples draw their bars with it. Story Charts/Dashboard/Variables bar.
+  metrics and analytics examples draw their bars with it, 28 tall
+  as the web's (32 before), the chips centered on a line the end makes taller. Story Charts/Dashboard/Variables bar.
 
 ## 0.46.0 (2026-12-19)
 
