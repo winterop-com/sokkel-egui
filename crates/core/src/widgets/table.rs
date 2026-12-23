@@ -350,6 +350,17 @@ pub enum Cell {
         value: f64,
         text: String,
     },
+    /// Steps done of a total as a [`ProgressCell`](super::ProgressCell): its bar and its count,
+    /// sorted by the share done, as the web's `ProgressCell` with `progressShare` as its column's
+    /// `sortValue`. `count_chars` is the column's widest count, so every bar lines up.
+    Progress {
+        value: f64,
+        max: f64,
+        tone: super::ProgressCellTone,
+        failed: bool,
+        quiet: bool,
+        count_chars: Option<usize>,
+    },
     Empty,
 }
 
@@ -434,6 +445,15 @@ impl Cell {
             Cell::Clock { clock, .. } => clock.clone(),
             Cell::Runs(runs) => runs_text(runs),
             Cell::Slot { words } => words.clone(),
+            Cell::Progress { value, max, .. } => format!(
+                "{}/{}",
+                super::progress_done(*value, *max),
+                if max.is_finite() && *max > 0.0 {
+                    max.floor()
+                } else {
+                    0.0
+                }
+            ),
             Cell::Check(_) | Cell::Switch { .. } | Cell::Button { .. } | Cell::Trend(..) | Cell::Empty => String::new(),
         }
     }
@@ -467,6 +487,7 @@ impl Cell {
             Cell::Tags(tags) | Cell::OutlineTags(tags) => tags.join(" "),
             Cell::Relative { at, .. } => format!("{:024.3}", at + 1e18),
             Cell::Trend(values, _) => format!("{:024.3}", values.last().copied().unwrap_or(0.0) + 1e18),
+            Cell::Progress { value, max, .. } => format!("{:024.6}", super::progress_share(*value, *max) + 1e12),
             // lifted by 1e12 so a negative figure still sorts as a word, small enough that an f64
             // read back keeps every digit
             Cell::Number { value, .. } | Cell::MutedNumber { value, .. } => format!("{:024.6}", value + 1e12),
@@ -5586,6 +5607,23 @@ fn paint_cell(
             );
             super::sparkline(ui.painter(), place, values, *ink);
         }
+        Cell::Progress {
+            value,
+            max,
+            tone,
+            failed,
+            quiet,
+            count_chars,
+        } => {
+            let mut bar = super::ProgressCell::new(*value, *max)
+                .tone(*tone)
+                .failed(*failed)
+                .quiet(*quiet);
+            if let Some(chars) = count_chars {
+                bar = bar.count_chars(*chars);
+            }
+            put_at(ui, rect, bar);
+        }
         Cell::Slot { .. } | Cell::Empty => {}
     }
     None
@@ -5729,6 +5767,7 @@ fn paint_fact(ui: &mut Ui, t: &crate::Tokens, cell: &Cell, at: egui::Pos2, room:
         | Cell::Switch { .. }
         | Cell::Button { .. }
         | Cell::Trend(..)
+        | Cell::Progress { .. }
         | Cell::Slot { .. }
         | Cell::Empty => 0.0,
     }
