@@ -1609,6 +1609,11 @@ pub const STORIES: &[Story] = &[
         show: parts::stat_panel_targets,
     },
     Story {
+        path: "Charts/Dashboard panels/Lone points",
+        doc: "A figure with none before or after it is a dot, as the line has nothing to join it to: a series with one month of figures, and one whose gaps leave months alone beside a whole line.",
+        show: parts::lone_points,
+    },
+    Story {
         path: "Charts/Dashboard panels/States",
         doc: "Each way a panel stands apart from its data: a stat tile kept but stale, one whose read failed with Retry, a panel with no data for its range, one that failed with the raw message folded away and Retry, one kept but stale with since when in its head, and two still reading, dimmed under a sliding bar once the read has taken 300 ms.",
         show: parts::panel_states,

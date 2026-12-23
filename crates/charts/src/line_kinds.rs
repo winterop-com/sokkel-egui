@@ -37,6 +37,10 @@ fn runs(points: impl IntoIterator<Item = Option<Pos2>>) -> Vec<Vec<Pos2>> {
 /// A line through each run of points, smooth where the spec asks.
 fn draw_line(painter: &egui::Painter, points: Vec<Option<Pos2>>, curved: bool, stroke: Stroke, dashed: bool) {
     for run in runs(points) {
+        if let [alone] = run[..] {
+            crate::look::lone_point(painter, alone, stroke.color);
+            continue;
+        }
         let run = if curved { smooth(&run) } else { run };
         if dashed {
             painter.extend(Shape::dashed_line(&run, stroke, 5.0, 2.5));

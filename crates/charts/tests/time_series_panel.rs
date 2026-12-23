@@ -131,3 +131,33 @@ fn a_view_the_app_holds_is_asked_for_and_kept() {
     assert_eq!(*asked.lock().unwrap(), Some(true), "Data asks for the rows");
     harness.get_by_role_and_label(Role::Image, "Run duration");
 }
+
+/// How many dots 5 across the chart paints.
+fn dots(harness: &Harness<'_>) -> usize {
+    let is_dot = |shape: &egui::Shape| matches!(shape, egui::Shape::Circle(c) if c.radius == 2.5);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| is_dot(&clipped.shape))
+        .count()
+}
+
+#[test]
+fn a_figure_with_none_beside_it_is_a_dot() {
+    let (mut harness, _) = harness(|| {
+        TimeSeriesPanel::new("Runs", hours()).series(Series::gappy(
+            "nightly-export",
+            [Some(31.0), Some(34.0), None, Some(28.0), None, Some(36.0)],
+        ))
+    });
+    harness.run();
+    assert_eq!(dots(&harness), 2, "the fourth and the last stand alone");
+}
+
+#[test]
+fn a_whole_line_has_no_dots() {
+    let (mut harness, _) = self::harness(panel);
+    harness.run();
+    assert_eq!(dots(&harness), 0);
+}

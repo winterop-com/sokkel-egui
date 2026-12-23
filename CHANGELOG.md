@@ -11,6 +11,12 @@ sokkel-egui = { git = "https://github.com/winterop-com/sokkel-egui", tag = "v0.4
 
 ## Unreleased
 
+- A lone point, a figure on a line with none before or after it, is a dot 5 across in every kind
+  that draws a line, linked charts and `TimeSeriesPanel` among them, as sokkel-design's
+  `lonePoint`: a series with one figure no longer looks empty. Story Charts/Dashboard panels/Lone
+  points.
+- The arcs of the gauge and rings kinds have smooth edges; they were drawn as a bare mesh,
+  which egui does not smooth.
 - `GaugePanel` draws the chart's gauge kind (`ChartKind::Gauge`), so a dashboard's gauges match
   the charts': the track in the grid's color, the figure at `chart-stat-size` (small and the body
   112 on a phone), the dash for no reading, one band in the dial's color without thresholds;

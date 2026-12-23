@@ -996,6 +996,34 @@ pub fn dashboard(_: &mut State, ui: &mut Ui) {
     });
 }
 
+/// A figure with none before or after it, which a line has nothing to join to: a series with one
+/// month of figures, and one whose gaps leave months alone beside a whole line.
+pub fn lone_points(_: &mut State, ui: &mut Ui) {
+    section(ui, "Lone points");
+    let months = || ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map(str::to_owned).to_vec();
+    DashboardGrid::new("story-lone-points").show(ui, |grid| {
+        grid.cell(PanelSpan::Half, move |ui| {
+            TimeSeriesPanel::new("Runs, first month", months())
+                .subtitle("per month")
+                .series(Series::gappy(
+                    "nightly-export",
+                    [None, None, None, None, Some(42.0), None],
+                ))
+                .show(ui);
+        });
+        grid.cell(PanelSpan::Half, move |ui| {
+            TimeSeriesPanel::new("Runs with gaps", months())
+                .subtitle("per month")
+                .series(Series::gappy(
+                    "sync-inventory",
+                    [Some(31.0), Some(34.0), None, Some(28.0), None, Some(36.0)],
+                ))
+                .series(Series::new("send-digest", [12.0, 14.0, 13.0, 17.0, 16.0, 18.0]))
+                .show(ui);
+        });
+    });
+}
+
 pub fn text_area(state: &mut State, ui: &mut Ui) {
     ui.set_max_width(448.0);
     section(ui, "Several lines");
