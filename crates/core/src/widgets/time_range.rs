@@ -213,7 +213,8 @@ fn preset_rows(ui: &mut Ui, t: &crate::Tokens, presets: &[(&str, &str)], chosen:
     picked
 }
 
-/// The words a refresh control says.
+/// The words a refresh control says; `seconds` and `minutes` write an interval, `{value}` its
+/// count.
 #[derive(Clone, Debug)]
 pub struct RefreshWords {
     pub refresh: String,
@@ -221,6 +222,10 @@ pub struct RefreshWords {
     pub off: String,
     pub pause: String,
     pub resume: String,
+    /// An interval under a minute, in whole seconds: `{value}s`.
+    pub seconds: String,
+    /// An interval of a minute or more, in minutes: `{value}m`.
+    pub minutes: String,
 }
 
 impl Default for RefreshWords {
@@ -231,7 +236,49 @@ impl Default for RefreshWords {
             off: "Off".into(),
             pause: "Pause".into(),
             resume: "Resume".into(),
+            seconds: "{value}s".into(),
+            minutes: "{value}m".into(),
         }
+    }
+}
+
+impl RefreshWords {
+    /// The words from the catalog installed on `ctx` (`refresh.*`), English where it lacks one;
+    /// `refresh.seconds` selects its unit, `second` or `minute`.
+    pub fn from_catalog(ctx: &egui::Context) -> Self {
+        let catalog = crate::Catalog::of(ctx);
+        let english = Self::default();
+        let word = |id: &str, english: &str| catalog.word(&format!("refresh.{id}"), english);
+        let interval = catalog.get("refresh.seconds");
+        let unit = |unit: &str, english: &str| {
+            interval.map_or_else(
+                || english.to_owned(),
+                |message| crate::words::select_form(message, unit),
+            )
+        };
+        Self {
+            refresh: word("refresh", &english.refresh),
+            every: word("every", &english.every),
+            off: word("off", &english.off),
+            pause: word("pause", &english.pause),
+            resume: word("resume", &english.resume),
+            seconds: unit("second", &english.seconds),
+            minutes: unit("minute", &english.minutes),
+        }
+    }
+
+    /// An interval of `seconds` as the menu writes it, as the web's `refreshInterval`: `off` for
+    /// 0, whole seconds under a minute and minutes from one.
+    pub fn interval(&self, seconds: u32) -> String {
+        if seconds == 0 {
+            return self.off.clone();
+        }
+        let (message, value) = if seconds < 60 {
+            (&self.seconds, f64::from(seconds))
+        } else {
+            (&self.minutes, f64::from(seconds) / 60.0)
+        };
+        crate::words::say(message, &[("value", &crate::numbers::locale_number(value))])
     }
 }
 
@@ -252,7 +299,8 @@ pub struct RefreshControl<'a> {
     paused: &'a mut bool,
     intervals: &'a [u32],
     updated: Option<String>,
-    words: RefreshWords,
+    refreshing: bool,
+    words: Option<RefreshWords>,
 }
 
 impl<'a> RefreshControl<'a> {
@@ -262,8 +310,15 @@ impl<'a> RefreshControl<'a> {
             paused,
             intervals,
             updated: None,
-            words: RefreshWords::default(),
+            refreshing: false,
+            words: None,
         }
+    }
+
+    /// Whether a refresh runs: the refresh icon turns while it does.
+    pub fn refreshing(mut self, refreshing: bool) -> Self {
+        self.refreshing = refreshing;
+        self
     }
 
     /// When it last refreshed, already written for a reader: `updated 09:00:05`.
@@ -272,23 +327,20 @@ impl<'a> RefreshControl<'a> {
         self
     }
 
+    /// Its words, over the catalog's.
     pub fn words(mut self, words: RefreshWords) -> Self {
-        self.words = words;
+        self.words = Some(words);
         self
     }
 
     pub fn show(self, ui: &mut Ui) -> RefreshAsked {
         let t = tokens(ui.ctx());
         let mut asked = RefreshAsked::default();
-        let written = |seconds: u32| {
-            if seconds == 0 {
-                self.words.off.clone()
-            } else if seconds < 60 {
-                format!("{seconds}s")
-            } else {
-                format!("{}m", seconds / 60)
-            }
-        };
+        let words = self
+            .words
+            .clone()
+            .unwrap_or_else(|| RefreshWords::from_catalog(ui.ctx()));
+        let written = |seconds: u32| words.interval(seconds);
         let side = t.density("control-sm");
         let pausable = *self.interval > 0;
         let menu_label = written(*self.interval);
@@ -315,29 +367,41 @@ impl<'a> RefreshControl<'a> {
                 if let Some(updated) = &self.updated {
                     ui.label(TextRole::Help.rich(&t, updated).color(t.color("muted-foreground")));
                 }
-                let (group, _) = ui.allocate_exact_size(vec2(width, side), Sense::hover());
+                let (group, held) = ui.allocate_exact_size(vec2(width, side), Sense::hover());
+                // each part's id from the group's own, so two controls on one page stay apart
+                let base = held.id;
                 let painter = ui.painter().clone();
                 let radius = t.radius("control");
                 let mut x = group.left();
                 let mut part = |ui: &mut Ui, w: f32, label: &str, id: &str| {
                     let rect = egui::Rect::from_min_size(egui::pos2(x, group.top()), vec2(w, side));
                     x += w;
-                    let hit = ui.interact(rect, ui.scope_id().with(("refresh", id)), Sense::click());
+                    let hit = ui.interact(rect, base.with(("refresh", id)), Sense::click());
                     hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
                     if hit.hovered() {
                         painter.rect_filled(rect.shrink(1.0), radius, t.color("hover"));
                     }
                     (rect, hit)
                 };
-                let (rect, hit) = part(ui, button, &self.words.refresh, "now");
-                icons::paint(&painter, rect.center(), Icon::RefreshCw, 14.0, t.color("foreground"));
-                asked.refresh = hit.on_hover_text(&self.words.refresh).clicked();
+                let (rect, hit) = part(ui, button, &words.refresh, "now");
+                if self.refreshing {
+                    // a turn a second, as the web's `animate-spin`
+                    let turn = (ui.input(|i| i.time) % 1.0) as f32 * std::f32::consts::TAU;
+                    icons::paint_turned(
+                        &painter,
+                        rect.center(),
+                        Icon::RefreshCw,
+                        14.0,
+                        t.color("foreground"),
+                        turn,
+                    );
+                    ui.ctx().request_repaint();
+                } else {
+                    icons::paint(&painter, rect.center(), Icon::RefreshCw, 14.0, t.color("foreground"));
+                }
+                asked.refresh = hit.on_hover_text(&words.refresh).clicked();
                 if pausable {
-                    let label = if *self.paused {
-                        &self.words.resume
-                    } else {
-                        &self.words.pause
-                    };
+                    let label = if *self.paused { &words.resume } else { &words.pause };
                     let (rect, hit) = part(ui, button, label, "pause");
                     painter.vline(rect.left() + 0.5, rect.y_range(), Stroke::new(1.0, t.color("border")));
                     let icon = if *self.paused { Icon::Play } else { Icon::Pause };
@@ -347,7 +411,7 @@ impl<'a> RefreshControl<'a> {
                         asked.changed = true;
                     }
                 }
-                let (rect, hit) = part(ui, menu_width, &self.words.every, "every");
+                let (rect, hit) = part(ui, menu_width, &words.every, "every");
                 painter.vline(rect.left() + 0.5, rect.y_range(), Stroke::new(1.0, t.color("border")));
                 let ink = if pausable && *self.paused {
                     t.color("muted-foreground")
@@ -416,5 +480,34 @@ impl<'a> RefreshControl<'a> {
             },
         );
         asked
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+
+    #[test]
+    fn an_interval_is_written_in_seconds_under_a_minute_and_minutes_from_one() {
+        let words = RefreshWords::default();
+        assert_eq!(words.interval(0), "Off");
+        assert_eq!(words.interval(10), "10s");
+        assert_eq!(words.interval(30), "30s");
+        assert_eq!(words.interval(60), "1m");
+        assert_eq!(words.interval(300), "5m");
+    }
+
+    #[test]
+    fn the_catalog_selects_the_interval_by_its_unit() {
+        let ctx = egui::Context::default();
+        crate::Catalog::new([(
+            "refresh.seconds",
+            "{unit, select, minute {{value} min} other {{value} sek}}",
+        )])
+        .install(&ctx);
+        let words = RefreshWords::from_catalog(&ctx);
+        assert_eq!(words.interval(10), "10 sek");
+        assert_eq!(words.interval(300), "5 min");
+        assert_eq!(words.refresh, "Refresh");
     }
 }

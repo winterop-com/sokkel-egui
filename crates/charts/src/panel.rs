@@ -1178,9 +1178,146 @@ impl<'a> GaugePanel<'a> {
     }
 }
 
+/// The frame's options a dashboard panel passes through to its chart frame, as the web's
+/// `ChartFrame` takes them: the subtitle, the Info mark, loading, empty, a failed read with its
+/// technical details and Retry, stale and the words. The menu, expand and the window come from a
+/// [`PanelMenu`](sokkel_egui::PanelMenu) the panel is drawn in, and actions from `show_with`.
+#[derive(Clone, Default)]
+pub(crate) struct PanelFrame {
+    pub(crate) subtitle: Option<String>,
+    pub(crate) info: Option<String>,
+    pub(crate) empty: bool,
+    pub(crate) loading: bool,
+    pub(crate) stale: Option<Option<String>>,
+    pub(crate) failure: Option<Option<String>>,
+    pub(crate) technical: Option<String>,
+    pub(crate) retry: bool,
+    pub(crate) words: PanelWords,
+}
+
+impl PanelFrame {
+    /// The head these options give a frame titled `title`, Retry reported in `retried`.
+    pub(crate) fn head<'a>(
+        &'a self,
+        title: &'a str,
+        retried: &'a std::cell::Cell<bool>,
+        chart_height: Option<f32>,
+    ) -> Head<'a> {
+        Head {
+            subtitle: self.subtitle.as_deref(),
+            info: self.info.as_deref(),
+            empty: self.empty.then_some(self.words.empty.as_str()),
+            loading: self.loading,
+            stale: self
+                .stale
+                .as_ref()
+                .map(|since| since.as_deref().unwrap_or(self.words.stale.as_str())),
+            failure: self.failure.as_ref().map(|error| Failure {
+                error: error.as_deref(),
+                technical: self.technical.as_deref(),
+                retry: self.retry.then_some(retried),
+            }),
+            words: Some(&self.words),
+            chart_height,
+            ..Head::new(title)
+        }
+    }
+}
+
+/// The frame's options as builder methods on a panel holding a [`PanelFrame`] in `frame`.
+macro_rules! frame_options {
+    () => {
+        /// Written after the title in the muted ink, as the frame's `subtitle`.
+        pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
+            self.frame.subtitle = Some(subtitle.into());
+            self
+        }
+
+        /// What the panel shows, behind the Info mark beside its title.
+        pub fn info(mut self, info: impl Into<String>) -> Self {
+            self.frame.info = Some(info.into());
+            self
+        }
+
+        /// Still reading: once that has lasted 300 ms the body dims to half under a sliding bar
+        /// and takes no presses, as the frame's `loading`.
+        pub fn loading(mut self, loading: bool) -> Self {
+            self.frame.loading = loading;
+            self
+        }
+
+        /// Nothing to draw: the body says `words.empty` instead, as the frame's `empty`.
+        pub fn empty(mut self, empty: bool) -> Self {
+            self.frame.empty = empty;
+            self
+        }
+
+        /// The figures fell behind, as the frame's `stale`: the body kept, a clock and
+        /// `words.stale` in the warning ink after the title.
+        pub fn stale(mut self, stale: bool) -> Self {
+            self.frame.stale = stale.then_some(None);
+            self
+        }
+
+        /// The figures fell behind, since when (`Updated 12 min ago`), marked after the title.
+        pub fn stale_since(mut self, since: impl Into<String>) -> Self {
+            self.frame.stale = Some(Some(since.into()));
+            self
+        }
+
+        /// The read failed, as the frame's `error`: a problem saying `words.failed` in the body's
+        /// place, and no stale mark.
+        pub fn failed(mut self, failed: bool) -> Self {
+            self.frame.failure = failed.then_some(None);
+            self
+        }
+
+        /// The read failed, said in the app's words in the body's place.
+        pub fn error(mut self, error: impl Into<String>) -> Self {
+            self.frame.failure = Some(Some(error.into()));
+            self
+        }
+
+        /// The raw message a failure came with, folded under its technical details.
+        pub fn technical(mut self, technical: impl Into<String>) -> Self {
+            self.frame.technical = Some(technical.into());
+            self
+        }
+
+        /// Offers Retry under a failure, as the frame's `onRetry`; `show_response` answers when it
+        /// is pressed.
+        pub fn retry(mut self, retry: bool) -> Self {
+            self.frame.retry = retry;
+            self
+        }
+
+        /// The frame's words for its states.
+        pub fn words(mut self, words: PanelWords) -> Self {
+            self.frame.words = words;
+            self
+        }
+    };
+}
+
+/// How a bar gauge fills its bars, as the web's `mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarGaugeMode {
+    /// Each bar fades in from the track: from its color at 30 percent at its start to the color.
+    #[default]
+    Gradient,
+    /// Each bar flat in its color.
+    Basic,
+}
+
+/// Writes a figure, unit and all, as the web's `format`.
+type Write = Box<dyn Fn(f64) -> String>;
+
 /// A dashboard panel of readings as bars against one scale from `min` to `max`, as sokkel-ui's
-/// `BarGauge`: a row each, its name in the code face, a bar on the muted track fading in from the
-/// track to the color its thresholds give it, and its value in that color.
+/// `BarGauge`: a row each, its name in the code face, a meter on the muted track filled as far as
+/// the reading in the color its thresholds give it (fading in from the track, or flat in
+/// [`BarGaugeMode::Basic`]), and its figure in that color; a missing reading is the dash over an
+/// empty track. In the chart frame, with the frame's options; it draws no chart, so it has no data
+/// view.
 #[must_use = "draw it with `show`"]
 pub struct BarGauge<'a> {
     title: String,
@@ -1191,6 +1328,9 @@ pub struct BarGauge<'a> {
     color: &'static str,
     unit: String,
     decimals: Option<usize>,
+    format: Option<Write>,
+    mode: BarGaugeMode,
+    frame: PanelFrame,
 }
 
 impl<'a> BarGauge<'a> {
@@ -1204,8 +1344,13 @@ impl<'a> BarGauge<'a> {
             color: "chart-2",
             unit: String::new(),
             decimals: None,
+            format: None,
+            mode: BarGaugeMode::Gradient,
+            frame: PanelFrame::default(),
         }
     }
+
+    frame_options!();
 
     pub fn range(mut self, min: f64, max: f64) -> Self {
         self.min = min;
@@ -1234,37 +1379,63 @@ impl<'a> BarGauge<'a> {
         self
     }
 
+    /// Writes each figure, unit and all, in place of `decimals` and `unit`, as the web's `format`.
+    pub fn format(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
+        self.format = Some(Box::new(format));
+        self
+    }
+
+    /// Gradient (the default) or flat bars.
+    pub fn mode(mut self, mode: BarGaugeMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui) {
+        self.show_response(ui, None::<fn(&mut Ui)>);
+    }
+
+    /// Draws the panel with `actions` at its head's end, as the web's `actions`.
+    pub fn show_with(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) {
+        self.show_response(ui, actions);
+    }
+
+    /// Draws the panel as [`show_with`](Self::show_with) does and answers what it did: Retry
+    /// pressed under a failure.
+    pub fn show_response(self, ui: &mut Ui, actions: Option<impl FnOnce(&mut Ui)>) -> ChartPanelResponse {
+        let actions: Option<HeadActions<'_>> = actions.map(|a| Box::new(a) as HeadActions<'_>);
+        let retried = std::cell::Cell::new(false);
+        let head = self.frame.head(&self.title, &retried, None);
         let t = tokens(ui.ctx());
-        let mono = sokkel_egui::mono_font(
-            ui.ctx(),
-            sokkel_egui::mono_small_size(&t, TextRole::Help.font(&t).size),
-            400.0,
-        );
-        let value_font = sokkel_egui::mono_font(
-            ui.ctx(),
-            sokkel_egui::mono_size(&t, TextRole::Help.font(&t).size),
-            t.weight(sokkel_egui::Weight::Medium),
-        );
-        chart_frame(ui, Head::new(&self.title), |ui| {
+        // the name and the figure in the code face at `text.xs`, the figure at the medium weight
+        let size = sokkel_egui::mono_small_size(&t, TextRole::Help.font(&t).size);
+        let mono = sokkel_egui::mono_font(ui.ctx(), size, 400.0);
+        let value_font = sokkel_egui::mono_font(ui.ctx(), size, t.weight(sokkel_egui::Weight::Medium));
+        let write = |value: f64| match &self.format {
+            Some(format) => format(value),
+            None => format!("{}{}", format_value(value, self.decimals), self.unit),
+        };
+        let bars = &self.bars;
+        let (min, max, thresholds, color, mode) = (self.min, self.max, self.thresholds, self.color, self.mode);
+        chart_frame_with(ui, head, actions, |ui| {
             ui.add_space(4.0);
             let width = ui.available_width();
             // each row as tall as the small text's line (the bar 16 in it), 6 between, as the
             // web's `text-xs` and `gap-1.5`
             let row = t.text("help").line_height.max(16.0);
             let pitch = row + 6.0;
-            let height = self.bars.len() as f32 * pitch - if self.bars.is_empty() { 0.0 } else { 6.0 };
+            let height = bars.len() as f32 * pitch - if bars.is_empty() { 0.0 } else { 6.0 };
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let painter = ui.painter();
             let corner = egui::CornerRadius::same((t.length("radius") * 0.4).round() as u8);
-            for (i, (name, value)) in self.bars.iter().enumerate() {
+            for (i, (name, value)) in bars.iter().enumerate() {
+                let painter = ui.painter().clone();
                 let top = rect.top() + i as f32 * pitch;
                 let middle = top + row / 2.0;
-                let tone = t.color(threshold_color(*value, self.thresholds).unwrap_or(self.color));
-                let written = value.map_or("-".to_owned(), |v| {
-                    format!("{}{}", format_value(v, self.decimals), self.unit)
-                });
-                let value_galley = painter.layout_no_wrap(written, value_font.clone(), tone);
+                let tone = t.color(threshold_color(*value, thresholds).unwrap_or(color));
+                let written = value.map_or_else(|| "\u{2014}".to_owned(), write);
+                let format = egui::TextFormat::simple(value_font.clone(), tone);
+                let job = sokkel_egui::tabular_job(ui.ctx(), &written, format);
+                let value_galley = painter.layout_job(job);
                 let value_width = value_galley.size().x.max(40.0);
                 // the name cut short with an ellipsis past its column of 96, as the web's `truncate`
                 let mut job = egui::text::LayoutJob::single_section(
@@ -1273,7 +1444,7 @@ impl<'a> BarGauge<'a> {
                 );
                 job.wrap = egui::text::TextWrapping::truncate_at_width(96.0);
                 let name_galley = painter.layout_job(job);
-                // the name in a column of 96, the bar 8 after it, the value 8 after the bar
+                // the name in a column of 96, the track 8 after it, the figure 8 after the track
                 painter.galley(
                     pos2(rect.left(), middle - name_galley.size().y / 2.0),
                     name_galley,
@@ -1291,25 +1462,74 @@ impl<'a> BarGauge<'a> {
                     pos2(rect.left() + 96.0 + 8.0, middle - 8.0),
                     pos2(rect.right() - value_width - 8.0, middle + 8.0),
                 );
+                // each track a meter named by its reading's name, with its scale and its reading
+                let meter = ui.interact(track, ui.scope_id().with(("bar-gauge", i)), Sense::hover());
+                meter.widget_info(|| {
+                    let mut info = egui::WidgetInfo::labeled(egui::Role::Meter, true, name);
+                    info.value = *value;
+                    info
+                });
+                ui.ctx().accesskit_node_builder(meter.id, |node| {
+                    node.set_min_numeric_value(min);
+                    node.set_max_numeric_value(max);
+                });
                 painter.rect_filled(track, corner, t.color("muted"));
-                let share = value.map_or(0.0, |v| ((v - self.min) / (self.max - self.min)).clamp(0.0, 1.0)) as f32;
+                let share = value.map_or(0.0, |v| ((v - min) / (max - min)).clamp(0.0, 1.0)) as f32;
                 if share > 0.0 {
                     let bar = egui::Rect::from_min_size(track.min, vec2(track.width() * share, track.height()));
-                    // from the tone at 30% over the track to the tone itself
-                    let faint = tone.gamma_multiply(0.3);
-                    let mut mesh = egui::Mesh::default();
-                    mesh.colored_vertex(bar.left_top(), faint);
-                    mesh.colored_vertex(bar.right_top(), tone);
-                    mesh.colored_vertex(bar.right_bottom(), tone);
-                    mesh.colored_vertex(bar.left_bottom(), faint);
-                    mesh.add_triangle(0, 1, 2);
-                    mesh.add_triangle(0, 2, 3);
-                    painter.add(egui::Shape::mesh(mesh));
+                    match mode {
+                        BarGaugeMode::Basic => {
+                            painter.rect_filled(bar, corner, tone);
+                        }
+                        // from the tone at 30% over the track to the tone itself, its corners the
+                        // track's
+                        BarGaugeMode::Gradient => {
+                            painter.add(across(ui, bar, corner, tone.gamma_multiply(0.3), tone));
+                        }
+                    }
                 }
             }
             ui.add_space(4.0);
         });
+        ChartPanelResponse {
+            retry: retried.get(),
+            view: None,
+        }
     }
+}
+
+/// A rounded rectangle filled from `from` at its left edge to `to` at its right, as a CSS
+/// `linear-gradient(90deg, ...)` under `rounded-*`: the rounded shape tessellated (its edges
+/// feathered) in white, then each vertex colored by where it stands across.
+pub(crate) fn across(ui: &Ui, rect: Rect, corner: egui::CornerRadius, from: Color32, to: Color32) -> egui::Shape {
+    let mut tessellator = egui::epaint::Tessellator::new(
+        ui.ctx().pixels_per_point(),
+        ui.ctx().tessellation_options(|options| *options),
+        [1, 1],
+        Vec::new(),
+    );
+    let mut mesh = egui::Mesh::default();
+    tessellator.tessellate_rect(
+        &egui::epaint::RectShape::filled(rect, corner, Color32::WHITE),
+        &mut mesh,
+    );
+    for vertex in &mut mesh.vertices {
+        let along = ((vertex.pos.x - rect.left()) / rect.width().max(f32::EPSILON)).clamp(0.0, 1.0);
+        let color = lerp_color(from, to, along);
+        vertex.color = color.gamma_multiply(f32::from(vertex.color.a()) / 255.0);
+    }
+    egui::Shape::mesh(mesh)
+}
+
+/// The color `share` of the way from `from` to `to`, premultiplied as egui paints.
+fn lerp_color(from: Color32, to: Color32, share: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * share).round() as u8;
+    Color32::from_rgba_premultiplied(
+        mix(from.r(), to.r()),
+        mix(from.g(), to.g()),
+        mix(from.b(), to.b()),
+        mix(from.a(), to.a()),
+    )
 }
 
 /// A dashboard panel of a heatmap, as sokkel-ui's `HeatmapPanel`: a value for each pair of an x

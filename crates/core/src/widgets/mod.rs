@@ -378,7 +378,10 @@ pub use playback_timeline::{
     step_time,
 };
 pub use problem::{Problem, ProblemTone, ProblemWords};
-pub use progress::{Check, CheckList, CheckStatus, Progress, check_tree, worst_status};
+pub use progress::{
+    Check, CheckList, CheckStatus, Progress, ProgressCell, ProgressCellState, ProgressCellTone, ProgressCellWords,
+    check_tree, progress_count_chars, progress_done, progress_share, progress_state, worst_status,
+};
 pub use prompt::{PromptAnswer, PromptCheck, PromptDialog, PromptWords};
 pub use property_row::{PROPERTY_LABEL_WIDTH, PropertyGroup, PropertyRow, PropertyRowSize};
 pub use range_select::{RangePress, range_between, range_select};
