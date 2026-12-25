@@ -69,7 +69,7 @@ impl ExportJob {
             key: index.is_multiple_of(FPS as usize * 2),
             progress: index
                 .is_multiple_of(10)
-                .then_some(((index as f64 / self.total as f64) * share, index)),
+                .then(|| ((index as f64 / self.total as f64) * share, index)),
         })
     }
 
