@@ -8,6 +8,10 @@
 [![egui 0.38](https://img.shields.io/badge/egui-0.38-blue)](https://github.com/emilk/egui)
 [![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](LICENSE)
 
+> **Deprecated since 2026-12-25.** The native renderer is
+> [sokkel-gpui](https://github.com/winterop-com/sokkel-gpui): start new apps there. This repository
+> stays as it is, at contract 0.46.0, and gets no new parts.
+
 [sokkel-ui](https://github.com/winterop-com/sokkel-ui)'s design system drawn with
 [egui](https://github.com/emilk/egui): the same tokens and themes, its components as egui widgets,
 and its example apps ported one to one. The tokens come from
