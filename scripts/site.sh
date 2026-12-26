@@ -51,6 +51,7 @@ h1 { margin: 0 0 4px; font-size: 28px; }
 h2 { margin: 40px 0 4px; font-size: 20px; text-transform: capitalize; }
 p { margin: 0 0 12px; color: var(--muted); max-width: 72ch; }
 a { color: var(--accent); }
+.deprecated { margin: 16px 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 8px; color: var(--ink); }
 nav { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 16px 0 8px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .grid a { display: block; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; color: var(--muted); text-decoration: none; font-size: 13px; }
@@ -61,6 +62,9 @@ nav { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 16px 0 8px; }
 <body>
 <main>
 <h1>sokkel-egui</h1>
+<p class="deprecated"><strong>Deprecated since 2026-12-25.</strong> The native renderer is
+<a href="https://github.com/winterop-com/sokkel-gpui">sokkel-gpui</a>: start new apps there. This one stays as it is, at contract
+0.46.0, and gets no new parts.</p>
 <p>sokkel-ui's design system drawn with egui: the same tokens and themes, its components as egui
 widgets, and its example apps ported one to one. Every screen below is one the tests record.</p>
 <nav>

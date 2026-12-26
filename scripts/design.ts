@@ -8,7 +8,7 @@
  *   bun scripts/design.ts            copy the resolved tokens in
  *   bun scripts/design.ts --check    fail when the copy is not sokkel-design's
  *
- *   SOKKEL_DESIGN_REF      the ref read: origin/main by default, or a commit to pin
+ *   SOKKEL_DESIGN_REF      the ref read: by default the commit this renderer stopped at
  *   SOKKEL_DESIGN_REMOTE   where to fetch from: the sokkel-design checkout's own origin by default
  *   SOKKEL_DESIGN_OFFLINE  set to skip the fetch and read the clone as it stands
  */
@@ -18,7 +18,8 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const clone = join(root, '.parity', 'sokkel-design')
-const ref = process.env.SOKKEL_DESIGN_REF ?? 'origin/main'
+// where this deprecated renderer stopped: the contract goes on without it
+const ref = process.env.SOKKEL_DESIGN_REF ?? '0cf5a8d4503d8c915723d4a916a273b58c8a1787'
 // each file the contract ships that the core crate carries, and where it goes
 const copies: [string, string][] = [
     [join('tokens', 'tokens.resolved.json'), join(root, 'crates', 'core', 'tokens', 'tokens.resolved.json')],
